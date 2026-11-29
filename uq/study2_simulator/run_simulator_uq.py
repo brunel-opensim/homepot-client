@@ -198,9 +198,9 @@ scenario_results: dict[str, dict] = {}
 for scenario_name in SCENARIO_ORDER:
     vary = SCENARIOS[scenario_name]
     work_dir = os.path.join(STUDY_DIR, f"campaign_{scenario_name}")
-    if os.path.exists(work_dir):
+    if os.path.exists(work_dir) and os.environ.get("KEEP_CAMPAIGN") != "1":
         rmtree(work_dir)
-    os.makedirs(work_dir)
+    os.makedirs(work_dir, exist_ok=True)
 
     execute = uq.actions.ExecuteLocal(f"{sys.executable} {RUNNER_SCRIPT}")
     actions = uq.actions.Actions(
@@ -275,7 +275,11 @@ for scenario_name in SCENARIO_ORDER:
     )
 
     # Campaign working dir is no longer needed — remove to save disk space.
-    rmtree(work_dir)
+    if os.environ.get("KEEP_CAMPAIGN") != "1":
+        rmtree(work_dir)
+        print(f"       [INFO] Cleaned up {work_dir}")
+    else:
+        print(f"       [INFO] Campaign retained at {work_dir}")
     print(
         f"       mean={scores.mean():.3f}  std={scores.std():.3f}  "
         f"alert%={100 * (scores >= ALERT_THRESHOLD).mean():.1f}%"
