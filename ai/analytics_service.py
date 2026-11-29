@@ -162,6 +162,100 @@ class AIAnalyticsService:
             logger.error(f"Failed to analyze device performance: {e}", exc_info=True)
             return {"device_id": device_id, "status": "error", "message": str(e)}
 
+    async def get_state_stability_analysis(
+        self,
+        device_id: str,
+        hours: int = 1,
+    ) -> Dict[str, Any]:
+        """Analyze state transition stability over recent health checks.
+
+        Counts healthy<->unhealthy transitions (flapping) over the given
+        window.  Returns a stability_score (0.0-1.0) where 1.0 means fully
+        stable (no transitions) and 0.0 means highly unstable.
+
+        Args:
+            device_id: Public device identifier (string)
+            hours: Look-back window in hours (default: 1)
+
+        Returns:
+            Dict with stability_score and transition count
+        """
+        try:
+            db_service = await get_database_service()
+            async with db_service.get_session() as session:
+                from homepot.models import Device, HealthCheck
+
+                device = (
+                    await session.execute(
+                        select(Device).where(Device.device_id == device_id)
+                    )
+                ).scalar_one_or_none()
+                if not device:
+                    return {"status": "no_data", "stability_score": 1.0}
+
+                cutoff = datetime.utcnow() - timedelta(hours=hours)
+                result = await session.execute(
+                    select(HealthCheck)
+                    .where(
+                        HealthCheck.device_id == device.id,
+                        HealthCheck.timestamp >= cutoff,
+                    )
+                    .order_by(HealthCheck.timestamp.desc())
+                    .limit(50)
+                )
+                checks = result.scalars().all()
+
+                if len(checks) < 2:
+                    return {"status": "no_data", "stability_score": 1.0}
+
+                ordered = sorted(checks, key=lambda c: c.timestamp)
+                flapping = sum(
+                    1
+                    for i in range(1, len(ordered))
+                    if ordered[i].is_healthy != ordered[i - 1].is_healthy
+                )
+
+                # Stability score: 1.0 (no transitions) to 0.0 (max flapping)
+                # 5+ transitions → 0.0, 0 transitions → 1.0
+                stability_score = max(0.0, 1.0 - (flapping / 10.0))
+
+                return {
+                    "stability_score": round(stability_score, 2),
+                    "transition_count": flapping,
+                    "sample_count": len(checks),
+                }
+        except Exception as e:
+            logger.error(f"Failed to analyze state stability: {e}", exc_info=True)
+            return {"status": "error", "message": str(e)}
+
+    async def get_health_score_history(
+        self,
+        device_id: str,
+        days: int = 3,
+    ) -> Dict[str, Any]:
+        """Return the average health score over recent metrics.
+
+        Wraps get_device_performance_trends and extracts the health_score
+        field for use by the FailurePredictor.
+
+        Args:
+            device_id: Public device identifier (string)
+            days: Number of days to analyze (default: 3)
+
+        Returns:
+            Dict with avg_health_score
+        """
+        try:
+            trends = await self.get_device_performance_trends(device_id, days=days)
+            if trends.get("status") == "error" or trends.get("status") == "no_data":
+                return {"status": trends.get("status", "no_data")}
+
+            health_score = trends.get("health_score", 100.0)
+            return {"avg_health_score": health_score}
+        except Exception as e:
+            logger.error(f"Failed to get health score history: {e}", exc_info=True)
+            return {"status": "error", "message": str(e)}
+
     @staticmethod
     async def get_push_notification_analytics(
         device_id: Optional[str] = None,
