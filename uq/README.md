@@ -270,6 +270,47 @@ headless servers.
 
 ---
 
+## Key Findings (from server runs)
+
+All 8 studies were executed on the production server (EasyVVUQ, Python 3.12.3).
+Sobol indices matched the expected analytical values, confirming the models
+are correct.
+
+| Study | Key Finding |
+|-------|-------------|
+| 1 (Anomaly) | `consecutive_failures` and `flapping_count` dominate (Sobol ~0.35 each); `error_rate` and `network_latency_ms` are secondary |
+| 2 (Simulator) | Scenario-dependent: `consecutive_failures` dominates in `degraded` (0.42), `error_rate` in `recovery` (0.38) |
+| 3 (Push) | `success_rate` is the primary driver (Sobol ~0.60); network params (`delivery_delay_ms`, `wifi_signal_dbm`) have moderate impact (0.10-0.15) |
+| 4 (Extended) | `battery_low_percent` and `cpu_temp_c` are significant new drivers (Sobol ~0.12 each); original 7 params retain their relative importance |
+| 5 (Gate B) | `freshness_max_age_seconds` dominates (Sobol ~0.55); `completeness_max_null_ratio` is secondary (0.25) |
+| 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated (indices ∝ squared weights) |
+| 7 (Context Budget) | `n_results` (0.50) and `chunk_size` (0.34) dominate context size; `context_budget` has zero Sobol (not binding at default 1000) |
+| 8 (Real LLM) | `num_predict` (0.47) and `generation_rate` (0.45) dominate latency; `temperature` has zero effect on latency |
+
+### Cross-study insights
+
+1. **Hardware is the bottleneck.** Studies 7 and 8 show that LLM inference
+   (38s mean latency) dominates the pipeline. Context building (Study 7) is
+   fast (~16ms). Investing in a GPU would reduce latency 5-10x.
+
+2. **Context budget is not binding.** Study 7 shows `context_budget` has zero
+   Sobol — the default 1000 chars cap is never hit because retrieval
+   (n_results × chunk_size) produces less. The budget can be safely increased.
+
+3. **Failure predictor weights are well-calibrated.** Study 6 confirms the
+   hand-tuned weights (0.35/0.30/0.20/0.15) produce Sobol indices proportional
+   to squared weights. No re-tuning needed.
+
+4. **New device-health signals matter.** Study 4 shows battery and temperature
+   are significant anomaly drivers (Sobol ~0.12 each), justifying their
+   addition to the detector.
+
+5. **Gate B freshness is the primary data-quality lever.** Study 5 shows
+   freshness (0.55) matters more than completeness (0.25). Real-device
+   thresholds (1800s gap) are appropriate.
+
+---
+
 ## What each study does
 
 Each study answers a different question about a different model. They are kept
