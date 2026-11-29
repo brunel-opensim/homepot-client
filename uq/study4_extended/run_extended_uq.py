@@ -44,6 +44,8 @@ except ImportError as exc:
 
 import numpy as np
 
+from uq.common.results_export import save_results_json
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -309,6 +311,11 @@ for scenario_name in SCENARIO_ORDER:
         "sobols": sobols_first,
         "sobols_ci": sobols_first_ci,
     }
+    save_results_json(
+        res,
+        qoi_cols=["anomaly_score"],
+        output_path=os.path.join(STUDY_DIR, f"results_{scenario_name}.json"),
+    )
 
     rmtree(work_dir)
     print(

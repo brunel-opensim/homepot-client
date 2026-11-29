@@ -51,6 +51,8 @@ except ImportError as exc:
 
 import numpy as np
 
+from uq.common.results_export import save_results_json
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -185,6 +187,11 @@ analysis = uq.analysis.PCEAnalysis(
 )
 campaign.apply_analysis(analysis)
 results = campaign.get_last_analysis()
+save_results_json(
+    results,
+    qoi_cols=["anomaly_score"],
+    output_path=os.path.join(UQ_DIR, "results.json"),
+)
 
 # ---------------------------------------------------------------------------
 # Print results
