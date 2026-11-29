@@ -221,6 +221,7 @@ headless servers.
 | 2 | [Simulator Scenario Boundary Validation](../docs/uq/study2-simulator.md) | `DeviceSimulatorEndpoint._generate_metrics_for_scenario()` | MCSampler / Saltelli, Sobol | 16 200 | Done |
 | 3 | [Push Notification Delivery Reliability](../docs/uq/study3-push.md) | Push notification delivery model | MCSampler / Saltelli, Sobol | 35 000 + 21 000 | Done |
 | 4 | [Extended Anomaly Detector Sensitivity](../docs/uq/study4-extended.md) | `ai/anomaly_detection.py` (extended) | MCSampler / Saltelli, Sobol | 19 800 | Done |
+| 5 | [Validation Gate B Sensitivity](../docs/uq/study5-gates.md) | `ai/gates/gate_b.py` — `DataIntegrityGate.evaluate()` | MCSampler / Saltelli, Sobol | 18 000 | Done |
 
 ---
 
@@ -332,12 +333,17 @@ uq/
     ├── anomaly_runner.py               ← thin shim delegating to common/runner.py
     ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
     └── figs/                           ← output plots (gitignored)
+├── study5_gates/                      ← Study 5: Gate B data integrity sensitivity (Saltelli)
+│   ├── run_gates_uq.py                ← campaign script
+│   ├── gate_b_runner.py               ← pure-Python Gate B evaluator
+│   ├── gate_b_runner.template         ← EasyVVUQ GenericEncoder template
+│   └── figs/                           ← output plots (gitignored)
 ```
 
 Detailed methodology, results, and recommendations for all studies live in
 `docs/uq/study1-anomaly.md`, `docs/uq/study2-simulator.md`,
-`docs/uq/study3-push.md`, and `docs/uq/study4-extended.md` (rendered on the
-published docs site).
+`docs/uq/study3-push.md`, `docs/uq/study4-extended.md`, and
+`docs/uq/study5-gates.md` (rendered on the published docs site).
 
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
