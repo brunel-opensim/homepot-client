@@ -1,0 +1,8 @@
+--- a/src/easyvvuq/actions/action_statuses.py
++++ b/src/easyvvuq/actions/action_statuses.py
+@@ -142,7 +142,7 @@ class ActionPool:
+         else:
+-            if isinstance(self.pool, QCGPJPool):
++            if QCGPJPool is not None and isinstance(self.pool, QCGPJPool):
+                 as_completed_fn = self.pool.as_completed
+                 self.add_collate_callback(self.pool.convert_results)

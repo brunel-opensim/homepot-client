@@ -18,6 +18,44 @@ This directory applies **Verification, Validation and Uncertainty Quantification
 
 ---
 
+## Quick Start (server — no installation needed)
+
+EasyVVUQ is **already installed** on the production server under
+`/home/demouser/easyvvuq/.venv`.  If you have SSH access, you can run any
+study immediately without installing anything:
+
+```bash
+# SSH into the server
+ssh demouser@homepot.cabera.com
+
+# Run a study (e.g. Study 1)
+cd /var/www/homepot.cabera.com
+HOMEPOT_PATH=/var/www/homepot.cabera.com \
+MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python \
+  uq/study1_anomaly/run_anomaly_uq.py
+```
+
+Or use the helper script:
+
+```bash
+ssh demouser@homepot.cabera.com
+cd /var/www/homepot.cabera.com
+EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
+```
+
+Available studies: `study1_anomaly`, `study2_simulator`, `study3_push`,
+`study4_extended`.
+
+Results are printed to stdout and plots are saved to `uq/<study>/figs/`.
+Use `STUDY4_N_MC=100` (or any study's env var) to reduce sample counts for
+a quick smoke test.
+
+> **For local development or a fresh server**, see the [Setup](#setup) section
+> below for full installation instructions.
+
+---
+
 ## What is UQ and why does it matter here?
 
 ### What is Uncertainty Quantification?
@@ -76,82 +114,102 @@ UQ provides a principled, quantitative way to answer all of these questions.
 
 ## Setup
 
-### 1. Clone EasyVVUQ (if you don't already have it)
+### 1. Clone EasyVVUQ (dev branch)
+
+EasyVVUQ is not on PyPI.  Clone the **dev** branch, which ships an install
+script and the latest compatible dependencies:
 
 ```bash
-git clone https://github.com/UCL-CCS/EasyVVUQ.git /path/to/EasyVVUQ
+git clone -b dev https://github.com/UCL-CCS/EasyVVUQ.git /home/demouser/easyvvuq
 ```
 
-### 2. Install EasyVVUQ in editable mode into the homepot venv
+> **Note:** If you already have EasyVVUQ cloned elsewhere, point
+> `EASYVVUQ_DIR` at it in the steps below.
 
-From the `homepot-client` root:
+### 2. Run the install script
+
+The EasyVVUQ dev branch ships an install script that creates a virtual
+environment, installs all dependencies (chaospy, scipy, matplotlib, numpy,
+PyYAML, psutil, …), installs EasyVVUQ in editable mode, and runs a smoke
+test:
 
 ```bash
-.venv/bin/pip install -e /path/to/EasyVVUQ
+cd /home/demouser/easyvvuq
+bash install_EasyVVUQ.sh
 ```
 
-This follows the
-[official install instructions](https://github.com/UCL-CCS/EasyVVUQ#installation)
-and pulls in all required dependencies (chaospy, dill, SQLAlchemy, etc.) into the
-existing homepot venv. No separate venv is needed.
+This creates `/home/demouser/easyvvuq/.venv` with everything needed.  No separate
+`uq/requirements.txt` is required — the EasyVVUQ dev branch's own
+requirements cover all UQ study dependencies.
 
-> **Why editable (`-e`)?**  Changes to the EasyVVUQ source are immediately reflected
-> without reinstalling — useful when developing or patching the library.
+> **Why a separate venv?**  EasyVVUQ and its dependency stack (chaospy,
+> scipy, matplotlib) are kept out of the production `.venv` to avoid version
+> conflicts with the backend's dependencies (chromadb, psutil, etc.) and to
+> keep the production deployment lightweight.
 
-### 2b. Install the remaining UQ dependencies
+### 2b. Server environment without a C compiler
 
-EasyVVUQ does not pull in every package the studies need. Install the rest from the
-UQ requirements file:
+The install script's Step 5 runs `pip install -r requirements.txt`, which
+includes `pycairo==1.29.0` and other packages that need a C compiler (gcc).
+On servers without `build-essential` (or without `sudo`), this step fails.
+
+**Workaround:** use the provided setup script, which skips the
+compiler-dependent packages, installs pre-built wheels where available, and
+applies two small patches to EasyVVUQ (optional backend imports and an
+`isinstance` guard):
 
 ```bash
-.venv/bin/pip install -r uq/requirements.txt
+scripts/setup-uq-venv.sh
 ```
+
+The patches are in `patches/`:
+- `easyvvuq-optional-backends.patch` — makes QCG/Kubernetes/Slurm imports optional
+- `easyvvuq-action-statuses-guard.patch` — guards `isinstance(self.pool, QCGPJPool)`
+
+These patches are only needed until EasyVVUQ handles missing optional backends
+gracefully.  They are documented here so the EasyVVUQ maintainers can
+incorporate them upstream.
+
+> **Note:** On the production server, EasyVVUQ is installed under
+> `/home/demouser/easyvvuq` (because `/opt` is not writable by the deploy
+> user).  Override the path on other machines with `EASYVVUQ_DIR`:
+> ```bash
+> EASYVVUQ_DIR=/path/to/easyvvuq scripts/run-uq-study.sh study1_anomaly
+> ```
 
 ### 3. Run a study
 
-Each study is self-contained. From the `homepot-client` root:
+Each study is self-contained.  From the `homepot-client` root:
 
 ```bash
 # Study 1
-HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study1_anomaly/run_anomaly_uq.py
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study1_anomaly/run_anomaly_uq.py
 
 # Study 2
-HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study2_simulator/run_simulator_uq.py
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study2_simulator/run_simulator_uq.py
 
 # Study 3
-HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study3_push/run_push_uq.py
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study3_push/run_push_uq.py
+
+# Study 4
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study4_extended/run_extended_uq.py
 ```
 
-Results are printed to stdout. Plots are saved to the `figs/` subdirectory of each
-study (gitignored, created at runtime).
+Results are printed to stdout.  Plots are saved to the `figs/` subdirectory of
+each study (gitignored, created at runtime).  `MPLBACKEND=Agg` is required on
+headless servers.
+
+> **Tip:** Use the helper script `scripts/run-uq-study.sh` to avoid
+> typing the environment variables every time:
+> ```bash
+> scripts/run-uq-study.sh study1_anomaly
+> ```
 
 ---
-
-## Where does UQ get its data?
-
-**UQ studies do not read from the database or from live device telemetry.** They use
-**synthetically sampled inputs** generated by EasyVVUQ's samplers (PCE, Saltelli/
-MCSampler). Each sample is a specific combination of metric values; the model
-under analysis (`AnomalyDetector.check_anomaly()` or the push delivery model) is
-run once per sample, and the outputs are collected and analysed statistically.
-
-In other words, UQ explores how the **model behaves across the full range of
-plausible inputs** — it does not analyse real device data. This is deliberate:
-the goal is to understand the model's sensitivity and robustness, not to audit a
-specific device's history.
-
-For contrast, the *production* anomaly path (not UQ) does use real data:
-
-- `anomaly_scan.py` (background, scheduled) reads the latest `DeviceMetrics` row
-  from the database for each active device and runs the detector on it.
-- The `/api/ai/analyze` endpoint accepts a caller-supplied metrics dict (often
-  from a live device or the simulator).
-- The Dashboard displays real metrics and anomaly scores from the database.
-
-UQ and production detection share the same model (`AnomalyDetector.check_anomaly`),
-but UQ feeds it synthetic samples while production feeds it real telemetry. This
-separation means UQ can stress-test the detector against edge cases that may
-never have appeared in production data yet.
 
 ---
 
