@@ -217,6 +217,19 @@ The ROI is quantified by Study 8.
 would generate faster with less quality. The trade-off is quantified but
 requires quality evaluation.
 
+**LLM provider note:** The system supports three providers:
+- **Ollama** (local, llama3.2): data privacy, ~4 tok/s generation
+- **OpenAI** (gpt-4o): ~40+ tok/s, cloud
+- **Anthropic** (claude-haiku-4-5): ~40+ tok/s, cloud
+
+Study 8's parameter ranges (generation_rate: 2-10 tok/s) cover the Ollama range.
+Cloud providers are 5-10x faster and would reduce latency from ~38s to ~4s.
+The `prompt_eval_rate` and `generation_rate` in `ai/config.yaml` have per-provider
+overrides. The Dashboard provider dropdown switches at runtime.
+
+For the demo server (limited resources), cloud providers are recommended.
+For production with real devices, Ollama is recommended for data privacy.
+
 ---
 
 ## What not to change
