@@ -62,6 +62,8 @@ import easyvvuq as uq
 import numpy as np
 import scipy.stats as spstats
 
+from uq.common.results_export import save_results_json
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -179,6 +181,11 @@ VARY_NOMINAL = {
 }
 
 res_main, df_main = run_campaign(VARY_NOMINAL, N_MC_MAIN, seed=0, name="push3_nominal")
+save_results_json(
+    res_main,
+    qoi_cols=QOI_COLS,
+    output_path=os.path.join(STUDY_DIR, "results_nominal.json"),
+)
 
 scores_ef = df_main["expected_failures"].values.astype(float)
 scores_fr = df_main["failure_rate"].values.astype(float)
@@ -276,6 +283,11 @@ for key, (label, prior) in SENSITIVITY_SCENARIOS.items():
         # Network params held at nominal (defaults) for prior-sensitivity runs
     }
     r_s, df_s = run_campaign(vary_s, N_MC_SENSITIVITY, seed=7, name=f"push3_{key}")
+    save_results_json(
+        r_s,
+        qoi_cols=QOI_COLS,
+        output_path=os.path.join(STUDY_DIR, f"results_{key}.json"),
+    )
     sens_results[key] = {
         "label": label,
         "analysis": r_s,
