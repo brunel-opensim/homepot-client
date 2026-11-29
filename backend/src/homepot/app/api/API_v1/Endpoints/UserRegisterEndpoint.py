@@ -119,8 +119,8 @@ def signup(
             role=user_role,
             is_admin=admin_flag,
             tenant_id=default_tenant.id if default_tenant else None,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
 
         db.add(new_user)
@@ -161,7 +161,7 @@ def login(
             logger.warning(f"Login failed for {user.email}")
             raise HTTPException(status_code=401, detail="Invalid credentials")
 
-        db_user.last_login = datetime.now(timezone.utc)  # type: ignore
+        db_user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)  # type: ignore
         db.commit()
 
         logger.info(f"User logged in: {db_user.email}")
@@ -241,7 +241,7 @@ def assign_role(
         user.role = canonical_role  # type: ignore
         user.is_admin = is_privileged(canonical_role)  # type: ignore
 
-        user.updated_at = datetime.now(timezone.utc)  # type: ignore
+        user.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)  # type: ignore
         db.commit()
 
         logger.info(f"Role updated for user {email}: {new_role}")

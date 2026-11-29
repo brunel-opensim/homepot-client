@@ -20,7 +20,9 @@ def _make_item(
     if retry_count:
         item["retry_count"] = retry_count
     if offset_seconds:
-        next_at = datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)
+        next_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+            seconds=offset_seconds
+        )
         item["next_retry_at"] = next_at.isoformat()
     return item
 
@@ -155,7 +157,9 @@ class TestRetryQueue:
         self, queue, offset_seconds: float, url: str = "http://example.com"
     ) -> None:
         """Save an item directly with a specific next_retry_at offset."""
-        now = datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)
+        now = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+            seconds=offset_seconds
+        )
         queue.save(
             [
                 {
@@ -195,7 +199,7 @@ class TestRetryQueue:
 
     def test_dequeue_ready_mixed(self, queue):
         """Only past items are returned from a mixed set."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         queue.save(
             [
                 {

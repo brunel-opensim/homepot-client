@@ -52,7 +52,7 @@ Example usage:
 
 import asyncio
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 from typing import Any, Dict, List
@@ -254,7 +254,9 @@ class WebPushProvider(PushNotificationProvider):
                 self.stats["total_success"] += 1
             else:
                 self.stats["total_failed"] += 1
-            self.stats["last_sent"] = datetime.utcnow().isoformat()
+            self.stats["last_sent"] = (
+                datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+            )
 
             return result
 

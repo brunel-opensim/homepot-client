@@ -32,7 +32,7 @@ router = APIRouter(dependencies=[Depends(require_user())])
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _authorize_session(

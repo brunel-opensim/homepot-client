@@ -34,7 +34,7 @@ from homepot.models import (
 
 def _utc_now() -> datetime:
     """Return current UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _generate_unique_device_id(repository: AgentRepository) -> str:
@@ -170,7 +170,7 @@ class AgentService:
             # A successful registration proves connectivity: stamp the heartbeat
             # so the device reports online immediately instead of waiting for
             # the first heartbeat cycle.
-            now = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
             created_obj.last_seen = now
             created_obj.last_heartbeat_at = now
             created_obj.status = ConnectivityState.ONLINE.value
@@ -232,8 +232,8 @@ class AgentService:
             prev_restart_count = device.agent_restart_count
             if prev_heartbeat is not None:
                 hb = prev_heartbeat
-                if hb.tzinfo is None:
-                    hb = hb.replace(tzinfo=timezone.utc)
+                if getattr(hb, "tzinfo", None) is not None:
+                    hb = hb.replace(tzinfo=None)
                 offline_seconds = (received_at - hb).total_seconds()
                 if offline_seconds > 120:  # 2 minutes = likely offline
                     was_offline = True
@@ -264,7 +264,12 @@ class AgentService:
                 )
                 offline_duration = (
                     (
-                        received_at - prev_heartbeat.replace(tzinfo=timezone.utc)
+                        received_at
+                        - (
+                            prev_heartbeat.replace(tzinfo=None)
+                            if getattr(prev_heartbeat, "tzinfo", None) is not None
+                            else prev_heartbeat
+                        )
                     ).total_seconds()
                     if prev_heartbeat is not None
                     else 0
@@ -651,8 +656,8 @@ class AgentService:
             # devices, using the same configured threshold.
             if heartbeat:
                 heartbeat_utc = heartbeat
-                if heartbeat_utc.tzinfo is None:
-                    heartbeat_utc = heartbeat_utc.replace(tzinfo=timezone.utc)
+                if getattr(heartbeat_utc, "tzinfo", None) is not None:
+                    heartbeat_utc = heartbeat_utc.replace(tzinfo=None)
 
             if lifecycle != LifecycleState.ACTIVE.value:
                 connectivity = ConnectivityState.OFFLINE.value

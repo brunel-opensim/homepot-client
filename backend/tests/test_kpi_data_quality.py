@@ -89,8 +89,8 @@ def _seed_admin() -> None:
                     username="admin_quality",
                     hashed_password=hash_password("pass"),
                     is_admin=True,
-                    created_at=datetime.now(timezone.utc),
-                    updated_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                    updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
             db.commit()
@@ -146,7 +146,8 @@ def _seed_command(
                 device_id=device.id,
                 command_type=command_type,
                 status=status,
-                created_at=created_at or datetime.now(timezone.utc),
+                created_at=created_at
+                or datetime.now(timezone.utc).replace(tzinfo=None),
                 executed_at=executed_at,
             )
         )
@@ -170,7 +171,7 @@ def _seed_config(
     try:
         db.add(
             ConfigurationHistory(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 entity_type="device",
                 entity_id=device_id,
                 parameter_name="push_command:APPLY_CONFIG",
@@ -203,7 +204,7 @@ def _seed_metric(
         device = db.query(Device).filter(Device.device_id == device_id).first()
         db.add(
             DeviceMetrics(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 device_id=device.id,
                 network_latency_ms=latency_ms,
                 provenance=provenance,
@@ -225,7 +226,7 @@ def _seed_state(
         device = db.query(Device).filter(Device.device_id == device_id).first()
         db.add(
             DeviceStateHistory(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 device_id=device.id,
                 new_state=new_state,
                 provenance=provenance,
@@ -290,7 +291,7 @@ def test_mw01_in_flight_commands_yield_null_value(client: TestClient) -> None:
 def test_mw02_two_sample_round_trip_percentiles(client: TestClient) -> None:
     """Round-trip p50/p95/max interpolate correctly on a two-sample window."""
     _seed_device("quality-pos-003")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     _seed_command(
         "quality-pos-003",
         created_at=now,
@@ -314,7 +315,7 @@ def test_mw02_two_sample_round_trip_percentiles(client: TestClient) -> None:
 def test_mw02_single_sample_all_stats_equal(client: TestClient) -> None:
     """A single observed round-trip makes p50, p95 and max identical."""
     _seed_device("quality-pos-004")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     _seed_command(
         "quality-pos-004",
         created_at=now,

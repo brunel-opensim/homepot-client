@@ -150,7 +150,7 @@ class AgentRepository:
         # Treat a successful registration as proof of connectivity: stamp the
         # heartbeat so the device reports online immediately instead of waiting
         # for the first heartbeat cycle.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         device_obj.last_seen = now
         device_obj.last_heartbeat_at = now
         device_obj.status = ConnectivityState.ONLINE.value

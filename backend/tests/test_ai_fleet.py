@@ -88,7 +88,7 @@ async def test_propose_fleet_action_records_per_device_proposals():
                 is_active=True,
                 lifecycle_state="active",
                 status="online",
-                last_heartbeat_at=datetime.now(timezone.utc),
+                last_heartbeat_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
         )
         db.commit()

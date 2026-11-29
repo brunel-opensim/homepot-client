@@ -19,14 +19,16 @@ def test_device_is_online_uses_heartbeat_recency():
         device_type="terminal",
         site_id=1,
         lifecycle_state="active",
-        last_heartbeat_at=(datetime.now(timezone.utc) - timedelta(seconds=60)).replace(
-            tzinfo=None
-        ),
+        last_heartbeat_at=(
+            datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=60)
+        ).replace(tzinfo=None),
     )
 
     assert _device_is_online(device) is True
 
-    device.last_heartbeat_at = datetime.now(timezone.utc) - timedelta(seconds=400)
+    device.last_heartbeat_at = datetime.now(timezone.utc).replace(
+        tzinfo=None
+    ) - timedelta(seconds=400)
 
     assert _device_is_online(device) is False
 

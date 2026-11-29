@@ -181,7 +181,7 @@ def test_heartbeat_updates_last_heartbeat(client: TestClient):
     site = _create_site("site-heartbeat")
     api_key = _create_device("heartbeat-device-1", int(site.id))
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     response = client.post(
         "/api/v1/agent/heartbeat",
         json={"device_id": "heartbeat-device-1", "timestamp": now},
@@ -202,7 +202,7 @@ def test_offline_heartbeat_marks_device_offline(client: TestClient):
     site = _create_site("site-heartbeat-offline")
     api_key = _create_device("heartbeat-offline-1", int(site.id))
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     response = client.post(
         "/api/v1/agent/heartbeat",
         json={"device_id": "heartbeat-offline-1", "timestamp": now, "online": False},
@@ -233,7 +233,9 @@ def test_heartbeat_ignores_skewed_device_clock(client: TestClient):
 
     # Device clock is six hours behind; if the backend trusted it, the device
     # would look stale and flip OFFLINE despite a live heartbeat.
-    skewed = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    skewed = (
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=6)
+    ).isoformat()
     response = client.post(
         "/api/v1/agent/heartbeat",
         json={"device_id": "heartbeat-skew-1", "timestamp": skewed},
@@ -251,7 +253,7 @@ def test_heartbeat_ignores_skewed_device_clock(client: TestClient):
         if last.tzinfo is None:
             # SQLite round-trips datetimes without tzinfo; treat as UTC.
             last = last.replace(tzinfo=timezone.utc)
-        age = (datetime.now(timezone.utc) - last).total_seconds()
+        age = (datetime.now(timezone.utc).replace(tzinfo=None) - last).total_seconds()
         assert abs(age) < 60
     finally:
         db.close()
@@ -269,7 +271,7 @@ def test_telemetry_single_is_saved(client: TestClient):
             "cpu_usage": 20.1,
             "memory_usage": 55.4,
             "disk_usage": 44.8,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         },
         headers=_device_headers("telemetry-device-1", api_key),
     )
@@ -290,7 +292,7 @@ def test_telemetry_bulk_is_saved(client: TestClient):
     site = _create_site("site-telemetry-bulk")
     api_key = _create_device("telemetry-device-2", int(site.id))
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     response = client.post(
         "/api/v1/agent/telemetry",
         json=[
@@ -443,8 +445,8 @@ def test_provision_returns_credentials_and_hashes_key(client: TestClient):
             username="admin_provision",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(admin)
         db.commit()
@@ -495,7 +497,7 @@ def test_status_returns_online_when_recent_heartbeat_exists(client: TestClient):
     site = _create_site("site-status")
     api_key = _create_device("status-device-1", int(site.id))
 
-    recent = datetime.now(timezone.utc).isoformat()
+    recent = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     hb_response = client.post(
         "/api/v1/agent/heartbeat",
         json={"device_id": "status-device-1", "timestamp": recent},
@@ -543,7 +545,7 @@ def test_logs_returns_device_log_lines(client: TestClient):
             "level": "warning",
             "category": "network",
             "message": "WAN link flapping detected",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         },
         headers=_device_headers("activity-log-device", api_key),
     )
@@ -589,7 +591,7 @@ def test_audit_returns_device_audit_events(client: TestClient):
             "device_id": "activity-audit-device",
             "event_type": "permission_change",
             "description": "Root access granted by owner",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "metadata": {"permission": "root_access", "granted": True},
         },
         headers=_device_headers("activity-audit-device", api_key),
@@ -733,7 +735,7 @@ def test_alerts_returns_device_alerts(client: TestClient):
             "description": "Disk at 92%",
             "severity": "high",
             "category": "hardware",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         },
         headers=_device_headers("activity-alert-device-1", api_key),
     )
@@ -766,7 +768,9 @@ def test_alerts_dedupe_same_category(client: TestClient):
                 "description": "latency",
                 "severity": "warning",
                 "category": "network",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             },
             headers=_device_headers("alert-dedupe-device", api_key),
         )
@@ -826,7 +830,7 @@ def test_alert_post_returns_id_and_agent_can_resolve_own_alert(client: TestClien
             "description": "Latency exceeded 200ms: 240ms observed",
             "severity": "warning",
             "category": "network",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         },
         headers=headers,
     )
@@ -866,7 +870,7 @@ def test_agent_cannot_resolve_another_devices_alert(client: TestClient):
             "description": "CPU usage exceeded 90% threshold",
             "severity": "warning",
             "category": "hardware",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         },
         headers=_device_headers("alert-resolve-owner", owner_key),
     )

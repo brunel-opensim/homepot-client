@@ -83,9 +83,9 @@ def _compute_connectivity(device: Device) -> str:
     if not device.last_heartbeat_at:
         return ConnectivityState.UNKNOWN.value
     heartbeat = device.last_heartbeat_at
-    if heartbeat.tzinfo is None:
-        heartbeat = heartbeat.replace(tzinfo=timezone.utc)
-    delta = datetime.now(timezone.utc) - heartbeat
+    if getattr(heartbeat, "tzinfo", None) is not None:
+        heartbeat = heartbeat.replace(tzinfo=None)
+    delta = datetime.now(timezone.utc).replace(tzinfo=None) - heartbeat
     threshold = get_settings().devices.device_offline_threshold
     return (
         ConnectivityState.ONLINE.value
@@ -1029,7 +1029,7 @@ async def _apply_unpair_transition(
 
     Returns the UTC timestamp of the transition.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     raw_lifecycle = device.lifecycle_state
     previous_lifecycle = (
         raw_lifecycle.value
@@ -1626,7 +1626,7 @@ async def reenrol_device(
                 status_code=404, detail=f"Site '{payload.site_id}' not found"
             )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
 
         # If the device is being re-enrolled to a different site, close
         # the old assignment and create a new one
@@ -1825,7 +1825,7 @@ async def transfer_device(
                 detail="Device is already assigned to the target site",
             )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
 
         # Close current assignment
         async with db_service.get_session() as session:
@@ -2018,9 +2018,9 @@ async def toggle_device_monitor(
             if monitor:
                 device.monitor_dismissed_until = None  # type: ignore
             else:
-                dismiss_until = datetime.now(timezone.utc) + timedelta(
-                    minutes=MONITOR_DISMISS_MINUTES
-                )
+                dismiss_until = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) + timedelta(minutes=MONITOR_DISMISS_MINUTES)
                 device.monitor_dismissed_until = dismiss_until  # type: ignore
             await session.commit()
 

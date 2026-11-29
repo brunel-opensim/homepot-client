@@ -88,8 +88,8 @@ def _seed_admin() -> None:
                     username="admin_kpi",
                     hashed_password=hash_password("pass"),
                     is_admin=True,
-                    created_at=datetime.now(timezone.utc),
-                    updated_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                    updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
             db.commit()
@@ -146,7 +146,8 @@ def _seed_command(
                 device_id=device.id,
                 command_type=command_type,
                 status=status,
-                created_at=created_at or datetime.now(timezone.utc),
+                created_at=created_at
+                or datetime.now(timezone.utc).replace(tzinfo=None),
                 executed_at=executed_at,
             )
         )
@@ -170,7 +171,7 @@ def _seed_config(
     try:
         db.add(
             ConfigurationHistory(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 entity_type="device",
                 entity_id=device_id,
                 parameter_name="push_command:APPLY_CONFIG",
@@ -203,7 +204,7 @@ def _seed_metric(
         device = db.query(Device).filter(Device.device_id == device_id).first()
         db.add(
             DeviceMetrics(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 device_id=device.id,
                 network_latency_ms=latency_ms,
                 provenance=provenance,
@@ -225,7 +226,7 @@ def _seed_state(
         device = db.query(Device).filter(Device.device_id == device_id).first()
         db.add(
             DeviceStateHistory(
-                timestamp=timestamp or datetime.now(timezone.utc),
+                timestamp=timestamp or datetime.now(timezone.utc).replace(tzinfo=None),
                 device_id=device.id,
                 new_state=new_state,
                 provenance=provenance,

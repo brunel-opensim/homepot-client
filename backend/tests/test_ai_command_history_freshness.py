@@ -31,7 +31,9 @@ from ai.tools import get_command, get_command_history  # noqa: E402
 
 def _command(age_seconds: float, marker: str) -> SimpleNamespace:
     """Build a lightweight command row with a given age and result marker."""
-    created = datetime.now(timezone.utc) - timedelta(seconds=age_seconds)
+    created = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+        seconds=age_seconds
+    )
     return SimpleNamespace(
         command_id=f"cmd-{marker}",
         command_type="tail_system_log",
@@ -77,7 +79,9 @@ async def test_command_context_omits_stale_result_but_keeps_fresh_one():
 async def test_command_context_uses_execution_time_for_freshness():
     """A command queued earlier but just executed is still a fresh result."""
     command = _command(3 * 3600, "RECENT_EXEC")
-    command.executed_at = datetime.now(timezone.utc) - timedelta(seconds=60)
+    command.executed_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+        seconds=60
+    )
 
     context = await ContextBuilder._get_command_context_impl(
         _session_with([command]), "DEV-1", 5
@@ -141,7 +145,7 @@ def test_agent_prompt_forbids_answers_from_past_command_results():
 
 def test_command_age_helpers_handle_naive_timestamps_and_missing_values():
     """Naive timestamps are UTC and absent timestamps render as unknown."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     naive = (now - timedelta(minutes=5)).replace(tzinfo=None)
 
     assert command_age_seconds(naive, now) == pytest.approx(300, abs=1)

@@ -38,7 +38,9 @@ class TestHeartbeatUtcNowIso:
         """Returned timestamp is within 5 seconds of current UTC time."""
         result = utc_now_iso()
         parsed = datetime.fromisoformat(result)
-        diff = abs((datetime.now(timezone.utc) - parsed).total_seconds())
+        diff = abs(
+            (datetime.now(timezone.utc).replace(tzinfo=None) - parsed).total_seconds()
+        )
         assert diff < 5
 
 
@@ -86,7 +88,9 @@ class TestBuildHeartbeatPayload:
         """Timestamp is within 5 seconds of now."""
         payload = build_heartbeat_payload("dev-1")
         parsed = datetime.fromisoformat(payload["timestamp"])
-        diff = abs((datetime.now(timezone.utc) - parsed).total_seconds())
+        diff = abs(
+            (datetime.now(timezone.utc).replace(tzinfo=None) - parsed).total_seconds()
+        )
         assert diff < 5
 
 
@@ -104,7 +108,9 @@ class TestTelemetryUtcNowIso:
         """Returned timestamp is within 5 seconds of current UTC time."""
         result = te_utc_now()
         parsed = datetime.fromisoformat(result)
-        diff = abs((datetime.now(timezone.utc) - parsed).total_seconds())
+        diff = abs(
+            (datetime.now(timezone.utc).replace(tzinfo=None) - parsed).total_seconds()
+        )
         assert diff < 5
 
 
@@ -508,7 +514,9 @@ class TestBuildTelemetryPayload:
         """Timestamp is within 5 seconds of now."""
         payload = build_telemetry_payload("dev-1")
         parsed = datetime.fromisoformat(payload["timestamp"])
-        diff = abs((datetime.now(timezone.utc) - parsed).total_seconds())
+        diff = abs(
+            (datetime.now(timezone.utc).replace(tzinfo=None) - parsed).total_seconds()
+        )
         assert diff < 5
 
 

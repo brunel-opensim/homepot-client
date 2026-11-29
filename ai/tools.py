@@ -276,7 +276,7 @@ async def _gate_b_note(device_id: str) -> str:
     operator) can see whether the underlying data is fresh enough to trust.
     """
     try:
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         from homepot.app.models.AnalyticsModel import DeviceMetrics
         from homepot.database import get_database_service
@@ -295,7 +295,15 @@ async def _gate_b_note(device_id: str) -> str:
             latest = result.scalar_one_or_none()
             if latest is None:
                 return "[Gate B: no telemetry recorded - treat with caution]"
-            age = (datetime.utcnow() - latest).total_seconds()
+            age = (
+                datetime.now(timezone.utc).replace(tzinfo=None)
+                - (
+                    latest.replace(tzinfo=None)
+                    if latest is not None
+                    and getattr(latest, "tzinfo", None) is not None
+                    else latest
+                )
+            ).total_seconds()
             if age > 300:
                 return (
                     f"[Gate B: stale telemetry (last sample {int(age)}s ago) - "
@@ -672,12 +680,12 @@ def _tool_connectivity(device: Any) -> str:
         hb = getattr(device, "last_heartbeat_at", None)
         if not hb:
             return "unknown"
-        if getattr(hb, "tzinfo", None) is None:
-            hb = hb.replace(tzinfo=timezone.utc)
+        if getattr(hb, "tzinfo", None) is not None:
+            hb = hb.replace(tzinfo=None)
         from homepot.config import get_settings
 
         threshold = getattr(get_settings().devices, "device_offline_threshold", 300)
-        delta = (datetime.now(timezone.utc) - hb).total_seconds()
+        delta = (datetime.now(timezone.utc).replace(tzinfo=None) - hb).total_seconds()
         return "online" if delta <= threshold else "offline"
     except Exception:
         return "unknown"

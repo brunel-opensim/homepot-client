@@ -5,7 +5,7 @@ optimal times for job execution, maximizing success probability and
 minimizing business disruption.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -38,7 +38,7 @@ class PredictiveJobScheduler:
             Dict with recommended time, success probability, and reasoning
         """
         if earliest_start is None:
-            earliest_start = datetime.utcnow()
+            earliest_start = datetime.now(timezone.utc).replace(tzinfo=None)
 
         try:
             # Get site operating schedule
@@ -304,7 +304,9 @@ class PredictiveJobScheduler:
             return {
                 "probability": round(probability, 2),
                 "factors": factors,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
         except Exception as e:

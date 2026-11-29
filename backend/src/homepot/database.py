@@ -988,17 +988,23 @@ class DatabaseService:
         async with self.get_session() as session:
             update_data = {
                 "status": status,
-                "updated_at": datetime.now(timezone.utc),
+                "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
             }
 
             if status == JobStatus.COMPLETED and result is not None:
                 update_data["result"] = result
-                update_data["completed_at"] = datetime.now(timezone.utc)
+                update_data["completed_at"] = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                )
             elif status == JobStatus.FAILED and error_message is not None:
                 update_data["error_message"] = error_message
-                update_data["completed_at"] = datetime.now(timezone.utc)
+                update_data["completed_at"] = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                )
             elif status == JobStatus.SENT:
-                update_data["started_at"] = datetime.now(timezone.utc)
+                update_data["started_at"] = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                )
 
             exec_result: Result[Any] = await session.execute(
                 update(Job).where(Job.job_id == job_id).values(**update_data)
@@ -1135,7 +1141,7 @@ class DatabaseService:
             command = exec_result.scalar_one_or_none()
 
             if command:
-                now = datetime.now(timezone.utc)
+                now = datetime.now(timezone.utc).replace(tzinfo=None)
                 if status == CommandStatus.SENT and command.sent_at is None:
                     command.sent_at = now  # type: ignore
                 if status in (CommandStatus.COMPLETED, CommandStatus.FAILED):

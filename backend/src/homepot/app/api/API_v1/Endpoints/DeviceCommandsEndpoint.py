@@ -352,7 +352,9 @@ async def cancel_command(
             result={
                 "note": "Cancelled by operator",
                 "cancelled_by": current_user.get("email"),
-                "cancelled_at": datetime.now(timezone.utc).isoformat(),
+                "cancelled_at": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             },
         )
         if updated is None:

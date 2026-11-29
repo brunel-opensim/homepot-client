@@ -51,7 +51,7 @@ def generate_run_id(dt: Optional[datetime] = None) -> str:
     sortable run identifier. Callers may pass an explicit ``dt`` for
     deterministic tests.
     """
-    moment = dt if dt is not None else datetime.now(timezone.utc)
+    moment = dt if dt is not None else datetime.now(timezone.utc).replace(tzinfo=None)
     return moment.strftime("%Y%m%dT%H%M%SZ")
 
 
@@ -66,7 +66,7 @@ def build_manifest(
     """
     return {
         "run_id": run_id,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         "timezone": REPORT_TIMEZONE,
         "calculation_version": KPI_CALCULATION_VERSION,
         "git_commit": get_git_commit(),

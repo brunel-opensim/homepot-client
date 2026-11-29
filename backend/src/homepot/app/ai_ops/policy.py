@@ -62,7 +62,7 @@ def is_maintenance_window(db: SASession, device: Device) -> bool:
     if device.site_id is None:
         return False
     try:
-        today = datetime.now(timezone.utc).weekday()
+        today = datetime.now(timezone.utc).replace(tzinfo=None).weekday()
         schedule = (
             db.query(SiteOperatingSchedule)
             .filter(

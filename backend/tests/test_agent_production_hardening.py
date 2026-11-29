@@ -277,7 +277,9 @@ class TestFailureScenarios:
         queue = RetryQueue(queue_file=tmp_path / "retry.json")
         from datetime import datetime, timedelta, timezone
 
-        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        future = (
+            datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+        ).isoformat()
         queue.save(
             [
                 {

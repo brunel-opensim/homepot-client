@@ -50,7 +50,7 @@ class SubmissionLog:
         if accepted is None:
             accepted = bool(status_code is not None and 200 <= int(status_code) < 300)
         record: Dict[str, Any] = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "endpoint": endpoint,
             "payload_timestamp": payload_timestamp,
             "status_code": status_code,

@@ -101,8 +101,8 @@ def file_db(
                 username="integration",
                 hashed_password=hash_password("testpassword123"),
                 is_admin=True,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
             session.add(user)
             session.commit()

@@ -1,7 +1,7 @@
 """Test script to verify configuration history tracking."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -64,7 +64,9 @@ async def test_config_history(async_client):
     db_service = await get_database_service()
     async with db_service.get_session() as session:
         # Get recent config history entries
-        cutoff_time = datetime.utcnow() - timedelta(minutes=5)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            minutes=5
+        )
 
         result = await session.execute(
             select(ConfigurationHistory)

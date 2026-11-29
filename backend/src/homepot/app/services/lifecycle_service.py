@@ -31,7 +31,7 @@ ALLOWED_TRANSITIONS: dict[Optional[LifecycleState], list[LifecycleState]] = {
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class LifecycleService:

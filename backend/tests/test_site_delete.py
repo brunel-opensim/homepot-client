@@ -124,8 +124,8 @@ def _seed_site_device_admin() -> tuple[str, str, int]:
             username="admin_ap",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         sync_db.add(admin)
         sync_db.commit()
@@ -161,7 +161,7 @@ def _seed_device_with_epoch(device_id: str = "dev-epoch-001") -> None:
             epoch_id=str(uuid.uuid4()),
             device_id=device.id,
             site_id=site.id,
-            claimed_at=datetime.now(timezone.utc),
+            claimed_at=datetime.now(timezone.utc).replace(tzinfo=None),
             enrolment_method="pre-provisioned",
         )
         sync_db.add(epoch)
@@ -173,8 +173,8 @@ def _seed_device_with_epoch(device_id: str = "dev-epoch-001") -> None:
             username="admin_ap",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         if not sync_db.query(User).filter(User.email == admin.email).first():
             sync_db.add(admin)
@@ -781,8 +781,8 @@ def _seed_emulated_device_admin() -> tuple[str, str]:
             username="admin_emu",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         sync_db.add(admin)
         sync_db.commit()
@@ -938,8 +938,8 @@ def test_ai_site_insights_scoped_to_user_access(file_db: Any) -> None:
             username="viewer_ap",
             hashed_password=hash_password("pass"),
             is_admin=False,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         sync_db.add(viewer)
         sync_db.commit()

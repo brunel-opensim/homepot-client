@@ -83,8 +83,8 @@ def file_db(monkeypatch: Any) -> Generator[None, None, None]:
                     hashed_password=hash_password(_ADMIN_PASSWORD),
                     role="Admin",
                     is_admin=True,
-                    created_at=datetime.now(timezone.utc),
-                    updated_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                    updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
         if db.query(User).filter(User.email == _TECH_EMAIL).count() == 0:
@@ -95,8 +95,8 @@ def file_db(monkeypatch: Any) -> Generator[None, None, None]:
                     hashed_password=hash_password(_TECH_PASSWORD),
                     role="Technician",
                     is_admin=False,
-                    created_at=datetime.now(timezone.utc),
-                    updated_at=datetime.now(timezone.utc),
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                    updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
         db.commit()

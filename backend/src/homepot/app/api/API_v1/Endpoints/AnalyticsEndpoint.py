@@ -55,7 +55,7 @@ async def log_user_activity(
             search_query=activity.get("search_query"),
             extra_data=activity.get("extra_data") or activity.get("metadata"),
             duration_ms=activity.get("duration_ms"),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(activity_log)
         db.commit()
@@ -134,7 +134,7 @@ async def log_error(
             # device_id removed from model
             context=context_data,
             provenance=provenance,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(error_log)
         db.commit()
@@ -222,7 +222,7 @@ async def log_device_metrics(
             extra_metrics=metrics.get("extra_metrics"),
             provenance=provenance.value if provenance else None,
             collection_interval_seconds=metrics.get("collection_interval_seconds"),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(device_metrics)
         db.commit()
@@ -287,7 +287,7 @@ async def log_device_state_change(
             reason=state_change.get("reason"),
             metadata=state_change.get("metadata"),
             provenance=provenance.value if provenance else None,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(state_log)
         db.commit()
@@ -350,7 +350,7 @@ async def log_job_outcome(
             initiated_by=outcome.get("initiated_by"),
             metadata=outcome.get("metadata"),
             provenance=provenance,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(outcome_log)
         db.commit()
@@ -462,7 +462,9 @@ async def get_api_performance(
 ) -> Dict[str, Any]:
     """Get API performance metrics."""
     try:
-        cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=hours
+        )
 
         query = db.query(
             models.APIRequestLog.endpoint,
@@ -505,7 +507,9 @@ async def get_job_outcomes(
 ) -> Dict[str, Any]:
     """Get job outcome statistics."""
     try:
-        cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=hours
+        )
 
         query = db.query(
             models.JobOutcome.job_type,
@@ -550,7 +554,9 @@ async def get_error_trends(
 ) -> Dict[str, Any]:
     """Get error trend statistics."""
     try:
-        cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=hours
+        )
 
         query = db.query(
             models.ErrorLog.category,
@@ -591,7 +597,9 @@ async def get_device_state_history(
 ) -> Dict[str, Any]:
     """Get device state change history."""
     try:
-        cutoff_time = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=hours
+        )
 
         history = (
             db.query(models.DeviceStateHistory)

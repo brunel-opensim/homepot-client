@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 def utc_now() -> datetime:
     """Return current UTC timestamp for default schema values."""
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class AgentRegisterRequest(BaseModel):

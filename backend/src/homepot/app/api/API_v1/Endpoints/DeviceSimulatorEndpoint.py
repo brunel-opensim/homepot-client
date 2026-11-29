@@ -1,6 +1,6 @@
 """API endpoints for simulating device metrics submission (testing/demo purposes)."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 import random
 from typing import Dict
@@ -64,7 +64,7 @@ async def simulate_device_metrics(
 
         enhanced_data = EnhancedHealthCheckData(
             status=metrics["status"],
-            timestamp=datetime.utcnow().isoformat(),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             system=system_metrics,
             app_metrics=app_metrics_obj,
             network=network_metrics,
@@ -112,7 +112,7 @@ async def simulate_device_metrics(
             "scenario": scenario,
             "health_check_id": health_check_record.id,
             "metrics": metrics,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -187,7 +187,9 @@ async def simulate_site_metrics(
                 endpoint="/health",
                 response_data={
                     "status": metrics["status"],
-                    "timestamp": datetime.utcnow().isoformat(),
+                    "timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                     "system": metrics["system"],
                     "app_metrics": metrics["app_metrics"],
                     "network": metrics["network"],
@@ -215,7 +217,7 @@ async def simulate_site_metrics(
                 s: scenarios_used.count(s) for s in set(scenarios_used)
             },
             "devices": results,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:

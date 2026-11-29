@@ -67,7 +67,7 @@ except Exception:  # noqa: BLE001 - unreadable counters degrade to zero rate
 
 def utc_now_iso() -> str:
     """Return current UTC time as an ISO-8601 string."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
 
 def collect_uptime_seconds() -> int:

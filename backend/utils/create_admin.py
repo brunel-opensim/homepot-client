@@ -39,7 +39,7 @@ def create_admin():
             confirm = input(f"Promote existing user {email} to admin? (y/n): ").lower()
             if confirm == "y":
                 user.is_admin = True
-                user.updated_at = datetime.now(timezone.utc)
+                user.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 db.commit()
                 print(f"Successfully promoted {email} to admin.")
             else:
@@ -69,8 +69,8 @@ def create_admin():
                 username=username,
                 hashed_password=hash_password(password),
                 is_admin=True,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
 
             db.add(new_user)

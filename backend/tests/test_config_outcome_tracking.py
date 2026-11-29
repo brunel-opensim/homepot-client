@@ -72,8 +72,8 @@ def _create_device(device_id: str, config: dict) -> str:
             username=f"admin_{device_id}",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(admin)
         db.commit()
@@ -116,7 +116,7 @@ def test_config_history_persists_outcome_and_rollback(client: TestClient) -> Non
     api_key = _create_device("real-pos-outcome", {"device_source": "physical"})
     headers = _device_headers("real-pos-outcome", api_key)
 
-    rolled_back_at = datetime.now(timezone.utc)
+    rolled_back_at = datetime.now(timezone.utc).replace(tzinfo=None)
     resp = client.post(
         CONFIG_HISTORY_URL,
         json={

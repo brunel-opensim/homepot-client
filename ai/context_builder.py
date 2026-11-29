@@ -70,10 +70,10 @@ def command_age_seconds(
     """
     if created_at is None:
         return None
-    reference = now or datetime.now(timezone.utc)
+    reference = now or datetime.now(timezone.utc).replace(tzinfo=None)
     stamp = created_at
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=timezone.utc)
+    if getattr(stamp, "tzinfo", None) is not None:
+        stamp = stamp.replace(tzinfo=None)
     return float(max(0.0, (reference - stamp).total_seconds()))
 
 
@@ -236,7 +236,7 @@ class ContextBuilder:
             return f"Job {job_id} not found."
 
         # Fetch recent failed jobs (only for active, non-archived devices)
-        cutoff = datetime.utcnow() - timedelta(hours=24)
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
         active_device_ids = select(Device.device_id).where(Device.is_active.is_(True))
         stmt = (
             select(JobOutcome)
@@ -1096,7 +1096,7 @@ class ContextBuilder:
         if not commands:
             return "No recent commands."
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         window_seconds = fresh_window_minutes * 60
         context_lines = [
             "[RECENT COMMAND HISTORY - historical records, not live readings]",
@@ -1488,7 +1488,7 @@ class ContextBuilder:
             return "Site context unavailable (Device not found or no Site ID)."
 
         # 2. Get Schedule for Today
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         day_of_week = now.weekday()  # 0=Monday, 6=Sunday
 
         schedule_stmt = select(SiteOperatingSchedule).where(

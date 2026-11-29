@@ -197,7 +197,7 @@ class GateResult:
     status: GateStatus
     checks: List[CheckResult]
     evaluated_at: datetime = dc_field(
-        default_factory=lambda: datetime.now(timezone.utc)
+        default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
     duration_ms: float = 0.0
     error: Optional[str] = None

@@ -138,9 +138,9 @@ def compute_connectivity(device: "Device") -> str:
     if not device.last_heartbeat_at:
         return ConnectivityState.UNKNOWN.value
     heartbeat = device.last_heartbeat_at
-    if heartbeat.tzinfo is None:
-        heartbeat = heartbeat.replace(tzinfo=timezone.utc)
-    delta = datetime.now(timezone.utc) - heartbeat
+    if heartbeat is not None and getattr(heartbeat, "tzinfo", None) is not None:
+        heartbeat = heartbeat.replace(tzinfo=None)
+    delta = datetime.now(timezone.utc).replace(tzinfo=None) - heartbeat
     threshold = get_settings().devices.device_offline_threshold
     return (
         ConnectivityState.ONLINE.value

@@ -41,8 +41,12 @@ async def test_delete_old_api_request_logs_only_removes_expired_rows():
     db = await get_database_service()
     marker = "/retention-test/expired"
 
-    old = _naive_utc(datetime.now(timezone.utc) - timedelta(days=60))
-    recent = _naive_utc(datetime.now(timezone.utc) - timedelta(days=1))
+    old = _naive_utc(
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60)
+    )
+    recent = _naive_utc(
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
+    )
 
     async with db.get_session() as session:
         session.add(_make_log(f"{marker}/old", old))
@@ -62,7 +66,9 @@ async def test_delete_old_api_request_logs_batches_large_backlogs():
     db = await get_database_service()
     marker = "/retention-test/batch"
 
-    old = _naive_utc(datetime.now(timezone.utc) - timedelta(days=60))
+    old = _naive_utc(
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=60)
+    )
     async with db.get_session() as session:
         for i in range(15):
             session.add(_make_log(f"{marker}/{i}", old))

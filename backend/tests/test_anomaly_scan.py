@@ -324,7 +324,8 @@ def test_device_monitoring_active_manual_auto_and_dismiss(isolated_db):
         dismissed = _make(
             "DEV-DISMISSED",
             is_monitored=False,
-            dismissed_until=datetime.now(timezone.utc) + timedelta(minutes=30),
+            dismissed_until=datetime.now(timezone.utc).replace(tzinfo=None)
+            + timedelta(minutes=30),
         )
 
         # Level 2 scans for the auto and dismissed devices.

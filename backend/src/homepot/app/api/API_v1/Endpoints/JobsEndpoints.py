@@ -1,6 +1,6 @@
 """API endpoints for managing jobs in the HomePot system."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from typing import Dict, Optional, cast
 
@@ -125,7 +125,7 @@ async def create_pos_config_job(
                 db_service = await get_database_service()
                 async with db_service.get_session() as session:
                     config_history = ConfigurationHistory(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         entity_type="site",
                         entity_id=site_id,
                         parameter_name="config_update_job",

@@ -120,7 +120,7 @@ def _summary(
         "reasons": reasons,
         "severity": _severity_for(level),
         "metrics": metrics,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     }
 
 
@@ -174,10 +174,10 @@ async def _gather_metrics(
                 metrics[key] = extra[key]
         ts = latest.timestamp
         if ts is not None:
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
+            if getattr(ts, "tzinfo", None) is not None:
+                ts = ts.replace(tzinfo=None)
             metrics["stale_telemetry"] = (
-                datetime.now(timezone.utc) - ts
+                datetime.now(timezone.utc).replace(tzinfo=None) - ts
             ).total_seconds() > 600
         else:
             metrics["stale_telemetry"] = True
@@ -393,9 +393,9 @@ def _is_dismissed(device: Any) -> bool:
     dismissed_until = getattr(device, "monitor_dismissed_until", None)
     if dismissed_until is None:
         return False
-    if dismissed_until.tzinfo is None:
-        dismissed_until = dismissed_until.replace(tzinfo=timezone.utc)
-    return bool(dismissed_until > datetime.now(timezone.utc))
+    if getattr(dismissed_until, "tzinfo", None) is not None:
+        dismissed_until = dismissed_until.replace(tzinfo=None)
+    return bool(dismissed_until > datetime.now(timezone.utc).replace(tzinfo=None))
 
 
 async def device_monitoring_active(session: Any, device: Any) -> bool:

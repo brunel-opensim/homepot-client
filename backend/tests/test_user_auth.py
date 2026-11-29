@@ -17,8 +17,8 @@ def test_user_signup(temp_db):
         email="newuser@example.com",
         username="newuser",
         hashed_password=hash_password("password123"),
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
 
     db.add(user)
@@ -43,8 +43,8 @@ def test_user_login_success(temp_db):
         email="loginuser@example.com",
         username="loginuser",
         hashed_password=hash_password("correctpass"),
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(user)
     db.commit()
@@ -66,8 +66,8 @@ def test_user_login_wrong_password(temp_db):
         email="wrongpass@example.com",
         username="wrongpass",
         hashed_password=hash_password("correctpass"),
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(user)
     db.commit()
@@ -101,8 +101,8 @@ def test_user_delete_success(temp_db):
         email="deleteuser@example.com",
         username="deleteuser",
         hashed_password=hash_password("pass123"),
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(user)
     db.commit()

@@ -97,8 +97,8 @@ def test_device_command_flow(client: TestClient):
             username="admin_cmd",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(admin)
         db.commit()
@@ -196,8 +196,8 @@ def test_command_queuing_blocked_while_suspended(client: TestClient):
             username="admin_cmd_suspend",
             hashed_password=hash_password("pass"),
             is_admin=True,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(admin)
         db.commit()
@@ -261,8 +261,8 @@ def _setup_site_and_device(client: TestClient) -> Dict[str, Any]:
                 username="admin_history",
                 hashed_password=hash_password("pass"),
                 is_admin=True,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
             db.add(admin)
             db.commit()
@@ -626,7 +626,9 @@ def test_expire_stale_commands(client: TestClient) -> None:
     try:
         cmd = db.query(DeviceCommand).filter(DeviceCommand.command_id == cmd_id).first()
         assert cmd is not None
-        cmd.created_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        cmd.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=1
+        )
         db.commit()
     finally:
         db.close()
@@ -665,11 +667,12 @@ def test_expire_stale_enrolment_intents(client: TestClient) -> None:
             intent_id="test-expired-intent",
             site_id=site.id,
             enrolment_method="pre-provisioned",
-            expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            expires_at=datetime.now(timezone.utc).replace(tzinfo=None)
+            - timedelta(hours=1),
             creator_id=1,  # admin user
             status=EnrolmentIntentStatus.PENDING,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(intent)
 
@@ -678,11 +681,12 @@ def test_expire_stale_enrolment_intents(client: TestClient) -> None:
             intent_id="test-active-intent",
             site_id=site.id,
             enrolment_method="pre-provisioned",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            expires_at=datetime.now(timezone.utc).replace(tzinfo=None)
+            + timedelta(hours=24),
             creator_id=1,
             status=EnrolmentIntentStatus.PENDING,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(active_intent)
         db.commit()
@@ -826,7 +830,7 @@ def test_command_lifecycle_timestamps(client: TestClient) -> None:
     assert row["executed_at"] is None
 
     # Report COMPLETED with a device-reported executed_at
-    executed_at = datetime.now(timezone.utc).isoformat()
+    executed_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     resp = client.put(
         f"/api/v1/devices/{cmd_id}/status",
         json={
@@ -883,7 +887,9 @@ def test_command_expiry_records_executed_at(client: TestClient) -> None:
     try:
         cmd = db.query(DeviceCommand).filter(DeviceCommand.command_id == cmd_id).first()
         assert cmd is not None
-        cmd.created_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        cmd.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=1
+        )
         db.commit()
     finally:
         db.close()

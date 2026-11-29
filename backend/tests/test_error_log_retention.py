@@ -30,8 +30,12 @@ async def test_delete_old_error_logs_only_removes_expired_rows():
     db = await get_database_service()
     marker = "retention-test-error"
 
-    old = _naive_utc(datetime.now(timezone.utc) - timedelta(days=30))
-    recent = _naive_utc(datetime.now(timezone.utc) - timedelta(days=1))
+    old = _naive_utc(
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
+    )
+    recent = _naive_utc(
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
+    )
 
     async with db.get_session() as session:
         session.add(_make_log(f"{marker}/old", old))

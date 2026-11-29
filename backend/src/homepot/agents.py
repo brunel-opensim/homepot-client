@@ -217,7 +217,9 @@ class DeviceAgentSimulator:
                     "status": "error",
                     "message": f"Unknown action: {action}",
                     "device_id": self.device_id,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
         except Exception as e:
@@ -237,7 +239,9 @@ class DeviceAgentSimulator:
                 "status": "error",
                 "message": "Internal agent error occurred",
                 "device_id": self.device_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
     async def _handle_config_update(
@@ -347,7 +351,7 @@ class DeviceAgentSimulator:
                     device_obj = device_row.scalar_one_or_none()
                     provenance = derive_provenance(device_obj)
                     config_history = ConfigurationHistory(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         entity_type="device",
                         entity_id=self.device_id,
                         parameter_name=param_name,
@@ -387,7 +391,9 @@ class DeviceAgentSimulator:
                     "device_id": self.device_id,
                     "config_version": config_version,
                     "health_check": health_result,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
             # Step 6: Send success ACK
@@ -397,7 +403,9 @@ class DeviceAgentSimulator:
                 "device_id": self.device_id,
                 "config_version": config_version,
                 "health_check": health_result,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
                 "processing_time_ms": random.randint(2000, 6000),
             }
 
@@ -425,7 +433,9 @@ class DeviceAgentSimulator:
                 "message": "Configuration update failed",
                 "device_id": self.device_id,
                 "config_version": self.current_config_version,  # Keep old version
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
     async def _monitor_post_update_performance(self, config_history_id: int) -> None:
@@ -482,7 +492,9 @@ class DeviceAgentSimulator:
                 "message": "Application restarted successfully",
                 "device_id": self.device_id,
                 "health_check": health_result,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
         except Exception as e:
@@ -504,7 +516,9 @@ class DeviceAgentSimulator:
                 "status": "error",
                 "message": "Application restart failed",
                 "device_id": self.device_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
     async def _handle_health_check(self) -> Dict[str, Any]:
@@ -516,7 +530,7 @@ class DeviceAgentSimulator:
             "message": "Health check completed",
             "device_id": self.device_id,
             "health_check": health_result,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     async def _run_health_check(self) -> Dict[str, Any]:
@@ -556,7 +570,7 @@ class DeviceAgentSimulator:
             self.uptime_seconds += 5  # Approximate check interval
 
             # Generate realistic sine-wave based metrics (1-minute cycle for visibility)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
             # Cycle position 0..2pi over 60 seconds
             cycle_position = (now.second / 60.0) * 2 * math.pi
             # Factor oscillates 0.0 to 1.0 (smooth wave)
@@ -592,7 +606,8 @@ class DeviceAgentSimulator:
                 "status": "healthy" if is_healthy else "unhealthy",
                 "config_version": self.current_config_version,
                 "last_restart": (
-                    datetime.now(timezone.utc) - timedelta(hours=random.randint(1, 48))
+                    datetime.now(timezone.utc).replace(tzinfo=None)
+                    - timedelta(hours=random.randint(1, 48))
                 ).isoformat(),
                 "response_time_ms": self.response_time_ms,
                 "device_info": self.device_info,
@@ -712,7 +727,9 @@ class DeviceAgentSimulator:
                                 else f"Health check: {health_data.get('error', 'unhealthy')}"
                             )
                             state_history = DeviceStateHistory(
-                                timestamp=datetime.utcnow(),
+                                timestamp=datetime.now(timezone.utc).replace(
+                                    tzinfo=None
+                                ),
                                 device_id=int(device.id),  # Use Integer ID
                                 previous_state=previous_status,
                                 new_state=new_status,
@@ -747,7 +764,9 @@ class DeviceAgentSimulator:
 
                         # Save device metrics to database for AI training
                         device_metrics = DeviceMetrics(
-                            timestamp=datetime.utcnow(),  # Use timezone-naive for compatibility
+                            timestamp=datetime.now(
+                                timezone.utc
+                            ),  # Use timezone-naive for compatibility
                             device_id=int(device.id),  # Use Integer ID
                             cpu_percent=health_data["metrics"]["cpu_usage_percent"],
                             memory_percent=health_data["metrics"][
@@ -781,7 +800,7 @@ class DeviceAgentSimulator:
 
                         # Update Device Last Seen
                         # device object is already attached to the session
-                        now = datetime.now(timezone.utc)
+                        now = datetime.now(timezone.utc).replace(tzinfo=None)
                         device.last_seen = now  # type: ignore[assignment]
                         device.last_heartbeat_at = now  # type: ignore[assignment]
                         # Ensure status is consistent
@@ -905,11 +924,11 @@ class DeviceAgentSimulator:
                         device_id=db_id,
                         site_id=device.site_id,
                         created_by=1,  # Assume system user ID 1
-                        created_at=datetime.now(timezone.utc)
+                        created_at=datetime.now(timezone.utc).replace(tzinfo=None)
                         - timedelta(seconds=random.randint(2, 30)),
-                        started_at=datetime.now(timezone.utc)
+                        started_at=datetime.now(timezone.utc).replace(tzinfo=None)
                         - timedelta(seconds=random.randint(1, 10)),
-                        completed_at=datetime.now(timezone.utc),
+                        completed_at=datetime.now(timezone.utc).replace(tzinfo=None),
                         error_message=error_msg,
                         result={"trigger": "simulation"},
                     )

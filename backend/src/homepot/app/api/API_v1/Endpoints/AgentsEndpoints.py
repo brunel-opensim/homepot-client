@@ -279,7 +279,7 @@ async def send_push_notification(
             device_id=device_id,
             provider="web_push",
             payload=notification_data,
-            sent_at=datetime.utcnow(),
+            sent_at=datetime.now(timezone.utc).replace(tzinfo=None),
             status="sent",
         )
         sync_db.add(push_log)
@@ -304,7 +304,7 @@ async def send_push_notification(
             "message": "Notification accepted for device agent",
             "device_id": device_id,
             "message_id": message_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     return {

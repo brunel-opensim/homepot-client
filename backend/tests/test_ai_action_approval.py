@@ -71,8 +71,8 @@ def _make_user(db, email, *, is_admin=False):
         username=email.split("@")[0],
         hashed_password=hash_password("pass"),
         is_admin=is_admin,
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(user)
     db.commit()

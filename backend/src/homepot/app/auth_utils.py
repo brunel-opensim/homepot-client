@@ -117,9 +117,11 @@ def create_access_token(
     """Create a JWT access token with expiration."""
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = datetime.now(timezone.utc).replace(tzinfo=None) + expires_delta
     else:
-        expire = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+        expire = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+            hours=ACCESS_TOKEN_EXPIRE_HOURS
+        )
     to_encode.update({"exp": expire, "type": "access"})
     return cast(str, jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM))
 
@@ -127,7 +129,9 @@ def create_access_token(
 def create_refresh_token(data: dict[str, Any]) -> str:
     """Create a JWT refresh token with long expiration."""
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    expire = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+        days=REFRESH_TOKEN_EXPIRE_DAYS
+    )
     to_encode.update({"exp": expire, "type": "refresh"})
     return cast(str, jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM))
 
@@ -482,8 +486,8 @@ def get_or_create_google_user(db: Session, idinfo: dict) -> User:
             is_admin=False,
             role="Client",
             tenant_id=default_tenant.id if default_tenant else None,
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(user)
         db.commit()

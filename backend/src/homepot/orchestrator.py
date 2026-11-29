@@ -44,7 +44,7 @@ class PushNotification:
         self.ttl_sec = ttl_sec
         self.collapse_key = collapse_key or f"homepot-config-{version}"
         self.priority = priority
-        self.created_at = datetime.now(timezone.utc)
+        self.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization."""
@@ -59,9 +59,9 @@ class PushNotification:
 
     def is_expired(self) -> bool:
         """Check if notification has expired."""
-        return datetime.now(timezone.utc) > self.created_at + timedelta(
-            seconds=self.ttl_sec
-        )
+        return datetime.now(timezone.utc).replace(
+            tzinfo=None
+        ) > self.created_at + timedelta(seconds=self.ttl_sec)
 
 
 class JobOrchestrator:
@@ -155,7 +155,8 @@ class JobOrchestrator:
         # Generate job ID and configuration details
         job_id = f"job-{uuid.uuid4().hex[:8]}"
         config_version = (
-            config_version or f"v{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+            config_version
+            or f"v{datetime.now(timezone.utc).replace(tzinfo=None).strftime('%Y%m%d-%H%M%S')}"
         )
         config_url = (
             config_url
@@ -358,7 +359,9 @@ class JobOrchestrator:
                 # Process results
                 for i, push_result in enumerate(batch_results):
                     device = devices[i]
-                    timestamp = datetime.now(timezone.utc).isoformat()
+                    timestamp = (
+                        datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+                    )
 
                     if isinstance(push_result, Exception):
                         failed_pushes += 1
@@ -428,7 +431,7 @@ class JobOrchestrator:
                 # Log job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="completed",
@@ -462,13 +465,20 @@ class JobOrchestrator:
                 # Log successful job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="success",
                         duration_ms=int(
                             (
-                                datetime.now(timezone.utc) - job.created_at
+                                datetime.now(timezone.utc).replace(tzinfo=None)
+                                - (
+                                    job.created_at.replace(tzinfo=None)
+                                    if job.created_at is not None
+                                    and getattr(job.created_at, "tzinfo", None)
+                                    is not None
+                                    else job.created_at
+                                )
                             ).total_seconds()
                             * 1000
                         ),
@@ -499,13 +509,20 @@ class JobOrchestrator:
                 # Log failed job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="failed",
                         duration_ms=int(
                             (
-                                datetime.now(timezone.utc) - job.created_at
+                                datetime.now(timezone.utc).replace(tzinfo=None)
+                                - (
+                                    job.created_at.replace(tzinfo=None)
+                                    if job.created_at is not None
+                                    and getattr(job.created_at, "tzinfo", None)
+                                    is not None
+                                    else job.created_at
+                                )
                             ).total_seconds()
                             * 1000
                         ),
@@ -551,7 +568,7 @@ class JobOrchestrator:
             try:
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="failed",

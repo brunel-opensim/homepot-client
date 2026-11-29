@@ -127,7 +127,7 @@ class AutonomyController:
         level.level = new_level
         from datetime import datetime, timezone
 
-        level.last_updated = datetime.now(timezone.utc).isoformat()
+        level.last_updated = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
         return level
 
     def check_autonomy(

@@ -29,7 +29,7 @@ real-device deployments. See docs/gate-review-real-device.md.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import or_, select
@@ -136,7 +136,9 @@ class DataIntegrityGate(Gate):
 
         from homepot.app.models.AnalyticsModel import DeviceMetrics
 
-        window_start = datetime.utcnow() - timedelta(seconds=context.window_seconds)
+        window_start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            seconds=context.window_seconds
+        )
         device_int_id = context.device_int_id
 
         stmt = (
@@ -171,7 +173,17 @@ class DataIntegrityGate(Gate):
             null_ratio = sum(null_counts.values()) / (total * 4) if total else 0.0
             passed = null_ratio <= self.completeness_max_null_ratio
             age_seconds = (
-                (datetime.utcnow() - last_ts).total_seconds() if last_ts else None
+                (
+                    datetime.now(timezone.utc).replace(tzinfo=None)
+                    - (
+                        last_ts.replace(tzinfo=None)
+                        if last_ts is not None
+                        and getattr(last_ts, "tzinfo", None) is not None
+                        else last_ts
+                    )
+                ).total_seconds()
+                if last_ts
+                else None
             )
             digest.append(
                 EvidenceRef(
@@ -326,7 +338,9 @@ class DataIntegrityGate(Gate):
         from homepot.app.models.AnalyticsModel import DeviceMetrics
         from homepot.models import HealthCheck
 
-        window_start = datetime.utcnow() - timedelta(seconds=context.window_seconds)
+        window_start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            seconds=context.window_seconds
+        )
         device_int_id = context.device_int_id
 
         # Connectivity is the FIRST integrity question: a device that is not
@@ -473,7 +487,14 @@ class DataIntegrityGate(Gate):
                 message="No device_metrics rows found; freshness cannot be confirmed.",
             )
 
-        age_seconds = (datetime.utcnow() - last_ts).total_seconds()
+        age_seconds = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            - (
+                last_ts.replace(tzinfo=None)
+                if last_ts is not None and getattr(last_ts, "tzinfo", None) is not None
+                else last_ts
+            )
+        ).total_seconds()
         passed = age_seconds <= self.freshness_max_age_seconds
         return CheckResult(
             check_id="B.freshness",

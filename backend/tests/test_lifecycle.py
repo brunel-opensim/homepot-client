@@ -62,7 +62,7 @@ async def test_lifecycle_active_device_online_connectivity(temp_db: Any) -> None
             site_id=site.id,
             is_active=True,
             lifecycle_state=LifecycleState.ACTIVE.value,
-            last_heartbeat_at=datetime.now(timezone.utc),
+            last_heartbeat_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         session.add(device)
         await session.commit()
@@ -98,7 +98,7 @@ async def test_connectivity_reflects_lifecycle_state(temp_db: Any) -> None:
         await session.commit()
         await session.refresh(site)
 
-        recent = datetime.now(timezone.utc)
+        recent = datetime.now(timezone.utc).replace(tzinfo=None)
         devices = [
             Device(
                 device_id=f"test-conn-active-{unique_suffix}",
@@ -365,7 +365,7 @@ async def test_lifecycle_get_device_status_returns_three_dimensions(
             is_active=True,
             lifecycle_state=LifecycleState.ACTIVE.value,
             health_state="healthy",
-            last_heartbeat_at=datetime.now(timezone.utc),
+            last_heartbeat_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         sync_db.add(device)
         sync_db.commit()
@@ -413,7 +413,7 @@ async def test_lifecycle_get_device_status_returns_suspended_for_suspended_devic
             is_active=True,
             lifecycle_state=LifecycleState.ACTIVE.value,
             health_state="healthy",
-            last_heartbeat_at=datetime.now(timezone.utc),
+            last_heartbeat_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         sync_db.add(device)
         sync_db.commit()
@@ -452,8 +452,8 @@ async def test_stale_devices_marked_offline(temp_db: Any) -> None:
         await session.commit()
         await session.refresh(site)
 
-        stale = datetime.now(timezone.utc) - timedelta(minutes=10)
-        recent = datetime.now(timezone.utc)
+        stale = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=10)
+        recent = datetime.now(timezone.utc).replace(tzinfo=None)
         devices = [
             Device(
                 device_id=f"test-stale-old-{unique_suffix}",
@@ -489,7 +489,7 @@ async def test_stale_devices_marked_offline(temp_db: Any) -> None:
         session.add_all(devices)
         await session.commit()
 
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=300)
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=300)
     async with db_service.get_session() as session:
         expected_flipped = await session.scalar(
             select(func.count())

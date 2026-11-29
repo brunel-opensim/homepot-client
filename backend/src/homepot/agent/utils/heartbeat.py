@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 def utc_now_iso() -> str:
     """Return current UTC time as an ISO-8601 string."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
 
 def build_heartbeat_payload(

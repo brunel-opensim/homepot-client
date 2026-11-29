@@ -6,7 +6,7 @@ their own alerts (via ``X-Device-ID`` + ``X-API-Key``) so the User App can show
 them, gated behind the Monitor tier (read-only diagnostics).
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from typing import Any, Dict, List, cast
 
@@ -109,7 +109,7 @@ async def resolve_alert(
                 }
 
             alert.status = "resolved"  # type: ignore[assignment]
-            alert.resolved_at = datetime.utcnow()  # type: ignore[assignment]
+            alert.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None)  # type: ignore[assignment]
             alert.resolved_by = "agent"  # type: ignore[assignment]
             await session.commit()
             await session.refresh(alert)

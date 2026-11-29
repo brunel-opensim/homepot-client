@@ -22,7 +22,8 @@ def _backoff_delay(retry_count: int) -> float:
 def _compute_next_retry(retry_count: int) -> str:
     """Return an ISO-8601 UTC timestamp for the next allowed retry time."""
     return (
-        datetime.now(timezone.utc) + timedelta(seconds=_backoff_delay(retry_count))
+        datetime.now(timezone.utc).replace(tzinfo=None)
+        + timedelta(seconds=_backoff_delay(retry_count))
     ).isoformat()
 
 
@@ -102,7 +103,7 @@ class RetryQueue:
 
         Items that are still within their backoff window remain queued.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         items = self.load()
         ready: List[Dict[str, Any]] = []
         pending: List[Dict[str, Any]] = []

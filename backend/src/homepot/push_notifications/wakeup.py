@@ -57,7 +57,7 @@ def _record_wakeup_log(device: Any, payload: PushNotificationPayload) -> None:
                     device_id=getattr(device, "device_id", ""),
                     provider="command_wakeup",
                     payload=payload.to_dict(),
-                    sent_at=datetime.now(timezone.utc),
+                    sent_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     status="sent",
                 )
             )

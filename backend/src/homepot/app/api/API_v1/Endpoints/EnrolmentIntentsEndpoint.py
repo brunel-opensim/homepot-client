@@ -90,7 +90,7 @@ async def create_enrolment_intent(
                 }
 
         intent_id = str(uuid.uuid4())
-        expires_at = datetime.now(timezone.utc) + timedelta(
+        expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
             hours=payload.expires_in_hours
         )
 

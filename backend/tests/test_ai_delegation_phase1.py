@@ -363,7 +363,9 @@ def _seed_device(device_id="POS-001", *, online=True):
             site_id=site.id,
             lifecycle_state="active",
             status="online" if online else "offline",
-            last_heartbeat_at=datetime.now(timezone.utc) if online else None,
+            last_heartbeat_at=(
+                datetime.now(timezone.utc).replace(tzinfo=None) if online else None
+            ),
         )
         db.add(device)
         db.commit()

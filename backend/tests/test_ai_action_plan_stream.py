@@ -74,8 +74,8 @@ def _seed_admin_and_plan():
                 username="stream-admin",
                 hashed_password=hash_password("pass"),
                 is_admin=True,
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
             )
         )
         db.commit()

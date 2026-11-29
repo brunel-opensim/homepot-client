@@ -405,7 +405,7 @@ async def test_update_job_status_writes_tz_aware_timestamps(
     monkeypatch.setattr(DatabaseService, "get_session", fake_get_session)
     service = DatabaseService.__new__(DatabaseService)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     assert (
         await service.update_job_status(
             "j-1", JobStatus.COMPLETED, result={"exit_code": 0}

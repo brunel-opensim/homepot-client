@@ -46,7 +46,9 @@ async def emit_log_event(
     try:
         from datetime import datetime, timezone
 
-        payload["timestamp"] = datetime.now(timezone.utc).isoformat()
+        payload["timestamp"] = (
+            datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        )
         headers = {
             "X-Device-ID": str(config["device_id"]),
             "X-API-Key": str(config.get("api_key", "")),
@@ -88,7 +90,9 @@ async def emit_audit_event(
     try:
         from datetime import datetime, timezone
 
-        payload["timestamp"] = datetime.now(timezone.utc).isoformat()
+        payload["timestamp"] = (
+            datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        )
         headers = {
             "X-Device-ID": str(config["device_id"]),
             "X-API-Key": str(config.get("api_key", "")),

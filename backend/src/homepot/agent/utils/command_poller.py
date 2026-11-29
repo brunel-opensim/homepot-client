@@ -1163,7 +1163,7 @@ def _run_set_app_policy(data: Dict[str, Any]) -> Dict[str, Any]:
             "mode": mode,
             "apps": normalized,
             "updated_at": (
-                datetime.now(timezone.utc).isoformat()
+                datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
                 if False
                 else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             ),
@@ -1866,7 +1866,11 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
                         except (OSError, shutil.Error):
                             continue
 
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = (
+                datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .strftime("%Y%m%dT%H%M%SZ")
+            )
             zip_base = os.path.join(tempfile.gettempdir(), f"homepot-support-{stamp}")
             zip_path = shutil.make_archive(zip_base, "zip", root_dir=tmp_dir)
         finally:
@@ -1885,7 +1889,9 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
                 "path": zip_path,
                 "size_bytes": size_bytes,
                 "file_count": file_count,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             },
         }
     except Exception as exc:  # noqa: BLE001 - surface any collection error
@@ -4704,7 +4710,7 @@ def build_status_update_payload(
     """Build the JSON body for ``PUT /api/v1/devices/{command_id}/status``."""
     payload: Dict[str, Any] = {
         "status": status,
-        "executed_at": datetime.now(timezone.utc).isoformat(),
+        "executed_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     }
     if result is not None:
         payload["result"] = result
