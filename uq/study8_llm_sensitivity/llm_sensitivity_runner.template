@@ -1,0 +1,8 @@
+{
+    "outfile": "$outfile",
+    "temperature": $temperature,
+    "num_predict": $num_predict,
+    "context_length": $context_length,
+    "prompt_eval_rate": $prompt_eval_rate,
+    "generation_rate": $generation_rate
+}
