@@ -49,13 +49,21 @@ except ImportError as exc:
     )
     raise exc
 
-import numpy as np
-
-from uq.common.results_export import save_results_json
-
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
+import sys as _sys
+
+import numpy as np
+
+_hp = os.environ.get(
+    "HOMEPOT_PATH",
+    os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")),
+)
+if _hp not in _sys.path:
+    _sys.path.insert(0, _hp)
+from uq.common.results_export import save_results_json  # noqa: E402
+
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
     "HOMEPOT_PATH",

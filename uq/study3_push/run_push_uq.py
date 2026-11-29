@@ -57,16 +57,24 @@ import scipy.special
 if not hasattr(scipy.special, "btdtri"):
     scipy.special.btdtri = scipy.special.betaincinv  # type: ignore[attr-defined]
 
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+import sys as _sys
+
 import chaospy as cp
 import easyvvuq as uq
 import numpy as np
 import scipy.stats as spstats
 
-from uq.common.results_export import save_results_json
+_hp = os.environ.get(
+    "HOMEPOT_PATH",
+    os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")),
+)
+if _hp not in _sys.path:
+    _sys.path.insert(0, _hp)
+from uq.common.results_export import save_results_json  # noqa: E402
 
-# ---------------------------------------------------------------------------
-# Paths
-# ---------------------------------------------------------------------------
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
     "HOMEPOT_PATH",
