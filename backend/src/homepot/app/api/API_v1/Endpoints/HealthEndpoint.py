@@ -1,7 +1,7 @@
 """API endpoints for managing Health in the HOMEPOT system."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from multiprocessing import Process
 import os
@@ -371,7 +371,9 @@ async def get_site_health(site_id: str) -> SiteHealthResponse:
                 health_percentage=0.0,
                 status_summary="No devices found",
                 devices=[],
-                last_updated=datetime.utcnow().isoformat(),
+                last_updated=datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             )
 
         # Count device statuses
@@ -419,7 +421,7 @@ async def get_site_health(site_id: str) -> SiteHealthResponse:
             health_percentage=health_percentage,
             status_summary=status_summary,
             devices=device_list,
-            last_updated=datetime.utcnow().isoformat(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         )
 
     except HTTPException:
@@ -461,7 +463,7 @@ async def get_device_health(device_id: str) -> Dict[str, Any]:
             "device_id": device_id,
             "health": health_data,
             "agent_state": agent_status.get("state"),
-            "last_updated": datetime.utcnow().isoformat(),
+            "last_updated": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -502,7 +504,7 @@ async def trigger_health_check(device_id: str) -> Dict[str, Any]:
             "message": f"Health check completed for {device_id}",
             "device_id": device_id,
             "health": response.get("health_check"),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -638,7 +640,7 @@ async def submit_device_metrics(
             "device_id": device_id,
             "health_check_id": health_check_id,
             "is_healthy": health_check.is_healthy,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -730,7 +732,7 @@ async def simulate_device_metrics(
         # Create enhanced health check data as dict
         enhanced_data = {
             "status": "healthy" if is_healthy else "degraded",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "system": system_metrics.model_dump(exclude_none=True),
             "app_metrics": app_metrics.model_dump(exclude_none=True),
             "network": network_metrics.model_dump(exclude_none=True),

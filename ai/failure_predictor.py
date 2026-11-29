@@ -4,7 +4,7 @@ This module analyzes patterns in metrics, errors, and state changes to
 identify devices at risk of failure and generate early warnings.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -86,7 +86,9 @@ class FailurePredictor:
                     risk_factors, key=lambda x: x.get("severity", 0), reverse=True
                 ),
                 "recommendations": recommendations,
-                "prediction_timestamp": datetime.utcnow().isoformat(),
+                "prediction_timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
                 "predicted_failure_time": (
                     self._estimate_failure_time(
                         failure_probability, prediction_window_hours
@@ -275,7 +277,9 @@ class FailurePredictor:
     def _estimate_failure_time(self, probability: float, window: int) -> str:
         # Rough estimate
         hours = window * (1.0 - probability)
-        return (datetime.utcnow() + timedelta(hours=hours)).isoformat()
+        return (
+            datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=hours)
+        ).isoformat()
 
     async def identify_at_risk_devices(
         self,
@@ -297,5 +301,5 @@ class FailurePredictor:
             "min_risk_level": min_risk_level,
             "at_risk_count": 0,
             "devices": [],
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }

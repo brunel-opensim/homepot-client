@@ -39,7 +39,6 @@ if project_root not in sys.path:
     sys.path.append(project_root)
 
 from ai.anomaly_detection import AnomalyDetector
-
 from homepot.app.api.API_v1.Endpoints.SitesEndpoint import generate_site_id
 from homepot.app.models.AnalyticsModel import (
     Alert,
@@ -57,7 +56,6 @@ from homepot.app.models.UserModel import Base as AppBase
 from homepot.canonical_ids import generate_device_id
 from homepot.database import DatabaseService
 from homepot.models import (
-    Base,
     Device,
     DeviceType,
     EnrolmentIntentStatus,

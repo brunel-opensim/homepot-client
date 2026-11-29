@@ -9,7 +9,7 @@ Covers:
 - ``build_default_envelope`` wiring.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 import sys
@@ -60,7 +60,7 @@ async def _mark_device_online(db_service, device_id):
             .first()
         )
         device.lifecycle_state = "active"
-        device.last_heartbeat_at = datetime.utcnow()
+        device.last_heartbeat_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await session.commit()
 
 
@@ -335,7 +335,7 @@ async def test_gate_b_passes_with_fresh_complete_data():
     )
     await _mark_device_online(db_service, device.device_id)
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     async with db_service.get_session() as session:
         for i in range(5):
             ts = now - timedelta(seconds=i * 10)
@@ -399,7 +399,7 @@ async def _seed_active_fleet():
         api_key_hash=secrets.token_urlsafe(16),
     )
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     async with db_service.get_session() as session:
         session.add(
             DeviceMetrics(
@@ -677,7 +677,7 @@ async def test_gate_b_fails_on_stale_and_invalid_readings():
 
     # Stale (well past the default 300s freshness threshold) and out-of-range
     # readings so both freshness and validity checks fail.
-    stale_ts = datetime.utcnow() - timedelta(hours=2)
+    stale_ts = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2)
     async with db_service.get_session() as session:
         session.add(
             DeviceMetrics(
@@ -772,7 +772,7 @@ async def test_gate_b_excludes_offline_devices_from_fleet_pool():
     )
     await _mark_device_online(db_service, online_dev.device_id)
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     async with db_service.get_session() as session:
         session.add(
             DeviceMetrics(

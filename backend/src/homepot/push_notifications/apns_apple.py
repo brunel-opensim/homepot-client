@@ -36,7 +36,7 @@ APNs Endpoints:
 - Sandbox: https://api.sandbox.push.apple.com
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 from pathlib import Path
@@ -233,9 +233,9 @@ class APNsProvider(PushNotificationProvider):
                 payload, self._private_key, algorithm="ES256", headers=headers
             )
             # Set expiration time
-            self._jwt_expires_at = datetime.utcnow() + timedelta(
-                seconds=JWT_EXPIRATION_SECONDS
-            )
+            self._jwt_expires_at = datetime.now(timezone.utc).replace(
+                tzinfo=None
+            ) + timedelta(seconds=JWT_EXPIRATION_SECONDS)
 
             self.logger.debug(
                 f"Generated APNs JWT token (expires at {self._jwt_expires_at})"
@@ -258,7 +258,9 @@ class APNsProvider(PushNotificationProvider):
             return True
 
         # Refresh if token expires within threshold
-        time_until_expiry = (self._jwt_expires_at - datetime.utcnow()).total_seconds()
+        time_until_expiry = (
+            self._jwt_expires_at - datetime.now(timezone.utc).replace(tzinfo=None)
+        ).total_seconds()
         return time_until_expiry < JWT_REFRESH_THRESHOLD
 
     def _ensure_valid_jwt(self) -> None:

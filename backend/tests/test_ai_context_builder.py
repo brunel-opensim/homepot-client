@@ -1,6 +1,6 @@
 """Tests for AI Context Builder."""
 
-from datetime import datetime, time
+from datetime import datetime, time, timezone
 import os
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -70,7 +70,7 @@ async def test_get_job_context_recent_failures():
 
     # Mock the result
     mock_job = JobOutcome(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         job_type="update",
         status="failed",
         error_message="Connection refused",
@@ -123,7 +123,7 @@ async def test_get_error_context():
 
     # Mock the result
     mock_error = ErrorLog(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         severity="critical",
         category="database",
         error_message="Deadlock detected",
@@ -176,7 +176,7 @@ async def test_get_config_context():
 
     # Mock the result
     mock_change = ConfigurationHistory(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         parameter_name="max_connections",
         changed_by="admin",
         change_type="manual",
@@ -230,7 +230,7 @@ async def test_get_audit_context():
 
     # Mock the result
     mock_log = AuditLog(
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         event_type="user_login",
         description="User logged in successfully",
     )
@@ -283,7 +283,7 @@ async def test_get_api_context():
 
     # Mock the result
     mock_log = APIRequestLog(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         method="POST",
         endpoint="/api/v1/sync",
         status_code=500,
@@ -338,7 +338,7 @@ async def test_get_state_context():
 
     # Mock the result
     mock_change = DeviceStateHistory(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         previous_state="online",
         new_state="offline",
         reason="Heartbeat timeout",
@@ -392,7 +392,7 @@ async def test_get_push_context():
 
     # Mock the result
     mock_log = PushNotificationLog(
-        sent_at=datetime.utcnow(),
+        sent_at=datetime.now(timezone.utc).replace(tzinfo=None),
         provider="fcm",
         status="failed",
         error_message="Invalid token",
@@ -461,7 +461,7 @@ async def test_get_user_context():
 
     # Mock the activity result
     mock_activity = UserActivity(
-        timestamp=datetime.utcnow(),
+        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
         activity_type="page_view",
         page_url="/dashboard",
         user_id="1",
@@ -569,7 +569,7 @@ async def test_get_site_context_open():
         ),
         patch("ai.context_builder.datetime") as mock_datetime,
     ):
-        mock_datetime.utcnow.return_value = mock_now
+        mock_datetime.now.return_value = mock_now
         # We also need to mock weekday() on the return value of utcnow()
         # But datetime objects already have weekday(), so mock_now.weekday() works.
 
@@ -620,7 +620,7 @@ async def test_get_site_context_closed():
         ),
         patch("ai.context_builder.datetime") as mock_datetime,
     ):
-        mock_datetime.utcnow.return_value = mock_now
+        mock_datetime.now.return_value = mock_now
 
         context = await ContextBuilder.get_site_context(device_id="device-123")
 

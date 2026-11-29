@@ -428,7 +428,7 @@ class JobOrchestrator:
                 # Log job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="completed",
@@ -462,7 +462,7 @@ class JobOrchestrator:
                 # Log successful job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="success",
@@ -499,7 +499,7 @@ class JobOrchestrator:
                 # Log failed job outcome for AI training
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="failed",
@@ -551,7 +551,7 @@ class JobOrchestrator:
             try:
                 async with db_service.get_session() as session:
                     job_outcome = JobOutcome(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         job_id=str(job.job_id),
                         job_type=str(job.action),
                         status="failed",

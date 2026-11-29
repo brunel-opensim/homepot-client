@@ -1,6 +1,6 @@
 """Tests for push notification acknowledgment endpoint."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 import uuid
 
@@ -16,7 +16,7 @@ async def test_acknowledge_push_notification(async_client, mocker):
     # Mock database result
     mock_result = MagicMock()
     mock_log_entry = MagicMock()
-    mock_log_entry.sent_at = datetime.utcnow()
+    mock_log_entry.sent_at = datetime.now(timezone.utc).replace(tzinfo=None)
     mock_log_entry.received_at = None
     mock_result.scalar_one_or_none.return_value = mock_log_entry
     mock_session.execute.return_value = mock_result
@@ -43,7 +43,7 @@ async def test_acknowledge_push_notification(async_client, mocker):
         "message_id": message_id,
         "device_id": "test-device-123",
         "status": "delivered",
-        "received_at": datetime.utcnow().isoformat(),
+        "received_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         "platform": "fcm",
     }
 
@@ -94,7 +94,7 @@ async def test_acknowledge_push_notification_unknown_id(async_client, mocker):
         "message_id": "unknown-id",
         "device_id": "test-device-123",
         "status": "delivered",
-        "received_at": datetime.utcnow().isoformat(),
+        "received_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         "platform": "fcm",
     }
 

@@ -229,11 +229,11 @@ class AIActionRepository:
         a status filter shows the latest matching tasks instead of a client-side
         slice of the global top-N.
         """
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
 
         from homepot.app.schemas.os_capabilities import os_family as _os_family
 
-        cutoff = datetime.utcnow() - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
 
         stmt = select(AIActionPlan).where(AIActionPlan.created_at >= cutoff)
 
@@ -368,9 +368,9 @@ class AIActionRepository:
         in the database for reliability metrics and audit. Returns the number
         of plans archived.
         """
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
 
-        cutoff = datetime.utcnow() - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
         terminal = {
             "succeeded",
             "failed",
@@ -387,7 +387,7 @@ class AIActionRepository:
                 AIActionPlan.status.in_(terminal),
                 AIActionPlan.created_at < cutoff,
             )
-            .values(archived_at=datetime.utcnow())
+            .values(archived_at=datetime.now(timezone.utc).replace(tzinfo=None))
         )
         result = self.db.execute(stmt)
         self.db.commit()

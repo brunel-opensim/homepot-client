@@ -4,7 +4,7 @@ This module provides a unified interface for logging errors to the error_logs
 table for AI analysis and system health monitoring.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 import traceback
 from typing import Any, Dict, Optional
@@ -60,7 +60,7 @@ async def log_error(
         db_service = await get_database_service()
         async with db_service.get_session() as session:
             error_log = ErrorLog(
-                timestamp=datetime.utcnow(),
+                timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                 category=category,
                 severity=severity,
                 error_code=error_code,

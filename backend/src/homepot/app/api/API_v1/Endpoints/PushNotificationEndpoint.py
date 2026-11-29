@@ -4,7 +4,7 @@
 # Note: Type checking disabled for this file due to dynamic audit logging API
 # TODO: Update audit logging calls to match current AuditLogger signature
 
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 from typing import Any, Dict, List, Optional
 import uuid
@@ -148,7 +148,7 @@ async def get_vapid_public_key() -> Dict[str, str]:
         return {
             "publicKey": public_key,
             "platform": "web_push",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
     except Exception as e:
         logger.error(f"Failed to get VAPID public key: {e}", exc_info=True)
@@ -194,7 +194,7 @@ async def subscribe_to_push(subscription: PushSubscription) -> Dict[str, Any]:
             "message": "Successfully subscribed to push notifications",
             "platform": subscription.platform,
             "device_id": subscription.device_id,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -259,7 +259,7 @@ async def send_notification(request: SendNotificationRequest) -> Dict[str, Any]:
                 log_entry = PushNotificationLog(
                     message_id=message_id,
                     provider=request.platform,
-                    sent_at=datetime.utcnow(),
+                    sent_at=datetime.now(timezone.utc).replace(tzinfo=None),
                     status="sent" if success else "failed",
                     error_message=result.get("message") if not success else None,
                     # We don't have device_id or job_id in the simple request model yet,
@@ -285,7 +285,7 @@ async def send_notification(request: SendNotificationRequest) -> Dict[str, Any]:
             "success": result.get("success", False),
             "message": result.get("message", "Notification sent"),
             "platform": request.platform,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "details": result,
         }
 
@@ -339,7 +339,7 @@ async def send_bulk_notifications(request: BulkNotificationRequest) -> Dict[str,
             "total": len(request.device_tokens),
             "success_count": result.get("success_count", 0),
             "failure_count": result.get("failure_count", 0),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "details": result,
         }
 
@@ -387,7 +387,7 @@ async def publish_mqtt_topic(request: TopicNotificationRequest) -> Dict[str, Any
             "message": "MQTT message published",
             "topic": request.topic,
             "qos": request.qos,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -425,7 +425,7 @@ async def list_platforms() -> Dict[str, Any]:
     return {
         "platforms": platforms_info,
         "total": len(platforms_info),
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     }
 
 
@@ -439,7 +439,7 @@ async def get_platform_info(platform: str) -> Dict[str, Any]:
         return {
             "platform": platform,
             "info": info,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -467,7 +467,9 @@ async def send_test_notification(platform: str, device_token: str) -> Dict[str, 
             "body": f"This is a test notification from HOMEPOT on {platform}",
             "data": {
                 "test": True,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
                 "platform": platform,
             },
         }
@@ -486,7 +488,7 @@ async def send_test_notification(platform: str, device_token: str) -> Dict[str, 
             "success": result.get("success", False),
             "message": "Test notification sent",
             "platform": platform,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "details": result,
         }
 
@@ -530,7 +532,9 @@ async def acknowledge_push_notification(ack_request: PushAckRequest) -> Dict[str
                         ack_request.received_at
                     )
                 else:
-                    log_entry.received_at = datetime.utcnow()
+                    log_entry.received_at = datetime.now(timezone.utc).replace(
+                        tzinfo=None
+                    )
 
                 # Calculate latency
                 if log_entry.sent_at and log_entry.received_at:

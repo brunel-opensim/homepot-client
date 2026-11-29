@@ -1,7 +1,7 @@
 """Simple test to verify configuration history directly through orchestrator."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -62,7 +62,9 @@ async def test_direct_config_history():
     # Test 2: Query configuration_history table
     db_service = await get_database_service()
     async with db_service.get_session() as session:
-        cutoff_time = datetime.utcnow() - timedelta(minutes=10)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            minutes=10
+        )
 
         result = await session.execute(
             select(ConfigurationHistory)

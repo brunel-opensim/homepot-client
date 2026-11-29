@@ -27,7 +27,7 @@ from sqlalchemy.orm import DeclarativeBase, relationship, sessionmaker
 def utc_now() -> datetime:
     """Return current UTC time using timezone-aware datetime.
 
-    Replaces deprecated datetime.utcnow() with datetime.now(timezone.utc).
+    Replaces deprecated datetime.now(timezone.utc).replace(tzinfo=None) with datetime.now(timezone.utc).
     """
     return datetime.now(timezone.utc)
 

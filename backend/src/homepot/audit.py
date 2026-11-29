@@ -5,7 +5,7 @@ all system events, user actions, and device interactions for compliance
 and monitoring purposes.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 import logging
 from typing import Any, Dict, List, Optional
@@ -342,7 +342,9 @@ class AuditLogger:
 
             from sqlalchemy import func, select
 
-            since = datetime.utcnow() - timedelta(hours=hours)
+            since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                hours=hours
+            )
 
             async with db_service.get_session() as session:
                 # Total events

@@ -7,9 +7,9 @@ Useful for load testing PostgreSQL and the FastAPI endpoints.
 
 import asyncio
 import logging
+from pathlib import Path
 import random
 import sys
-from pathlib import Path
 from typing import List
 
 import httpx
