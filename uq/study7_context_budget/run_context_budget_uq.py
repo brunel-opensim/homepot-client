@@ -271,3 +271,11 @@ try:
 except ImportError:
     print("\n[INFO] matplotlib not found — skipping plots.")
     print("       Install with:  pip install matplotlib")
+
+# Clean up campaign working directory to save disk space.
+# Set KEEP_CAMPAIGN=1 to retain the campaign DB for debugging/re-analysis.
+if os.environ.get("KEEP_CAMPAIGN") != "1" and os.path.exists(CAMPAIGN_WORK_DIR):
+    rmtree(CAMPAIGN_WORK_DIR)
+    print(f"[INFO] Cleaned up {CAMPAIGN_WORK_DIR}")
+else:
+    print(f"[INFO] Campaign retained at {CAMPAIGN_WORK_DIR}")
