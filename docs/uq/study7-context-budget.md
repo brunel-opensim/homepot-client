@@ -48,6 +48,13 @@ The context pipeline (`ai/context_builder.py` + `ai/doc_retriever.py`) assembles
 | Base context | ~500 chars fixed | No |
 | Context budget | Caps total | Yes (context_budget, 0 = no cap) |
 
+**LLM provider note:** Context building (Stage 1) is **provider-agnostic** — the same
+context is assembled for all LLM providers (Ollama, OpenAI, Anthropic). The
+`context_budget` applies uniformly. Study 7 mocks the LLM entirely (no LLM calls),
+so it measures only the deterministic context-building stage. The LLM provider
+selection (via Dashboard dropdown or `ai/provider.json`) does not affect context
+size, only inference speed (see Study 8).
+
 The key tunable parameters (from `ai/config.yaml`):
 
 | Parameter | Default | Range in study | What it controls |

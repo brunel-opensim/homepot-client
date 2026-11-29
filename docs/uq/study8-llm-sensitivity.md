@@ -52,10 +52,27 @@ The LLM pipeline (`ai/agent.py`, `ai/llm.py`) generates responses from context. 
 | `prompt_eval_rate` | ~30 tok/s | How fast the LLM evaluates the prompt (CPU) |
 | `generation_rate` | ~4 tok/s | How fast the LLM generates tokens (CPU) |
 
-Typical latency breakdown (Ollama on CPU):
-- Prompt eval: 1000 chars / 4 chars per token / 30 tok/s = 8.3s
-- Generation: 120 tokens / 4 tok/s = 30s
-- **Total: ~38s**
+Typical latency breakdown:
+
+| Provider | Prompt eval (tok/s) | Generation (tok/s) | 120-token answer |
+|----------|-------------------|-------------------|------------------|
+| Ollama (CPU, llama3.2) | ~30 | ~4 | ~38s |
+| OpenAI (gpt-4o) | ~100+ | ~40+ | ~4s |
+| Anthropic (claude-haiku) | ~100+ | ~40+ | ~4s |
+
+The study uses Ollama CPU rates as defaults (worst case). Cloud providers are
+5-10x faster. The `prompt_eval_rate` and `generation_rate` parameters span
+the full range (10-60 and 2-10 tok/s) to cover all providers.
+
+**LLM provider note:** The system supports three providers (configured in
+`ai/config.yaml`, switchable via Dashboard dropdown or `ai/provider.json`):
+- **Ollama** (local): data privacy, slow (~4 tok/s)
+- **OpenAI** (gpt-4o): fast (~40 tok/s), cloud
+- **Anthropic** (claude-haiku-4-5): fast (~40 tok/s), cloud
+
+Study 8's parameter ranges cover all three. The `temperature` and `num_predict`
+settings have per-provider overrides in `ai/config.yaml` (all start from the
+same baseline for fair comparison).
 
 ---
 
