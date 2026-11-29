@@ -24,17 +24,28 @@ from .base import (
     GateStatus,
 )
 
+# Load tunable gate weight from config.yaml (with fallback to paper default).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_WEIGHT_GATE_A = _gate_weights.get("gate_a", 2.0)
+
 
 class ContractInfrastructureGate(Gate):
     """Gate A: API + schema conformance and DB readiness (Fig. 2)."""
 
-    def __init__(self) -> None:
+    def __init__(self, weight: float = _DEFAULT_WEIGHT_GATE_A) -> None:
         """Configure Gate A with its fixed identity and Mode 1 failure fallback."""
         super().__init__(
             gate_id="A",
             name="Contract and Infrastructure",
             failure_mode=MODE_STATUS_ONLY,
-            weight=2.0,
+            weight=weight,
         )
 
     async def evaluate(self, context: GateContext) -> GateResult:

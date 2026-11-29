@@ -249,6 +249,8 @@ validation_gates:
     continuity_gap_seconds: 1800     # TESTING: relaxed 30 min (paper: 60s)
     sustained_gap_seconds: 3600      # "gaps > 60 min"
     completeness_max_null_ratio: 0.01  # TESTING: allow up to 1% nulls (real: 0)
+    telemetry_checks: true            # When false, evaluate connectivity only
+    connectivity_required: true      # When false, connectivity is observed, not required
   gate_c:
     required_blocks:
       - "[CURRENT SYSTEM STATUS]"
@@ -257,3 +259,17 @@ validation_gates:
     # and context_budget above): the agent can fetch deeper memory and command
     # history on demand, so the bounded prompt does not lose actionable data.
     max_context_chars: 16000          # ~4k tokens at 4 chars/token heuristic
+  trust_ceilings:
+    mode_1: 0.0                      # Status-only (Gate A failure)
+    mode_2: 0.5                      # Best-effort analytics (Gate B failure)
+    mode_3: 0.75                     # Cautionary summaries (Gate C failure)
+    mode_permission_gap: 0.75        # Permission capability gap (Gate D failure)
+    mode_lifecycle_halt: 0.50        # Lifecycle integrity halt (Gate E failure)
+    mode_grounded: 1.0               # All gates passed
+  gate_weights:
+    gate_a: 2.0                      # Contract infrastructure
+    gate_b: 1.5                      # Data integrity
+    gate_c: 0.5                      # Context readiness
+    gate_d: 1.0                      # Permission capability
+    gate_e: 1.5                      # Lifecycle integrity
+  window_seconds: 86400              # 24-hour evaluation window for telemetry checks

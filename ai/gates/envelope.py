@@ -155,11 +155,14 @@ def build_default_envelope(**overrides: Any) -> ValidationEnvelope:
 
     Additional gates can be appended afterwards via ``envelope.add_gate(...)``.
     """
+    from .config import gate_weights
     from .gate_a import ContractInfrastructureGate
     from .gate_b import DataIntegrityGate
     from .gate_c import ContextReadinessGate
     from .gate_d import PermissionCapabilityGate
     from .gate_e import LifecycleIntegrityGate
+
+    gw = gate_weights()
 
     gate_b_kwargs = {
         k: v
@@ -170,21 +173,35 @@ def build_default_envelope(**overrides: Any) -> ValidationEnvelope:
             "continuity_gap_seconds",
             "sustained_gap_seconds",
             "completeness_max_null_ratio",
+            "telemetry_checks",
+            "connectivity_required",
         )
     }
+    # Resolve gate_b params from config if not overridden
+    from .config import gate_b_kwargs as _gbk
+
+    gb = _gbk()
+    gb.update(gate_b_kwargs)
+    gate_b_kwargs = gb
+
     gate_c_kwargs = {
         k: v
         for k, v in overrides.items()
         if k in ("required_blocks", "max_context_chars")
     }
+    from .config import gate_c_kwargs as _gck
+
+    gc = _gck()
+    gc.update(gate_c_kwargs)
+    gate_c_kwargs = gc
 
     return ValidationEnvelope(
         [
-            ContractInfrastructureGate(),
-            DataIntegrityGate(**gate_b_kwargs),
-            ContextReadinessGate(**gate_c_kwargs),
-            PermissionCapabilityGate(),
-            LifecycleIntegrityGate(),
+            ContractInfrastructureGate(weight=gw.get("gate_a", 2.0)),
+            DataIntegrityGate(weight=gw.get("gate_b", 1.5), **gate_b_kwargs),
+            ContextReadinessGate(weight=gw.get("gate_c", 0.5), **gate_c_kwargs),
+            PermissionCapabilityGate(weight=gw.get("gate_d", 1.0)),
+            LifecycleIntegrityGate(weight=gw.get("gate_e", 1.5)),
         ]
     )
 
@@ -198,9 +215,14 @@ def build_fleet_summary_envelope(**overrides: Any) -> ValidationEnvelope:
     when no device is online. Gate D and Gate E are device-level controls and
     are not part of this fleet-inventory path; no proposals are available on it.
     """
+    from .config import gate_b_kwargs as _gbk
+    from .config import gate_c_kwargs as _gck
+    from .config import gate_weights
     from .gate_a import ContractInfrastructureGate
     from .gate_b import DataIntegrityGate
     from .gate_c import ContextReadinessGate
+
+    gw = gate_weights()
 
     gate_b_kwargs = {
         k: v
@@ -211,22 +233,30 @@ def build_fleet_summary_envelope(**overrides: Any) -> ValidationEnvelope:
             "continuity_gap_seconds",
             "sustained_gap_seconds",
             "completeness_max_null_ratio",
+            "telemetry_checks",
+            "connectivity_required",
         )
     }
+    gb = _gbk()
+    gb.update(gate_b_kwargs)
+    # Fleet summary always overrides telemetry_checks and connectivity_required
+    gb["telemetry_checks"] = False
+    gb["connectivity_required"] = False
+    gate_b_kwargs = gb
+
     gate_c_kwargs = {
         k: v
         for k, v in overrides.items()
         if k in ("required_blocks", "max_context_chars")
     }
+    gc = _gck()
+    gc.update(gate_c_kwargs)
+    gate_c_kwargs = gc
 
     return ValidationEnvelope(
         [
-            ContractInfrastructureGate(),
-            DataIntegrityGate(
-                telemetry_checks=False,
-                connectivity_required=False,
-                **gate_b_kwargs,
-            ),
-            ContextReadinessGate(**gate_c_kwargs),
+            ContractInfrastructureGate(weight=gw.get("gate_a", 2.0)),
+            DataIntegrityGate(weight=gw.get("gate_b", 1.5), **gate_b_kwargs),
+            ContextReadinessGate(weight=gw.get("gate_c", 0.5), **gate_c_kwargs),
         ]
     )
