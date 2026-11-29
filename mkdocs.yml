@@ -244,6 +244,7 @@ nav:
       - "Study 5: Validation Gate B Sensitivity": uq/study5-gates.md
       - "Study 6: Failure Predictor Sensitivity": uq/study6-failure-predictor.md
       - "Study 7: Context Budget Sensitivity": uq/study7-context-budget.md
+      - "Study 8: Real LLM Sensitivity": uq/study8-llm-sensitivity.md
       - "EasyVVUQ Installation Issues": easyvvuq-installation-issues.md
 
 # Extra
