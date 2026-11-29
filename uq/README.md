@@ -443,8 +443,8 @@ Detailed methodology, results, and recommendations for all studies live in
 `docs/uq/study1-anomaly.md`, `docs/uq/study2-simulator.md`,
 `docs/uq/study3-push.md`, `docs/uq/study4-extended.md`,
 `docs/uq/study5-gates.md`, `docs/uq/study6-failure-predictor.md`,
-`docs/uq/study7-context-budget.md`, and `docs/uq/study8-llm-sensitivity.md`
-(rendered on the published docs site).
+`docs/uq/study7-context-budget.md`, `docs/uq/study8-llm-sensitivity.md`, and
+`docs/uq/results-recommendations.md` (rendered on the published docs site).
 
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
