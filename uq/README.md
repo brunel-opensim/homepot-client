@@ -120,7 +120,7 @@ EasyVVUQ is not on PyPI.  Clone the **dev** branch, which ships an install
 script and the latest compatible dependencies:
 
 ```bash
-git clone -b dev https://github.com/UCL-CCS/EasyVVUQ.git /opt/easyvvuq
+git clone -b dev https://github.com/UCL-CCS/EasyVVUQ.git /home/demouser/easyvvuq
 ```
 
 > **Note:** If you already have EasyVVUQ cloned elsewhere, point
@@ -134,11 +134,11 @@ PyYAML, psutil, …), installs EasyVVUQ in editable mode, and runs a smoke
 test:
 
 ```bash
-cd /opt/easyvvuq
+cd /home/demouser/easyvvuq
 bash install_EasyVVUQ.sh
 ```
 
-This creates `/opt/easyvvuq/.venv` with everything needed.  No separate
+This creates `/home/demouser/easyvvuq/.venv` with everything needed.  No separate
 `uq/requirements.txt` is required — the EasyVVUQ dev branch's own
 requirements cover all UQ study dependencies.
 
@@ -170,11 +170,11 @@ These patches are only needed until EasyVVUQ handles missing optional backends
 gracefully.  They are documented here so the EasyVVUQ maintainers can
 incorporate them upstream.
 
-> **Note:** On the production server, `/opt` is not writable by the deploy
-> user, so EasyVVUQ was installed under `/home/demouser/easyvvuq` instead.
-> Override the path with `EASYVVUQ_DIR`:
+> **Note:** On the production server, EasyVVUQ is installed under
+> `/home/demouser/easyvvuq` (because `/opt` is not writable by the deploy
+> user).  Override the path on other machines with `EASYVVUQ_DIR`:
 > ```bash
-> EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
+> EASYVVUQ_DIR=/path/to/easyvvuq scripts/run-uq-study.sh study1_anomaly
 > ```
 
 ### 3. Run a study
@@ -184,19 +184,19 @@ Each study is self-contained.  From the `homepot-client` root:
 ```bash
 # Study 1
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
-  /opt/easyvvuq/.venv/bin/python uq/study1_anomaly/run_anomaly_uq.py
+  /home/demouser/easyvvuq/.venv/bin/python uq/study1_anomaly/run_anomaly_uq.py
 
 # Study 2
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
-  /opt/easyvvuq/.venv/bin/python uq/study2_simulator/run_simulator_uq.py
+  /home/demouser/easyvvuq/.venv/bin/python uq/study2_simulator/run_simulator_uq.py
 
 # Study 3
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
-  /opt/easyvvuq/.venv/bin/python uq/study3_push/run_push_uq.py
+  /home/demouser/easyvvuq/.venv/bin/python uq/study3_push/run_push_uq.py
 
 # Study 4
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
-  /opt/easyvvuq/.venv/bin/python uq/study4_extended/run_extended_uq.py
+  /home/demouser/easyvvuq/.venv/bin/python uq/study4_extended/run_extended_uq.py
 ```
 
 Results are printed to stdout.  Plots are saved to the `figs/` subdirectory of
