@@ -255,8 +255,6 @@ headless servers.
 
 ---
 
----
-
 ## Studies at a glance
 
 | # | Study | Model under analysis | Method | Samples | Status |
@@ -352,54 +350,52 @@ list) and its scenario distributions — not the casting or output-writing code.
 
 ---
 
-
 ```
 uq/
-├── README.md                           ← this file — overview, setup, study index
-├── common/                             ← shared runner logic for the anomaly studies
-│   ├── __init__.py
-│   └── runner.py                       ← run_anomaly(): casting + output writing
-├── study1_anomaly/                     ← Study 1: anomaly detector sensitivity (PCE)
-│   ├── run_anomaly_uq.py               ← campaign script
-│   ├── anomaly_runner.py               ← thin shim delegating to common/runner.py
-│   ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
-│   ├── figs/                           ← output plots (gitignored)
-│   └── campaign_anomaly_uq/            ← EasyVVUQ working dir (gitignored)
-├── study2_simulator/                   ← Study 2: simulator scenario validation (Saltelli)
-│   ├── run_simulator_uq.py             ← campaign script
-│   ├── anomaly_runner.py               ← thin shim delegating to common/runner.py
-│   ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
-│   └── figs/                           ← output plots (gitignored)
-├── study3_push/                        ← Study 3: push notification delivery reliability (Saltelli)
-│   ├── run_push_uq.py                  ← campaign script
-│   ├── push_runner.py                  ← deterministic expected-value runner
-│   ├── push_runner.template            ← EasyVVUQ GenericEncoder template
-│   └── figs/                           ← output plots (gitignored)
-└── study4_extended/                    ← Study 4: extended detector sensitivity (Saltelli)
-    ├── run_extended_uq.py              ← campaign script
-    ├── anomaly_runner.py               ← thin shim delegating to common/runner.py
-    ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
-    └── figs/                           ← output plots (gitignored)
-├── study5_gates/                      ← Study 5: Gate B data integrity sensitivity (Saltelli)
-│   ├── run_gates_uq.py                ← campaign script
-│   ├── gate_b_runner.py               ← pure-Python Gate B evaluator
-│   ├── gate_b_runner.template         ← EasyVVUQ GenericEncoder template
-│   └── figs/                           ← output plots (gitignored)
-└── study6_failure_predictor/          ← Study 6: failure predictor sensitivity (PCE)
-    ├── run_failure_predictor_uq.py     ← campaign script
-    ├── failure_predictor_runner.py     ← pure-Python failure predictor scorer
+├── README.md                             ← this file — overview, setup, study index
+├── common/                               ← shared runner logic for the anomaly studies
+│   └── runner.py                         ← run_anomaly(): casting + output writing
+├── study1_anomaly/                       ← Study 1: anomaly detector sensitivity (PCE)
+│   ├── run_anomaly_uq.py                 ← campaign script
+│   ├── anomaly_runner.py                 ← thin shim delegating to common/runner.py
+│   ├── anomaly_runner.template           ← EasyVVUQ GenericEncoder template
+│   ├── figs/                             ← output plots (gitignored)
+│   └── campaign_anomaly_uq/              ← EasyVVUQ working dir (gitignored)
+├── study2_simulator/                     ← Study 2: simulator scenario validation (Saltelli)
+│   ├── run_simulator_uq.py               ← campaign script
+│   ├── anomaly_runner.py                 ← thin shim delegating to common/runner.py
+│   ├── anomaly_runner.template           ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
+├── study3_push/                          ← Study 3: push notification delivery reliability (Saltelli)
+│   ├── run_push_uq.py                    ← campaign script
+│   ├── push_runner.py                    ← deterministic expected-value runner
+│   ├── push_runner.template              ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
+└── study4_extended/                      ← Study 4: extended detector sensitivity (Saltelli)
+    ├── run_extended_uq.py                ← campaign script
+    ├── anomaly_runner.py                 ← thin shim delegating to common/runner.py
+    ├── anomaly_runner.template           ← EasyVVUQ GenericEncoder template
+    └── figs/                             ← output plots (gitignored)
+├── study5_gates/                         ← Study 5: Gate B data integrity sensitivity (Saltelli)
+│   ├── run_gates_uq.py                   ← campaign script
+│   ├── gate_b_runner.py                  ← pure-Python Gate B evaluator
+│   ├── gate_b_runner.template            ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
+└── study6_failure_predictor/             ← Study 6: failure predictor sensitivity (PCE)
+    ├── run_failure_predictor_uq.py       ← campaign script
+    ├── failure_predictor_runner.py       ← pure-Python failure predictor scorer
     ├── failure_predictor_runner.template ← EasyVVUQ GenericEncoder template
-    └── figs/                           ← output plots (gitignored)
-├── study7_context_budget/            ← Study 7: context budget sensitivity (PCE)
-│   ├── run_context_budget_uq.py       ← campaign script
-│   ├── context_budget_runner.py       ← pure-Python context builder model
-│   ├── context_budget_runner.template ← EasyVVUQ GenericEncoder template
-│   └── figs/                         ← output plots (gitignored)
-├── study8_llm_sensitivity/           ← Study 8: real LLM sensitivity (PCE, 5 params)
-│   ├── run_llm_sensitivity_uq.py     ← campaign script
-│   ├── llm_sensitivity_runner.py     ← pure-Python LLM inference model
-│   ├── llm_sensitivity_runner.template ← EasyVVUQ GenericEncoder template
-│   └── figs/                         ← output plots (gitignored)
+    └── figs/                             ← output plots (gitignored)
+├── study7_context_budget/                ← Study 7: context budget sensitivity (PCE)
+│   ├── run_context_budget_uq.py          ← campaign script
+│   ├── context_budget_runner.py          ← pure-Python context builder model
+│   ├── context_budget_runner.template    ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
+├── study8_llm_sensitivity/               ← Study 8: real LLM sensitivity (PCE, 5 params)
+│   ├── run_llm_sensitivity_uq.py         ← campaign script
+│   ├── llm_sensitivity_runner.py         ← pure-Python LLM inference model
+│   ├── llm_sensitivity_runner.template   ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
 ```
 
 Detailed methodology, results, and recommendations for all studies live in
