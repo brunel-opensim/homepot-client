@@ -45,11 +45,39 @@ EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
 ```
 
 Available studies: `study1_anomaly`, `study2_simulator`, `study3_push`,
-`study4_extended`.
+`study4_extended`, `study5_gates`, `study6_failure_predictor`,
+`study7_context_budget`, `study8_llm_sensitivity`.
+
+### Run all studies at once
+
+Use the `run-uq-studies.py` helper to run all studies sequentially.  Errors
+in one study do not interrupt the pipeline:
+
+```bash
+ssh demouser@homepot.cabera.com
+cd /var/www/homepot.cabera.com
+EASYVVUQ_DIR=/home/demouser/easyvvuq \
+  /home/demouser/easyvvuq/.venv/bin/python \
+  tools/run-uq-studies.py
+```
+
+Run specific studies:
+
+```bash
+EASYVVUQ_DIR=/home/demouser/easyvvuq \
+  /home/demouser/easyvvuq/.venv/bin/python \
+  tools/run-uq-studies.py --studies 6 7 8
+```
+
+Run remotely from your workstation (no SSH needed):
+
+```bash
+python tools/run-uq-studies.py --remote demouser --studies 6 7 8
+```
 
 Results are printed to stdout and plots are saved to `uq/<study>/figs/`.
 Use `STUDY4_N_MC=100` (or any study's env var) to reduce sample counts for
-a quick smoke test.
+a quick smoke test.  Use `--output results.json` to save a JSON summary.
 
 > **For local development or a fresh server**, see the [Setup](#setup) section
 > below for full installation instructions.
@@ -197,6 +225,22 @@ HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
 # Study 4
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
   /home/demouser/easyvvuq/.venv/bin/python uq/study4_extended/run_extended_uq.py
+
+# Study 5
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study5_gates/run_gates_uq.py
+
+# Study 6
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study6_failure_predictor/run_failure_predictor_uq.py
+
+# Study 7
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study7_context_budget/run_context_budget_uq.py
+
+# Study 8
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
 ```
 
 Results are printed to stdout.  Plots are saved to the `figs/` subdirectory of
