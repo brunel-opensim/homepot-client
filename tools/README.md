@@ -8,6 +8,7 @@ are **never** executed by CI (pytest is scoped to `backend/tests/`).
 |--------|---------|
 | `compose-soak-test.py` | Sends each compose command to a device via the command API, verifies the device executed it and that the server recorded it, and reports pass/fail per command. |
 | `ai-soak-test.py` | Delegates each compose command to the AI in natural language and verifies the AI proposed the right action, the plan was approved and executed, and the device result was verified. |
+| `run-uq-studies.py` | Runs all UQ studies sequentially, catching errors so one failure does not interrupt the pipeline. Reports pass/fail per study and writes a JSON summary. |
 
 ## compose-soak-test.py
 
