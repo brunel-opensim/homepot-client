@@ -14,11 +14,11 @@
 1. [Study purpose](#study-purpose)
 2. [Background and motivation](#background-and-motivation)
 3. [Methodology](#methodology)
-4. [Input distributions per scenario](#input-distributions-per-scenario)
+4. [Input distributions per scenario](#input-distributions)
 5. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
 6. [Expected results](#expected-results)
 7. [Key questions this study answers](#key-questions-this-study-answers)
-8. [Recommendations](#recommendations)
+8. [Recommendations](#recommendations-preliminary)
 
 ---
 

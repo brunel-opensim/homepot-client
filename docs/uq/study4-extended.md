@@ -18,7 +18,7 @@
 5. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
 6. [Expected results](#expected-results)
 7. [Key questions this study answers](#key-questions-this-study-answers)
-8. [Recommendations](#recommendations)
+8. [Recommendations](#recommendations-preliminary)
 
 ---
 
