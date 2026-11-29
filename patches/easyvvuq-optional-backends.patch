@@ -1,0 +1,22 @@
+--- a/src/easyvvuq/actions/__init__.py
++++ b/src/easyvvuq/actions/__init__.py
+@@ -8,9 +8,23 @@ from .execute_local import ExecuteLocal, ExecutePython, CreateRunDirectory, Encode, Decode, local_execute
+ from .execute_local import CleanUp, Actions
+-from .execute_qcgpj import QCGPJPool, EasyVVUQBasicTemplate, EasyVVUQParallelTemplate
+-from .execute_kubernetes import ExecuteKubernetes
+-from .execute_slurm import ExecuteSLURM
++try:
++    from .execute_qcgpj import QCGPJPool, EasyVVUQBasicTemplate, EasyVVUQParallelTemplate
++except ImportError:
++    QCGPJPool = None
++    EasyVVUQBasicTemplate = None
++    EasyVVUQParallelTemplate = None
++try:
++    from .execute_kubernetes import ExecuteKubernetes
++except ImportError:
++    ExecuteKubernetes = None
++try:
++    from .execute_slurm import ExecuteSLURM
++except ImportError:
++    ExecuteSLURM = None
+ from .action_statuses import ActionPool

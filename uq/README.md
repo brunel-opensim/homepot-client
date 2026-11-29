@@ -109,6 +109,36 @@ requirements cover all UQ study dependencies.
 > conflicts with the backend's dependencies (chromadb, psutil, etc.) and to
 > keep the production deployment lightweight.
 
+### 2b. Server environment without a C compiler
+
+The install script's Step 5 runs `pip install -r requirements.txt`, which
+includes `pycairo==1.29.0` and other packages that need a C compiler (gcc).
+On servers without `build-essential` (or without `sudo`), this step fails.
+
+**Workaround:** use the provided setup script, which skips the
+compiler-dependent packages, installs pre-built wheels where available, and
+applies two small patches to EasyVVUQ (optional backend imports and an
+`isinstance` guard):
+
+```bash
+scripts/setup-uq-venv.sh
+```
+
+The patches are in `patches/`:
+- `easyvvuq-optional-backends.patch` — makes QCG/Kubernetes/Slurm imports optional
+- `easyvvuq-action-statuses-guard.patch` — guards `isinstance(self.pool, QCGPJPool)`
+
+These patches are only needed until EasyVVUQ handles missing optional backends
+gracefully.  They are documented here so the EasyVVUQ maintainers can
+incorporate them upstream.
+
+> **Note:** On the production server, `/opt` is not writable by the deploy
+> user, so EasyVVUQ was installed under `/home/demouser/easyvvuq` instead.
+> Override the path with `EASYVVUQ_DIR`:
+> ```bash
+> EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
+> ```
+
 ### 3. Run a study
 
 Each study is self-contained.  From the `homepot-client` root:
