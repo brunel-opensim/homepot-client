@@ -123,9 +123,9 @@ decoder = uq.decoders.JSONDecoder(
 def run_campaign(vary: dict, n_mc: int, seed: int, name: str) -> tuple:
     """Run campaign."""
     work_dir = os.path.join(STUDY_DIR, f"campaign_{name}")
-    if os.path.exists(work_dir):
+    if os.path.exists(work_dir) and os.environ.get("KEEP_CAMPAIGN") != "1":
         rmtree(work_dir)
-    os.makedirs(work_dir)
+    os.makedirs(work_dir, exist_ok=True)
 
     execute = uq.actions.ExecuteLocal(f"{sys.executable} {RUNNER_SCRIPT}")
     actions = uq.actions.Actions(
@@ -165,7 +165,11 @@ def run_campaign(vary: dict, n_mc: int, seed: int, name: str) -> tuple:
     res = campaign.get_last_analysis()
     df = campaign.get_collation_result()
 
-    rmtree(work_dir)
+    if os.environ.get("KEEP_CAMPAIGN") != "1":
+        rmtree(work_dir)
+        print(f"    [INFO] Cleaned up {work_dir}")
+    else:
+        print(f"    [INFO] Campaign retained at {work_dir}")
     return res, df
 
 

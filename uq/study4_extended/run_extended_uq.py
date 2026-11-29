@@ -317,7 +317,11 @@ for scenario_name in SCENARIO_ORDER:
         output_path=os.path.join(STUDY_DIR, f"results_{scenario_name}.json"),
     )
 
-    rmtree(work_dir)
+    if os.environ.get("KEEP_CAMPAIGN") != "1":
+        rmtree(work_dir)
+        print(f"       [INFO] Cleaned up {work_dir}")
+    else:
+        print(f"       [INFO] Campaign retained at {work_dir}")
     print(
         f"       mean={scores.mean():.3f}  std={scores.std():.3f}  "
         f"alert%={100 * (scores >= ALERT_THRESHOLD).mean():.1f}%"

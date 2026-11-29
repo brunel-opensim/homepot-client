@@ -266,7 +266,11 @@ for scenario_name in SCENARIO_ORDER:
         output_path=os.path.join(STUDY_DIR, f"results_{scenario_name}.json"),
     )
 
-    rmtree(work_dir)
+    if os.environ.get("KEEP_CAMPAIGN") != "1":
+        rmtree(work_dir)
+        print(f"       [INFO] Cleaned up {work_dir}")
+    else:
+        print(f"       [INFO] Campaign retained at {work_dir}")
     pass_rate = 100.0 * gate_pass.mean()
     print(
         f"       pass_rate={pass_rate:.1f}%  mean_composite={scores.mean():.3f}  "
