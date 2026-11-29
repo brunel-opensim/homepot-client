@@ -391,7 +391,7 @@ async def get_system_anomalies() -> Dict[str, Any]:
                     "timestamp": (
                         alert.timestamp.isoformat()
                         if alert.timestamp
-                        else datetime.utcnow().isoformat()
+                        else datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
                     ),
                 }
             )
@@ -441,7 +441,7 @@ async def resolve_alert(
                 raise HTTPException(status_code=404, detail="Alert not found")
 
             alert.status = "resolved"  # type: ignore
-            alert.resolved_at = datetime.utcnow()  # type: ignore
+            alert.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None)  # type: ignore
             alert.resolved_by = user_id or "manual_resolution"  # type: ignore
             alert.resolution_notes = notes  # type: ignore
 
@@ -815,7 +815,7 @@ def _cancelled_response(
     return {
         "response": "",
         "cancelled": True,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         "trust": trust,
         "routing": routing_info,
     }
@@ -1177,7 +1177,7 @@ async def _answer_knowledge(
 
     return {
         "response": response,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         "trust": _informational_trust(),
         "routing": routing_info,
         "sources": sources,
@@ -2465,7 +2465,7 @@ async def _query_ai_impl(
 
         return {
             "response": response,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "provider": _active_provider,
             "trust": trust.to_dict(),
             "routing": routing_info,
@@ -2576,7 +2576,7 @@ async def get_device_insights(
             "performance": performance,
             "errors": errors,
             "failure_prediction": failure_prediction,
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -2641,7 +2641,7 @@ async def get_site_insights(
             "job_patterns": job_patterns,
             "scheduling_windows": scheduling,
             "configuration_impact": config_impact,
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -2896,7 +2896,7 @@ async def get_health_forecast(
             "at_risk_devices": at_risk_count,
             "risk_distribution": risk_dist,
             "top_concerns": at_risk.get("at_risk_devices", [])[:5],  # Top 5
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except Exception as e:
@@ -2935,5 +2935,5 @@ async def get_ai_system_status() -> Dict[str, Any]:
             "device_analytics": "aggregated",
             "site_operating_schedules": "configured",
         },
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     }

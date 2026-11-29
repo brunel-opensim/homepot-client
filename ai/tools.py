@@ -276,7 +276,7 @@ async def _gate_b_note(device_id: str) -> str:
     operator) can see whether the underlying data is fresh enough to trust.
     """
     try:
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         from homepot.app.models.AnalyticsModel import DeviceMetrics
         from homepot.database import get_database_service
@@ -295,7 +295,9 @@ async def _gate_b_note(device_id: str) -> str:
             latest = result.scalar_one_or_none()
             if latest is None:
                 return "[Gate B: no telemetry recorded - treat with caution]"
-            age = (datetime.utcnow() - latest).total_seconds()
+            age = (
+                datetime.now(timezone.utc).replace(tzinfo=None) - latest
+            ).total_seconds()
             if age > 300:
                 return (
                     f"[Gate B: stale telemetry (last sample {int(age)}s ago) - "

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 async def check_error_logs():
     """Check recent error logs."""
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import select
 
@@ -19,7 +19,9 @@ async def check_error_logs():
     db_service = await get_database_service()
     async with db_service.get_session() as session:
         # Get all error logs from the last hour
-        cutoff_time = datetime.utcnow() - timedelta(hours=1)
+        cutoff_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            hours=1
+        )
 
         result = await session.execute(
             select(ErrorLog)

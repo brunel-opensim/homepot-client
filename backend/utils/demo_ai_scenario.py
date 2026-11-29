@@ -20,12 +20,13 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../"
 # Add backend/src to path for homepot imports
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
+from sqlalchemy import text
+
 from ai.analysis_modes import ModeManager
 from ai.analytics_service import AIAnalyticsService
 from ai.event_store import EventStore
 from ai.failure_predictor import FailurePredictor
 from ai.llm import LLMService
-from sqlalchemy import text
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(message)s")

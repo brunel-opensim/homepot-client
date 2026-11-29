@@ -10,7 +10,7 @@ This test suite validates the APNs provider implementation including:
 - Payload formatting and size validation
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -188,7 +188,9 @@ async def test_jwt_token_refresh(apns_config):
         await provider.initialize()
 
         # Simulate expired token
-        provider._jwt_expires_at = datetime.utcnow() - timedelta(seconds=10)
+        provider._jwt_expires_at = datetime.now(timezone.utc).replace(
+            tzinfo=None
+        ) - timedelta(seconds=10)
 
         # Check token is expired
         assert provider._is_jwt_expired() is True

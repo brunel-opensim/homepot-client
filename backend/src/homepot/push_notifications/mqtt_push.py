@@ -53,7 +53,7 @@ Example usage:
 """
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 import ssl
@@ -362,7 +362,9 @@ class MQTTPushProvider(PushNotificationProvider):
             if result.rc == mqtt.MQTT_ERR_SUCCESS:  # type: ignore
                 self.stats["total_sent"] += 1
                 self.stats["total_success"] += 1
-                self.stats["last_sent"] = datetime.utcnow().isoformat()
+                self.stats["last_sent"] = (
+                    datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+                )
 
                 return PushNotificationResult(
                     success=True,
@@ -407,7 +409,7 @@ class MQTTPushProvider(PushNotificationProvider):
         message: Dict[str, Any] = {
             "title": payload.title,
             "body": payload.body,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "platform": self.platform_name,
             "message_id": str(uuid.uuid4()),
         }

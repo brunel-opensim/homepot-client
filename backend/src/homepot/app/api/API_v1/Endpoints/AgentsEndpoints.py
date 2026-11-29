@@ -279,7 +279,7 @@ async def send_push_notification(
             device_id=device_id,
             provider="web_push",
             payload=notification_data,
-            sent_at=datetime.utcnow(),
+            sent_at=datetime.now(timezone.utc).replace(tzinfo=None),
             status="sent",
         )
         sync_db.add(push_log)

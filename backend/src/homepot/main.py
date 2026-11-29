@@ -7,7 +7,7 @@ exposing REST API endpoints for device management and monitoring.
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional
@@ -797,7 +797,9 @@ async def get_site_health(site_id: str) -> SiteHealthResponse:
                 health_percentage=0.0,
                 status_summary="No devices found",
                 devices=[],
-                last_updated=datetime.utcnow().isoformat(),
+                last_updated=datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             )
 
         # Count device statuses
@@ -845,7 +847,7 @@ async def get_site_health(site_id: str) -> SiteHealthResponse:
             health_percentage=health_percentage,
             status_summary=status_summary,
             devices=device_list,
-            last_updated=datetime.utcnow().isoformat(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         )
 
     except HTTPException:
@@ -1044,7 +1046,7 @@ async def get_device_health(device_id: str) -> Dict[str, Any]:
             "device_id": device_id,
             "health": health_data,
             "agent_state": agent_status.get("state"),
-            "last_updated": datetime.utcnow().isoformat(),
+            "last_updated": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -1085,7 +1087,7 @@ async def trigger_health_check(device_id: str) -> Dict[str, Any]:
             "message": f"Health check completed for {device_id}",
             "device_id": device_id,
             "health": response.get("health_check"),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -1119,7 +1121,7 @@ async def restart_device(device_id: str) -> Dict[str, Any]:
             "message": f"Restart request sent to {device_id}",
             "device_id": device_id,
             "response": response,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except HTTPException:
@@ -1189,7 +1191,7 @@ async def get_audit_statistics(hours: int = 24) -> Dict[str, Any]:
 
         return {
             "statistics": stats,
-            "generated_at": datetime.utcnow().isoformat(),
+            "generated_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
 
     except Exception as e:
@@ -1304,7 +1306,9 @@ async def websocket_status_endpoint(websocket: WebSocket) -> None:
 
             # Send status update
             status_update = {
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
                 "type": "status_update",
                 "data": {
                     "recent_jobs": recent_jobs,

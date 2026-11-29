@@ -837,6 +837,32 @@ evidence.
 
 ---
 
+### 17.7.1 Recent AI and UQ improvements (November 2026)
+
+The following items were completed after the initial Phases A–E delivery and
+extend the AI and UQ infrastructure. All are merged and deployed (PRs #1095–#1116).
+
+| # | Item | Status | Where |
+|---|---|---|---|
+| N1 | Network telemetry data layer (throughput, Wi-Fi signal, active connections) | Done | `backend/src/homepot/agent/real_device_agent.py`, `backend/src/homepot/agent/utils/telemetry.py`, `backend/src/homepot/app/schemas/agent.py`, `backend/src/homepot/app/services/agent_service.py`, `backend/src/homepot/app/repositories/agent_repository.py`, `backend/src/homepot/app/ai_ops/anomaly_scan.py` |
+| N2 | Detector signals (battery, temperature, CPU speed, Wi-Fi) | Done | `ai/anomaly_detection.py` (11 thresholds), `ai/config.yaml` |
+| N3 | Gate B tunable variables moved to config.yaml | Done | `ai/config.yaml` (`validation_gates:`), `ai/gates/config.py`, `ai/gates/base.py`, `ai/gates/envelope.py` |
+| N4 | Failure Predictor — all 4 factors implemented | Done | `ai/failure_predictor.py`, `ai/analytics_service.py` (state stability + health trend) |
+| N5 | Gate B extended validity (device-health metrics in extra_metrics) | Done | `ai/gates/gate_b.py` (`_check_validity`) |
+| N6 | UQ Study 1: Anomaly Detector Sensitivity | Done | `uq/study1_anomaly/`, `docs/uq/study1-anomaly.md` |
+| N7 | UQ Study 2: Simulator Scenario Validation | Done | `uq/study2_simulator/`, `docs/uq/study2-simulator.md` |
+| N8 | UQ Study 3: Push Notification Reliability (network params) | Done | `uq/study3_push/`, `docs/uq/study3-push.md` |
+| N9 | UQ Study 4: Extended Anomaly Detector (11 params) | Done | `uq/study4_extended/`, `docs/uq/study4-extended.md` |
+| N10 | UQ Study 5: Gate B Data Integrity Sensitivity | Done | `uq/study5_gates/`, `docs/uq/study5-gates.md` |
+| N11 | UQ Study 6: Failure Predictor Sensitivity | Done | `uq/study6_failure_predictor/`, `docs/uq/study6-failure-predictor.md` |
+| N12 | UQ Study 7: Context Budget Sensitivity | Done | `uq/study7_context_budget/`, `docs/uq/study7-context-budget.md` |
+| N13 | EasyVVUQ server setup + installation issues doc | Done | `scripts/setup-uq-venv.sh`, `scripts/run-uq-study.sh`, `docs/easyvvuq-installation-issues.md`, `patches/` |
+| N14 | Replace `datetime.utcnow()` with `datetime.now(timezone.utc)` | Done | All `ai/` and `backend/src/` files |
+| N15 | SVG nav icons + status glyphs + glyph sweep | Done | `frontend/src/components/` (PRs #1095, #1096, #1097) |
+| N16 | Status badge indicator for AI proposals | Done | `frontend/src/components/AIProposals/` (PR #1097) |
+
+---
+
 ## 18. AI context pipeline — known limitations and tech debt
 
 The diagnostic AI query path assembles context in `_query_ai_impl`

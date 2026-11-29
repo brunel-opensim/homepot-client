@@ -15,7 +15,7 @@ The base classes provide:
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 import logging
 from typing import Any, Dict, List, Optional
@@ -83,7 +83,7 @@ class PushNotificationPayload:
         """Check if the notification has expired."""
         if self.expires_at is None:
             return False
-        return datetime.utcnow() > self.expires_at
+        return datetime.now(timezone.utc).replace(tzinfo=None) > self.expires_at
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for serialization."""
@@ -238,7 +238,9 @@ class PushNotificationProvider(ABC):
                 "platform": self.platform_name,
                 "initialized": self._initialized,
                 "platform_info": platform_info,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
         except Exception as e:
             self.logger.error(f"Health check failed for {self.platform_name}: {e}")
@@ -247,7 +249,9 @@ class PushNotificationProvider(ABC):
                 "platform": self.platform_name,
                 "initialized": self._initialized,
                 "error": str(e),
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
     async def cleanup(self) -> None:

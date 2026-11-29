@@ -4,7 +4,7 @@ This service queries the analytics tables and provides aggregated insights
 for ML models and predictive features.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Dict, Optional
 from typing import cast as typing_cast
@@ -58,7 +58,9 @@ class AIAnalyticsService:
                         "message": "Device not found",
                     }
 
-                cutoff_date = datetime.utcnow() - timedelta(days=days)
+                cutoff_date = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) - timedelta(days=days)
 
                 # Get recent metrics
                 rows = await session.execute(
@@ -142,7 +144,9 @@ class AIAnalyticsService:
                         "cpu": cpu_trend,
                     },
                     "health_score": round(max(0, health_score), 2),
-                    "analysis_timestamp": datetime.utcnow().isoformat(),
+                    "analysis_timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
                 if avg_tx_volume is not None:
@@ -193,7 +197,9 @@ class AIAnalyticsService:
                 if not device:
                     return {"status": "no_data", "stability_score": 1.0}
 
-                cutoff = datetime.utcnow() - timedelta(hours=hours)
+                cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                    hours=hours
+                )
                 result = await session.execute(
                     select(HealthCheck)
                     .where(
@@ -273,7 +279,9 @@ class AIAnalyticsService:
         try:
             db_service = await get_database_service()
             async with db_service.get_session() as session:
-                cutoff_date = datetime.utcnow() - timedelta(days=days)
+                cutoff_date = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) - timedelta(days=days)
 
                 # Base query conditions
                 conditions = [PushNotificationLog.sent_at >= cutoff_date]
@@ -345,7 +353,9 @@ class AIAnalyticsService:
                     },
                     "provider_breakdown": provider_stats,
                     "failure_reasons": error_stats,
-                    "analysis_timestamp": datetime.utcnow().isoformat(),
+                    "analysis_timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
         except Exception as e:
@@ -354,7 +364,9 @@ class AIAnalyticsService:
             return {
                 "status": "error",
                 "message": "Failed to analyze push notification analytics.",
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat(),
             }
 
     @staticmethod
@@ -370,7 +382,9 @@ class AIAnalyticsService:
         try:
             db_service = await get_database_service()
             async with db_service.get_session() as session:
-                cutoff_time = datetime.utcnow() - timedelta(minutes=window_minutes)
+                cutoff_time = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) - timedelta(minutes=window_minutes)
 
                 # 1. Active Devices Count
                 # Count distinct device_ids in metrics table in last window
@@ -404,7 +418,9 @@ class AIAnalyticsService:
 
                 return {
                     "status": "ok",
-                    "timestamp": datetime.utcnow().isoformat(),
+                    "timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                     "active_devices_count": active_devices,
                     "critical_devices_count": len(critical_devices),
                     "critical_device_ids": list(critical_devices),
@@ -456,7 +472,9 @@ class AIAnalyticsService:
         try:
             db_service = await get_database_service()
             async with db_service.get_session() as session:
-                cutoff_date = datetime.utcnow() - timedelta(days=days)
+                cutoff_date = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) - timedelta(days=days)
 
                 # Build query
                 query = select(JobOutcome).where(JobOutcome.timestamp >= cutoff_date)
@@ -518,7 +536,9 @@ class AIAnalyticsService:
                     },
                     "optimal_hours": optimal_hours[:5],  # Top 5
                     "failure_patterns": failure_patterns,
-                    "analysis_timestamp": datetime.utcnow().isoformat(),
+                    "analysis_timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
         except Exception as e:
@@ -644,7 +664,9 @@ class AIAnalyticsService:
                 return {
                     "site_id": site_id,
                     "recommendations": recommendations,
-                    "analysis_timestamp": datetime.utcnow().isoformat(),
+                    "analysis_timestamp": datetime.now(timezone.utc)
+                    .replace(tzinfo=None)
+                    .isoformat(),
                 }
 
         except Exception as e:
@@ -699,7 +721,9 @@ class AIAnalyticsService:
                 except Exception:
                     pass
 
-                cutoff = datetime.utcnow() - timedelta(days=days)
+                cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                    days=days
+                )
 
                 plans_stmt = (
                     select(AIActionPlan)
@@ -938,7 +962,9 @@ class AIAnalyticsService:
                 except Exception:
                     pass
 
-                cutoff = datetime.utcnow() - timedelta(days=days)
+                cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                    days=days
+                )
                 plans_result = await session.execute(
                     select(AIActionPlan)
                     .where(AIActionPlan.created_at >= cutoff)
@@ -1056,7 +1082,9 @@ class AIAnalyticsService:
         try:
             db_service = await get_database_service()
             async with db_service.get_session() as session:
-                cutoff_date = datetime.utcnow() - timedelta(days=days)
+                cutoff_date = datetime.now(timezone.utc).replace(
+                    tzinfo=None
+                ) - timedelta(days=days)
 
                 filters = [ErrorLog.timestamp >= cutoff_date]
                 if device_id:

@@ -347,7 +347,7 @@ class DeviceAgentSimulator:
                     device_obj = device_row.scalar_one_or_none()
                     provenance = derive_provenance(device_obj)
                     config_history = ConfigurationHistory(
-                        timestamp=datetime.utcnow(),
+                        timestamp=datetime.now(timezone.utc).replace(tzinfo=None),
                         entity_type="device",
                         entity_id=self.device_id,
                         parameter_name=param_name,
@@ -712,7 +712,9 @@ class DeviceAgentSimulator:
                                 else f"Health check: {health_data.get('error', 'unhealthy')}"
                             )
                             state_history = DeviceStateHistory(
-                                timestamp=datetime.utcnow(),
+                                timestamp=datetime.now(timezone.utc).replace(
+                                    tzinfo=None
+                                ),
                                 device_id=int(device.id),  # Use Integer ID
                                 previous_state=previous_status,
                                 new_state=new_status,
@@ -747,7 +749,9 @@ class DeviceAgentSimulator:
 
                         # Save device metrics to database for AI training
                         device_metrics = DeviceMetrics(
-                            timestamp=datetime.utcnow(),  # Use timezone-naive for compatibility
+                            timestamp=datetime.now(timezone.utc).replace(
+                                tzinfo=None
+                            ),  # Use timezone-naive for compatibility
                             device_id=int(device.id),  # Use Integer ID
                             cpu_percent=health_data["metrics"]["cpu_usage_percent"],
                             memory_percent=health_data["metrics"][

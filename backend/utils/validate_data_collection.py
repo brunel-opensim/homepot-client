@@ -29,7 +29,7 @@ Output:
 
 import argparse
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
@@ -55,7 +55,7 @@ from homepot.database import get_database_service
 
 def utc_now():
     """Get current UTC time (timezone-naive for database compatibility)."""
-    return datetime.utcnow()
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class Colors:
