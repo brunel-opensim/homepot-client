@@ -243,6 +243,7 @@ nav:
       - "Study 4: Extended Anomaly Detector Sensitivity": uq/study4-extended.md
       - "Study 5: Validation Gate B Sensitivity": uq/study5-gates.md
       - "Study 6: Failure Predictor Sensitivity": uq/study6-failure-predictor.md
+      - "Study 7: Context Budget Sensitivity": uq/study7-context-budget.md
       - "EasyVVUQ Installation Issues": easyvvuq-installation-issues.md
 
 # Extra
