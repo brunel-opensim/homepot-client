@@ -1,0 +1,7 @@
+{
+    "outfile": "$outfile",
+    "resource_risk": $resource_risk,
+    "error_risk": $error_risk,
+    "state_risk": $state_risk,
+    "health_risk": $health_risk
+}
