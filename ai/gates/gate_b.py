@@ -609,25 +609,94 @@ class DataIntegrityGate(Gate):
                     DeviceMetrics.memory_percent < 0,
                     DeviceMetrics.disk_percent > 100,
                     DeviceMetrics.disk_percent < 0,
+                    DeviceMetrics.network_latency_ms < 0,
                 )
             )
         )
         if device_int_id:
             stmt = stmt.where(DeviceMetrics.device_id == device_int_id)
 
-        violation_count = (await session.execute(stmt)).scalar() or 0
+        core_violations = (await session.execute(stmt)).scalar() or 0
+
+        # Extended validity: check device-health fields stored in extra_metrics
+        # (battery, temperature, Wi-Fi signal, CPU speed).  These are optional
+        # (not every device reports them) so we only count violations when the
+        # field is present and non-null.
+        extra_violations = 0
+        extra_violation_details: list[str] = []
+        try:
+            extra_stmt = select(DeviceMetrics.extra_metrics).where(
+                DeviceMetrics.timestamp >= window_start,
+                DeviceMetrics.device_id.in_(active_pks),
+                DeviceMetrics.extra_metrics.isnot(None),
+            )
+            if device_int_id:
+                extra_stmt = extra_stmt.where(DeviceMetrics.device_id == device_int_id)
+            rows = (await session.execute(extra_stmt)).scalars().all()
+            for extra in rows:
+                if not isinstance(extra, dict):
+                    continue
+                # battery_percent: 0-100
+                bp = extra.get("battery_percent")
+                if bp is not None and (bp < 0 or bp > 100):
+                    extra_violations += 1
+                    extra_violation_details.append("battery_percent")
+                # cpu_temp_c / system_temp_c / gpu_temp_c: 0-150
+                for temp_key in ("cpu_temp_c", "system_temp_c", "gpu_temp_c"):
+                    tv = extra.get(temp_key)
+                    if tv is not None and (tv < 0 or tv > 150):
+                        extra_violations += 1
+                        extra_violation_details.append(temp_key)
+                # wifi_signal_dbm: -100 to 0 (dBm)
+                ws = extra.get("wifi_signal_dbm")
+                if ws is not None and (ws < -100 or ws > 0):
+                    extra_violations += 1
+                    extra_violation_details.append("wifi_signal_dbm")
+                # cpu_speed_mhz / cpu_speed_max_mhz: >= 0
+                for speed_key in ("cpu_speed_mhz", "cpu_speed_max_mhz"):
+                    sv = extra.get(speed_key)
+                    if sv is not None and sv < 0:
+                        extra_violations += 1
+                        extra_violation_details.append(speed_key)
+                # network_latency_ms already checked in core; also check if in extra
+                nl = extra.get("network_latency_ms")
+                if nl is not None and nl < 0:
+                    extra_violations += 1
+                    extra_violation_details.append("network_latency_ms")
+        except Exception:
+            # If extra_metrics column doesn't exist or query fails, skip
+            pass
+
+        violation_count = core_violations + extra_violations
         passed = violation_count == 0
+
+        if extra_violation_details:
+            detail_str = ", ".join(sorted(set(extra_violation_details)))
+            msg = (
+                f"{violation_count} range violations "
+                f"(CPU/Memory/Disk/NetworkLatency + extra: {detail_str})."
+            )
+        else:
+            msg = (
+                f"{violation_count} range violations "
+                f"(CPU/Memory/Disk/NetworkLatency outside valid ranges)."
+            )
+
         return CheckResult(
             check_id="B.validity",
             name="Validity",
             passed=passed,
-            message=f"{violation_count} range violations (CPU/Memory/Disk outside [0, 100]).",
+            message=msg,
             evidence=[
                 EvidenceRef(
                     table="device_metrics",
                     observed=violation_count,
                     threshold=0,
                     query_id="B.validity",
+                    extra={
+                        "core_violations": core_violations,
+                        "extra_violations": extra_violations,
+                    },
                 )
             ],
         )
