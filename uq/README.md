@@ -18,6 +18,44 @@ This directory applies **Verification, Validation and Uncertainty Quantification
 
 ---
 
+## Quick Start (server — no installation needed)
+
+EasyVVUQ is **already installed** on the production server under
+`/home/demouser/easyvvuq/.venv`.  If you have SSH access, you can run any
+study immediately without installing anything:
+
+```bash
+# SSH into the server
+ssh demouser@homepot.cabera.com
+
+# Run a study (e.g. Study 1)
+cd /var/www/homepot.cabera.com
+HOMEPOT_PATH=/var/www/homepot.cabera.com \
+MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python \
+  uq/study1_anomaly/run_anomaly_uq.py
+```
+
+Or use the helper script:
+
+```bash
+ssh demouser@homepot.cabera.com
+cd /var/www/homepot.cabera.com
+EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
+```
+
+Available studies: `study1_anomaly`, `study2_simulator`, `study3_push`,
+`study4_extended`.
+
+Results are printed to stdout and plots are saved to `uq/<study>/figs/`.
+Use `STUDY4_N_MC=100` (or any study's env var) to reduce sample counts for
+a quick smoke test.
+
+> **For local development or a fresh server**, see the [Setup](#setup) section
+> below for full installation instructions.
+
+---
+
 ## What is UQ and why does it matter here?
 
 ### What is Uncertainty Quantification?
