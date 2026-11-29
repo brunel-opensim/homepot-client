@@ -448,3 +448,26 @@ Detailed methodology, results, and recommendations for all studies live in
 
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
+
+### Campaign directory cleanup
+
+Studies 1, 4, 5, 6, 7, and 8 delete their campaign working directories after
+results are saved and plots are generated. This keeps disk usage low (~1.3 MB
+per full run instead of ~110 MB). The `results.json` file and `figs/` plots
+are preserved.
+
+Studies 2 and 3 also clean up per-scenario campaign directories after each
+scenario completes.
+
+To retain campaign databases for debugging or re-analysis, set the environment
+variable before running:
+
+```bash
+KEEP_CAMPAIGN=1 EASYVVUQ_DIR=/home/demouser/easyvvuq \
+  /home/demouser/easyvvuq/.venv/bin/python \
+  tools/run-uq-studies.py
+```
+
+Campaign databases allow re-running the PCE/QMC analysis without re-executing
+the model (useful for experimenting with different analysis methods). They are
+not needed for normal study runs.
