@@ -1,0 +1,7 @@
+{
+    "outfile": "$outfile",
+    "context_budget": $context_budget,
+    "chunk_size": $chunk_size,
+    "n_results": $n_results,
+    "max_distance": $max_distance
+}

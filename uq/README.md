@@ -223,6 +223,7 @@ headless servers.
 | 4 | [Extended Anomaly Detector Sensitivity](../docs/uq/study4-extended.md) | `ai/anomaly_detection.py` (extended) | MCSampler / Saltelli, Sobol | 19 800 | Done |
 | 5 | [Validation Gate B Sensitivity](../docs/uq/study5-gates.md) | `ai/gates/gate_b.py` — `DataIntegrityGate.evaluate()` | MCSampler / Saltelli, Sobol | 18 000 | Done |
 | 6 | Failure Predictor Sensitivity | `ai/failure_predictor.py` — `FailurePredictor.predict_device_failure()` | PCE order 2, Sobol | 81 | Done |
+| 7 | Context Budget Sensitivity | `ai/context_builder.py` + `ai/doc_retriever.py` (Stage 1) | PCE order 2, Sobol | 81 | Done |
 
 ---
 
@@ -344,13 +345,18 @@ uq/
     ├── failure_predictor_runner.py     ← pure-Python failure predictor scorer
     ├── failure_predictor_runner.template ← EasyVVUQ GenericEncoder template
     └── figs/                           ← output plots (gitignored)
+├── study7_context_budget/            ← Study 7: context budget sensitivity (PCE)
+│   ├── run_context_budget_uq.py       ← campaign script
+│   ├── context_budget_runner.py       ← pure-Python context builder model
+│   ├── context_budget_runner.template ← EasyVVUQ GenericEncoder template
+│   └── figs/                         ← output plots (gitignored)
 ```
 
 Detailed methodology, results, and recommendations for all studies live in
 `docs/uq/study1-anomaly.md`, `docs/uq/study2-simulator.md`,
 `docs/uq/study3-push.md`, `docs/uq/study4-extended.md`,
-`docs/uq/study5-gates.md`, and `docs/uq/study6-failure-predictor.md`
-(rendered on the published docs site).
+`docs/uq/study5-gates.md`, `docs/uq/study6-failure-predictor.md`, and
+`docs/uq/study7-context-budget.md` (rendered on the published docs site).
 
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
