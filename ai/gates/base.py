@@ -28,6 +28,32 @@ from typing import Any, Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
+# Load tunable trust ceilings from config.yaml (with fallbacks to paper defaults).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_trust_ceilings = _gates_cfg.get("trust_ceilings", {}) or {}
+
+_DEFAULT_CEILING_MODE_1 = _trust_ceilings.get("mode_1", 0.0)
+_DEFAULT_CEILING_MODE_2 = _trust_ceilings.get("mode_2", 0.5)
+_DEFAULT_CEILING_MODE_3 = _trust_ceilings.get("mode_3", 0.75)
+_DEFAULT_CEILING_MODE_PERMISSION_GAP = _trust_ceilings.get("mode_permission_gap", 0.75)
+_DEFAULT_CEILING_MODE_LIFECYCLE_HALT = _trust_ceilings.get("mode_lifecycle_halt", 0.50)
+_DEFAULT_CEILING_MODE_GROUNDED = _trust_ceilings.get("mode_grounded", 1.0)
+
+# Load tunable gate weights and window_seconds from config.yaml (with fallbacks).
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_GATE_WEIGHT_A = _gate_weights.get("gate_a", 2.0)
+_DEFAULT_GATE_WEIGHT_B = _gate_weights.get("gate_b", 1.5)
+_DEFAULT_GATE_WEIGHT_C = _gate_weights.get("gate_c", 0.5)
+_DEFAULT_GATE_WEIGHT_D = _gate_weights.get("gate_d", 1.0)
+_DEFAULT_GATE_WEIGHT_E = _gate_weights.get("gate_e", 1.5)
+_DEFAULT_WINDOW_SECONDS = _gates_cfg.get("window_seconds", 24 * 3600)
+
 
 class GateStatus(str, Enum):
     """Pass/fail outcome of a gate."""
@@ -74,7 +100,7 @@ MODE_STATUS_ONLY = Mode(
         "LLM-generated narrative or recommendation is permitted."
     ),
     actionable=False,
-    trust_ceiling=0.0,
+    trust_ceiling=_DEFAULT_CEILING_MODE_1,
 )
 MODE_BEST_EFFORT = Mode(
     id="mode_2",
@@ -84,7 +110,7 @@ MODE_BEST_EFFORT = Mode(
         "not audit-ready due to data integrity gaps."
     ),
     actionable=False,
-    trust_ceiling=0.5,
+    trust_ceiling=_DEFAULT_CEILING_MODE_2,
 )
 MODE_CAUTIONARY = Mode(
     id="mode_3",
@@ -94,7 +120,7 @@ MODE_CAUTIONARY = Mode(
         "non-actionable, uncertainty-qualified summaries are permitted."
     ),
     actionable=False,
-    trust_ceiling=0.75,
+    trust_ceiling=_DEFAULT_CEILING_MODE_3,
 )
 MODE_GROUNDED = Mode(
     id="grounded",
@@ -104,7 +130,7 @@ MODE_GROUNDED = Mode(
         "recommendations are permitted."
     ),
     actionable=True,
-    trust_ceiling=1.0,
+    trust_ceiling=_DEFAULT_CEILING_MODE_GROUNDED,
 )
 
 
@@ -214,7 +240,7 @@ class GateContext:
     device_int_id: Optional[int] = None
     assembled_context: Optional[str] = None
     known_alert_ids: Optional[Sequence[Any]] = None
-    window_seconds: int = 24 * 3600
+    window_seconds: int = _DEFAULT_WINDOW_SECONDS
     extra: Dict[str, Any] = dc_field(default_factory=dict)
 
 

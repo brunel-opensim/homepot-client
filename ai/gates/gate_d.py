@@ -23,6 +23,20 @@ from .base import (
     Mode,
 )
 
+# Load tunable trust ceiling from config.yaml (with fallback to paper default).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_trust_ceilings = _gates_cfg.get("trust_ceilings", {}) or {}
+_DEFAULT_CEILING_MODE_PERMISSION_GAP = _trust_ceilings.get("mode_permission_gap", 0.75)
+
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_WEIGHT_GATE_D = _gate_weights.get("gate_d", 1.0)
+
 # ---------------------------------------------------------------------------
 # TUNABLE: the ``trust_ceiling`` for MODE_PERMISSION_GAP is set to 0.75
 # (cautionary-summaries level), same as Gate C's MODE_CAUTIONARY. Adjust
@@ -38,20 +52,20 @@ MODE_PERMISSION_GAP = Mode(
         "The AI cannot safely recommend device actions."
     ),
     actionable=False,
-    trust_ceiling=0.75,
+    trust_ceiling=_DEFAULT_CEILING_MODE_PERMISSION_GAP,
 )
 
 
 class PermissionCapabilityGate(Gate):
     """Gate D: validates device permissions are bounded by capabilities."""
 
-    def __init__(self) -> None:
+    def __init__(self, weight: float = _DEFAULT_WEIGHT_GATE_D) -> None:
         """Configure Gate D with its fixed identity and Mode 4 failure fallback."""
         super().__init__(
             gate_id="D",
             name="Permission and Capability",
             failure_mode=MODE_PERMISSION_GAP,
-            weight=1.0,
+            weight=weight,
         )
 
     async def evaluate(self, context: GateContext) -> GateResult:

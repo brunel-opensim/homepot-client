@@ -41,7 +41,14 @@ from .base import (
     GateStatus,
     Mode,
 )
-from .config import build_envelope_from_config, build_fleet_summary_envelope_from_config
+from .config import (
+    build_envelope_from_config,
+    build_fleet_summary_envelope_from_config,
+    gate_b_kwargs,
+    gate_c_kwargs,
+    gate_weights,
+    window_seconds,
+)
 from .envelope import (
     EnvelopeResult,
     ValidationEnvelope,
@@ -74,6 +81,10 @@ __all__ = [
     "build_fleet_summary_envelope",
     "build_envelope_from_config",
     "build_fleet_summary_envelope_from_config",
+    "gate_b_kwargs",
+    "gate_c_kwargs",
+    "gate_weights",
+    "window_seconds",
     "ContractInfrastructureGate",
     "DataIntegrityGate",
     "ContextReadinessGate",

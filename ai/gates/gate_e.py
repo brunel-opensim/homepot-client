@@ -23,6 +23,20 @@ from .base import (
     Mode,
 )
 
+# Load tunable trust ceiling from config.yaml (with fallback to paper default).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_trust_ceilings = _gates_cfg.get("trust_ceilings", {}) or {}
+_DEFAULT_CEILING_MODE_LIFECYCLE_HALT = _trust_ceilings.get("mode_lifecycle_halt", 0.50)
+
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_WEIGHT_GATE_E = _gate_weights.get("gate_e", 1.5)
+
 # ---------------------------------------------------------------------------
 # TUNABLE: the ``trust_ceiling`` for MODE_LIFECYCLE_HALT is set to 0.50
 # (best-effort-analytics level), meaning the AI can still provide analytic
@@ -40,20 +54,20 @@ MODE_LIFECYCLE_HALT = Mode(
         "that is not in an active, healthy state."
     ),
     actionable=False,
-    trust_ceiling=0.50,
+    trust_ceiling=_DEFAULT_CEILING_MODE_LIFECYCLE_HALT,
 )
 
 
 class LifecycleIntegrityGate(Gate):
     """Gate E: validates device lifecycle, credential health, and health state."""
 
-    def __init__(self) -> None:
+    def __init__(self, weight: float = _DEFAULT_WEIGHT_GATE_E) -> None:
         """Configure Gate E with its fixed identity and Mode 5 failure fallback."""
         super().__init__(
             gate_id="E",
             name="Lifecycle Integrity",
             failure_mode=MODE_LIFECYCLE_HALT,
-            weight=1.5,
+            weight=weight,
         )
 
     async def evaluate(self, context: GateContext) -> GateResult:

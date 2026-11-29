@@ -12,9 +12,11 @@ from typing import Any, Dict
 from ..config import load_ai_config
 from .gate_b import (
     DEFAULT_COMPLETENESS_MAX_NULL_RATIO,
+    DEFAULT_CONNECTIVITY_REQUIRED,
     DEFAULT_CONTINUITY_GAP_SECONDS,
     DEFAULT_FRESHNESS_MAX_AGE_SECONDS,
     DEFAULT_SUSTAINED_GAP_SECONDS,
+    DEFAULT_TELEMETRY_CHECKS,
 )
 from .gate_c import DEFAULT_MAX_CONTEXT_CHARS, DEFAULT_REQUIRED_BLOCKS
 
@@ -40,6 +42,10 @@ def gate_b_kwargs() -> Dict[str, Any]:
         "completeness_max_null_ratio": section.get(
             "completeness_max_null_ratio", DEFAULT_COMPLETENESS_MAX_NULL_RATIO
         ),
+        "telemetry_checks": section.get("telemetry_checks", DEFAULT_TELEMETRY_CHECKS),
+        "connectivity_required": section.get(
+            "connectivity_required", DEFAULT_CONNECTIVITY_REQUIRED
+        ),
     }
 
 
@@ -52,6 +58,25 @@ def gate_c_kwargs() -> Dict[str, Any]:
             "max_context_chars", DEFAULT_MAX_CONTEXT_CHARS
         ),
     }
+
+
+def gate_weights() -> Dict[str, float]:
+    """Resolve gate weights from config.yaml, falling back to paper defaults."""
+    section = _load_gates_section()
+    weights = section.get("gate_weights", {}) or {}
+    return {
+        "gate_a": weights.get("gate_a", 2.0),
+        "gate_b": weights.get("gate_b", 1.5),
+        "gate_c": weights.get("gate_c", 0.5),
+        "gate_d": weights.get("gate_d", 1.0),
+        "gate_e": weights.get("gate_e", 1.5),
+    }
+
+
+def window_seconds() -> int:
+    """Resolve the evaluation window (seconds) from config.yaml."""
+    section = _load_gates_section()
+    return int(section.get("window_seconds", 24 * 3600))
 
 
 def build_envelope_from_config() -> Any:

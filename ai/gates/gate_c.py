@@ -29,6 +29,17 @@ from .base import (
     GateStatus,
 )
 
+# Load tunable gate weight from config.yaml (with fallback to paper default).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_WEIGHT_GATE_C = _gate_weights.get("gate_c", 0.5)
+
 DEFAULT_REQUIRED_BLOCKS = ["[CURRENT SYSTEM STATUS]"]
 DEFAULT_MAX_CONTEXT_CHARS = 16000  # ~4k tokens at a 4-chars/token heuristic
 ALERT_ID_PATTERN = re.compile(r"#(\d+)")
@@ -41,13 +52,14 @@ class ContextReadinessGate(Gate):
         self,
         required_blocks: Optional[List[str]] = None,
         max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+        weight: float = _DEFAULT_WEIGHT_GATE_C,
     ) -> None:
         """Configure Gate C's required content blocks, size bound, and failure fallback."""
         super().__init__(
             gate_id="C",
             name="Context Readiness",
             failure_mode=MODE_CAUTIONARY,
-            weight=0.5,
+            weight=weight,
         )
         self.required_blocks = required_blocks or DEFAULT_REQUIRED_BLOCKS
         self.max_context_chars = max_context_chars

@@ -51,6 +51,25 @@ DEFAULT_FRESHNESS_MAX_AGE_SECONDS = 300  # 5-minute heartbeat baseline (paper Se
 DEFAULT_CONTINUITY_GAP_SECONDS = 1800  # relaxed for testing; paper Table 1 says 60s
 DEFAULT_SUSTAINED_GAP_SECONDS = 3600  # paper Sec. 6.3 ("gaps > 60 min")
 DEFAULT_COMPLETENESS_MAX_NULL_RATIO = 0.01  # relaxed for testing; real: 0
+DEFAULT_TELEMETRY_CHECKS = True
+DEFAULT_CONNECTIVITY_REQUIRED = True
+
+# Load tunable values from config.yaml (with fallbacks to paper defaults).
+try:
+    from ..config import load_ai_config
+
+    _gates_cfg = load_ai_config().get("validation_gates", {}) or {}
+except Exception:  # noqa: BLE001
+    _gates_cfg = {}
+
+_b_cfg = _gates_cfg.get("gate_b", {}) or {}
+DEFAULT_TELEMETRY_CHECKS = _b_cfg.get("telemetry_checks", DEFAULT_TELEMETRY_CHECKS)
+DEFAULT_CONNECTIVITY_REQUIRED = _b_cfg.get(
+    "connectivity_required", DEFAULT_CONNECTIVITY_REQUIRED
+)
+
+_gate_weights = _gates_cfg.get("gate_weights", {}) or {}
+_DEFAULT_WEIGHT_GATE_B = _gate_weights.get("gate_b", 1.5)
 
 
 class DataIntegrityGate(Gate):
@@ -62,8 +81,9 @@ class DataIntegrityGate(Gate):
         continuity_gap_seconds: int = DEFAULT_CONTINUITY_GAP_SECONDS,
         sustained_gap_seconds: int = DEFAULT_SUSTAINED_GAP_SECONDS,
         completeness_max_null_ratio: float = DEFAULT_COMPLETENESS_MAX_NULL_RATIO,
-        telemetry_checks: bool = True,
-        connectivity_required: bool = True,
+        telemetry_checks: bool = DEFAULT_TELEMETRY_CHECKS,
+        connectivity_required: bool = DEFAULT_CONNECTIVITY_REQUIRED,
+        weight: float = _DEFAULT_WEIGHT_GATE_B,
     ) -> None:
         """Configure Gate B's thresholds, scope and Mode 2 failure fallback.
 
@@ -82,7 +102,7 @@ class DataIntegrityGate(Gate):
             gate_id="B",
             name="Data Integrity",
             failure_mode=MODE_BEST_EFFORT,
-            weight=1.5,
+            weight=weight,
         )
         self.freshness_max_age_seconds = freshness_max_age_seconds
         self.continuity_gap_seconds = continuity_gap_seconds
