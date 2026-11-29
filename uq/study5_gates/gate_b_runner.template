@@ -1,0 +1,10 @@
+{
+    "outfile": "$outfile",
+    "freshness_max_age_seconds": $freshness_max_age_seconds,
+    "continuity_gap_seconds": $continuity_gap_seconds,
+    "sustained_gap_seconds": $sustained_gap_seconds,
+    "completeness_max_null_ratio": $completeness_max_null_ratio,
+    "telemetry_checks": $telemetry_checks,
+    "connectivity_required": $connectivity_required,
+    "scenario": "$scenario"
+}
