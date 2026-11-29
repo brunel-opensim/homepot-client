@@ -8,6 +8,11 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import select
+
+from homepot.database import get_database_service
+from homepot.models import Device, HealthCheck
+
 from .analytics_service import AIAnalyticsService
 
 logger = logging.getLogger(__name__)
@@ -162,14 +167,110 @@ class FailurePredictor:
             return {"score": 0.0, "factors": []}
 
     async def _analyze_state_stability(self, device_id: str) -> Dict[str, Any]:
-        """Analyze state changes."""
-        # Simplified implementation
-        return {"score": 0.0, "factors": []}
+        """Analyze state transition stability over recent health checks.
+
+        Counts healthy<->unhealthy transitions (flapping) over the last hour.
+        High flapping indicates an unstable device.
+        """
+        try:
+            db_service = await get_database_service()
+            async with db_service.get_session() as session:
+                device = (
+                    await session.execute(
+                        select(Device).where(Device.device_id == device_id)
+                    )
+                ).scalar_one_or_none()
+                if not device:
+                    return {"score": 0.0, "factors": []}
+
+                cutoff = datetime.utcnow() - timedelta(hours=1)
+                result = await session.execute(
+                    select(HealthCheck)
+                    .where(
+                        HealthCheck.device_id == device.id,
+                        HealthCheck.timestamp >= cutoff,
+                    )
+                    .order_by(HealthCheck.timestamp.desc())
+                    .limit(50)
+                )
+                checks = result.scalars().all()
+
+                if len(checks) < 2:
+                    return {"score": 0.0, "factors": []}
+
+                ordered = sorted(checks, key=lambda c: c.timestamp)
+                flapping = sum(
+                    1
+                    for i in range(1, len(ordered))
+                    if ordered[i].is_healthy != ordered[i - 1].is_healthy
+                )
+
+                score = 0.0
+                factors = []
+                if flapping > 5:
+                    score = 1.0
+                    factors.append(
+                        {
+                            "type": "state",
+                            "name": "High State Instability",
+                            "severity": 1.0,
+                        }
+                    )
+                elif flapping > 2:
+                    score = 0.5
+                    factors.append(
+                        {
+                            "type": "state",
+                            "name": "Moderate State Instability",
+                            "severity": 0.5,
+                        }
+                    )
+
+                return {"score": score, "factors": factors}
+        except Exception:
+            return {"score": 0.0, "factors": []}
 
     async def _analyze_health_trend(self, device_id: str) -> Dict[str, Any]:
-        """Analyze health score trend."""
-        # Simplified implementation
-        return {"score": 0.0, "factors": []}
+        """Analyze health score trend over recent metrics.
+
+        Uses the device's recent performance trends (health score) to assess
+        whether the device's health is declining. A low or declining health
+        score indicates elevated failure risk.
+        """
+        try:
+            trends = await self.analytics.get_device_performance_trends(
+                device_id, days=3
+            )
+            if trends.get("status") == "error" or trends.get("status") == "no_data":
+                return {"score": 0.0, "factors": []}
+
+            health_score = trends.get("health_score", 100)
+            score = 0.0
+            factors = []
+
+            if health_score < 30:
+                score = 1.0
+                factors.append(
+                    {"type": "health", "name": "Critical Health Score", "severity": 1.0}
+                )
+            elif health_score < 50:
+                score = 0.6
+                factors.append(
+                    {"type": "health", "name": "Low Health Score", "severity": 0.6}
+                )
+            elif health_score < 70:
+                score = 0.3
+                factors.append(
+                    {
+                        "type": "health",
+                        "name": "Declining Health Score",
+                        "severity": 0.3,
+                    }
+                )
+
+            return {"score": score, "factors": factors}
+        except Exception:
+            return {"score": 0.0, "factors": []}
 
     def _determine_risk_level(self, probability: float) -> str:
         if probability > 0.8:
