@@ -36,6 +36,12 @@ MPLBACKEND=Agg \
   uq/study1_anomaly/run_anomaly_uq.py
 ```
 
+> **Important:** Always use the EasyVVUQ venv Python
+> (`/home/demouser/easyvvuq/.venv/bin/python`), NOT the homepot `.venv/bin/python`.
+> The homepot venv does not have `chaospy` or `easyvvuq` installed.
+> The `run-uq-studies.py` helper handles this automatically.
+
+
 Or use the helper script:
 
 ```bash
@@ -81,6 +87,31 @@ a quick smoke test.  Use `--output results.json` to save a JSON summary.
 
 > **For local development or a fresh server**, see the [Setup](#setup) section
 > below for full installation instructions.
+
+### Running locally
+
+If you have EasyVVUQ installed locally (e.g. at `/Users/you/Workspace/easyvvuq`),
+use the `--easyvvuq-dir` flag:
+
+```bash
+cd /path/to/homepot-client
+python tools/run-uq-studies.py \
+  --easyvvuq-dir /path/to/easyvvuq \
+  --homepot-path /path/to/homepot-client
+```
+
+Or run a single study directly:
+
+```bash
+EASYVVUQ_DIR=/path/to/easyvvuq \
+HOMEPOT_PATH=/path/to/homepot-client \
+MPLBACKEND=Agg \
+  /path/to/easyvvuq/.venv/bin/python \
+  uq/study6_failure_predictor/run_failure_predictor_uq.py
+```
+
+> **Note:** The homepot `.venv` does not have `chaospy` or `easyvvuq`. Always
+> use the EasyVVUQ venv Python for running studies.
 
 ---
 
@@ -448,6 +479,27 @@ Detailed methodology, results, and recommendations for all studies live in
 
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
+
+### Machine-readable results (`results.json`)
+
+Each study now saves a `results.json` file (in the study directory) containing
+Sobol indices and descriptive statistics before generating plots. This allows
+reading results programmatically without parsing stdout:
+
+```bash
+cat uq/study6_failure_predictor/results.json
+```
+
+```json
+{
+  "qois": {
+    "failure_probability": {"mean": 0.5, "std": 0.1514, "10%": 0.2983, "90%": 0.6987}
+  },
+  "sobol": {
+    "failure_probability": {"resource_risk": 0.4455, "error_risk": 0.3273, ...}
+  }
+}
+```
 
 ### Campaign directory cleanup
 
