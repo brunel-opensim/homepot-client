@@ -277,7 +277,7 @@ soak-runs/
 # Plaintext secrets must never be committed.
 ai/provider.json
 
-# UQ — campaign working directories and runtime-generated plots (recreated on each run)
-uq/study1_anomaly/campaign_anomaly_uq/
-uq/study2_simulator/campaign_*/
-uq/study3_push/campaign_*/
+# UQ — campaign working directories, runtime-generated plots, and results (recreated on each run)
+uq/*/campaign_*/
+uq/*/figs/
+uq/*/results*.json
