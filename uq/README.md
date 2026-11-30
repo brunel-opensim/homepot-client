@@ -88,6 +88,17 @@ a quick smoke test.  Use `--output results.json` to save a JSON summary.
 > **For local development or a fresh server**, see the [Setup](#setup) section
 > below for full installation instructions.
 
+### Generated artifacts
+
+Running a study produces two kinds of output (both gitignored):
+
+- **`figs/*.png`** — Sobol bar charts, histograms, heatmaps, and violin plots.
+- **`results.json`** — machine-readable Sobol indices and statistics.
+
+These are **not committed to the repository**. Run the studies to generate them.
+See the [Key Findings](#key-findings-from-server-runs) section for the expected
+Sobol indices from the first server run.
+
 ### Running locally
 
 If you have EasyVVUQ installed locally (e.g. at `/Users/you/Workspace/easyvvuq`),
