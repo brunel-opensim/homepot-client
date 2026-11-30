@@ -183,8 +183,14 @@ def run_study_local(
                 f"{easyvvuq_dir}:{pythonpath}" if pythonpath else str(easyvvuq_dir)
             )
 
-    # Find Python executable
-    python_exe = homepot_root / ".venv" / "bin" / "python"
+    # Find Python executable — prefer EasyVVUQ venv (has chaospy, easyvvuq)
+    python_exe = None
+    if easyvvuq_dir:
+        ev_python = easyvvuq_dir / ".venv" / "bin" / "python"
+        if ev_python.exists():
+            python_exe = ev_python
+    if python_exe is None:
+        python_exe = homepot_root / ".venv" / "bin" / "python"
     if not python_exe.exists():
         python_exe = Path(sys.executable)
 
@@ -252,7 +258,10 @@ def run_study_remote(
         env_parts.append(f"PYTHONPATH={easyvvuq_dir}")
 
     env_str = " ".join(env_parts)
-    cmd = f"cd {homepot_path} && {env_str} .venv/bin/python {script}"
+    python_exe = (
+        f"{easyvvuq_dir}/.venv/bin/python" if easyvvuq_dir else ".venv/bin/python"
+    )
+    cmd = f"cd {homepot_path} && {env_str} {python_exe} {script}"
 
     start = time.monotonic()
     try:
