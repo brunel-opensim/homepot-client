@@ -295,19 +295,50 @@ locks the device-name field again. Changing the device name clears its previous
 availability result immediately. Final provisioning repeats all authoritative
 checks because the setup handshake does not reserve a name.
 
-### Known validation gap — real-device OS detection
+### Real-device OS detection
 
-This runbook validates an emulated Linux device; it does not yet validate OS
-detection on physical devices. In the Electron User App, **Auto-detect** uses
-the native device-DNA bridge and falls back to browser platform information
-only when that bridge is unavailable. Therefore, seeing **Windows** while the
-User App runs on a Windows workstation is correct. After **Launch emulated
-device** and **Linux POS** are selected, the review screen and provisioning
-payload must instead show `Linux 6.8.0 (Debian 12)`. Android POS must similarly
-show `Android 14`.
+The Electron User App's **Auto-detect** uses the native device-DNA bridge
+(`os.platform()` + `os.release()`) to determine the OS and version. The
+`nativeOSDetails()` function in `SetupWizard.tsx` and `ClaimDevice.tsx` maps
+the platform/release to a human-readable string:
 
-Track physical-device verification separately before calling real-device setup
-validated:
+| Platform | Release pattern | Detected OS |
+|----------|----------------|-------------|
+| win32 | 10.0.22000+ | Windows 11 |
+| win32 | 10.0.10240-19045 | Windows 10 |
+| win32 | 6.3.x | Windows 8.1 |
+| win32 | 6.2.x | Windows 8 |
+| win32 | 6.1.x | Windows 7 |
+| win32 | 6.0.x | Windows Vista |
+| win32 | 5.x | Windows XP |
+| win32 | (no build number) | Windows |
+| darwin | 24.x | macOS 15 (Sequoia) |
+| darwin | 23.x | macOS 14 (Sonoma) |
+| darwin | 22.x | macOS 13 (Ventura) |
+| darwin | 21.x | macOS 12 (Monterey) |
+| darwin | 20.x | macOS 11 (Big Sur) |
+| darwin | 19.x | macOS 10.15 (Catalina) |
+| darwin | 18.x | macOS 10.14 (Mojave) |
+| darwin | 10.x-17.x | macOS 10.6-10.13 |
+| linux | (any) | Linux {kernel version} |
+| android | (any) | Android {release} |
+
+When auto-detection is unavailable (browser context), the fallback uses
+`normalizeOS()` which returns a capitalized family name (e.g. "Windows",
+"Linux", "macOS"). The backend also normalizes lowercase OS family names
+to capitalized on enrollment.
+
+The OS type picker in the User App includes version-specific options for
+manual selection when auto-detection fails:
+- Windows 11, Windows 10, Windows 8.1, Windows 8, Windows 7, Windows
+- macOS 15, macOS 14, macOS 13, macOS
+- Linux, Android, iOS, Other
+
+The Dashboard displays `os_details` (capitalized defensively) with `os_family`
+as a fallback. The backend's `os_family()` function classifies any
+Windows variant as "windows" (lowercase) for capability derivation.
+
+**Validation checklist for physical devices:**
 
 - Run the packaged Electron User App on supported Windows and Linux devices.
 - Confirm **Auto-detect** resolves to the physical device's OS on the review

@@ -230,6 +230,34 @@ To test command execution on a real macOS device:
 
 ---
 
+## OS version detection
+
+The User App's **Auto-detect** uses `os.platform()` and `os.release()` to
+determine the macOS version. The Darwin kernel version is mapped to the
+marketing version:
+
+| Darwin version | macOS version |
+|---------------|---------------|
+| 24.x | macOS 15 (Sequoia) |
+| 23.x | macOS 14 (Sonoma) |
+| 22.x | macOS 13 (Ventura) |
+| 21.x | macOS 12 (Monterey) |
+| 20.x | macOS 11 (Big Sur) |
+| 19.x | macOS 10.15 (Catalina) |
+| 18.x | macOS 10.14 (Mojave) |
+| 17.x | macOS 10.13 (High Sierra) |
+| 16.x | macOS 10.12 (Sierra) |
+| 15.x | macOS 10.11 (El Capitan) |
+| 14.x | macOS 10.10 (Yosemite) |
+| 13.x | macOS 10.9 (Mavericks) |
+| 12.x | macOS 10.8 (Mountain Lion) |
+| 11.x | macOS 10.7 (Lion) |
+| 10.x | macOS 10.6 (Snow Leopard) |
+
+When auto-detection is unavailable, the fallback returns "macOS" (capitalized).
+The backend's `os_family()` classifies all macOS variants as "macos" for
+capability derivation.
+
 ## Summary
 
 macOS device management in HOMEPOT is polling-based by design:
