@@ -22,7 +22,7 @@ function nativeOSDetails(platform: string, release: string): string {
   }
   if (p.includes('linux')) return r ? `Linux ${r.split('-')[0]}` : 'Linux'
   if (p.includes('android')) return r ? `Android ${r}` : 'Android'
-  return platform || 'Unknown'
+  return platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : 'Unknown'
 }
 
 export default function ClaimDevice() {
@@ -70,6 +70,8 @@ export default function ClaimDevice() {
   const osOptions = [
     'Android',
     'iOS',
+    'Windows 11',
+    'Windows 10',
     'Windows',
     'Linux',
     'macOS',

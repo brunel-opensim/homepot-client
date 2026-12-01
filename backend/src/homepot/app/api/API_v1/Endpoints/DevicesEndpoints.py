@@ -309,7 +309,12 @@ async def register_device_to_site(
 
         # Add the additional enrollment properties that create_device doesn't map directly
         device.mac_address = device_request.mac_address  # type: ignore
-        device.os_details = device_request.os_details  # type: ignore
+        # Normalise OS details: capitalise known lowercase family names so the
+        # Dashboard never displays a raw lowercase token like "windows".
+        _os = device_request.os_details
+        if _os and _os.lower() in ("windows", "linux", "macos", "android", "ios"):
+            _os = _os.capitalize()
+        device.os_details = _os  # type: ignore
         device.firmware_version = device_request.firmware_version  # type: ignore
         device.enrollment_method = device_request.enrollment_method  # type: ignore
         device.enrollment_token = device_request.enrollment_token  # type: ignore

@@ -332,7 +332,9 @@ export default function AgentList() {
                         <div className="text-xs text-slate-500 font-mono">{agent.device_id}</div>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="text-slate-300 text-xs">{agent.os_details || '—'}</div>
+                        <div className="text-slate-300 text-xs">
+                          {(agent.os_details || '—').replace(/\b\w/g, (c) => c.toUpperCase())}
+                        </div>
                         <div className="text-slate-500 text-[10px] uppercase">
                           {agent.device_type?.replace(/_/g, ' ') || '—'}
                         </div>

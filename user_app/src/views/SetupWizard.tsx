@@ -19,11 +19,11 @@ function formatDeviceType(v: string) {
 
 function normalizeOS(platform: string): string | null {
   const value = platform.toLowerCase()
-  if (value.includes('android')) return 'android'
-  if (value.includes('iphone') || value.includes('ipad') || value.includes('ios')) return 'ios'
-  if (value.includes('darwin') || value.includes('mac')) return 'mac'
-  if (value.includes('win')) return 'windows'
-  if (value.includes('linux')) return 'linux'
+  if (value.includes('android')) return 'Android'
+  if (value.includes('iphone') || value.includes('ipad') || value.includes('ios')) return 'iOS'
+  if (value.includes('darwin') || value.includes('mac')) return 'macOS'
+  if (value.includes('win')) return 'Windows'
+  if (value.includes('linux')) return 'Linux'
   return null
 }
 
@@ -73,11 +73,11 @@ async function detectOS(): Promise<string> {
   }
   const platform = navigator.platform.toLowerCase()
   const ua = navigator.userAgent.toLowerCase()
-  if (ua.includes('android')) return 'android'
-  if (/iphone|ipad|ipod/.test(ua)) return 'ios'
+  if (ua.includes('android')) return 'Android'
+  if (/iphone|ipad|ipod/.test(ua)) return 'iOS'
   const detected = normalizeOS(platform)
   if (detected) return detected
-  if (ua.includes('cros')) return 'linux'
+  if (ua.includes('cros')) return 'Linux'
   return 'web'
 }
 

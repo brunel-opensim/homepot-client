@@ -605,7 +605,11 @@ export const DeviceInfoWidget = ({ device }) => (
         <span className="text-slate-400">Operating System</span>
         <span className="flex items-center gap-1.5 text-slate-200">
           {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
-          <span>{device?.os_details || device?.os_family || 'N/A'}</span>
+          <span>
+            {(device?.os_details || device?.os_family || 'N/A').replace(/\b\w/g, (c) =>
+              c.toUpperCase()
+            )}
+          </span>
         </span>
       </div>
       {device?.hardware && (
