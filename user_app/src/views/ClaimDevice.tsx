@@ -5,22 +5,50 @@ import { credentialStorage } from '../services/credentialStorage';
 import { claimDevice } from '../services/api';
 import { apiBaseUrl } from '../config/api';
 
+function darwinToMacOS(darwinMajor: number): string {
+  if (darwinMajor >= 20) return `macOS ${darwinMajor - 9}`
+  if (darwinMajor === 19) return 'macOS 10.15'
+  if (darwinMajor === 18) return 'macOS 10.14'
+  if (darwinMajor === 17) return 'macOS 10.13'
+  if (darwinMajor === 16) return 'macOS 10.12'
+  if (darwinMajor === 15) return 'macOS 10.11'
+  if (darwinMajor === 14) return 'macOS 10.10'
+  if (darwinMajor === 13) return 'macOS 10.9'
+  if (darwinMajor === 12) return 'macOS 10.8'
+  if (darwinMajor === 11) return 'macOS 10.7'
+  if (darwinMajor === 10) return 'macOS 10.6'
+  return darwinMajor > 0 ? `macOS 10.${darwinMajor - 4}` : 'macOS'
+}
+
 function nativeOSDetails(platform: string, release: string): string {
   const p = platform.toLowerCase()
   const r = release || ''
   if (p.includes('win')) {
-    const buildMatch = r.match(/10\.0\.(\d+)/)
-    const build = buildMatch ? parseInt(buildMatch[1], 10) : 0
-    if (build >= 22000) return 'Windows 11'
-    if (build > 0) return 'Windows 10'
+    const winMatch = r.match(/^(\d+)\.(\d+)\.?(\d*)/)
+    if (winMatch) {
+      const major = parseInt(winMatch[1], 10)
+      const minor = parseInt(winMatch[2], 10)
+      const build = winMatch[3] ? parseInt(winMatch[3], 10) : 0
+      if (major === 10 && minor === 0) {
+        if (build >= 22000) return 'Windows 11'
+        if (build > 0) return 'Windows 10'
+        return 'Windows 10'
+      }
+      if (major === 6 && minor === 3) return 'Windows 8.1'
+      if (major === 6 && minor === 2) return 'Windows 8'
+      if (major === 6 && minor === 1) return 'Windows 7'
+      if (major === 6 && minor === 0) return 'Windows Vista'
+      if (major === 5) return 'Windows XP'
+    }
     return 'Windows'
   }
   if (p.includes('darwin') || p.includes('mac')) {
     const major = parseInt(r.split('.')[0] || '0', 10)
-    const macMajor = major >= 20 ? major - 9 : major
-    return macMajor > 0 ? `macOS ${macMajor}` : 'macOS'
+    return darwinToMacOS(major)
   }
-  if (p.includes('linux')) return r ? `Linux ${r.split('-')[0]}` : 'Linux'
+  if (p.includes('linux')) {
+    return r ? `Linux ${r.split('-')[0]}` : 'Linux'
+  }
   if (p.includes('android')) return r ? `Android ${r}` : 'Android'
   return platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : 'Unknown'
 }
@@ -72,9 +100,15 @@ export default function ClaimDevice() {
     'iOS',
     'Windows 11',
     'Windows 10',
+    'Windows 8.1',
+    'Windows 8',
+    'Windows 7',
     'Windows',
-    'Linux',
+    'macOS 15',
+    'macOS 14',
+    'macOS 13',
     'macOS',
+    'Linux',
     'Other',
   ];
 
