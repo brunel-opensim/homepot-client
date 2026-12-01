@@ -183,7 +183,7 @@ describe('SetupWizard Step 1', () => {
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     const [, deviceOs] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(deviceOs.value).toBe('android')
+    expect(deviceOs.value).toBe('Android')
   })
 
   it('prefers the native Electron OS over browser detection', async () => {

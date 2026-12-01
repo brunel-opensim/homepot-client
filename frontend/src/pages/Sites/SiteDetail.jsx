@@ -471,7 +471,7 @@ export default function SiteDetail() {
                     {device.os_details && device.os_family && (
                       <div className="flex items-center gap-1.5 text-xs text-gray-400 normal-case mt-0.5">
                         <OsIcon type={device.os_family} size="w-3.5 h-3.5" />
-                        <span>{device.os_details}</span>
+                        <span>{device.os_details.replace(/\b\w/g, (c) => c.toUpperCase())}</span>
                       </div>
                     )}
                   </td>
