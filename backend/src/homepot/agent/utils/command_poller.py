@@ -2,6 +2,7 @@
 
 import base64
 from datetime import datetime, timezone
+import functools
 import hashlib
 import json
 import logging
@@ -15,7 +16,7 @@ import socket
 import subprocess  # noqa: S404 - arguments are parsed and permission-gated
 import tempfile
 import time
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 import urllib.parse
 import urllib.request
 import zipfile
@@ -28,6 +29,42 @@ from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
 
 logger = logging.getLogger(__name__)
+
+# --- Sensor-result cache ----------------------------------------------------
+
+# Expensive OS-specific collectors (PowerShell, netsh, WMI, ioreg, sysfs) are
+# invoked from BOTH the telemetry loop and the live-logs loop, each running
+# roughly every 30s. Without a short cache, every cycle spawns duplicate
+# PowerShell/netsh processes (the "read twice" CPU feedback). Cache each
+# collector's result for a short TTL so the two loops share one reading per
+# cycle, while staying fresh enough for status display.
+_sensor_cache: Dict[str, Tuple[float, Any]] = {}
+_SENSOR_CACHE_TTL_SECONDS = 15.0
+
+
+def _ttl_cache(func: Callable) -> Callable:
+    """Memoize a sensor collector's return value for a short TTL.
+
+    Returns the cached value while it is younger than
+    ``_SENSOR_CACHE_TTL_SECONDS``, otherwise runs ``func`` and caches the
+    fresh result. Callers must treat the returned object as read-only.
+    """
+    key = f"{func.__module__}.{func.__qualname__}"
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        now = time.monotonic()
+        cached = _sensor_cache.get(key)
+        if cached is not None:
+            ts, value = cached
+            if now - ts < _SENSOR_CACHE_TTL_SECONDS:
+                return value
+        value = func(*args, **kwargs)
+        _sensor_cache[key] = (now, value)
+        return value
+
+    return wrapper
+
 
 COMMAND_TYPES = frozenset(
     {
@@ -3793,6 +3830,7 @@ def _process_command_impl(
     }
 
 
+@_ttl_cache
 def get_cpu_speed() -> Optional[float]:
     """Return current CPU clock speed in MHz (best-effort, cross-platform).
 
@@ -3879,6 +3917,7 @@ def get_cpu_speed() -> Optional[float]:
     return None
 
 
+@_ttl_cache
 def get_cpu_max_speed_mhz() -> Optional[float]:
     """Return the maximum (nominal) CPU clock speed in MHz (best-effort).
 
@@ -3981,6 +4020,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
     return None
 
 
+@_ttl_cache
 def get_device_temperature() -> Dict[str, Any]:
     """Read device temperature sensors (best-effort, cross-platform).
 
@@ -4129,6 +4169,7 @@ def get_device_temperature() -> Dict[str, Any]:
     return info
 
 
+@_ttl_cache
 def get_network_connection_info() -> Dict[str, Any]:
     """Detect the active network connection type and details (best-effort).
 
@@ -4303,6 +4344,7 @@ def _signal_percent_to_dbm(percent: float) -> float:
     return round((percent / 2.0) - 100.0, 1)
 
 
+@_ttl_cache
 def get_battery_health() -> Dict[str, Any]:
     """Read battery state-of-health and cycle count (best-effort, cross-platform).
 
@@ -4448,6 +4490,7 @@ def _is_macos_platform() -> bool:
     return platform.system().lower() == "darwin"
 
 
+@_ttl_cache
 def get_wifi_signal_info() -> Dict[str, Any]:
     """Return Wi-Fi signal strength and negotiated link rate (best-effort).
 
@@ -4561,6 +4604,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
     return info
 
 
+@_ttl_cache
 def get_active_connections() -> Optional[int]:
     """Count active inet connections (best-effort, cross-platform).
 
@@ -4593,6 +4637,7 @@ def get_active_connections() -> Optional[int]:
         return None
 
 
+@_ttl_cache
 def _host_firmware_version() -> str:
     """Return the host firmware version (BIOS on Windows, OS build elsewhere).
 

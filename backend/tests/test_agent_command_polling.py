@@ -16,7 +16,9 @@ from homepot.agent.utils.command_poller import (
     _parse_firmware_checksum,
     _parse_lsof_connection,
     _run_bootstrap_winget,
+    _sensor_cache,
     _signal_percent_to_dbm,
+    _ttl_cache,
     build_status_report,
     build_status_update_payload,
     get_active_connections,
@@ -2066,6 +2068,40 @@ class TestStatusRequest:
         """The active-connection helper returns an int count or None."""
         count = get_active_connections()
         assert count is None or isinstance(count, int)
+
+    def test_ttl_cache_memoizes_within_window(self):
+        """A cached collector runs once for repeated calls within the TTL."""
+        calls = []
+
+        @_ttl_cache
+        def fake_sensor():
+            calls.append(1)
+            return {"value": len(calls)}
+
+        # Populate the cache
+        first = fake_sensor()
+        second = fake_sensor()
+        # Both calls within the TTL must return the same cached object.
+        assert first == second == {"value": 1}
+        assert len(calls) == 1
+
+    def test_ttl_cache_refreshes_after_expiry(self):
+        """A cached collector re-runs once the TTL has elapsed."""
+        calls = []
+
+        @_ttl_cache
+        def fake_sensor():
+            calls.append(1)
+            return {"value": len(calls)}
+
+        fake_sensor()
+        # Force the cached entry to be stale by ageing its timestamp.
+        key = f"{fake_sensor.__module__}.{fake_sensor.__qualname__}"
+        _sensor_cache[key] = (0.0, _sensor_cache[key][1])
+        fake_sensor()
+        assert len(calls) == 2
+        # Clean up so other tests start fresh.
+        _sensor_cache.pop(key, None)
 
 
 class TestPushWakeupListener:
