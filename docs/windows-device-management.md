@@ -295,6 +295,29 @@ The emulator:
 - Gets full permission capability map including `root_access`
 - Runs as a thin wrapper around the shared `pos_engine.py`
 
+### OS version detection
+
+The User App's **Auto-detect** uses `os.platform()` and `os.release()` to
+determine the Windows version:
+
+| Windows version | Kernel version | Detected as |
+|----------------|----------------|-------------|
+| Windows 11 | 10.0.22000+ | Windows 11 |
+| Windows 10 | 10.0.10240-19045 | Windows 10 |
+| Windows 8.1 | 6.3.x | Windows 8.1 |
+| Windows 8 | 6.2.x | Windows 8 |
+| Windows 7 | 6.1.x | Windows 7 |
+| Windows Vista | 6.0.x | Windows Vista |
+| Windows XP | 5.x | Windows XP |
+
+When auto-detection is unavailable (browser context), the fallback returns
+"Windows" (capitalized). The backend also normalizes lowercase OS family
+names ("windows" → "Windows") on enrollment.
+
+Manual selection is available via the OS type picker, which includes
+version-specific options (Windows 11, Windows 10, Windows 8.1, Windows 8,
+Windows 7, Windows).
+
 ### Manual Testing
 
 To test command execution on a real Windows device:
