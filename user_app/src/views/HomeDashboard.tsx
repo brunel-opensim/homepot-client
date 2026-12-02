@@ -120,6 +120,14 @@ export default function HomeDashboard() {
   const [history, setHistory] = useState<DeviceMetrics[]>([])
   const [devicePermissions, setDevicePermissions] = useState<Record<string, boolean> | null>(null)
   const [recentlyResumed, setRecentlyResumed] = useState(false)
+  // Set when the last status request failed. The app must not keep showing a
+  // cached "SECURE — ONLINE" badge after the device loses its internet
+  // connection: without this, a failed poll silently leaves the previous
+  // status on screen forever.
+  const [statusCheckFailedAt, setStatusCheckFailedAt] = useState<number | null>(null)
+  const [browserOnline, setBrowserOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  )
   const deviceIdRef = useRef<string | null>(null)
   const apiKeyRef = useRef<string | null>(null)
   const prevLifecycleRef = useRef<string | null>(null)
@@ -139,12 +147,24 @@ export default function HomeDashboard() {
   }, [])
 
   useEffect(() => {
+    const handleOnline = () => setBrowserOnline(true)
+    const handleOffline = () => setBrowserOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  useEffect(() => {
     async function fetchStatus() {
       const dId = deviceIdRef.current
       const aKey = apiKeyRef.current
       if (!dId || !aKey) return
       try {
         const fresh = await fetchDeviceStatus(dId, aKey)
+        setStatusCheckFailedAt(null)
         if (
           prevLifecycleRef.current === 'suspended' &&
           fresh.lifecycle_state === 'active' &&
@@ -158,7 +178,9 @@ export default function HomeDashboard() {
         const cached = getCachedTelemetry(dId)
         setCachedTelemetry(dId, fresh, cached?.metrics ?? null)
       } catch {
-        // silently degrade
+        // Keep the last known values on screen, but remember that the backend
+        // could not be reached so the badge can drop out of ONLINE.
+        setStatusCheckFailedAt(Date.now())
       }
     }
     async function fetchMetrics() {
@@ -276,21 +298,36 @@ export default function HomeDashboard() {
 
   const connectivity = status?.connectivity_state || 'unknown'
   const lifecycle = status?.lifecycle_state || 'unknown'
-  const isOnline = connectivity === 'online'
+  // The agent heartbeats every 30s. If we cannot reach the backend and the
+  // last known heartbeat is older than this, the device really is offline —
+  // not merely reconnecting.
+  const heartbeatStale = (() => {
+    const lastHeartbeatAt = status?.last_heartbeat_at ?? null
+    if (!lastHeartbeatAt) return true
+    // eslint-disable-next-line react-hooks/purity
+    return Date.now() - new Date(lastHeartbeatAt).getTime() > 90_000
+  })()
+  const statusUnreachable = statusCheckFailedAt !== null || !browserOnline
+  const isOnline = connectivity === 'online' && !statusUnreachable
   // During a restart (e.g. after an update) the agent shuts down gracefully
   // and the backend reports 'offline' immediately, even though the device is
   // coming back. Treat a recently-seen device as "connecting" rather than
   // "offline" so the UI shows the reconnecting checklist instead of a red
   // OFFLINE flash. A genuinely offline device has a stale last heartbeat.
-  const lastHeartbeatAt = status?.last_heartbeat_at ?? null
-  const heartbeatAgeMs = lastHeartbeatAt
-    // eslint-disable-next-line react-hooks/purity
-    ? Date.now() - new Date(lastHeartbeatAt).getTime()
-    : Infinity
   const recentlyResumedOffline =
     lifecycle === 'active' && connectivity === 'offline' && recentlyResumed
-  const recentlySeen = lifecycle === 'active' && heartbeatAgeMs < 90_000
-  const isOffline = connectivity === 'offline' && !recentlySeen && !recentlyResumedOffline
+  const recentlySeen = lifecycle === 'active' && !heartbeatStale
+  // When the browser itself is offline, or the status poll failed and the last
+  // heartbeat is stale, show OFFLINE. A failed poll with a fresh heartbeat is
+  // CONNECTING (a brief blip). With no status at all we stay CONNECTING —
+  // there is nothing trustworthy to report yet.
+  const isOffline =
+    !browserOnline ||
+    (statusCheckFailedAt !== null && status !== null && heartbeatStale) ||
+    (statusCheckFailedAt === null &&
+      connectivity === 'offline' &&
+      !recentlySeen &&
+      !recentlyResumedOffline)
   // 'unknown' (no heartbeat yet — e.g. right after provisioning) renders as
   // CONNECTING instead of alarming red OFFLINE.
   const isConnecting = !isOnline && !isOffline

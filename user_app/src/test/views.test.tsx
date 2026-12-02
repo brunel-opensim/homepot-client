@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AppProvider } from '../context/AppProvider'
-import { clearAllCachedTelemetry } from '../services/telemetryCache'
+import { clearAllCachedTelemetry, setCachedTelemetry } from '../services/telemetryCache'
 import HomeDashboard from '../views/HomeDashboard'
 import DeviceInfo from '../views/DeviceInfo'
 import Permissions from '../views/Permissions'
@@ -175,6 +175,49 @@ it('shows unknown state when fetch fails', async () => {
     routeDeviceApi(statusOk(), metricsOk(), true)
     renderWithProviders(<HomeDashboard />)
     expect(await screen.findByText('CONNECTING…')).toBeInTheDocument()
+  })
+
+  it('shows offline when the status poll fails and the last heartbeat is stale', async () => {
+    // Reproduces the lost-internet case: the app has a cached ONLINE snapshot,
+    // then every status request fails. The badge must stop claiming ONLINE.
+    setCachedTelemetry(
+      'test-device',
+      {
+        lifecycle_state: 'active',
+        connectivity_state: 'online',
+        health_state: 'good',
+        last_heartbeat_at: new Date(Date.now() - 10 * 60_000).toISOString(),
+      },
+      null,
+    )
+    routeDeviceApi(statusOk(), metricsOk(), true)
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
+  })
+
+  it('shows connecting when the status poll fails but the heartbeat is recent', async () => {
+    setCachedTelemetry(
+      'test-device',
+      {
+        lifecycle_state: 'active',
+        connectivity_state: 'online',
+        health_state: 'good',
+        last_heartbeat_at: new Date().toISOString(),
+      },
+      null,
+    )
+    routeDeviceApi(statusOk(), metricsOk(), true)
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('CONNECTING…')).toBeInTheDocument()
+  })
+
+  it('shows offline when the browser reports it lost connectivity', async () => {
+    routeDeviceApi(statusOk({ last_heartbeat_at: new Date().toISOString() }))
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('SECURE — ONLINE')).toBeInTheDocument()
+
+    fireEvent(window, new Event('offline'))
+    expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
   })
 })
 
