@@ -159,6 +159,8 @@ async def _gather_metrics(
         for key in (
             "battery_percent",
             "battery_charging",
+            "battery_soh_percent",
+            "battery_cycle_count",
             "cpu_temp_c",
             "system_temp_c",
             "gpu_temp_c",

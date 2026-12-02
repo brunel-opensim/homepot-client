@@ -133,6 +133,32 @@ def test_anomaly_detector_low_battery_absent():
     assert score == 0.0
 
 
+def test_anomaly_detector_battery_degraded():
+    """A degraded battery (low state-of-health) triggers an anomaly."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    metrics = {"battery_soh_percent": 70.0}
+    score, reasons = detector.check_anomaly(metrics)
+    assert score == 0.3
+    assert any("Battery Degraded" in r for r in reasons)
+
+
+def test_anomaly_detector_battery_healthy_soh():
+    """A healthy state-of-health does not trigger the degraded signal."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    metrics = {"battery_soh_percent": 95.0}
+    score, reasons = detector.check_anomaly(metrics)
+    assert score == 0.0
+
+
+def test_anomaly_detector_high_battery_cycles():
+    """A high battery cycle count triggers an anomaly."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    metrics = {"battery_cycle_count": 600}
+    score, reasons = detector.check_anomaly(metrics)
+    assert score == 0.2
+    assert any("Battery Cycle Count" in r for r in reasons)
+
+
 def test_anomaly_detector_high_temperature():
     """A high CPU temperature triggers an anomaly score."""
     detector = AnomalyDetector(sensitivity=1.0)

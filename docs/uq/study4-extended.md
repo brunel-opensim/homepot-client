@@ -69,6 +69,19 @@ RSSI, and active connections; PR #1099 for battery, temperature, and CPU speed) 
 persisted in `DeviceMetrics.extra_metrics`. The background anomaly scan reads them
 from `extra_metrics` and passes them to `check_anomaly()`.
 
+> **Note (battery health):** Two additional battery-health signals were added
+> later and are **not** part of this study's 11-parameter space:
+>
+> | Signal | Metric key | Threshold | Score added if triggered |
+> |---|---|---|---|
+> | Battery degraded | `battery_soh_percent` | ≤ 80% | **+0.30** |
+> | High cycle count | `battery_cycle_count` | > 500 | **+0.20** |
+>
+> `battery_soh_percent` is the cell's state-of-health (`FullChargeCapacity /
+> DesignCapacity`); `battery_cycle_count` is the number of full charge/discharge
+> cycles. Both are collected OS-specifically (Windows WMI, macOS ioreg, Linux
+> sysfs) and stored in `extra_metrics`.
+
 The key questions for Study 4 are:
 
 1. **Do the new signals fire in the right scenarios?** (e.g. degraded devices should

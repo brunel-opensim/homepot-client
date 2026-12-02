@@ -170,6 +170,20 @@ class AgentTelemetryRequest(BaseModel):
         default=None,
         description="Whether the battery is currently charging",
     )
+    battery_soh_percent: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description=(
+            "Battery state-of-health as a percentage "
+            "(FullChargeCapacity / DesignCapacity)"
+        ),
+    )
+    battery_cycle_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Battery full charge/discharge cycle count",
+    )
     cpu_temp_c: Optional[float] = Field(
         default=None,
         description="CPU temperature in Celsius",

@@ -39,6 +39,7 @@ from homepot.agent.utils.command_poller import (
     build_status_update_payload,
     fetch_device_permissions,
     get_active_connections,
+    get_battery_health,
     get_cpu_max_speed_mhz,
     get_cpu_speed,
     get_device_temperature,
@@ -1326,6 +1327,10 @@ async def telemetry_loop(
                 pass
             payload["battery_percent"] = battery_percent
             payload["battery_charging"] = battery_charging
+            # Battery health (SOH + cycle count; best-effort, OS-specific)
+            battery_health = get_battery_health()
+            payload["battery_soh_percent"] = battery_health.get("battery_soh_percent")
+            payload["battery_cycle_count"] = battery_health.get("battery_cycle_count")
             # Temperature (best-effort; None when sensors are unavailable)
             temp_info = get_device_temperature()
             payload["cpu_temp_c"] = temp_info.get("cpu_temp_c")

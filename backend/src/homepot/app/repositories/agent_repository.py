@@ -208,6 +208,8 @@ class AgentRepository:
         wifi_link_rate_mbps: float | None = None,
         battery_percent: float | None = None,
         battery_charging: bool | None = None,
+        battery_soh_percent: float | None = None,
+        battery_cycle_count: int | None = None,
         cpu_temp_c: float | None = None,
         system_temp_c: float | None = None,
         gpu_temp_c: float | None = None,
@@ -236,6 +238,10 @@ class AgentRepository:
             extra["battery_percent"] = battery_percent
         if battery_charging is not None:
             extra["battery_charging"] = battery_charging
+        if battery_soh_percent is not None:
+            extra["battery_soh_percent"] = battery_soh_percent
+        if battery_cycle_count is not None:
+            extra["battery_cycle_count"] = battery_cycle_count
         if cpu_temp_c is not None:
             extra["cpu_temp_c"] = cpu_temp_c
         if system_temp_c is not None:
@@ -301,6 +307,12 @@ class AgentRepository:
             charging = entry.get("battery_charging")
             if charging is not None:
                 extra["battery_charging"] = charging
+            soh = entry.get("battery_soh_percent")
+            if soh is not None:
+                extra["battery_soh_percent"] = soh
+            cycles = entry.get("battery_cycle_count")
+            if cycles is not None:
+                extra["battery_cycle_count"] = cycles
             cpu_temp = entry.get("cpu_temp_c")
             if cpu_temp is not None:
                 extra["cpu_temp_c"] = cpu_temp
