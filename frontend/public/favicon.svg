@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+<title id="title">Multicolour faceted gem</title>
+<defs>
+<linearGradient id="f0" gradientUnits="userSpaceOnUse" x1="585" y1="246" x2="396" y2="471"><stop offset="0" stop-color="#fff16f"/><stop offset="0.57" stop-color="#ffb281"/><stop offset="1" stop-color="#ff42a4"/></linearGradient>
+<linearGradient id="f1" gradientUnits="userSpaceOnUse" x1="616" y1="250" x2="556" y2="471"><stop offset="0" stop-color="#fff5c5"/><stop offset="0.57" stop-color="#f9c7cd"/><stop offset="1" stop-color="#c6a0f9"/></linearGradient>
+<linearGradient id="f2" gradientUnits="userSpaceOnUse" x1="640" y1="237" x2="681" y2="487"><stop offset="0" stop-color="#d8fff1"/><stop offset="0.57" stop-color="#a8e4f6"/><stop offset="1" stop-color="#9c9ef8"/></linearGradient>
+<linearGradient id="f3" gradientUnits="userSpaceOnUse" x1="660" y1="256" x2="902" y2="470"><stop offset="0" stop-color="#9af8f6"/><stop offset="0.57" stop-color="#27c9f0"/><stop offset="1" stop-color="#0089fb"/></linearGradient>
+<linearGradient id="f4" gradientUnits="userSpaceOnUse" x1="298" y1="518" x2="624" y2="809"><stop offset="0" stop-color="#ff269c"/><stop offset="0.57" stop-color="#8b21c6"/><stop offset="1" stop-color="#2d20a8"/></linearGradient>
+<linearGradient id="f5" gradientUnits="userSpaceOnUse" x1="502" y1="476" x2="650" y2="662"><stop offset="0" stop-color="#d583f8"/><stop offset="0.57" stop-color="#a369f6"/><stop offset="1" stop-color="#845cf8"/></linearGradient>
+<linearGradient id="f6" gradientUnits="userSpaceOnUse" x1="741" y1="453" x2="626" y2="711"><stop offset="0" stop-color="#4c9af9"/><stop offset="0.57" stop-color="#474bed"/><stop offset="1" stop-color="#5239ec"/></linearGradient>
+<linearGradient id="f7" gradientUnits="userSpaceOnUse" x1="691" y1="768" x2="938" y2="551"><stop offset="0" stop-color="#251699"/><stop offset="0.57" stop-color="#5939f8"/><stop offset="1" stop-color="#0968f7"/></linearGradient>
+</defs>
+
+<g transform="translate(-74.636 -76.728) scale(.325)">
+<polygon points="624,221 978,493 619,1035 269,493" fill="#6331da"/>
+<polygon points="624,221 269,493 494,448" fill="url(#f0)"/>
+<polygon points="624,221 494,448 625,510" fill="url(#f1)"/>
+<polygon points="624,221 625,510 756,448" fill="url(#f2)"/>
+<polygon points="624,221 756,448 978,493" fill="url(#f3)"/>
+<polygon points="269,493 494,448 619,1035" fill="url(#f4)"/>
+<polygon points="494,448 625,510 619,1035" fill="url(#f5)"/>
+<polygon points="625,510 756,448 619,1035" fill="url(#f6)"/>
+<polygon points="756,448 978,493 619,1035" fill="url(#f7)"/>
+</g>
+</svg>

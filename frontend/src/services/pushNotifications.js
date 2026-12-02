@@ -264,7 +264,7 @@ class PushNotificationManager {
 
     await this.swRegistration.showNotification(title, {
       body: options.body || '',
-      icon: options.icon || '/icon-192x192.png',
+      icon: options.icon || '/icon-192.png',
       badge: options.badge || '/badge-72x72.png',
       image: options.image,
       data: options.data || {},
