@@ -168,7 +168,7 @@ export async function fetchDevice(deviceId: string, apiKey: string): Promise<Dev
 }
 
 export async function fetchDeviceStatus(deviceId: string, apiKey: string): Promise<DeviceStatus> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/status`, {
+  const res = await fetchWithTimeout(`${apiBaseUrl}/agent/${deviceId}/status`, {
     headers: deviceAuthHeaders(deviceId, apiKey),
   })
   if (!res.ok) {
@@ -183,7 +183,7 @@ export async function fetchDeviceMetrics(
   deviceId: string,
   apiKey: string,
 ): Promise<DeviceMetrics> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/metrics`, {
+  const res = await fetchWithTimeout(`${apiBaseUrl}/agent/${deviceId}/metrics`, {
     headers: deviceAuthHeaders(deviceId, apiKey),
   })
   if (!res.ok) {
@@ -199,7 +199,7 @@ export async function fetchDeviceMetricsHistory(
   apiKey: string,
   limit = 100,
 ): Promise<DeviceMetrics[]> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${apiBaseUrl}/agent/${deviceId}/metrics/history?limit=${limit}`,
     { headers: deviceAuthHeaders(deviceId, apiKey) },
   )
@@ -212,7 +212,7 @@ export async function fetchDeviceMetricsHistory(
 }
 
 export async function fetchPermissions(deviceId: string, apiKey: string): Promise<PermissionsResponse> {
-  const res = await fetch(`${apiBaseUrl}/devices/device/${deviceId}/permissions`, {
+  const res = await fetchWithTimeout(`${apiBaseUrl}/devices/device/${deviceId}/permissions`, {
     headers: deviceAuthHeaders(deviceId, apiKey),
   })
   if (!res.ok) {
