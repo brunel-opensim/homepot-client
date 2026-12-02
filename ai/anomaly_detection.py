@@ -18,6 +18,8 @@ DEFAULT_NETWORK_LATENCY_MS = 200.0
 DEFAULT_MAX_FLAPPING_COUNT = 5
 DEFAULT_CONSECUTIVE_FAILURES = 3
 DEFAULT_BATTERY_LOW_PERCENT = 20.0
+DEFAULT_BATTERY_SOH_PERCENT = 80.0
+DEFAULT_BATTERY_CYCLE_COUNT = 500
 DEFAULT_CPU_TEMP_C = 85.0
 DEFAULT_CPU_THROTTLE_RATIO = 0.5
 DEFAULT_WIFI_SIGNAL_DBM = -80.0
@@ -60,6 +62,12 @@ class AnomalyDetector:
             "battery_low_percent": thresholds.get(
                 "battery_low_percent", DEFAULT_BATTERY_LOW_PERCENT
             ),
+            "battery_soh_percent": thresholds.get(
+                "battery_soh_percent", DEFAULT_BATTERY_SOH_PERCENT
+            ),
+            "battery_cycle_count": thresholds.get(
+                "battery_cycle_count", DEFAULT_BATTERY_CYCLE_COUNT
+            ),
             "cpu_temp_c": thresholds.get("cpu_temp_c", DEFAULT_CPU_TEMP_C),
             "cpu_throttle_ratio": thresholds.get(
                 "cpu_throttle_ratio", DEFAULT_CPU_THROTTLE_RATIO
@@ -87,7 +95,8 @@ class AnomalyDetector:
             metrics: Dictionary containing device metrics.
                      Expected keys: cpu_percent, memory_percent, disk_percent,
                      error_rate, network_latency_ms, flapping_count, consecutive_failures,
-                     battery_percent, battery_charging, cpu_temp_c, system_temp_c,
+                     battery_percent, battery_charging, battery_soh_percent,
+                     battery_cycle_count, cpu_temp_c, system_temp_c,
                      cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm
                      Optional keys: connectivity_offline, no_telemetry, stale_telemetry
 
@@ -175,6 +184,26 @@ class AnomalyDetector:
                 score += 0.3
                 charging = " (charging)" if metrics.get("battery_charging") else ""
                 anomalies.append(f"Low Battery: {battery}%{charging}")
+
+            # Battery health: degraded state-of-health (permanent capacity loss).
+            # Below the SOH threshold the cell is conventionally due for
+            # replacement even though it still "charges to 100%".
+            battery_soh = metrics.get("battery_soh_percent")
+            if (
+                battery_soh is not None
+                and battery_soh <= self.thresholds["battery_soh_percent"]
+            ):
+                score += 0.3
+                anomalies.append(f"Battery Degraded: {battery_soh}% state-of-health")
+
+            # Battery health: high cycle count (age/wear predictor).
+            battery_cycles = metrics.get("battery_cycle_count")
+            if (
+                battery_cycles is not None
+                and battery_cycles > self.thresholds["battery_cycle_count"]
+            ):
+                score += 0.2
+                anomalies.append(f"High Battery Cycle Count: {battery_cycles} cycles")
 
             # High temperature (thermal throttling / failure risk)
             cpu_temp = metrics.get("cpu_temp_c")

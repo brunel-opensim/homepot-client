@@ -4303,6 +4303,151 @@ def _signal_percent_to_dbm(percent: float) -> float:
     return round((percent / 2.0) - 100.0, 1)
 
 
+def get_battery_health() -> Dict[str, Any]:
+    """Read battery state-of-health and cycle count (best-effort, cross-platform).
+
+    Battery *health* is distinct from battery *charge*: charge reports how full
+    the cell is right now (``psutil.sensors_battery().percent``), whereas health
+    reports how much total capacity is permanently gone.
+
+    Returns a dict with:
+      - battery_soh_percent: state-of-health, ``FullChargeCapacity / DesignCapacity``
+        as 0-100 (None when the OS does not expose it).  Below ~80% a cell is
+        conventionally considered due for replacement.
+      - battery_cycle_count: number of full charge/discharge cycles (None when
+        unknown).  Most Li-ion cells are rated a few hundred cycles to 80% SOH.
+      - source: detection method used (``"wmi"``, ``"ioreg"``, ``"sysfs"``, ``None``).
+
+    Windows uses Win32_Battery (DesignCapacity/FullChargeCapacity/CycleCount),
+    macOS uses ``ioreg`` AppleSmartBattery (DesignCapacity/MaxCapacity/CycleCount),
+    Linux reads ``/sys/class/power_supply/BAT*/`` (charge_full / charge_full_design
+    / cycle_count).  Each is best-effort; a desktop with no battery returns Nones.
+    """
+    info: Dict[str, Any] = {
+        "battery_soh_percent": None,
+        "battery_cycle_count": None,
+        "source": None,
+    }
+
+    if _is_windows_platform():
+        # Windows: WMI Win32_Battery exposes design vs full-charge capacity.
+        # CycleCount is often -1 or absent on Windows, so treat <= 0 as unknown.
+        try:
+            out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "Get-CimInstance Win32_Battery | "
+                    "Select-Object DesignCapacity, FullChargeCapacity, CycleCount "
+                    "| ConvertTo-Json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            raw = (out.stdout or "").strip()
+            if raw:
+                data = json.loads(raw)
+                items = data if isinstance(data, list) else [data]
+                for it in items:
+                    design = it.get("DesignCapacity")
+                    full = it.get("FullChargeCapacity")
+                    cycles = it.get("CycleCount")
+                    if (
+                        isinstance(design, (int, float))
+                        and isinstance(full, (int, float))
+                        and design > 0
+                    ):
+                        info["battery_soh_percent"] = round(
+                            float(full) / float(design) * 100.0, 1
+                        )
+                    if isinstance(cycles, int) and cycles > 0:
+                        info["battery_cycle_count"] = cycles
+                    if info["battery_soh_percent"] is not None:
+                        info["source"] = "wmi"
+                        return info
+        except Exception:  # noqa: BLE001
+            pass
+
+    elif _is_macos_platform():
+        # macOS: ioreg AppleSmartBattery carries DesignCapacity (mAh), MaxCapacity
+        # (mAh, the current full-charge) and CycleCount.
+        try:
+            out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+                ["ioreg", "-r", "-c", "AppleSmartBattery"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            text = out.stdout or ""
+            design = _ioreg_int(text, "DesignCapacity")
+            maxcap = _ioreg_int(text, "MaxCapacity")
+            cycles = _ioreg_int(text, "CycleCount")
+            if design and maxcap and design > 0:
+                info["battery_soh_percent"] = round(
+                    float(maxcap) / float(design) * 100.0, 1
+                )
+                info["source"] = "ioreg"
+            if cycles is not None and cycles > 0:
+                info["battery_cycle_count"] = cycles
+            if (
+                info["battery_soh_percent"] is not None
+                or info["battery_cycle_count"] is not None
+            ):
+                return info
+        except Exception:  # noqa: BLE001
+            pass
+
+    else:
+        # Linux: sysfs power_supply class.  Values are microamp-hours (µAh).
+        try:
+            for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+                full = _sysfs_int(bat / "charge_full")
+                design = _sysfs_int(bat / "charge_full_design")
+                cycles = _sysfs_int(bat / "cycle_count")
+                if full is not None and design and design > 0:
+                    info["battery_soh_percent"] = round(
+                        float(full) / float(design) * 100.0, 1
+                    )
+                    info["source"] = "sysfs"
+                if cycles is not None and cycles > 0:
+                    info["battery_cycle_count"] = cycles
+                if (
+                    info["battery_soh_percent"] is not None
+                    or info["battery_cycle_count"] is not None
+                ):
+                    return info
+        except Exception:  # noqa: BLE001
+            pass
+
+    return info
+
+
+def _ioreg_int(text: str, key: str) -> Optional[int]:
+    """Extract an integer property from ``ioreg -r`` output (best-effort)."""
+    match = re.search(r'"%s"\s*=\s*(\d+)' % re.escape(key), text)
+    if match:
+        try:
+            return int(match.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _sysfs_int(path: Path) -> Optional[int]:
+    """Read an integer value from a Linux sysfs file, or None when unreadable."""
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _is_macos_platform() -> bool:
+    """Return True when the host is macOS."""
+    return platform.system().lower() == "darwin"
+
+
 def get_wifi_signal_info() -> Dict[str, Any]:
     """Return Wi-Fi signal strength and negotiated link rate (best-effort).
 
