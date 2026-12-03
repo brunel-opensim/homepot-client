@@ -32,6 +32,27 @@ def test_anomaly_detector_initialization():
     assert detector.thresholds["cpu_percent"] == 90.0
 
 
+def test_anomaly_detector_score_weights_from_config(tmp_path):
+    """Per-signal score weights are read from anomaly_detection.score_weights."""
+    import yaml
+
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "anomaly_detection": {
+                    "sensitivity": 1.0,
+                    "score_weights": {"cpu_percent": 0.9},
+                }
+            }
+        )
+    )
+    detector = AnomalyDetector(config_path=str(config_path))
+    # CPU 95% > default 90.0 threshold, so the custom weight applies.
+    score, _ = detector.check_anomaly({"cpu_percent": 95.0})
+    assert score == 0.9
+
+
 def test_anomaly_detector_normal_metrics():
     """Test that normal metrics return 0.0 score."""
     detector = AnomalyDetector()

@@ -9,6 +9,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from .analytics_service import AIAnalyticsService
+from .config import load_ai_config
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,41 @@ class FailurePredictor:
         """
         self.analytics = AIAnalyticsService()
         self.event_store = event_store
+
+        # Weights, thresholds, and risk bands come from
+        # ``failure_prediction`` in ``ai/config.yaml``; the fallbacks match the
+        # config defaults so a missing key cannot silently change behaviour.
+        cfg = (load_ai_config() or {}).get("failure_prediction", {}) or {}
+        weights = cfg.get("factor_weights", {}) or {}
+        self.factor_weights = {
+            "resource": float(weights.get("resource", 0.35)),
+            "error": float(weights.get("error", 0.30)),
+            "state": float(weights.get("state", 0.20)),
+            "health": float(weights.get("health", 0.15)),
+        }
+        resource = cfg.get("resource_thresholds", {}) or {}
+        self.resource_thresholds = {
+            "cpu_percent": float(resource.get("cpu_percent", 80)),
+            "memory_percent": float(resource.get("memory_percent", 85)),
+        }
+        self.error_rate_critical = float(cfg.get("error_rate_critical", 10))
+        self.error_rate_high = float(cfg.get("error_rate_high", 5))
+        self.state_unstable = float(cfg.get("state_unstable", 0.3))
+        self.state_moderate = float(cfg.get("state_moderate", 0.7))
+        self.health_critical = float(cfg.get("health_critical", 30))
+        self.health_low = float(cfg.get("health_low", 50))
+        self.health_declining = float(cfg.get("health_declining", 70))
+        bands = cfg.get("risk_bands", {}) or {}
+        self.risk_bands = {
+            "critical": float(bands.get("critical", 0.8)),
+            "high": float(bands.get("high", 0.5)),
+            "medium": float(bands.get("medium", 0.2)),
+        }
+        self.failure_time_threshold = float(cfg.get("failure_time_threshold", 0.5))
+        conf = cfg.get("confidence", {}) or {}
+        self.confidence_base = float(conf.get("base", 0.5))
+        self.confidence_per_factor = float(conf.get("per_factor", 0.1))
+        self.confidence_max = float(conf.get("max", 0.95))
 
     async def predict_device_failure(
         self,
@@ -45,25 +81,25 @@ class FailurePredictor:
 
             # Factor 1: Resource trends (CPU/Memory/Disk)
             resource_risk = await self._analyze_resource_trends(device_id)
-            risk_score += resource_risk["score"] * 0.35  # 35% weight
+            risk_score += resource_risk["score"] * self.factor_weights["resource"]
             if resource_risk["score"] > 0:
                 risk_factors.extend(resource_risk["factors"])
 
             # Factor 2: Error frequency and severity
             error_risk = await self._analyze_error_patterns(device_id)
-            risk_score += error_risk["score"] * 0.30  # 30% weight
+            risk_score += error_risk["score"] * self.factor_weights["error"]
             if error_risk["score"] > 0:
                 risk_factors.extend(error_risk["factors"])
 
             # Factor 3: State transition instability
             state_risk = await self._analyze_state_stability(device_id)
-            risk_score += state_risk["score"] * 0.20  # 20% weight
+            risk_score += state_risk["score"] * self.factor_weights["state"]
             if state_risk["score"] > 0:
                 risk_factors.extend(state_risk["factors"])
 
             # Factor 4: Historical health score
             health_risk = await self._analyze_health_trend(device_id)
-            risk_score += health_risk["score"] * 0.15  # 15% weight
+            risk_score += health_risk["score"] * self.factor_weights["health"]
             if health_risk["score"] > 0:
                 risk_factors.extend(health_risk["factors"])
 
@@ -93,7 +129,7 @@ class FailurePredictor:
                     self._estimate_failure_time(
                         failure_probability, prediction_window_hours
                     )
-                    if failure_probability > 0.5
+                    if failure_probability > self.failure_time_threshold
                     else None
                 ),
             }
@@ -119,13 +155,19 @@ class FailurePredictor:
             score = 0.0
             factors = []
 
-            if metrics.get("avg_cpu_percent", 0) > 80:
+            if (
+                metrics.get("avg_cpu_percent", 0)
+                > self.resource_thresholds["cpu_percent"]
+            ):
                 score += 0.5
                 factors.append(
                     {"type": "resource", "name": "High CPU Usage", "severity": 0.8}
                 )
 
-            if metrics.get("avg_memory_percent", 0) > 85:
+            if (
+                metrics.get("avg_memory_percent", 0)
+                > self.resource_thresholds["memory_percent"]
+            ):
                 score += 0.5
                 factors.append(
                     {"type": "resource", "name": "High Memory Usage", "severity": 0.9}
@@ -148,12 +190,12 @@ class FailurePredictor:
             score = 0.0
             factors = []
 
-            if rate > 10:
+            if rate > self.error_rate_critical:
                 score = 1.0
                 factors.append(
                     {"type": "error", "name": "Critical Error Rate", "severity": 1.0}
                 )
-            elif rate > 5:
+            elif rate > self.error_rate_high:
                 score = 0.6
                 factors.append(
                     {"type": "error", "name": "High Error Rate", "severity": 0.6}
@@ -180,7 +222,7 @@ class FailurePredictor:
             stability_score = stability.get("stability_score", 1.0)
             score = 0.0
             factors = []
-            if stability_score < 0.3:
+            if stability_score < self.state_unstable:
                 score = 1.0
                 factors.append(
                     {
@@ -189,7 +231,7 @@ class FailurePredictor:
                         "severity": 1.0,
                     }
                 )
-            elif stability_score < 0.7:
+            elif stability_score < self.state_moderate:
                 score = 0.5
                 factors.append(
                     {
@@ -218,17 +260,17 @@ class FailurePredictor:
             score = 0.0
             factors = []
 
-            if avg_health < 30:
+            if avg_health < self.health_critical:
                 score = 1.0
                 factors.append(
                     {"type": "health", "name": "Critical Health Score", "severity": 1.0}
                 )
-            elif avg_health < 50:
+            elif avg_health < self.health_low:
                 score = 0.6
                 factors.append(
                     {"type": "health", "name": "Low Health Score", "severity": 0.6}
                 )
-            elif avg_health < 70:
+            elif avg_health < self.health_declining:
                 score = 0.3
                 factors.append(
                     {
@@ -243,11 +285,11 @@ class FailurePredictor:
             return {"score": 0.0, "factors": []}
 
     def _determine_risk_level(self, probability: float) -> str:
-        if probability > 0.8:
+        if probability > self.risk_bands["critical"]:
             return "critical"
-        elif probability > 0.5:
+        elif probability > self.risk_bands["high"]:
             return "high"
-        elif probability > 0.2:
+        elif probability > self.risk_bands["medium"]:
             return "medium"
         return "low"
 
@@ -271,8 +313,11 @@ class FailurePredictor:
     def _calculate_confidence(self, factors: List[Dict]) -> float:
         # Simple confidence based on number of factors found
         if not factors:
-            return 0.5
-        return min(0.95, 0.5 + (len(factors) * 0.1))
+            return self.confidence_base
+        return min(
+            self.confidence_max,
+            self.confidence_base + (len(factors) * self.confidence_per_factor),
+        )
 
     def _estimate_failure_time(self, probability: float, window: int) -> str:
         # Rough estimate
