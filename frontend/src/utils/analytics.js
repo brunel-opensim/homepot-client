@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { apiUrl } from '@/config/api';
 
 /**
  * @typedef {Object} AnalyticsPayload
@@ -42,7 +42,7 @@ export const trackActivity = async (
     // Remove null fields so backend only gets relevant info
     Object.keys(payload).forEach((key) => payload[key] == null && delete payload[key]);
 
-    await axios.post(`${API_BASE_URL}/api/v1/analytics/user-activity`, payload, {
+    await axios.post(apiUrl('/analytics/user-activity'), payload, {
       withCredentials: true,
       timeout: 2000,
     });
@@ -91,7 +91,7 @@ export const trackSearch = (query, pageUrl, durationMs = null) => {
  */
 export const getUserActivities = async (limit = 20) => {
   try {
-    const res = await axios.get(`${API_BASE_URL}/api/v1/analytics/user-activities`, {
+    const res = await axios.get(apiUrl('/analytics/user-activities'), {
       params: { limit },
       withCredentials: true,
     });
@@ -111,7 +111,7 @@ export const getUserActivities = async (limit = 20) => {
 export const trackError = async (errorMessage, pageUrl, errorType = 'client_error') => {
   try {
     await axios.post(
-      `${API_BASE_URL}/api/v1/analytics/error`,
+      apiUrl('/analytics/error'),
       {
         category: errorType,
         severity: 'error',

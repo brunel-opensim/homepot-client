@@ -12,11 +12,10 @@
 
 import axios from 'axios';
 
+import { API_PREFIX, apiUrl } from '@/config/api';
 import { AI_QUERY_TIMEOUT_MS } from '@/utils/aiTimeouts';
 
 // API Configuration
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const API_VERSION = 'v1';
 const API_TIMEOUT = import.meta.env.VITE_API_TIMEOUT || 30000;
 // AI queries run synchronous CPU inference on the server: 40-120s is normal and
 // a cold model load can take several minutes, so the default 30s is far too
@@ -25,7 +24,7 @@ const API_TIMEOUT = import.meta.env.VITE_API_TIMEOUT || 30000;
 
 // Create axios instance with default config
 const apiClient = axios.create({
-  baseURL: `${API_BASE_URL}/api/${API_VERSION}`,
+  baseURL: API_PREFIX,
   withCredentials: true, // Required for httpOnly cookies
   timeout: API_TIMEOUT,
   headers: {
@@ -1035,7 +1034,9 @@ const api = {
       return response.data;
     },
     eventsUrl: (sessionId, runId) =>
-      `/api/v1/investigations/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(runId)}/events`,
+      apiUrl(
+        `/investigations/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(runId)}/events`
+      ),
   },
 
   // AI action-delegation proposals (Phase 2). Technicians review and

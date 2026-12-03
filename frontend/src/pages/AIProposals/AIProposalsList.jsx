@@ -13,6 +13,7 @@ import {
   Activity,
 } from 'lucide-react';
 import api, { apiHelpers } from '@/services/api';
+import { apiUrl } from '@/config/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Toast } from '@/components/ui/Toast';
@@ -281,7 +282,7 @@ export default function AIProposalsList() {
       }, 2000);
       return () => clearInterval(interval);
     }
-    const es = new EventSource(`/api/v1/ai/action-plans/stream`);
+    const es = new EventSource(apiUrl('/ai/action-plans/stream'));
     es.addEventListener('plan', (event) => {
       let data = null;
       try {

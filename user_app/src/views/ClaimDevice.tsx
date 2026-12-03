@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { credentialStorage } from '../services/credentialStorage';
 import { claimDevice } from '../services/api';
-import { apiBaseUrl } from '../config/api';
+import { backendBaseUrl } from '../config/api';
 
 function darwinToMacOS(darwinMajor: number): string {
   if (darwinMajor >= 20) return `macOS ${darwinMajor - 9}`
@@ -141,7 +141,7 @@ export default function ClaimDevice() {
         deviceType: form.deviceType,
         deviceOs,
         enrollmentMethod: 'pre-provisioned',
-        backendUrl: apiBaseUrl.replace('/api/v1', ''),
+        backendUrl: backendBaseUrl,
       });
 
       const agentResult = await window.electronAPI?.agent.start();

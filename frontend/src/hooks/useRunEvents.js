@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+import { apiUrl } from '@/config/api';
+
 /**
  * Subscribe to an investigation run's Server-Sent Events stream.
  *
@@ -29,7 +31,9 @@ export function useRunEvents(sessionId, runId) {
       return undefined;
     }
 
-    const url = `/api/v1/investigations/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(runId)}/events`;
+    const url = apiUrl(
+      `/investigations/${encodeURIComponent(sessionId)}/runs/${encodeURIComponent(runId)}/events`
+    );
     const es = new EventSource(url);
     esRef.current = es;
 

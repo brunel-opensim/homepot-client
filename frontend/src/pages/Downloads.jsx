@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { formatBytes, parseChecksums, parseUpdateFeed, verifyCommand } from '@/lib/updateFeed';
+import { apiSiteOrigin } from '@/config/api';
 
 /**
  * Downloads page.
@@ -40,9 +41,8 @@ import { formatBytes, parseChecksums, parseUpdateFeed, verifyCommand } from '@/l
 // elsewhere (the packaged agent targets
 // https://homepot.cabera.com/api/v1), so strip a trailing /api/v1 if present
 // and use that origin. When VITE_API_BASE_URL is empty (production, same
-// origin) a root-relative path is correct.
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const SITE_ORIGIN = API_BASE_URL.replace(/\/api\/v\d+\/?$/, '').replace(/\/$/, '');
+// origin) a root-relative path is correct. apiSiteOrigin() centralizes this.
+const SITE_ORIGIN = apiSiteOrigin();
 const DOWNLOADS_BASE = `${SITE_ORIGIN}/downloads`;
 
 const PLATFORMS = [
