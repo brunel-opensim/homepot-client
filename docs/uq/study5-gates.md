@@ -1,6 +1,6 @@
 # Study 5 — Validation Gate B (Data Integrity) Sensitivity
 
-**Status:** Implemented (not yet executed).  
+**Status:** Implemented and executed.  
 **Script:** `uq/study5_gates/run_gates_uq.py`  
 **Model wrapper:** `uq/study5_gates/gate_b_runner.py`  
 **Model under analysis:** `ai/gates/gate_b.py` — `DataIntegrityGate.evaluate()`

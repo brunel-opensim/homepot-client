@@ -1,6 +1,6 @@
 # Study 4 — Extended Anomaly Detector Sensitivity
 
-**Status:** Implemented (not yet executed).  
+**Status:** Implemented and executed.  
 **Script:** `uq/study4_extended/run_extended_uq.py`  
 **Model wrapper:** `uq/study4_extended/anomaly_runner.py`  
 **Model under analysis:** `ai/anomaly_detection.py` — `AnomalyDetector.check_anomaly()` (extended)
