@@ -74,9 +74,11 @@ math) and should remain in code. The actionable set is listed below.
    (blend and risk bands), and `ai/job_scheduler.py` (factor weights and
    confidence thresholds) are all hardcoded.
 
-4. **Agent cadence drift.** The user app writes
+4. **Agent cadence drift.** The user app wrote
    `command_poll_interval_seconds: 15` (`user_app/electron/main.ts`) while the
    backend default is `60` (`real_device_agent.py`, `agent-config.json`).
+   Resolved: the Electron app now omits cadence fields and inherits the agent
+   `setdefault` defaults.
 
 5. **Offline-threshold semantic drift.** The web frontend badges OFFLINE at
    ~90s (`HomeDashboard.tsx`) while the backend marks offline at `300s`
@@ -182,7 +184,7 @@ One focused PR per step, smallest and highest-value first:
 | 1. AI fallback divergence | Done (fallback defaults aligned with `ai/config.yaml`) |
 | 2. Weights into `ai/config.yaml` | Done (`anomaly_detection.score_weights`, `failure_prediction`, `job_scheduler`) |
 | 3. API base consolidation | Done (frontend `src/config/api.js`, user app `backendBaseUrl`) |
-| 4. Agent cadence consolidation | Not started |
+| 4. Agent cadence consolidation | Done (Electron omits cadence fields; `real_device_agent.py` `setdefault` is the source) |
 | 5. Status/severity/permission registries | Not started |
 | 6. Backend operational constants | Not started |
 | 7. Emulator/OS/notification dedup | Not started |

@@ -1356,6 +1356,14 @@ function writeAgentConfig(): string | null {
   const apiKey = credentials.api_key
   if (!deviceId || !apiKey) return null
 
+  // Identity and connectivity only. The Python agent owns the cadence and
+  // logging defaults (heartbeat/telemetry/command-poll/security intervals,
+  // log rotation, watchdog) and applies them via setdefault in
+  // real_device_agent.load_agent_config(), so they are deliberately omitted
+  // here to keep one source of truth and avoid drift (e.g. a stale
+  // command_poll_interval_seconds of 15 vs the agent's 60). ipc_enabled is the
+  // one deliberate override: the Electron-spawned agent drives commands
+  // through this app rather than the local IPC server.
   const config = {
     backend_url: resolveBackendUrl(credentials),
     device_id: deviceId,
@@ -1365,15 +1373,7 @@ function writeAgentConfig(): string | null {
     device_type: credentials.device_type ?? 'pos_terminal',
     os_details: credentials.device_os ?? os.platform(),
     app_version: app.getVersion(),
-    heartbeat_interval_seconds: 30,
-    telemetry_interval_seconds: 30,
-    command_poll_interval_seconds: 15,
-    retry_flush_interval_seconds: 60,
     ipc_enabled: false,
-    watchdog_enabled: true,
-    watchdog_interval_seconds: 10,
-    shutdown_timeout_seconds: 30,
-    log_level: 'INFO',
   }
 
   ensureCredentialsDir()
