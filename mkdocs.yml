@@ -234,6 +234,7 @@ nav:
       - Monorepo Structure: monorepo-migration.md
       - Repository Health: repository-health.md
       - Collaboration: collaboration-guide.md
+      - Configuration Inventory: configuration-inventory.md
 
   - UQ/SA:
       - Overview: uq/overview.md

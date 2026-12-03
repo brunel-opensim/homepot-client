@@ -107,11 +107,13 @@ class DeviceMemory:
         mem_cfg: Dict[str, Any] = self.config.get("memory", {}) or {}
         self.collection_name = str(mem_cfg.get("collection_name", "device_logs"))
         self.distance_metric = str(mem_cfg.get("distance_metric", "cosine"))
-        self.n_results = int(mem_cfg.get("n_results", 5))
+        self.n_results = int(mem_cfg.get("n_results", 3))
         # Cutoff on the vector distance; metric-specific (lower = closer).
-        # ``None`` disables the cutoff and returns the top-k regardless.
-        self.max_distance: Optional[float] = mem_cfg.get("max_distance")
-        self.retention_days: Optional[int] = mem_cfg.get("retention_days")
+        # ``None`` disables the cutoff and returns the top-k regardless. The
+        # fallback matches ``memory.max_distance`` in ``config.yaml``.
+        self.max_distance: Optional[float] = mem_cfg.get("max_distance", 0.9)
+        # Fallback matches ``memory.retention_days`` in ``config.yaml``.
+        self.retention_days: Optional[int] = mem_cfg.get("retention_days", 90)
         self.answer_digest_chars = int(mem_cfg.get("answer_digest_chars", 500))
         self.write_on_query = bool(mem_cfg.get("write_on_query", True))
 

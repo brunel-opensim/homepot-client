@@ -522,7 +522,7 @@ async def _resolve_history_device_id(history: list, session: Any) -> Optional[st
     return None
 
 
-def _select_history(history: list, max_messages: int = 5, max_tokens: int = 0) -> tuple:
+def _select_history(history: list, max_messages: int = 4, max_tokens: int = 0) -> tuple:
     """Select a bounded subset of conversation history.
 
     Returns ``(recent, older)`` where ``recent`` is the list of messages to
@@ -1349,7 +1349,7 @@ async def _query_ai_impl(
         short_term_context = ""
         _llm_cfg = getattr(llm, "config", {}) or {}
         _hist_cfg = (_llm_cfg.get("llm", {}) or {}).get("history", {}) or {}
-        _max_hist_msgs = int(_hist_cfg.get("max_messages", 5))
+        _max_hist_msgs = int(_hist_cfg.get("max_messages", 4))
         _max_hist_tokens = int(_hist_cfg.get("max_tokens", 0))
         _summarise_older = bool(_hist_cfg.get("summarise_older", False))
 
