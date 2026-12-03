@@ -224,6 +224,10 @@ class AgentTelemetryRequest(BaseModel):
         ge=0,
         description="Current active threats reported by the antivirus engine",
     )
+    agent_file_integrity: Optional[str] = Field(
+        default=None,
+        description="Agent file integrity state: match, mismatch, or unknown",
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

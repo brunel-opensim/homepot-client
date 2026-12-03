@@ -57,14 +57,21 @@ def classify_anomaly_level(
     flapping_threshold: float = 5.0,
     breach_count: int = 0,
     persistent_breach_count: int = DEFAULT_PERSISTENT_BREACH_COUNT,
+    critical_security_finding: bool = False,
 ) -> int:
     """Map a scan score plus persistence signals onto a 0-3 anomaly level.
 
     * 0 — normal (no breach).
     * 1 — transient (a single low-impact breach).
     * 2 — persistent (repeated breaches, consecutive failures, or flapping).
-    * 3 — critical (score >= 0.8).
+    * 3 — critical (score >= 0.8, or a critical security finding).
+
+    Active threats and agent file-integrity mismatches pass
+    ``critical_security_finding=True``. They force Level 3 regardless of the
+    sensitivity-scaled score, so 0.6 x 0.8 = 0.48 cannot down-rank them.
     """
+    if critical_security_finding:
+        return 3
     if score <= 0:
         return 0
     if score >= 0.8:
@@ -84,6 +91,11 @@ def _severity_for(level: int) -> str:
     if level == 2:
         return "warning"
     return "normal"
+
+
+def _is_positive_number(value: Any) -> bool:
+    """Return True for a positive numeric value, excluding booleans."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
 
 
 def _count_flapping(checks: List[Any]) -> int:
@@ -175,6 +187,7 @@ async def _gather_metrics(
             "av_real_time_protection",
             "av_definitions_age_days",
             "active_threat_count",
+            "agent_file_integrity",
         ):
             if key in extra and extra[key] is not None:
                 metrics[key] = extra[key]
@@ -296,6 +309,10 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                     session, device.device_id, window_start
                 )
                 breach_count = prior + (1 if score > 0 else 0)
+                critical_security_finding = (
+                    _is_positive_number(metrics.get("active_threat_count"))
+                    or metrics.get("agent_file_integrity") == "mismatch"
+                )
                 level = classify_anomaly_level(
                     score,
                     consecutive_failures=float(
@@ -308,6 +325,7 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                     flapping_threshold=float(detector.thresholds["flapping_count"]),
                     breach_count=breach_count,
                     persistent_breach_count=persistent_breach_count,
+                    critical_security_finding=critical_security_finding,
                 )
                 from homepot.models import derive_provenance
 

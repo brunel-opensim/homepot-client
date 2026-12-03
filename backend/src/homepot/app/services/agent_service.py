@@ -354,6 +354,7 @@ class AgentService:
                     av_real_time_protection=payload.av_real_time_protection,
                     av_definitions_age_days=payload.av_definitions_age_days,
                     active_threat_count=payload.active_threat_count,
+                    agent_file_integrity=payload.agent_file_integrity,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -401,6 +402,7 @@ class AgentService:
                     "av_real_time_protection": item.av_real_time_protection,
                     "av_definitions_age_days": item.av_definitions_age_days,
                     "active_threat_count": item.active_threat_count,
+                    "agent_file_integrity": item.agent_file_integrity,
                     "timestamp": item.timestamp,
                 }
                 for item in entries

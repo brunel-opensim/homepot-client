@@ -142,6 +142,12 @@ recognise ClamAV and Microsoft Defender for Endpoint; active-threat counts are
 Windows-only. macOS reports XProtect as enabled and leaves definitions age and
 threat count `unknown`.
 
+Active threats and an agent file-integrity mismatch bypass the
+sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
+`0.6 x 0.8 = 0.48` would down-rank an active infection to Level 1. The integrity
+override is wired into the classifier and becomes active when its collector
+lands.
+
 ### Design decisions (recorded)
 
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
@@ -207,7 +213,7 @@ the monitoring-tier UI (see plan below).
 | 0 | Normal | No anomalies | No | No |
 | 1 | Transient | Single threshold breach | No (logged only) | Only if queried |
 | 2 | Persistent | Repeated breaches within a window (e.g. 3+ in 1 hour) OR consecutive failures >= 3 OR flapping | Yes — promoted to "Monitored" | Yes |
-| 3 | Critical | Score >= 0.8, or a persistent alert with severity critical/high | Yes — alert banner | Yes + AI insight |
+| 3 | Critical | Score >= 0.8, or a critical security finding (active threats, agent file-integrity mismatch), or a persistent alert with severity critical/high | Yes — alert banner | Yes + AI insight |
 
 ### Promotion and de-escalation
 - **Promotion:** a device is auto-promoted to `is_monitored = True` when it reaches Level 2, so it enters the "Monitored Resources" set and is scanned on subsequent passes.
