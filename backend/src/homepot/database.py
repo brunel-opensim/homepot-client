@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 import datetime
 import logging
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, Generator, List, Optional
+from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Tuple
 import uuid
 
 from fastapi import HTTPException
@@ -1236,8 +1236,13 @@ class DatabaseService:
 
     async def get_offline_escalation_candidates(
         self,
+        tiers: Optional[List[Tuple[int, str, str]]] = None,
     ) -> List[Dict[str, Any]]:
         """Return offline devices that need escalation alerts.
+
+        ``tiers`` is a list of ``(offline_minutes, severity, title)`` triples,
+        most severe last. When omitted, the default warning/high/critical
+        tiers (5/60/1440 minutes) are used.
 
         Returns a list of dicts with device_id, site_id, offline_minutes,
         and the escalation tier (warning/high/critical) that applies.
@@ -1245,11 +1250,12 @@ class DatabaseService:
         that tier.
         """
         now = datetime.datetime.now(datetime.timezone.utc)
-        tiers = [
-            (5, "warning", "Device offline for 5+ minutes"),
-            (60, "high", "Device offline for 1+ hour"),
-            (1440, "critical", "Device offline for 24+ hours"),
-        ]
+        if tiers is None:
+            tiers = [
+                (5, "warning", "Device offline for 5+ minutes"),
+                (60, "high", "Device offline for 1+ hour"),
+                (1440, "critical", "Device offline for 24+ hours"),
+            ]
         candidates: List[Dict[str, Any]] = []
         async with self.get_session() as session:
             # Find all offline devices with a last_heartbeat_at

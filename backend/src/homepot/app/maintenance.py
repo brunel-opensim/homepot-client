@@ -11,13 +11,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-#: How often (seconds) to attempt trimming old ``api_request_logs`` rows.
-API_REQUEST_LOG_RETENTION_INTERVAL_SECONDS = 6 * 60 * 60  # every 6 hours
-
-
-#: How often (seconds) to attempt trimming old ``error_logs`` rows.
-ERROR_LOG_RETENTION_INTERVAL_SECONDS = 6 * 60 * 60  # every 6 hours
-
 
 async def run_error_log_retention_loop() -> None:
     """Trim ``error_logs`` past the configured retention window.
@@ -29,6 +22,8 @@ async def run_error_log_retention_loop() -> None:
     """
     from homepot.config import get_settings
     from homepot.database import get_database_service
+
+    interval = get_settings().database.error_log_retention_interval_seconds
 
     while True:
         try:
@@ -46,11 +41,7 @@ async def run_error_log_retention_loop() -> None:
             raise
         except Exception as e:
             logger.warning("Error log retention pass failed: %s", e)
-        await asyncio.sleep(ERROR_LOG_RETENTION_INTERVAL_SECONDS)
-
-
-#: How often (seconds) to attempt trimming old ``device_metrics`` rows.
-DEVICE_METRICS_RETENTION_INTERVAL_SECONDS = 6 * 60 * 60  # every 6 hours
+        await asyncio.sleep(interval)
 
 
 async def run_device_metrics_retention_loop() -> None:
@@ -63,6 +54,8 @@ async def run_device_metrics_retention_loop() -> None:
     """
     from homepot.config import get_settings
     from homepot.database import get_database_service
+
+    interval = get_settings().database.device_metrics_retention_interval_seconds
 
     while True:
         try:
@@ -82,7 +75,7 @@ async def run_device_metrics_retention_loop() -> None:
             raise
         except Exception as e:
             logger.warning("Device metrics retention pass failed: %s", e)
-        await asyncio.sleep(DEVICE_METRICS_RETENTION_INTERVAL_SECONDS)
+        await asyncio.sleep(interval)
 
 
 async def run_api_request_log_retention_loop() -> None:
@@ -95,6 +88,8 @@ async def run_api_request_log_retention_loop() -> None:
     """
     from homepot.config import get_settings
     from homepot.database import get_database_service
+
+    interval = get_settings().database.api_request_log_retention_interval_seconds
 
     while True:
         try:
@@ -114,11 +109,7 @@ async def run_api_request_log_retention_loop() -> None:
             raise
         except Exception as e:
             logger.warning("API request log retention pass failed: %s", e)
-        await asyncio.sleep(API_REQUEST_LOG_RETENTION_INTERVAL_SECONDS)
-
-
-#: How often (seconds) to attempt archiving old AI action plans.
-AI_PLAN_RETENTION_INTERVAL_SECONDS = 24 * 60 * 60  # every 24 hours
+        await asyncio.sleep(interval)
 
 
 async def run_ai_plan_retention_loop() -> None:
@@ -137,6 +128,8 @@ async def run_ai_plan_retention_loop() -> None:
 
     from homepot.config import get_settings
     from homepot.database import SessionLocal
+
+    interval = get_settings().database.ai_plan_retention_interval_seconds
 
     while True:
         try:
@@ -164,4 +157,4 @@ async def run_ai_plan_retention_loop() -> None:
             raise
         except Exception as e:
             logger.warning("AI plan retention pass failed: %s", e)
-        await _asyncio.sleep(AI_PLAN_RETENTION_INTERVAL_SECONDS)
+        await _asyncio.sleep(interval)

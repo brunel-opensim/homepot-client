@@ -55,22 +55,23 @@ _offline_escalation_task: Optional[asyncio.Task[None]] = None
 
 async def _run_command_expiry_loop() -> None:
     """Periodically expire stale PENDING/SENT commands."""
-    COMMAND_TTL_SECONDS = 300  # 5 minutes
-    POLL_INTERVAL_SECONDS = 60
+    jobs = get_settings().background_jobs
     while True:
         try:
             db = await get_database_service()
-            expired = await db.expire_stale_commands(ttl_seconds=COMMAND_TTL_SECONDS)
+            expired = await db.expire_stale_commands(
+                ttl_seconds=jobs.command_expiry_ttl_seconds
+            )
             if expired:
                 logger.info(f"Expired {expired} stale command(s)")
         except Exception as e:
             logger.error(f"Command expiry error: {e}", exc_info=True)
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await asyncio.sleep(jobs.command_expiry_poll_interval_seconds)
 
 
 async def _run_intent_expiry_loop() -> None:
     """Periodically expire PENDING/APPROVED enrolment intents past expires_at."""
-    POLL_INTERVAL_SECONDS = 120
+    jobs = get_settings().background_jobs
     while True:
         try:
             db = await get_database_service()
@@ -79,12 +80,12 @@ async def _run_intent_expiry_loop() -> None:
                 logger.info(f"Expired {expired} stale enrolment intent(s)")
         except Exception as e:
             logger.error(f"Intent expiry error: {e}", exc_info=True)
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await asyncio.sleep(jobs.intent_expiry_poll_interval_seconds)
 
 
 async def _run_stale_device_detection_loop() -> None:
     """Periodically mark active devices with stale heartbeats as OFFLINE."""
-    POLL_INTERVAL_SECONDS = 60
+    jobs = get_settings().background_jobs
     while True:
         try:
             threshold = get_settings().devices.device_offline_threshold
@@ -94,24 +95,49 @@ async def _run_stale_device_detection_loop() -> None:
                 logger.info(f"Marked {flipped} stale device(s) OFFLINE")
         except Exception as e:
             logger.error(f"Stale device detection error: {e}", exc_info=True)
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await asyncio.sleep(jobs.stale_device_poll_interval_seconds)
+
+
+def _offline_duration_label(minutes: int) -> str:
+    """Format an offline duration as the escalation-alert title suffix."""
+    if minutes < 60:
+        return f"{minutes}+ minutes"
+    hours = minutes // 60
+    return f"{hours}+ hour" if hours == 1 else f"{hours}+ hours"
 
 
 async def _run_offline_escalation_loop() -> None:
     """Periodically create escalation alerts for devices offline too long.
 
     Tiers:
-    - 5+ minutes offline  → warning alert
-    - 1+ hour offline     → high alert
-    - 24+ hours offline   → critical alert
+    - warning  → warning alert (default 5+ minutes)
+    - high     → high alert (default 1+ hour)
+    - critical → critical alert (default 24+ hours)
 
     Deduplicates by checking for existing active alerts at the same tier.
     """
-    POLL_INTERVAL_SECONDS = 300  # 5 minutes
+    jobs = get_settings().background_jobs
+    tiers = [
+        (
+            jobs.offline_escalation_warning_minutes,
+            "warning",
+            f"Device offline for {_offline_duration_label(jobs.offline_escalation_warning_minutes)}",
+        ),
+        (
+            jobs.offline_escalation_high_minutes,
+            "high",
+            f"Device offline for {_offline_duration_label(jobs.offline_escalation_high_minutes)}",
+        ),
+        (
+            jobs.offline_escalation_critical_minutes,
+            "critical",
+            f"Device offline for {_offline_duration_label(jobs.offline_escalation_critical_minutes)}",
+        ),
+    ]
     while True:
         try:
             db = await get_database_service()
-            candidates = await db.get_offline_escalation_candidates()
+            candidates = await db.get_offline_escalation_candidates(tiers=tiers)
             for c in candidates:
                 await db.create_alert(
                     device_id=c["device_id"],
@@ -130,7 +156,7 @@ async def _run_offline_escalation_loop() -> None:
                 )
         except Exception as e:
             logger.error(f"Offline escalation error: {e}", exc_info=True)
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await asyncio.sleep(jobs.offline_escalation_poll_interval_seconds)
 
 
 @asynccontextmanager
