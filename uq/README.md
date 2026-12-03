@@ -81,6 +81,17 @@ Run remotely from your workstation (no SSH needed):
 python tools/run-uq-studies.py --remote demouser --studies 6 7 8
 ```
 
+To target a fast LLM provider and raise the Saltelli sample counts for a full
+re-run, set the study env vars (see [Study-specific environment
+variables](#study-specific-environment-variables) below):
+
+```bash
+STUDY8_PROVIDER=anthropic \
+STUDY2_N_MC=1000 STUDY3_N_MC=10000 STUDY4_N_MC=1000 STUDY5_N_MC=1000 \
+EASYVVUQ_DIR=/home/demouser/easyvvuq \
+  /home/demouser/easyvvuq/.venv/bin/python tools/run-uq-studies.py --timeout 7200
+```
+
 Results are printed to stdout and plots are saved to `uq/<study>/figs/`.
 Use `--output results.json` to save a JSON summary.
 
@@ -296,8 +307,8 @@ HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
 HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
   /home/demouser/easyvvuq/.venv/bin/python uq/study7_context_budget/run_context_budget_uq.py
 
-# Study 8
-HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+# Study 8 — select a simulated LLM provider (ollama default; openai/anthropic for fast rates)
+STUDY8_PROVIDER=anthropic HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
   /home/demouser/easyvvuq/.venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
 ```
 
