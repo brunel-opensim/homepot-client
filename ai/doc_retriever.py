@@ -72,15 +72,16 @@ class DocRetriever:
         self.docs_dir = os.path.abspath(docs_dir)
         self.collection_name = str(cfg.get("collection_name", "project_docs"))
         self.distance_metric = str(cfg.get("distance_metric", "cosine"))
-        self.n_results = int(cfg.get("n_results", 4))
+        self.n_results = int(cfg.get("n_results", 3))
         # Cutoff on the vector distance; metric-specific (lower = closer).
-        # ``None`` disables the cutoff and returns the top-k regardless.
-        self.max_distance: Optional[float] = cfg.get("max_distance")
-        self.chunk_size = int(cfg.get("chunk_size", 800))
+        # ``None`` disables the cutoff and returns the top-k regardless. The
+        # fallback matches ``docs.max_distance`` in ``config.yaml``.
+        self.max_distance: Optional[float] = cfg.get("max_distance", 0.9)
+        self.chunk_size = int(cfg.get("chunk_size", 600))
         self.chunk_overlap = int(cfg.get("chunk_overlap", 150))
         # Bound what any single chunk contributes so one huge doc cannot flood
         # the context. Also applied per file as a soft read cap.
-        self.max_chunks_per_doc = int(cfg.get("max_chunks_per_doc", 60))
+        self.max_chunks_per_doc = int(cfg.get("max_chunks_per_doc", 40))
         self.max_file_bytes = int(cfg.get("max_file_bytes", 2_000_000))
 
         self._embedding_function = embedding_function

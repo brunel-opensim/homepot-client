@@ -88,7 +88,7 @@ class OllamaProvider(LLMProvider):
             messages.append({"role": "user", "content": full_prompt})
 
             temperature = float(self.llm_config.get("temperature", 0.7))
-            context_window = int(self.llm_config.get("context_window", 4096))
+            context_window = int(self.llm_config.get("context_window", 8192))
             options = {
                 "temperature": temperature,
                 "num_ctx": context_window,
@@ -126,7 +126,7 @@ class OllamaProvider(LLMProvider):
         import ollama  # type: ignore
 
         temperature = float(self.llm_config.get("temperature", 0.7))
-        context_window = int(self.llm_config.get("context_window", 4096))
+        context_window = int(self.llm_config.get("context_window", 8192))
         options = {
             "temperature": temperature,
             "num_ctx": context_window,
@@ -165,7 +165,7 @@ class OpenAIProvider(LLMProvider):
         import openai
 
         ext = self.llm_config.get("external", {}).get("openai", {})
-        self.model = ext.get("model", "gpt-4o-mini")
+        self.model = ext.get("model", "gpt-4o")
         api_key = os.environ.get(ext.get("api_key_env", "OPENAI_API_KEY"), "")
         if not api_key:
             from .provider import get_api_key
@@ -175,7 +175,7 @@ class OpenAIProvider(LLMProvider):
         self.client = openai.OpenAI(api_key=api_key, base_url=base_url)
         self.temperature = float(self.llm_config.get("temperature", 0.7))
         self.max_tokens = int(
-            ext.get("num_predict", self.llm_config.get("num_predict", 160))
+            ext.get("num_predict", self.llm_config.get("num_predict", 120))
         )
         logger.info("OpenAI provider initialized with model: %s", self.model)
 
@@ -326,7 +326,7 @@ class AnthropicProvider(LLMProvider):
             api_key = get_api_key("anthropic") or ""
         self.client = anthropic.Anthropic(api_key=api_key)
         self.max_tokens = int(
-            ext.get("num_predict", self.llm_config.get("num_predict", 160))
+            ext.get("num_predict", self.llm_config.get("num_predict", 120))
         )
         logger.info("Anthropic provider initialized with model: %s", self.model)
 
