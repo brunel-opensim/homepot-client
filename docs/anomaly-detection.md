@@ -108,6 +108,11 @@ anomaly_detection:
 
 `sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is reserved and not currently applied.
 
+The per-signal score contributions (the `+0.x` values in the table below) are
+also configurable, under `anomaly_detection.score_weights`. Each key maps to
+the contribution added to the raw score when its threshold fires; the raw score
+is summed, capped at `1.0`, then scaled by `sensitivity`.
+
 ## Security Checks
 
 Device security posture is collected by an agent background task

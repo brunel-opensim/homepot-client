@@ -25,6 +25,33 @@ DEFAULT_CPU_THROTTLE_RATIO = 0.5
 DEFAULT_WIFI_SIGNAL_DBM = -80.0
 DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS = 30
 
+# Per-signal score contributions used when ``anomaly_detection.score_weights``
+# is absent from ``ai/config.yaml``. The keys mirror the config section and are
+# read in :meth:`AnomalyDetector.__init__`.
+DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
+    "flapping": 0.6,
+    "consecutive_failures": 0.8,
+    "connectivity_offline": 0.4,
+    "no_telemetry": 0.3,
+    "stale_telemetry": 0.3,
+    "error_rate": 0.5,
+    "network_latency_ms": 0.4,
+    "cpu_percent": 0.2,
+    "memory_percent": 0.2,
+    "disk_percent": 0.2,
+    "battery_low_percent": 0.3,
+    "battery_soh_percent": 0.3,
+    "battery_cycle_count": 0.2,
+    "cpu_temp_c": 0.3,
+    "cpu_throttle_ratio": 0.2,
+    "wifi_signal_dbm": 0.2,
+    "av_disabled": 0.4,
+    "av_none": 0.2,
+    "real_time_protection_off": 0.4,
+    "stale_definitions": 0.3,
+    "active_threats": 0.6,
+}
+
 
 class AnomalyDetector:
     """Detects anomalies in device metrics using rule-based thresholds."""
@@ -81,6 +108,14 @@ class AnomalyDetector:
             ),
         }
 
+        # Per-signal score contributions, configurable via
+        # ``anomaly_detection.score_weights`` with these defaults as fallback.
+        weights_cfg = section.get("score_weights", {}) or {}
+        self.score_weights: Dict[str, float] = {
+            **DEFAULT_SCORE_WEIGHTS,
+            **weights_cfg,
+        }
+
     @staticmethod
     def _load_config(config_path: str) -> Dict[str, Any]:
         """Load an explicit config file, degrading to ``{}`` on error."""
@@ -119,7 +154,7 @@ class AnomalyDetector:
             # healthy<->unhealthy transitions in recent health checks.
             flapping = metrics.get("flapping_count")
             if flapping is not None and flapping > self.thresholds["flapping_count"]:
-                score += 0.6  # High impact
+                score += self.score_weights["flapping"]  # High impact
                 anomalies.append(f"High Instability: {flapping} state changes/hr")
 
             # Check Consecutive Failures
@@ -128,35 +163,35 @@ class AnomalyDetector:
                 failures is not None
                 and failures >= self.thresholds["consecutive_failures"]
             ):
-                score += 0.8  # Very High impact
+                score += self.score_weights["consecutive_failures"]  # Very High impact
                 anomalies.append(
                     f"System Failure: {failures} consecutive health check failures"
                 )
 
             # Connectivity: an active device with no recent heartbeat is offline.
             if metrics.get("connectivity_offline"):
-                score += 0.4
+                score += self.score_weights["connectivity_offline"]
                 anomalies.append("Device offline (no recent heartbeat)")
 
             # Telemetry freshness: missing or stale metrics indicate the device
             # is not reporting, which is itself an anomaly.
             if metrics.get("no_telemetry"):
-                score += 0.3
+                score += self.score_weights["no_telemetry"]
                 anomalies.append("No telemetry available")
             elif metrics.get("stale_telemetry"):
-                score += 0.3
+                score += self.score_weights["stale_telemetry"]
                 anomalies.append("Stale telemetry (no recent metrics)")
 
             # Check Error Rate
             err = metrics.get("error_rate")
             if err is not None and err > self.thresholds["error_rate"]:
-                score += 0.5
+                score += self.score_weights["error_rate"]
                 anomalies.append(f"High Error Rate: {err:.1%}")
 
             # Check Latency
             lat = metrics.get("network_latency_ms")
             if lat is not None and lat > self.thresholds["network_latency_ms"]:
-                score += 0.4
+                score += self.score_weights["network_latency_ms"]
                 anomalies.append(f"High Latency: {lat}ms")
 
             # 2. Resource Usage Checks (Lower Impact - Warning Signs)
@@ -164,19 +199,19 @@ class AnomalyDetector:
             # Check CPU
             cpu = metrics.get("cpu_percent")
             if cpu is not None and cpu > self.thresholds["cpu_percent"]:
-                score += 0.2
+                score += self.score_weights["cpu_percent"]
                 anomalies.append(f"High CPU: {cpu}%")
 
             # Check Memory
             mem = metrics.get("memory_percent")
             if mem is not None and mem > self.thresholds["memory_percent"]:
-                score += 0.2
+                score += self.score_weights["memory_percent"]
                 anomalies.append(f"High Memory: {mem}%")
 
             # Check Disk
             disk = metrics.get("disk_percent")
             if disk is not None and disk > self.thresholds["disk_percent"]:
-                score += 0.2
+                score += self.score_weights["disk_percent"]
                 anomalies.append(f"High Disk Usage: {disk}%")
 
             # 3. Device Health Checks (new device-health signals)
@@ -187,7 +222,7 @@ class AnomalyDetector:
                 battery is not None
                 and battery <= self.thresholds["battery_low_percent"]
             ):
-                score += 0.3
+                score += self.score_weights["battery_low_percent"]
                 charging = " (charging)" if metrics.get("battery_charging") else ""
                 anomalies.append(f"Low Battery: {battery}%{charging}")
 
@@ -199,7 +234,7 @@ class AnomalyDetector:
                 battery_soh is not None
                 and battery_soh <= self.thresholds["battery_soh_percent"]
             ):
-                score += 0.3
+                score += self.score_weights["battery_soh_percent"]
                 anomalies.append(f"Battery Degraded: {battery_soh}% state-of-health")
 
             # Battery health: high cycle count (age/wear predictor).
@@ -208,17 +243,17 @@ class AnomalyDetector:
                 battery_cycles is not None
                 and battery_cycles > self.thresholds["battery_cycle_count"]
             ):
-                score += 0.2
+                score += self.score_weights["battery_cycle_count"]
                 anomalies.append(f"High Battery Cycle Count: {battery_cycles} cycles")
 
             # High temperature (thermal throttling / failure risk)
             cpu_temp = metrics.get("cpu_temp_c")
             sys_temp = metrics.get("system_temp_c")
             if cpu_temp is not None and cpu_temp > self.thresholds["cpu_temp_c"]:
-                score += 0.3
+                score += self.score_weights["cpu_temp_c"]
                 anomalies.append(f"High Temperature: {cpu_temp}C")
             elif sys_temp is not None and sys_temp > self.thresholds["cpu_temp_c"]:
-                score += 0.3
+                score += self.score_weights["cpu_temp_c"]
                 anomalies.append(f"High System Temperature: {sys_temp}C")
 
             # CPU throttling (current clock well below nominal maximum)
@@ -230,7 +265,7 @@ class AnomalyDetector:
                 and cpu_max > 0
                 and (cpu_speed / cpu_max) < self.thresholds["cpu_throttle_ratio"]
             ):
-                score += 0.2
+                score += self.score_weights["cpu_throttle_ratio"]
                 anomalies.append(f"CPU Throttled: {cpu_speed}MHz vs {cpu_max}MHz max")
 
             # Weak Wi-Fi signal (link degradation)
@@ -239,7 +274,7 @@ class AnomalyDetector:
                 wifi_signal is not None
                 and wifi_signal < self.thresholds["wifi_signal_dbm"]
             ):
-                score += 0.2
+                score += self.score_weights["wifi_signal_dbm"]
                 anomalies.append(f"Weak Wi-Fi Signal: {wifi_signal}dBm")
 
             # Security posture: individual signals, never a composite score.
@@ -247,17 +282,17 @@ class AnomalyDetector:
             if isinstance(av_status, str):
                 av_status = av_status.lower()
             if av_status == "no":
-                score += 0.4
+                score += self.score_weights["av_disabled"]
                 anomalies.append("Antivirus Disabled")
             elif av_status == "none":
-                score += 0.2
+                score += self.score_weights["av_none"]
                 anomalies.append("No Antivirus Installed")
 
             real_time = metrics.get("av_real_time_protection")
             if isinstance(real_time, str):
                 real_time = real_time.lower()
             if real_time == "no":
-                score += 0.4
+                score += self.score_weights["real_time_protection_off"]
                 anomalies.append("Real-Time Protection Disabled")
 
             definitions_age = metrics.get("av_definitions_age_days")
@@ -266,7 +301,7 @@ class AnomalyDetector:
                 and not isinstance(definitions_age, bool)
                 and definitions_age > self.thresholds["av_definitions_max_age_days"]
             ):
-                score += 0.3
+                score += self.score_weights["stale_definitions"]
                 anomalies.append(
                     f"Stale Virus Definitions: {int(definitions_age)} days"
                 )
@@ -277,7 +312,7 @@ class AnomalyDetector:
                 and not isinstance(threat_count, bool)
                 and threat_count > 0
             ):
-                score += 0.6
+                score += self.score_weights["active_threats"]
                 anomalies.append(f"Active Threats Detected: {int(threat_count)}")
 
             # Cap score at 1.0 and scale by sensitivity. A lower sensitivity

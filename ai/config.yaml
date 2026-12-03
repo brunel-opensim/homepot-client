@@ -234,6 +234,108 @@ anomaly_detection:
     wifi_signal_dbm: -80.0          # dBm; below (more negative) this flags "Weak Wi-Fi Signal"
     av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
 
+  # Per-signal contribution added to the raw anomaly score (0.0-1.0) when the
+  # matching threshold above fires. The raw score is summed, capped at 1.0,
+  # then scaled by `sensitivity`. Changing a weight here changes how strongly
+  # one signal signals an anomaly without touching code.
+  score_weights:
+    flapping: 0.6                   # state flapping beyond max_flapping_count
+    consecutive_failures: 0.8       # health-check failures in a row
+    connectivity_offline: 0.4       # active device with no recent heartbeat
+    no_telemetry: 0.3               # no telemetry available
+    stale_telemetry: 0.3            # telemetry present but stale
+    error_rate: 0.5                 # error rate above threshold
+    network_latency_ms: 0.4         # latency above threshold
+    cpu_percent: 0.2                # CPU above threshold
+    memory_percent: 0.2             # memory above threshold
+    disk_percent: 0.2               # disk above threshold
+    battery_low_percent: 0.3        # battery at/below low threshold
+    battery_soh_percent: 0.3        # state-of-health at/below threshold
+    battery_cycle_count: 0.2        # cycle count above threshold
+    cpu_temp_c: 0.3                 # temperature above threshold
+    cpu_throttle_ratio: 0.2         # clock ratio below throttle threshold
+    wifi_signal_dbm: 0.2            # signal below (more negative) threshold
+    av_disabled: 0.4                # antivirus installed but disabled
+    av_none: 0.2                    # no antivirus installed
+    real_time_protection_off: 0.4   # real-time protection disabled
+    stale_definitions: 0.3          # virus definitions older than max age
+    active_threats: 0.6             # one or more active threats detected
+
+# Failure-prediction engine (ai/failure_predictor.py).
+#
+# A weighted blend of four risk factors produces a failure probability (0-1),
+# which is then banded into a risk level. Weights, per-factor thresholds, and
+# the classification bands live here so the model can be tuned without code.
+failure_prediction:
+  factor_weights:                  # blend weights; should sum to 1.0
+    resource: 0.35                 # CPU/memory/disk trend risk
+    error: 0.30                     # error frequency/severity
+    state: 0.20                     # state-transition instability
+    health: 0.15                    # historical health-score trend
+  resource_thresholds:
+    cpu_percent: 80                 # avg CPU above this is a resource risk
+    memory_percent: 85              # avg memory above this is a resource risk
+  error_rate_critical: 10           # errors/day above this -> critical
+  error_rate_high: 5                # errors/day above this -> high
+  state_unstable: 0.3               # stability score below this -> high instability
+  state_moderate: 0.7               # stability score below this -> moderate
+  health_critical: 30               # avg health score below this -> critical
+  health_low: 50                    # avg health score below this -> low
+  health_declining: 70              # avg health score below this -> declining
+  risk_bands:                       # probability -> risk level (strictly greater)
+    critical: 0.8
+    high: 0.5
+    medium: 0.2
+  failure_time_threshold: 0.5       # only estimate failure time above this
+  confidence:                       # reported confidence for the prediction
+    base: 0.5
+    per_factor: 0.1
+    max: 0.95
+
+# Predictive job scheduler (ai/job_scheduler.py).
+#
+# Success probability is a multiplicative blend of device health, historical
+# hour success, site schedule, and recent error rate. The factor weights,
+# base/scale multipliers, penalties, and recommendation confidence values live
+# here instead of inline literals.
+job_scheduler:
+  success_probability:
+    factor_weights:                # reported weights (informational + config)
+      device_health: 0.4
+      historical_success: 0.3
+      site_schedule: 0.2
+      error_rate: 0.1
+    device_health:
+      base: 0.6                    # probability *= base + scale * health_score
+      scale: 0.4
+    historical_success:
+      base: 0.7                    # probability *= base + scale * hour_success
+      scale: 0.3
+      unknown_hour: 0.85           # neutral factor for an unseen hour
+    site_schedule:
+      closed: 0.3                  # major penalty for a closed day
+      maintenance: 0.5             # penalty for a maintenance window
+      open: 1.0                    # neutral for open hours
+    error_rate:
+      high: 0.6                    # multiplier when error rate > high_threshold
+      moderate: 0.8                # multiplier when error rate > moderate_threshold
+      high_threshold: 10
+      moderate_threshold: 5
+    lookback_days:
+      device_health: 7             # days of device-performance trends
+      job_patterns: 30             # days of historical job outcomes
+      error_rate: 7                # days of error-frequency analysis
+  confidence:                      # recommendation confidence (0-1)
+    critical_no_schedule: 0.5
+    default_early_morning: 0.6
+    critical_open_hours: 0.9
+    high_optimal_window: 0.85
+    high_within_2h: 0.7
+    fallback_error: 0.5
+    next_open_slot: 0.8
+    no_open_days: 0.5
+    best_window_week: 0.7
+
 # Validation-gate thresholds for the AI trust envelope (ai/gates/*).
 #
 # This is the single source of truth for tunable gate behaviour. The in-code
