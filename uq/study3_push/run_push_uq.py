@@ -108,7 +108,9 @@ params = {
 
 QOI_COLS = ["expected_failures", "failure_rate", "campaign_time_ms"]
 
-N_MC_MAIN = 5_000  # → 35 000 Saltelli samples (5 inputs → *7)
+N_MC_MAIN = int(
+    os.environ.get("STUDY3_N_MC", "5000")
+)  # → N_MC * 7 Saltelli samples (5 inputs)
 
 # ---------------------------------------------------------------------------
 # Shared encoder / decoder

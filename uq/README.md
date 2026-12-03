@@ -82,8 +82,24 @@ python tools/run-uq-studies.py --remote demouser --studies 6 7 8
 ```
 
 Results are printed to stdout and plots are saved to `uq/<study>/figs/`.
-Use `STUDY4_N_MC=100` (or any study's env var) to reduce sample counts for
-a quick smoke test.  Use `--output results.json` to save a JSON summary.
+Use `--output results.json` to save a JSON summary.
+
+### Study-specific environment variables
+
+The Saltelli studies (2, 3, 4, 5) accept an `N_MC` override to raise (or lower)
+the per-scenario sample count — useful for cleaning up noisy Sobol estimates or
+for a quick smoke test:
+
+| Study | Env var | Default |
+|---|---|---|
+| 2 (Simulator) | `STUDY2_N_MC` | 300 |
+| 3 (Push) | `STUDY3_N_MC` | 5000 |
+| 4 (Extended) | `STUDY4_N_MC` | 300 |
+| 5 (Gates) | `STUDY5_N_MC` | 500 |
+
+Study 8 selects a simulated LLM provider via `STUDY8_PROVIDER` (`ollama` default,
+`openai`, or `anthropic`) to avoid assuming slow local llama3.2 CPU rates. These
+are forwarded on `--remote` runs automatically.
 
 > **For local development or a fresh server**, see the [Setup](#setup) section
 > below for full installation instructions.
