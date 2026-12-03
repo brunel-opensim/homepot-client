@@ -219,6 +219,7 @@ class AgentRepository:
         av_real_time_protection: str | None = None,
         av_definitions_age_days: int | None = None,
         active_threat_count: int | None = None,
+        agent_file_integrity: str | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -264,6 +265,8 @@ class AgentRepository:
             extra["av_definitions_age_days"] = av_definitions_age_days
         if active_threat_count is not None:
             extra["active_threat_count"] = active_threat_count
+        if agent_file_integrity is not None:
+            extra["agent_file_integrity"] = agent_file_integrity
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -345,6 +348,7 @@ class AgentRepository:
                 "av_real_time_protection",
                 "av_definitions_age_days",
                 "active_threat_count",
+                "agent_file_integrity",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:

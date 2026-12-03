@@ -60,6 +60,13 @@ def test_classify_level_three_on_critical_score():
     assert classify_anomaly_level(0.95) == 3
 
 
+def test_classify_level_three_on_critical_security_finding():
+    """A critical security finding forces Level 3 despite sensitivity scaling."""
+    # 0.6 active-threat weight x 0.8 sensitivity = 0.48, normally Level 1.
+    assert classify_anomaly_level(0.48) == 1
+    assert classify_anomaly_level(0.48, critical_security_finding=True) == 3
+
+
 def test_classify_level_two_on_consecutive_failures():
     """Consecutive health-check failures promote to Level 2."""
     assert (
@@ -225,6 +232,78 @@ def test_scan_and_persist_round_trip(monkeypatch, isolated_db):
         promoted = asyncio.run(anomaly_scan.latest_anomaly_summaries(db, min_level=2))
         assert len(promoted) == 1
         assert promoted[0]["level"] == 2
+    finally:
+        sync_db.close()
+
+
+@pytest.mark.parametrize(
+    "extra_metrics",
+    [
+        {"active_threat_count": 1},
+        {"agent_file_integrity": "mismatch"},
+    ],
+)
+def test_critical_security_findings_force_level_three(
+    monkeypatch, isolated_db, extra_metrics
+):
+    """Critical security findings are Level 3 even at a 0.48 scaled score."""
+    from homepot.app.ai_ops import anomaly_scan
+    from homepot.app.models.AnalyticsModel import AnomalyScan, DeviceMetrics
+    from homepot.models import Device, LifecycleState
+
+    sync_db = isolated_db()
+    try:
+        device = Device(
+            device_id="DEV-THREAT",
+            name="Threat Device",
+            device_type="pos_terminal",
+            site_id=1,
+            is_active=True,
+            lifecycle_state=LifecycleState.ACTIVE.value,
+            status="online",
+        )
+        sync_db.add(device)
+        sync_db.commit()
+        sync_db.refresh(device)
+        sync_db.add(
+            DeviceMetrics(
+                device_id=device.id,
+                cpu_percent=10.0,
+                memory_percent=10.0,
+                disk_percent=10.0,
+                network_latency_ms=10.0,
+                error_rate=0.0,
+                extra_metrics=extra_metrics,
+            )
+        )
+        sync_db.commit()
+
+        class _FakeDetector:
+            """Return the sensitivity-scaled security score."""
+
+            thresholds = {"consecutive_failures": 3, "flapping_count": 5}
+
+            def check_anomaly(self, metrics):
+                return 0.48, ["Critical security finding"]
+
+        monkeypatch.setattr(
+            "ai.anomaly_detection.AnomalyDetector", lambda: _FakeDetector()
+        )
+        monkeypatch.setattr(
+            "ai.config.load_ai_config", lambda: {"anomaly_detection": {}}
+        )
+        monkeypatch.setattr(anomaly_scan, "compute_connectivity", lambda d: "online")
+
+        db = _FakeDB(sync_db)
+        summaries = asyncio.run(anomaly_scan.scan_and_persist(db))
+
+        assert len(summaries) == 1
+        assert summaries[0]["score"] == 0.48
+        assert summaries[0]["level"] == 3
+        assert summaries[0]["severity"] == "critical"
+
+        row = sync_db.query(AnomalyScan).one()
+        assert row.level == 3
     finally:
         sync_db.close()
 

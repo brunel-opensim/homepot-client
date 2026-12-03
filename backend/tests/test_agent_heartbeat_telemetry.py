@@ -357,6 +357,7 @@ class TestTelemetryPayloadMatchesBackendSchema:
                 "av_real_time_protection": "yes",
                 "av_definitions_age_days": 12,
                 "active_threat_count": 2,
+                "agent_file_integrity": "mismatch",
             }
         )
         request = AgentTelemetryRequest(**payload)
@@ -364,6 +365,7 @@ class TestTelemetryPayloadMatchesBackendSchema:
         assert request.av_real_time_protection == "yes"
         assert request.av_definitions_age_days == 12
         assert request.active_threat_count == 2
+        assert request.agent_file_integrity == "mismatch"
 
 
 class TestDeviceDnaPayloadMatchesBackendSchema:
