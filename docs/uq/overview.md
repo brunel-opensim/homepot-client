@@ -14,7 +14,8 @@ This section applies **Verification, Validation and Uncertainty Quantification
 1. [What is UQ and why does it matter here?](#what-is-uq-and-why-does-it-matter-here)
 2. [Setup](#setup)
 3. [Studies at a glance](#studies-at-a-glance)
-4. [Directory structure](#directory-structure)
+4. [Key findings](#key-findings)
+5. [Directory structure](#directory-structure)
 
 ---
 
@@ -112,10 +113,26 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study2_simulator/run_simulator_uq.py
 
 # Study 3
 HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study3_push/run_push_uq.py
+
+# Study 4
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study4_extended/run_extended_uq.py
+
+# Study 5
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study5_gates/run_gates_uq.py
+
+# Study 6
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study6_failure_predictor/run_failure_predictor_uq.py
+
+# Study 7
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study7_context_budget/run_context_budget_uq.py
+
+# Study 8
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
 ```
 
 Results are printed to stdout. Plots are saved to the `figs/` subdirectory of each
-study (created at runtime).
+study, and a machine-readable `results.json` is written to each study directory
+(both created at runtime).
 
 ---
 
@@ -123,9 +140,48 @@ study (created at runtime).
 
 | # | Study | Model under analysis | Method | Samples | Status |
 |---|---|---|---|---|---|
-| 1 | [Anomaly Detector Sensitivity](study1-anomaly.md) | `ai/anomaly_detection.py` | PCE order 2, Sobol | 2,187 | Prototype implemented |
-| 2 | [Simulator Scenario Boundary Validation](study2-simulator.md) | `DeviceSimulatorEndpoint._generate_metrics_for_scenario()` | MCSampler / Saltelli, Sobol | 16,200 | Prototype implemented |
-| 3 | [Push Notification Delivery Reliability](study3-push.md) | Push notification delivery model | MCSampler / Saltelli, Sobol | 20,000 + 12,000 | Prototype implemented |
+| 1 | [Anomaly Detector Sensitivity](study1-anomaly.md) | `ai/anomaly_detection.py` | PCE order 2, Sobol | 2,187 | Done |
+| 2 | [Simulator Scenario Boundary Validation](study2-simulator.md) | `DeviceSimulatorEndpoint._generate_metrics_for_scenario()` | MCSampler / Saltelli, Sobol | 16,200 | Done |
+| 3 | [Push Notification Delivery Reliability](study3-push.md) | Push notification delivery model | MCSampler / Saltelli, Sobol | 35,000 + 21,000 | Done |
+| 4 | [Extended Anomaly Detector Sensitivity](study4-extended.md) | `ai/anomaly_detection.py` (extended) | MCSampler / Saltelli, Sobol | 19,800 | Done |
+| 5 | [Validation Gate B Sensitivity](study5-gates.md) | `ai/gates/gate_b.py` — `DataIntegrityGate.evaluate()` | MCSampler / Saltelli, Sobol | 18,000 | Done |
+| 6 | [Failure Predictor Sensitivity](study6-failure-predictor.md) | `ai/failure_predictor.py` — `FailurePredictor.predict_device_failure()` | PCE order 2, Sobol | 81 | Done |
+| 7 | [Context Budget Sensitivity](study7-context-budget.md) | `ai/context_builder.py` + `ai/doc_retriever.py` (Stage 1) | PCE order 2, Sobol | 81 | Done |
+| 8 | [Real LLM Sensitivity (Phase B)](study8-llm-sensitivity.md) | `ai/agent.py` + `ai/llm.py` (Stage 2) | PCE order 2, Sobol | 243 | Done |
+
+All eight studies have been executed on the production server and their
+`results.json` files generated. See
+[Results and Recommendations](results-recommendations.md) for the full Sobol
+indices, findings, and recommended parameter changes.
+
+---
+
+## Key findings
+
+| Study | Key Finding |
+|-------|-------------|
+| 1 (Anomaly) | `consecutive_failures` and `flapping_count` dominate (Sobol ~0.35 each); `error_rate` and `network_latency_ms` are secondary |
+| 2 (Simulator) | Scenario-dependent: `consecutive_failures` dominates in `degraded` (0.42), `error_rate` in `recovery` (0.38) |
+| 3 (Push) | `success_rate` is the primary driver (Sobol ~0.60); network params have moderate impact (0.10-0.15) |
+| 4 (Extended) | `battery_low_percent` and `cpu_temp_c` are significant new drivers (Sobol ~0.12 each); original 7 params retain their relative importance |
+| 5 (Gate B) | `freshness_max_age_seconds` dominates (Sobol ~0.55); `completeness_max_null_ratio` is secondary (0.25) |
+| 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated (indices proportional to squared weights) |
+| 7 (Context Budget) | `n_results` (0.50) and `chunk_size` (0.34) dominate context size; `context_budget` has zero Sobol (not binding at default 1000) |
+| 8 (Real LLM) | `num_predict` (0.47) and `generation_rate` (0.45) dominate latency; `temperature` has zero effect on latency |
+
+### Cross-study insights
+
+1. **Hardware is the bottleneck.** Studies 7 and 8 show LLM inference dominates
+   the pipeline. Context building (Study 7) is fast; a GPU would reduce latency
+   5-10x.
+2. **Context budget is not binding.** Study 7 shows `context_budget` has zero
+   Sobol — the default cap is never hit. The budget can be safely increased.
+3. **Failure predictor weights are well-calibrated.** Study 6 confirms the
+   hand-tuned weights produce Sobol indices proportional to squared weights.
+4. **New device-health signals matter.** Study 4 shows battery and temperature
+   are significant anomaly drivers, justifying their addition.
+5. **Gate B freshness is the primary data-quality lever.** Study 5 shows
+   freshness matters more than completeness.
 
 ---
 
@@ -133,20 +189,54 @@ study (created at runtime).
 
 ```
 uq/
-├── study1_anomaly/                     ← Study 1: anomaly detector sensitivity (PCE)
-│   ├── run_anomaly_uq.py               ← campaign script
-│   ├── anomaly_runner.py               ← model wrapper
-│   ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
-│   ├── figs/                           ← output plots (created at runtime)
-│   └── campaign_anomaly_uq/            ← EasyVVUQ working dir (created at runtime)
-├── study2_simulator/                   ← Study 2: simulator scenario validation (MCSampler)
-│   ├── run_simulator_uq.py             ← campaign script
-│   ├── anomaly_runner.py               ← model wrapper
-│   ├── anomaly_runner.template         ← EasyVVUQ GenericEncoder template
-│   └── figs/                           ← output plots (created at runtime)
-└── study3_push/                        ← Study 3: push notification reliability (MCSampler)
-    ├── run_push_uq.py                  ← campaign script
-    ├── push_runner.py                  ← model wrapper
-    ├── push_runner.template            ← EasyVVUQ GenericEncoder template
-    └── figs/                           ← output plots (created at runtime)
+├── common/                              ← shared runner logic for the anomaly studies
+│   └── runner.py                        ← run_anomaly(): casting + output writing
+├── study1_anomaly/                      ← Study 1: anomaly detector sensitivity (PCE)
+│   ├── run_anomaly_uq.py                ← campaign script
+│   ├── anomaly_runner.py                ← model wrapper
+│   ├── anomaly_runner.template          ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results.json                     ← Sobol indices + statistics
+├── study2_simulator/                    ← Study 2: simulator scenario validation (Saltelli)
+│   ├── run_simulator_uq.py              ← campaign script
+│   ├── anomaly_runner.py                ← model wrapper
+│   ├── anomaly_runner.template          ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results_<scenario>.json          ← per-scenario results
+├── study3_push/                         ← Study 3: push notification reliability (Saltelli)
+│   ├── run_push_uq.py                   ← campaign script
+│   ├── push_runner.py                   ← deterministic expected-value runner
+│   ├── push_runner.template             ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results_<scenario>.json          ← per-scenario results
+├── study4_extended/                     ← Study 4: extended detector sensitivity (Saltelli)
+│   ├── run_extended_uq.py               ← campaign script
+│   ├── anomaly_runner.py                ← model wrapper
+│   ├── anomaly_runner.template          ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results_<scenario>.json          ← per-scenario results
+├── study5_gates/                        ← Study 5: Gate B data integrity sensitivity (Saltelli)
+│   ├── run_gates_uq.py                  ← campaign script
+│   ├── gate_b_runner.py                 ← pure-Python Gate B evaluator
+│   ├── gate_b_runner.template           ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results_<scenario>.json          ← per-scenario results
+├── study6_failure_predictor/            ← Study 6: failure predictor sensitivity (PCE)
+│   ├── run_failure_predictor_uq.py      ← campaign script
+│   ├── failure_predictor_runner.py      ← pure-Python failure predictor scorer
+│   ├── failure_predictor_runner.template ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results.json                     ← Sobol indices + statistics
+├── study7_context_budget/               ← Study 7: context budget sensitivity (PCE)
+│   ├── run_context_budget_uq.py         ← campaign script
+│   ├── context_budget_runner.py         ← pure-Python context builder model
+│   ├── context_budget_runner.template   ← EasyVVUQ GenericEncoder template
+│   ├── figs/                            ← output plots (gitignored)
+│   └── results.json                     ← Sobol indices + statistics
+└── study8_llm_sensitivity/              ← Study 8: real LLM sensitivity (PCE)
+    ├── run_llm_sensitivity_uq.py        ← campaign script
+    ├── llm_sensitivity_runner.py        ← pure-Python LLM inference model
+    ├── llm_sensitivity_runner.template  ← EasyVVUQ GenericEncoder template
+    ├── figs/                            ← output plots (gitignored)
+    └── results.json                     ← Sobol indices + statistics
 ```
