@@ -11,11 +11,23 @@
 
 ## Table of Contents
 
-1. [Background and motivation](#background-and-motivation)
-2. [Methodology](#methodology)
-3. [Results](#results)
-4. [What the results mean for the HOMEPOT system](#what-the-results-mean-for-the-homepot-system)
-5. [Recommended changes](#recommended-changes)
+1. [Study purpose](#study-purpose)
+2. [Background and motivation](#background-and-motivation)
+3. [Methodology](#methodology)
+4. [Results](#results)
+5. [Key findings](#key-findings)
+6. [Recommendations](#recommendations)
+
+---
+
+## Study purpose
+
+Study 1 asks: **do the hand-tuned weights and thresholds in
+`AnomalyDetector.check_anomaly()` reflect the intended relative importance of the
+seven device metrics?** It quantifies, via Polynomial Chaos Expansion and Sobol
+sensitivity indices, which metrics actually drive the anomaly score across the
+realistic range of device states — and whether any metric is redundant (invisible to
+the score) or dominant (overwhelming the others).
 
 ---
 
@@ -199,7 +211,7 @@ outcomes that you would normally expect to see. The anomaly detector would rate:
 - The **average** device at **0.958 out of 1.0** — essentially always critical
 
 The score distribution is heavily saturated toward 1.0. The alert fatigue problem
-identified in [What the results mean](#what-the-results-mean-for-the-homepot-system)
+identified in [Key findings](#key-findings)
 persists and requires the weight/threshold changes in Recommendations B and C.
 
 ![Distribution of anomaly scores across PCE sample space](images/hist_anomaly_score.png)
@@ -283,7 +295,7 @@ running system.
 
 ---
 
-## What the results mean for the HOMEPOT system
+## Key findings
 
 ### 1. One metric dominates the detector
 
@@ -329,7 +341,7 @@ a detailed code inspection.
 
 ---
 
-## Recommended changes
+## Recommendations
 
 ### Recommendation A — Fix the config key bugs *(Implemented)*
 

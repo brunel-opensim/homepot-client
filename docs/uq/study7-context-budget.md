@@ -1,6 +1,6 @@
 # Study 7 — Context Budget Sensitivity
 
-**Status:** Implemented (not yet executed).  
+**Status:** Implemented and executed.  
 **Script:** `uq/study7_context_budget/run_context_budget_uq.py`  
 **Model wrapper:** `uq/study7_context_budget/context_budget_runner.py`  
 **Model under analysis:** `ai/context_builder.py` + `ai/doc_retriever.py` (Stage 1: heuristic)

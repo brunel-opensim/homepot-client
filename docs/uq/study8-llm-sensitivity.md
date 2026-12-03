@@ -1,6 +1,6 @@
 # Study 8 — Real LLM Sensitivity (Phase B)
 
-**Status:** Implemented (not yet executed).  
+**Status:** Implemented and executed.  
 **Script:** `uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py`  
 **Model wrapper:** `uq/study8_llm_sensitivity/llm_sensitivity_runner.py`  
 **Model under analysis:** `ai/agent.py` + `ai/llm.py` (Stage 2: LLM inference)

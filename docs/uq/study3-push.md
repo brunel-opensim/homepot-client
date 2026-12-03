@@ -11,17 +11,17 @@
 
 ## Table of Contents
 
-1. [What this study tests](#what-this-study-tests)
-2. [Model and assumptions](#model-and-assumptions)
-3. [Methods](#methods)
+1. [Study purpose](#study-purpose)
+2. [Background and motivation](#background-and-motivation)
+3. [Methodology](#methodology)
 4. [Results](#results)
-5. [What the results mean](#what-the-results-mean)
+5. [Key findings](#key-findings)
 6. [Recommendations](#recommendations)
 7. [Limitations and next improvements](#limitations-and-next-improvements)
 
 ---
 
-## What this study tests
+## Study purpose
 
 ### Problem statement
 
@@ -44,7 +44,7 @@ teams can answer questions like:
 
 ---
 
-## Model and assumptions
+## Background and motivation
 
 Each device's delivery outcome is a Bernoulli trial: success with probability $p$,
 failure with probability $1-p$. With $n$ devices in a campaign and independent
@@ -102,7 +102,7 @@ correlation effects (for example regional outages or gateway throttling).
 
 ---
 
-## Methods
+## Methodology
 
 Study 3 uses the same **EasyVVUQ `MCSampler` + `QMCAnalysis`** framework as Study 2.
 
@@ -220,7 +220,7 @@ functional relationship (failure_rate = 1 − success_rate).*
 
 ---
 
-## What the results mean
+## Key findings
 
 ### Reliability interpretation
 

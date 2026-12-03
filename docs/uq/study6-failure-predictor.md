@@ -1,6 +1,6 @@
 # Study 6 — Failure Predictor Sensitivity
 
-**Status:** Implemented (not yet executed).  
+**Status:** Implemented and executed.  
 **Script:** `uq/study6_failure_predictor/run_failure_predictor_uq.py`  
 **Model wrapper:** `uq/study6_failure_predictor/failure_predictor_runner.py`  
 **Model under analysis:** `ai/failure_predictor.py` — `FailurePredictor.predict_device_failure()`
