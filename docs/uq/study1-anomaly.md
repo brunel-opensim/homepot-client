@@ -97,11 +97,12 @@ The Sobol first-order sensitivity index for a parameter answers the question: *"
 vary only this one parameter — holding everything else constant — what fraction of the
 total variability in the output is that responsible for?"*
 
-An index of 0.499 for `consecutive_failures` means: ~50% of all the variation in anomaly
+An index of 0.450 for `consecutive_failures` means: ~45% of all the variation in anomaly
 scores, across all realistic device states, is caused by variation in
-`consecutive_failures` alone. An index of 0.000 for `cpu_percent` means: CPU usage
-is effectively invisible to the detector in this study — see the saturation paradox
-discussion in [Results](#results) for why this can mean either "never fires" or "always fires".
+`consecutive_failures` alone. An index of ~0.000 for `cpu_percent` means: CPU usage
+is effectively invisible to the detector in this study — see the fire-probability
+discussion in [Results](#results) for why a metric can be invisible either because it
+almost never fires or because it is swamped by higher-weight signals.
 
 A parameter with an index near zero is effectively invisible to the detector — you
 could change it significantly and the score would barely move. A parameter with an
@@ -192,27 +193,23 @@ The campaign ran successfully: **2 187 samples, all completed**.
 
 | Statistic | Value | What it means |
 |---|---|---|
-| Mean | **0.958** | The *average* score across all 2 187 device states sampled |
-| Standard deviation | **0.097** | How much the score *varies* around that average |
-| 10th percentile | **0.821** | 90% of sampled device states score *above* 0.82 |
-| 90th percentile | ≈ **1.0** (capped) | The upper tail is firmly at the score cap — most devices reach the maximum |
+| Mean | **0.735** | The *average* score across all 2 187 device states sampled |
+| Standard deviation | **0.134** | How much the score *varies* around that average |
+| Median | **0.775** | Half of device states score above this |
+| 10th percentile | **0.537** | 90% of device states score *above* 0.54 |
+| 90th percentile | **0.855** | Only 10% of device states score above 0.86 |
 
-> **Note:** These results use calibrated input ranges (see table above) with a tighter
-> spread of error rates (0–20%) and network latency (10–500ms), reflecting more
-> realistic device scenarios. The Rec-A-only run (narrower ranges, post-fix)
-> gave mean=0.948, std=0.126; the original pre-fix run gave mean=0.91, std=0.18.
+To put these numbers in plain terms: sampling 2 187 device states across the full
+range of CPU loads, error rates, and health-check outcomes, the detector scores:
 
-To put these numbers in plain terms: imagine sampling 2 187 real devices from
-across a fleet, spanning the full range of CPU loads, error rates, and health check
-outcomes that you would normally expect to see. The anomaly detector would rate:
+- The **average** device at **0.735 out of 1.0**
+- **Half** of device states at **0.78 or higher** (median 0.775)
+- **10%** of device states at **0.86 or higher** (90th percentile 0.855)
 
-- **9 out of 10 devices** at a score of **0.82 or higher** (10th percentile = 0.821)
-- **Most devices** at or near the **maximum score of 1.0**
-- The **average** device at **0.958 out of 1.0** — essentially always critical
-
-The score distribution is heavily saturated toward 1.0. The alert fatigue problem
-identified in [Key findings](#key-findings)
-persists and requires the weight/threshold changes in Recommendations B and C.
+The score distribution is skewed high, but it is **not saturated at the 1.0 cap**:
+the mean (0.735) sits well below the maximum, and the 10th percentile (0.537) shows
+a substantial fraction of lower-scoring states. Alert-fatigue risk remains, but it
+is a question of threshold placement rather than "everything is already critical".
 
 ![Distribution of anomaly scores across PCE sample space](images/hist_anomaly_score.png)
 
@@ -225,54 +222,45 @@ an index of 0.0 means the metric is completely invisible to the detector.
 
 | Parameter | Sobol index | Share of variance | Plain-English interpretation |
 |---|---|---|---|
-| `consecutive_failures` | **0.499** | **~50%** | The single most decisive metric. Fires in ~80% of samples and has the highest weight (+0.80). |
-| `network_latency_ms` | **0.138** | **~14%** | Second-most influential. Fires in ~81% of samples at the 200ms threshold. |
-| `flapping_count` | **0.074** | **~7%** | Moderate influence. Fires in ~50% of samples. |
-| `error_rate` | **0.000** | **~0%** | Effectively zero — **not** because error rate doesn't matter, but because it fires in ~90% of samples (see note below). |
-| `cpu_percent` | **0.000** | **~0%** | Effectively invisible. Fires in only ~11% of samples; score already capped by other metrics. |
-| `memory_percent` | **0.000** | **~0%** | Same as CPU. |
-| `disk_percent` | **0.000** | **~0%** | Same as CPU. |
+| `consecutive_failures` | **0.450** | **~45%** | The single most decisive metric. Fires in ~70% of samples and carries the highest weight (+0.80). |
+| `error_rate` | **0.137** | **~14%** | Second-most influential. Fires in ~75% of samples and adds +0.50. |
+| `network_latency_ms` | **0.100** | **~10%** | Moderate influence. Fires in ~61% of samples at the 200ms threshold. |
+| `flapping_count` | **0.072** | **~7%** | Moderate influence. Fires in ~50% of samples. |
+| `cpu_percent` | **~0.000** | **~0%** | Effectively invisible. Fires in only ~11% of samples. |
+| `memory_percent` | **~0.000** | **~0%** | Same as CPU. |
+| `disk_percent` | **~0.000** | **~0%** | Same as CPU. |
 
-> These results reflect the detector after [Recommendation A](#) was applied, run with calibrated input ranges.
+> These results reflect the detector after [Recommendation A](#) was applied, run with
+> the calibrated input ranges.
 
 ![Anomaly score: Sobol sensitivity indices (PCE order 2)](images/sobol_anomaly_score.png)
 
-### Why does error_rate have a Sobol index of 0.000?
+The first-order indices sum to **~76%**. The remaining ~24% comes from *interaction
+effects* — combinations of metrics that jointly push the score.
 
-This is the key new finding from the calibrated-range run, and it is worth
-understanding carefully.
+### Why are cpu/memory/disk invisible, but error_rate isn't?
 
 A Sobol index measures how much of the *variance* in the output is explained by
-varying a single parameter. Variance requires some outputs to be high and some to
-be low. If a metric fires in 90% of samples, it makes a **near-constant** contribution
-to the score — it is almost always adding its +0.50 weight. A near-constant input
-cannot contribute to variance, and therefore its Sobol index is near zero.
+varying a single parameter. Variance requires some outputs to be high and some to be
+low. A metric contributes variance only when it is sometimes *on* and sometimes *off*.
 
-This is the **saturation paradox**:
+The three resource metrics (`cpu_percent`, `memory_percent`, `disk_percent`) sit in a
+**dead zone**: their 90% thresholds fire in only ~11% of samples (P(fires) =
+(100 − 90) / (100 − 5) ≈ 10.5% for CPU). They are almost never the deciding factor,
+so their Sobol indices collapse to zero — not because they are irrelevant, but
+because the threshold is so high they rarely trigger.
 
-> A parameter that fires almost *all* the time looks statistically identical to a
-> parameter that fires almost *none* of the time — both have near-zero Sobol indices.
-> The difference is:
->
-> - A parameter that never fires doesn't affect the score at all.
-> - A parameter that **always fires** raises the baseline score for *every* device,
->   inflating the mean toward 1.0 and suppressing variance.
+`error_rate`, by contrast, fires in ~75% of samples (Uniform 0–20% against a 5%
+threshold). That is high but not saturated: the remaining ~25% of states where it is
+*off* create real score variance, so `error_rate` retains a meaningful Sobol index
+(0.137). The earlier "saturation paradox" characterisation — that `error_rate` was
+statistically invisible because it "always" fired — does not hold for the current
+ranges: at 75% firing probability there is still enough variance for `error_rate` to
+be the second-most-important driver.
 
-For `error_rate`: with the range narrowed to 0–20% and a threshold of 5%, the error
-rate check fires in ~75% of samples. It is still frequently on, contributing a
-flat +0.50 to most scores. It cannot be the "deciding factor" in most samples
-because it is rarely absent. Sobol = low.
-
-For `cpu_percent`, `memory_percent`, `disk_percent`: the opposite problem — thresholds
-set at 90% mean these checks fire in only ~11% of samples, so they rarely change the
-outcome in a score that is already being pushed to 1.0 by the stability metrics.
-
-Both extremes are problems. A well-calibrated detector should have fire probabilities
-that are neither near 0% nor near 90% for most inputs — this is what Recommendations
-B and C are designed to achieve.
-
-The first-order indices sum to **~71%**. The remaining ~29% comes from *interaction
-effects* — combinations of metrics that jointly push scores to the cap.
+A well-calibrated detector should keep fire probabilities away from both 0% and 100%
+for the metrics it wants to matter. The resource metrics are too far toward 0%; that
+is what Recommendations B and C address.
 
 ### A second finding: two silent configuration bugs (now fixed)
 
@@ -290,8 +278,8 @@ despite a substantial weight of +0.40) prompted inspection of
 implemented** — both keys are now corrected. The latency threshold is now read
 correctly from `config.yaml` as 200ms (down from the erroneous 500ms default).
 The effect is clearly visible in the updated Sobol indices: `network_latency_ms`
-rises from 0.042 to 0.138, confirming that the config file is now wired to the
-running system.
+rises from 0.042 (pre-fix) to 0.100, confirming that the config file is now wired to
+the running system.
 
 ---
 
@@ -299,12 +287,11 @@ running system.
 
 ### 1. One metric dominates the detector
 
-`consecutive_failures` alone explains 50% of all score variance. The three hardware
-resource metrics combined explain only **~0%** of variance in the current calibrated
-run (see the saturation paradox above — CPU/disk/memory fire in only ~11% of samples,
-so the score is already being pushed to 1.0 before they get a chance to be the deciding
-factor). The resource checks are nearly invisible to the scoring system at the current
-90% thresholds across the calibrated input space.
+`consecutive_failures` alone explains ~45% of all score variance. The three hardware
+resource metrics combined explain only **~0%** of variance (they fire in only ~11% of
+samples, so the score is driven almost entirely by the stability signals before the
+resource checks get a chance to matter). The resource checks are nearly invisible to
+the scoring system at the current 90% thresholds across the calibrated input space.
 
 - A device running at **95% CPU, 92% memory, 88% disk simultaneously** scores
   **0.60** (three × 0.20). This is below a typical "critical" alert threshold.
@@ -324,12 +311,13 @@ At 90% CPU/memory/disk thresholds, these checks fire in only ~11% of samples. In
 most realistic device states, they never fire. Lowering the thresholds (or raising
 the weights) would make them contribute meaningfully.
 
-### 3. Alert fatigue is baked in by design
+### 3. Error rate is the second driver, not a saturated constant
 
-With a mean score of 0.958 across all calibrated inputs, operators will receive
-critical alerts for 9 out of 10 device states in the input space covered by this
-study. This will make the alerting system unreliable in practice — if everything
-is critical, nothing is.
+`error_rate` (Sobol 0.137) is the second-most-important driver, behind only
+`consecutive_failures`. Its +0.50 weight, combined with a ~75% firing probability,
+gives it real — though secondary — influence. It is not the "invisible always-on
+offset" that earlier analysis suggested, and the score distribution (mean 0.735,
+10th percentile 0.537) is no longer saturated at the 1.0 cap.
 
 ### 4. Config/code misalignment was detectable only by UQ
 
