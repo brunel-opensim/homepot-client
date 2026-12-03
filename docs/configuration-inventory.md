@@ -181,7 +181,7 @@ One focused PR per step, smallest and highest-value first:
 |---|---|
 | 1. AI fallback divergence | Done (fallback defaults aligned with `ai/config.yaml`) |
 | 2. Weights into `ai/config.yaml` | Done (`anomaly_detection.score_weights`, `failure_prediction`, `job_scheduler`) |
-| 3. API base consolidation | Not started |
+| 3. API base consolidation | Done (frontend `src/config/api.js`, user app `backendBaseUrl`) |
 | 4. Agent cadence consolidation | Not started |
 | 5. Status/severity/permission registries | Not started |
 | 6. Backend operational constants | Not started |

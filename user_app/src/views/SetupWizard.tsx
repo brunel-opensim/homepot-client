@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
-import { apiBaseUrl } from '../config/api'
+import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials } from '../services/api'
 
@@ -392,7 +392,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         }
         const config = {
           emulatorType,
-          backendUrl: setupState.backendUrl || apiBaseUrl.replace('/api/v1', ''),
+          backendUrl: setupState.backendUrl || backendBaseUrl,
           siteId,
           bootstrapKey,
           deviceName: deviceName || 'Emulated Device',
@@ -441,7 +441,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       const d = await bootstrapProvision(reqBody)
       if (!d?.device_id || !d?.api_key) throw new Error('Provisioning response did not include device credentials.')
 
-      await credentialStorage.save({ deviceId: d.device_id, apiKey: d.api_key, siteId, deviceName: deviceName || 'My Device', deviceType, deviceOs, enrollmentMethod: 'self-enrolled', backendUrl: setupState.backendUrl || apiBaseUrl.replace('/api/v1', '') })
+      await credentialStorage.save({ deviceId: d.device_id, apiKey: d.api_key, siteId, deviceName: deviceName || 'My Device', deviceType, deviceOs, enrollmentMethod: 'self-enrolled', backendUrl: setupState.backendUrl || backendBaseUrl })
       await window.electronAPI?.agent.start()
       setLoading(false)
       setIsProvisioned(true)
@@ -526,7 +526,7 @@ function EmulatorConfigStep() {
   const navigate = useNavigate()
   const { emulatorType, setEmulatorType, setUseEmulator, setSetupState, setupState } = useApp()
   const selected = EMULATOR_TYPES.find(t => t.value === emulatorType) ?? EMULATOR_TYPES[0]
-  const defaultBackendUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/$/, '').replace(/\/api\/v1$/, '')
+  const defaultBackendUrl = backendBaseUrl
   const [backendUrl, setBackendUrl] = useState(setupState.backendUrl || defaultBackendUrl)
 
   const handleNext = () => {

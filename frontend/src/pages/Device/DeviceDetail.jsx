@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Toast } from '@/components/ui/Toast';
 import api from '@/services/api';
+import { apiUrl } from '@/config/api';
 import { trackActivity } from '@/utils/analytics';
 import { buildStatsFromMetrics } from './deviceStats';
 import {
@@ -696,7 +697,7 @@ export default function Device() {
       ]);
 
       // Stream the result via SSE instead of polling command history.
-      const streamUrl = `/api/v1/devices/device/${id}/commands/${commandId}/stream`;
+      const streamUrl = apiUrl(`/devices/device/${id}/commands/${commandId}/stream`);
       await new Promise((resolve) => {
         let settled = false;
         let timeout;
