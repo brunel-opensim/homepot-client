@@ -107,6 +107,68 @@ anomaly_detection:
 
 `sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is reserved and not currently applied.
 
+## Security Checks (Planned)
+
+Device security posture will be collected by a new agent background task
+(`security_loop`) and surfaced through the anomaly detector as individual
+signals — the same mechanism as the device-health signals (battery,
+temperature, Wi-Fi). Fast checks (antivirus, definitions, threats) run every
+15 minutes; slow checks (firewall, file integrity, OS update age) run every
+60 minutes. See [Real Device Agent](real-device-agent.md) for the
+collector/cadence side.
+
+### Signals
+
+| Signal | Field | Value model | Trigger | Score |
+|---|---|---|---|---|
+| Antivirus disabled | `av_status` | `yes` / `no` / `none` / `unknown` | `no` | +0.4 |
+| No antivirus installed | `av_status` | (as above) | `none` | +0.2 |
+| Real-time protection off | `av_real_time_protection` | `yes` / `no` / `unknown` | `no` | +0.4 |
+| Stale virus definitions | `av_definitions_age_days` | integer (days) | `> threshold` (default 30) | +0.3 |
+| Active threats detected | `active_threat_count` | integer (count) | `> 0` | +0.6 |
+| Firewall disabled | `firewall_status` | `yes` / `no` / `unknown` | `no` | +0.3 |
+| Agent file integrity mismatch | `agent_file_integrity` | `match` / `mismatch` / `unknown` | `mismatch` | +0.6 |
+| Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
+
+A missing (`None`) field means `unknown` and never fires a signal.
+`av_real_time_protection` is omitted when `av_status` is `none` (not
+applicable). Windows "active threats" counts current threats from
+`Get-MpThreat`, not historical detections from `Get-MpThreatDetection`.
+Windows firewall uses the Public profile as the primary signal in v1; the
+Domain and Private profiles are not separately surfaced.
+
+### Design decisions (recorded)
+
+- **Surfacing** — individual anomaly-detector signals, not a composite "posture
+  score". For the two critical findings (active threats, integrity mismatch),
+  the agent also emits a Live Log warning on its next telemetry cycle.
+- **Config location** — thresholds live in `ai/config.yaml`
+  (`anomaly_detection.thresholds`, for example
+  `av_definitions_max_age_days` and `os_security_update_max_age_days`);
+  cadences and enable/disable live in the agent `agent-config.json`. This
+  mirrors the existing split between `battery_low_percent` (server) and
+  `telemetry_interval_seconds` (agent).
+- **Persistence** — the agent caches collector results and attaches them to the
+  normal telemetry payload; the backend stores them in `extra_metrics`.
+- **Value model** — lowercase string enums for the boolean-like signals
+  (`yes`/`no`/`unknown`, plus `none` for antivirus), integer days/counts.
+  Matches the existing `ConnectivityState` convention.
+- **Elevation** — all collectors run non-elevated; permission failures degrade
+  to `unknown`. On current macOS the legacy
+  `/Library/Preferences/com.apple.alf.plist` no longer exists; use
+  `socketfilterfw --getglobalstate` (read-only, works without elevation on
+  current macOS) and fall back to `unknown` if it fails. Linux firewall uses
+  `systemctl is-active ufw` rather than `sudo ufw status`.
+- **Cadence** — AV/threats/definitions every 15 min; firewall/integrity/updates
+  every 60 min (every 4th security-loop cycle).
+
+### Implementation plan (multi-PR)
+
+1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown").
+2. Firewall (Windows/macOS/Linux).
+3. OS security update age (Windows/macOS/Linux).
+4. Agent file integrity (requires the server-side hash-registry design).
+
 ## Multi-level detection
 
 The system is moving from a single-tier detector to a **leveled** model so only

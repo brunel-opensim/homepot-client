@@ -119,7 +119,7 @@ export default function NotificationSettings() {
       try {
         await pushManager.showNotification('HOMEPOT Test Notification', {
           body: 'This is a local test notification',
-          icon: '/icon-192x192.png',
+          icon: '/icon-192.png',
           tag: 'test-notification',
         });
 

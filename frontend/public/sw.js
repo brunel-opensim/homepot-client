@@ -7,7 +7,7 @@
  */
 
 // Service Worker version - increment to force update
-const SW_VERSION = 'v1.3.1';
+const SW_VERSION = 'v1.3.2';
 const CACHE_NAME = `homepot-cache-${SW_VERSION}`;
 
 // Shared device_id helper (single source of truth, also used by the main app)
@@ -83,7 +83,7 @@ self.addEventListener('push', (event) => {
   let notificationData = {
     title: 'HOMEPOT Notification',
     body: 'You have a new notification',
-    icon: '/icon-192x192.png',
+    icon: '/icon-192.png',
     badge: '/badge-72x72.png',
     data: {},
   };
