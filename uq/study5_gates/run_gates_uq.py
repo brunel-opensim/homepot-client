@@ -210,9 +210,15 @@ for scenario_name in SCENARIO_ORDER:
         uq.actions.Decode(decoder),
     )
 
+    # Encode the scenario into the fixed 'scenario' param for THIS campaign.
+    # The shared `params` dict is shallow-copied per iteration so the previous
+    # scenario's value cannot leak into the next campaign.
+    scenario_params = {key: dict(value) for key, value in params.items()}
+    scenario_params["scenario"]["default"] = scenario_name
+
     campaign = uq.Campaign(
         name=f"gates5_{scenario_name}",
-        params=params,
+        params=scenario_params,
         actions=actions,
         work_dir=work_dir,
     )
