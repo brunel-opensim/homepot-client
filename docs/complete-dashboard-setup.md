@@ -294,17 +294,9 @@ Location: `frontend/.env.local`
 ```env
 # Backend API Configuration
 VITE_API_BASE_URL=http://localhost:8000
-VITE_WS_URL=ws://localhost:8000
 
 # API Settings
 VITE_API_TIMEOUT=30000
-
-# Feature Flags
-VITE_ENABLE_WEBSOCKET=true
-VITE_ENABLE_PUSH_NOTIFICATIONS=true
-
-# Development
-VITE_ENABLE_DEBUG_LOGS=true
 ```
 
 ## Troubleshooting

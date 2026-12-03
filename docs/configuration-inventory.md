@@ -93,11 +93,13 @@ math) and should remain in code. The actionable set is listed below.
    (`90/80/200/500/160`).
 
 8. **Dead frontend config.** `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`,
-   `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS` are declared in
-   `.env.*` but never read.
+   `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS` were declared in
+   `.env.*` but never read. Resolved: removed from `.env.example`,
+   `.env.production`, and the setup docs.
 
 9. **Offline-escalation tiers hardcoded** in `backend/src/homepot/database.py`
-   (`5` / `60` / `1440` minutes) with no config surface.
+   (`5` / `60` / `1440` minutes) with no config surface. Resolved: moved to
+   `BackgroundJobsSettings` and `database.py` now accepts the tiers.
 
 10. **AI timeout disagrees three ways** — env `VITE_AI_QUERY_TIMEOUT=180000`,
     `aiTimeouts.js` fallback `600000`, and docs split between the two.
@@ -188,4 +190,4 @@ One focused PR per step, smallest and highest-value first:
 | 5. Status/severity/permission registries | Partial (command-status meta deduped; lifecycle/permission maps differ semantically and remain) |
 | 6. Backend operational constants | Done (retention intervals, background-loop cadences, offline tiers into `config.py`) |
 | 7. Emulator/OS/notification dedup | Partial (OS detection + device-type formatting deduped; emulator profiles and notification defaults need cross-process/build approaches) |
-| 8. Dead VITE flags | Not started |
+| 8. Dead VITE flags | Done (removed `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`, `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS`) |
