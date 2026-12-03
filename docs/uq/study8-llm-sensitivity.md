@@ -95,8 +95,13 @@ The LLM model is a **deterministic function** of 5 inputs. PCE order 2 requires 
 | `temperature` | Uniform | 0.0 – 1.0 | 0 = deterministic, 1 = creative |
 | `num_predict` | Uniform | 50 – 500 | output token cap |
 | `context_length` | Uniform | 500 – 3000 | input context chars (from Study 7) |
-| `prompt_eval_rate` | Uniform | 10 – 60 | tok/s (Ollama CPU: ~30) |
-| `generation_rate` | Uniform | 2 – 10 | tok/s (Ollama CPU: ~4) |
+| `prompt_eval_rate` | Uniform | provider-dependent | tok/s; default (ollama) 10–60, fast providers 100–300 |
+| `generation_rate` | Uniform | provider-dependent | tok/s; default (ollama) 2–10, fast providers 40–100 |
+
+The two inference-rate ranges are **provider-dependent**. Set `STUDY8_PROVIDER`
+to `ollama` (default, llama3.2 on CPU), `openai` (gpt-4o), or `anthropic`
+(claude-haiku). The default `ollama` ranges reflect slow CPU inference (~30 tok/s
+prompt eval, ~4 tok/s generation); the cloud providers are ~5–10x faster.
 
 ### How the pipeline works end-to-end
 
@@ -124,9 +129,16 @@ EasyVVUQ campaign  (run_llm_sensitivity_uq.py)
 ### Run
 
 ```bash
-# From the homepot-client root:
+# From the homepot-client root (default provider: ollama):
 HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
+
+# Simulate a fast cloud provider instead of slow local llama3.2:
+STUDY8_PROVIDER=anthropic HOMEPOT_PATH=$(pwd) \
+  .venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
 ```
+
+`STUDY8_PROVIDER` is recorded in `results.json` under `metadata.provider` so the
+output can be attributed to a provider.
 
 ---
 

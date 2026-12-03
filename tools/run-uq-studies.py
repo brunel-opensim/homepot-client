@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess  # noqa: S404
 import sys
 import time
@@ -256,6 +257,12 @@ def run_study_remote(
     if easyvvuq_dir:
         env_parts.append(f"EASYVVUQ_DIR={easyvvuq_dir}")
         env_parts.append(f"PYTHONPATH={easyvvuq_dir}")
+
+    # Forward study-specific env vars (N_MC overrides, LLM provider) so a
+    # remote run honours the same overrides as a local one.
+    for key, value in os.environ.items():
+        if key.startswith("STUDY"):
+            env_parts.append(f"{key}={shlex.quote(value)}")
 
     env_str = " ".join(env_parts)
     python_exe = (

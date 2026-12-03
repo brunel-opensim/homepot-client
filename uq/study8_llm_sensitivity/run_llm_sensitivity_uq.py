@@ -15,10 +15,13 @@ Key parameters (from ai/config.yaml):
   - temperature: 0.7 (randomness)
   - num_predict: 120 (output token cap)
   - context_length: ~1000 chars (from Study 7)
-  - prompt_eval_rate: ~30 tok/s (Ollama CPU)
-  - generation_rate: ~4 tok/s (Ollama CPU)
+  - prompt_eval_rate: tok/s (provider-dependent, see STUDY8_PROVIDER below)
+  - generation_rate: tok/s (provider-dependent, see STUDY8_PROVIDER below)
 
-Typical latency: 8s prompt eval + 30s generation = 38s total.
+The inference-rate ranges are provider-dependent. Set STUDY8_PROVIDER=anthropic
+(or openai) to simulate a fast cloud provider instead of slow local
+Ollama/llama3.2 CPU rates (the default). Typical Ollama CPU latency is ~38s
+for a 120-token answer; Anthropic/OpenAI are ~5-10x faster.
 
 Prerequisites
 -------------
@@ -96,15 +99,51 @@ print(f"[INFO] Homepot root:      {HOMEPOT_ROOT}")
 # temperature: 0.0-1.0 (randomness).  Default 0.7.
 # num_predict: 50-500 (output token cap).  Default 120.
 # context_length: 500-3000 (input context chars).  Default 1000.
-# prompt_eval_rate: 10-60 (tok/s).  Default 30.
-# generation_rate: 2-10 (tok/s).  Default 4.
+# prompt_eval_rate / generation_rate: tok/s ranges for the simulated LLM.
+#
+# The two inference-rate parameters are provider-dependent. Select a provider
+# with STUDY8_PROVIDER (ollama | openai | anthropic) rather than assuming slow
+# local Ollama/llama3.2 CPU rates. Provider-typical ranges:
+#
+#   ollama    (llama3.2 on CPU):  prompt eval ~10-60 tok/s,  generation ~2-10 tok/s
+#   openai    (gpt-4o):           prompt eval ~100-300 tok/s, generation ~40-100 tok/s
+#   anthropic (claude-haiku):     prompt eval ~100-300 tok/s, generation ~40-100 tok/s
+
+PROVIDER_RATES = {
+    "ollama": {"prompt_eval": (10.0, 60.0), "generation": (2.0, 10.0)},
+    "openai": {"prompt_eval": (100.0, 300.0), "generation": (40.0, 100.0)},
+    "anthropic": {"prompt_eval": (100.0, 300.0), "generation": (40.0, 100.0)},
+}
+
+LLM_PROVIDER = os.environ.get("STUDY8_PROVIDER", "ollama").lower()
+if LLM_PROVIDER not in PROVIDER_RATES:
+    raise ValueError(
+        f"Unknown STUDY8_PROVIDER '{LLM_PROVIDER}'. "
+        f"Choose from {sorted(PROVIDER_RATES)}."
+    )
+_rates = PROVIDER_RATES[LLM_PROVIDER]
+print(
+    f"[INFO] Simulating LLM provider: {LLM_PROVIDER} "
+    f"(prompt_eval {_rates['prompt_eval']} tok/s, "
+    f"generation {_rates['generation']} tok/s)"
+)
 
 params = {
     "temperature": {"type": "float", "min": 0.0, "max": 1.0, "default": 0.7},
     "num_predict": {"type": "float", "min": 50.0, "max": 500.0, "default": 120.0},
     "context_length": {"type": "float", "min": 500.0, "max": 3000.0, "default": 1000.0},
-    "prompt_eval_rate": {"type": "float", "min": 10.0, "max": 60.0, "default": 30.0},
-    "generation_rate": {"type": "float", "min": 2.0, "max": 10.0, "default": 4.0},
+    "prompt_eval_rate": {
+        "type": "float",
+        "min": _rates["prompt_eval"][0],
+        "max": _rates["prompt_eval"][1],
+        "default": (_rates["prompt_eval"][0] + _rates["prompt_eval"][1]) / 2.0,
+    },
+    "generation_rate": {
+        "type": "float",
+        "min": _rates["generation"][0],
+        "max": _rates["generation"][1],
+        "default": (_rates["generation"][0] + _rates["generation"][1]) / 2.0,
+    },
     "outfile": {"type": "string", "default": "output.json"},
 }
 
@@ -112,8 +151,8 @@ vary = {
     "temperature": cp.Uniform(0.0, 1.0),
     "num_predict": cp.Uniform(50.0, 500.0),
     "context_length": cp.Uniform(500.0, 3000.0),
-    "prompt_eval_rate": cp.Uniform(10.0, 60.0),
-    "generation_rate": cp.Uniform(2.0, 10.0),
+    "prompt_eval_rate": cp.Uniform(*_rates["prompt_eval"]),
+    "generation_rate": cp.Uniform(*_rates["generation"]),
 }
 
 # ---------------------------------------------------------------------------
@@ -201,6 +240,7 @@ save_results_json(
         "generation_time_s",
     ],
     output_path=os.path.join(UQ_DIR, "results.json"),
+    metadata={"provider": LLM_PROVIDER},
 )
 
 # ---------------------------------------------------------------------------

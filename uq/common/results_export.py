@@ -34,6 +34,7 @@ def save_results_json(
     qoi_cols: list[str],
     output_path: str,
     sobol_qois: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Export Sobol indices and descriptive statistics to a JSON file.
 
@@ -47,11 +48,15 @@ def save_results_json(
         Path to write the JSON file.
     sobol_qois : list of str, optional
         QoIs for which to compute Sobol indices. Defaults to all qoi_cols.
+    metadata : dict, optional
+        Extra top-level fields to record in the JSON (e.g. provider, N_MC).
     """
     if sobol_qois is None:
         sobol_qois = qoi_cols
 
     data: dict[str, Any] = {"qois": {}}
+    if metadata:
+        data["metadata"] = metadata
 
     for qoi in qoi_cols:
         entry = {}
