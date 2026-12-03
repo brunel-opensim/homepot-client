@@ -238,6 +238,84 @@ def test_anomaly_detector_new_signals_capped():
     assert len(reasons) == 4
 
 
+def test_anomaly_detector_antivirus_disabled():
+    """A disabled antivirus contributes 0.4 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"av_status": "no"})
+    assert score == 0.4
+    assert any("Antivirus Disabled" in r for r in reasons)
+
+
+def test_anomaly_detector_no_antivirus_installed():
+    """A host with no antivirus contributes 0.2."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"av_status": "none"})
+    assert score == 0.2
+    assert any("No Antivirus Installed" in r for r in reasons)
+
+
+def test_anomaly_detector_real_time_protection_off():
+    """Disabled real-time protection contributes 0.4."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"av_real_time_protection": "no"})
+    assert score == 0.4
+    assert any("Real-Time Protection Disabled" in r for r in reasons)
+
+
+def test_anomaly_detector_stale_definitions():
+    """Definitions older than the configured threshold contribute 0.3."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"av_definitions_age_days": 45})
+    assert score == 0.3
+    assert any("Stale Virus Definitions" in r for r in reasons)
+
+
+def test_anomaly_detector_fresh_definitions_ignored():
+    """Definitions inside the threshold do not fire the stale signal."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"av_definitions_age_days": 3})
+    assert score == 0.0
+    assert all("Stale Virus Definitions" not in r for r in reasons)
+
+
+def test_anomaly_detector_active_threats():
+    """Active threats are the highest-weighted security signal (0.6)."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"active_threat_count": 2})
+    assert score == 0.6
+    assert any("Active Threats Detected" in r for r in reasons)
+
+
+def test_anomaly_detector_security_unknown_ignored():
+    """Unknown/missing security values never fire a signal."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly(
+        {
+            "av_status": "unknown",
+            "av_real_time_protection": "unknown",
+            "av_definitions_age_days": None,
+            "active_threat_count": None,
+        }
+    )
+    assert score == 0.0
+    assert reasons == []
+
+
+def test_anomaly_detector_security_signals_capped():
+    """All antivirus signals together cap at 1.0."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly(
+        {
+            "av_status": "no",
+            "av_real_time_protection": "no",
+            "av_definitions_age_days": 90,
+            "active_threat_count": 1,
+        }
+    )
+    assert score == 1.0
+    assert len(reasons) == 4
+
+
 # ==========================================
 # 2. Test AI API (With Mocks)
 # ==========================================

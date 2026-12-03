@@ -103,19 +103,21 @@ anomaly_detection:
     error_rate: 0.05                 # ratio (5%); above this flags "High Error Rate"
     max_flapping_count: 5            # state changes per hour; above this flags "High Instability"
     consecutive_failures: 3          # health-check failures in a row; at/above this flags "System Failure"
+    av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
 ```
 
 `sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is reserved and not currently applied.
 
-## Security Checks (Planned)
+## Security Checks
 
-Device security posture will be collected by a new agent background task
+Device security posture is collected by an agent background task
 (`security_loop`) and surfaced through the anomaly detector as individual
 signals — the same mechanism as the device-health signals (battery,
-temperature, Wi-Fi). Fast checks (antivirus, definitions, threats) run every
-15 minutes; slow checks (firewall, file integrity, OS update age) run every
-60 minutes. See [Real Device Agent](real-device-agent.md) for the
-collector/cadence side.
+temperature, Wi-Fi). The antivirus group (antivirus status, definitions age,
+and active threats) is implemented; firewall, file integrity, and OS update
+age remain planned. Fast checks run every 15 minutes; the remaining slow
+checks will run every 60 minutes. See
+[Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
 
@@ -135,7 +137,10 @@ A missing (`None`) field means `unknown` and never fires a signal.
 applicable). Windows "active threats" counts current threats from
 `Get-MpThreat`, not historical detections from `Get-MpThreatDetection`.
 Windows firewall uses the Public profile as the primary signal in v1; the
-Domain and Private profiles are not separately surfaced.
+Domain and Private profiles are not separately surfaced. Linux collectors
+recognise ClamAV and Microsoft Defender for Endpoint; active-threat counts are
+Windows-only. macOS reports XProtect as enabled and leaves definitions age and
+threat count `unknown`.
 
 ### Design decisions (recorded)
 
@@ -164,7 +169,7 @@ Domain and Private profiles are not separately surfaced.
 
 ### Implementation plan (multi-PR)
 
-1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown").
+1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.
 2. Firewall (Windows/macOS/Linux).
 3. OS security update age (Windows/macOS/Linux).
 4. Agent file integrity (requires the server-side hash-registry design).

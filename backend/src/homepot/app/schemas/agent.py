@@ -206,6 +206,24 @@ class AgentTelemetryRequest(BaseModel):
         ge=0,
         description="Maximum (nominal) CPU clock speed in MHz",
     )
+    av_status: Optional[str] = Field(
+        default=None,
+        description="Antivirus state: yes, no, none, or unknown",
+    )
+    av_real_time_protection: Optional[str] = Field(
+        default=None,
+        description="Real-time protection state: yes, no, or unknown",
+    )
+    av_definitions_age_days: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Age of the antivirus signature database in whole days",
+    )
+    active_threat_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Current active threats reported by the antivirus engine",
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )
