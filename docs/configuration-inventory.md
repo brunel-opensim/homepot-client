@@ -185,7 +185,7 @@ One focused PR per step, smallest and highest-value first:
 | 2. Weights into `ai/config.yaml` | Done (`anomaly_detection.score_weights`, `failure_prediction`, `job_scheduler`) |
 | 3. API base consolidation | Done (frontend `src/config/api.js`, user app `backendBaseUrl`) |
 | 4. Agent cadence consolidation | Done (Electron omits cadence fields; `real_device_agent.py` `setdefault` is the source) |
-| 5. Status/severity/permission registries | Not started |
+| 5. Status/severity/permission registries | Partial (command-status meta deduped; lifecycle/permission maps differ semantically and remain) |
 | 6. Backend operational constants | Not started |
 | 7. Emulator/OS/notification dedup | Not started |
 | 8. Dead VITE flags | Not started |

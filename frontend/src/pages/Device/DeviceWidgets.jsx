@@ -20,7 +20,7 @@ import React, { useState } from 'react';
 import OsIcon from '@/components/common/OsIcon';
 import api from '@/services/api';
 import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
-import { formatCommandType } from '@/utils/commandLifecycle';
+import { formatCommandType, getStatusMeta } from '@/utils/commandLifecycle';
 
 /* === Reusable UI Components === */
 export function Card({ children, className = '' }) {
@@ -811,16 +811,6 @@ export const CommandHistoryWidget = ({ device, history = [], onCancelCommand, on
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelError, setCancelError] = useState(null);
 
-  const statusMeta = (status) =>
-    ({
-      pending: { label: 'Queued', color: 'text-amber-400' },
-      sent: { label: 'Acknowledged', color: 'text-blue-400' },
-      completed: { label: 'Completed', color: 'text-emerald-400' },
-      failed: { label: 'Failed', color: 'text-red-400' },
-      expired: { label: 'Expired', color: 'text-slate-400' },
-      cancelled: { label: 'Cancelled', color: 'text-orange-400' },
-    })[status] || { label: status || 'Unknown', color: 'text-slate-400' };
-
   const openCancelDialog = (e, item) => {
     e.stopPropagation();
     if (!item?.command_id) return;
@@ -893,7 +883,7 @@ export const CommandHistoryWidget = ({ device, history = [], onCancelCommand, on
                 formatCommandType(item.command_type) ||
                 item.action_type ||
                 'Push Command';
-              const label = statusMeta(item.status).label;
+              const label = getStatusMeta(item.status).label;
               const cancellable = item.status === 'pending' || item.status === 'sent';
 
               return (
@@ -919,7 +909,7 @@ export const CommandHistoryWidget = ({ device, history = [], onCancelCommand, on
                       </span>
                     )}
                     <span
-                      className={`text-[9px] font-mono shrink-0 ${statusMeta(item.status).color}`}
+                      className={`text-[9px] font-mono shrink-0 ${getStatusMeta(item.status).color}`}
                     >
                       {label.toUpperCase()}
                     </span>
