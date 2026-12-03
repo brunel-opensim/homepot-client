@@ -82,7 +82,7 @@ print(f"[INFO] Runner:         {RUNNER_SCRIPT}")
 # ---------------------------------------------------------------------------
 # EasyVVUQ parameter declarations
 # ---------------------------------------------------------------------------
-params = {
+params: dict[str, dict[str, str | float]] = {
     "freshness_max_age_seconds": {
         "type": "float",
         "min": 60.0,
