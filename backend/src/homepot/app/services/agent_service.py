@@ -350,6 +350,10 @@ class AgentService:
                     gpu_temp_c=payload.gpu_temp_c,
                     cpu_speed_mhz=payload.cpu_speed_mhz,
                     cpu_speed_max_mhz=payload.cpu_speed_max_mhz,
+                    av_status=payload.av_status,
+                    av_real_time_protection=payload.av_real_time_protection,
+                    av_definitions_age_days=payload.av_definitions_age_days,
+                    active_threat_count=payload.active_threat_count,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -393,6 +397,10 @@ class AgentService:
                     "gpu_temp_c": item.gpu_temp_c,
                     "cpu_speed_mhz": item.cpu_speed_mhz,
                     "cpu_speed_max_mhz": item.cpu_speed_max_mhz,
+                    "av_status": item.av_status,
+                    "av_real_time_protection": item.av_real_time_protection,
+                    "av_definitions_age_days": item.av_definitions_age_days,
+                    "active_threat_count": item.active_threat_count,
                     "timestamp": item.timestamp,
                 }
                 for item in entries

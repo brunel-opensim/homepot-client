@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from homepot.app.auth_utils import hash_password
+from homepot.app.models.AnalyticsModel import DeviceMetrics
 from homepot.config import reload_settings
 import homepot.database
 from homepot.models import Base, Device, Job, LifecycleState, Site
@@ -292,3 +293,36 @@ def test_job_history_rejects_other_devices(client: TestClient):
     )
 
     assert response.status_code == 403
+
+
+def test_telemetry_persists_security_fields(client: TestClient):
+    """Agent telemetry stores antivirus posture in extra_metrics."""
+    site = _seed_site("site-security-1")
+    api_key = _create_device("agent-security-1", int(site.id))
+
+    response = client.post(
+        "/api/v1/agent/telemetry",
+        headers=_device_headers("agent-security-1", api_key),
+        json={
+            "device_id": "agent-security-1",
+            "cpu_usage": 10.0,
+            "memory_usage": 20.0,
+            "disk_usage": 30.0,
+            "av_status": "no",
+            "av_real_time_protection": "yes",
+            "av_definitions_age_days": 12,
+            "active_threat_count": 2,
+        },
+    )
+
+    assert response.status_code == 200
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter_by(device_id="agent-security-1").one()
+        metric = db.query(DeviceMetrics).filter_by(device_id=int(device.id)).one()
+        assert metric.extra_metrics["av_status"] == "no"
+        assert metric.extra_metrics["av_real_time_protection"] == "yes"
+        assert metric.extra_metrics["av_definitions_age_days"] == 12
+        assert metric.extra_metrics["active_threat_count"] == 2
+    finally:
+        db.close()

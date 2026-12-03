@@ -71,6 +71,7 @@ from homepot.agent.utils.proxy_settings import build_httpx_proxy_kwargs
 from homepot.agent.utils.push_listener import create_push_listener
 from homepot.agent.utils.real_device_discovery import get_connected_peripherals
 from homepot.agent.utils.retry_queue import RetryQueue
+from homepot.agent.utils.security_checks import collect_security_posture
 from homepot.agent.utils.submission_log import SubmissionLog
 from homepot.agent.utils.telemetry import (
     build_telemetry_payload,
@@ -85,6 +86,36 @@ _AGENT_START_TIME = time.monotonic()
 
 # Track last successful activity per background task (for watchdog)
 _TASK_LAST_ACTIVITY: Dict[str, float] = {}
+
+# Security posture fields cached by ``security_loop`` and attached to the next
+# telemetry payload. Missing values are treated as ``unknown`` by the server.
+_SECURITY_METRIC_KEYS = (
+    "av_status",
+    "av_real_time_protection",
+    "av_definitions_age_days",
+    "active_threat_count",
+)
+
+
+def _apply_security_metrics(
+    payload: Dict[str, Any], agent_state: Optional[Dict[str, Any]]
+) -> None:
+    """Attach the latest cached security posture to a telemetry payload.
+
+    ``security_loop`` runs less often than telemetry, so each payload carries
+    the most recent snapshot. ``None`` values are omitted; the server treats a
+    missing field as ``unknown``.
+    """
+    if agent_state is None:
+        return
+    security = agent_state.get("security")
+    if not isinstance(security, dict):
+        return
+    for key in _SECURITY_METRIC_KEYS:
+        value = security.get(key)
+        if value is not None:
+            payload[key] = value
+
 
 # Set when the device has been unpaired (credentials revoked / 403) so the
 # graceful shutdown ends with UNPAIRED_EXIT_CODE (the Electron supervisor
@@ -153,6 +184,7 @@ def _get_stale_tasks(threshold_multiplier: float = 2.0) -> List[str]:
         "retry_flush": 60,
         "alerts": 30,
         "command_poll": 60,
+        "security": 900,
     }
     stale = []
     now = time.monotonic()
@@ -248,6 +280,8 @@ def load_agent_config() -> Dict[str, Any]:
     data.setdefault("live_log_interval_seconds", 30)
     data.setdefault("retry_flush_interval_seconds", 60)
     data.setdefault("command_poll_interval_seconds", 60)
+    data.setdefault("security_checks_enabled", True)
+    data.setdefault("security_interval_seconds", 900)
     data.setdefault("ipc_enabled", True)
     data.setdefault("ipc_host", "127.0.0.1")
     data.setdefault("ipc_port", 8765)
@@ -1344,6 +1378,8 @@ async def telemetry_loop(
             payload["wifi_signal_dbm"] = wifi_signal.get("signal_dbm")
             payload["wifi_link_rate_mbps"] = wifi_signal.get("link_rate_mbps")
             payload["active_connections"] = get_active_connections()
+            # Security posture (cached by security_loop; missing means unknown)
+            _apply_security_metrics(payload, agent_state)
             pos = collect_pos_signals(config.get("pos_signals_source"))
             if pos is not None:
                 payload["pos"] = pos
@@ -1389,6 +1425,28 @@ async def telemetry_loop(
                                 "disk_usage": disk,
                             },
                         )
+                    # Critical security finding: surface active threats once per
+                    # detection episode rather than on every telemetry cycle.
+                    threats = payload.get("active_threat_count")
+                    if isinstance(threats, int) and threats > 0:
+                        last_warned = (
+                            agent_state.get("security_warned_threats")
+                            if agent_state is not None
+                            else None
+                        )
+                        if threats != last_warned:
+                            await emit_log_event(
+                                client,
+                                config,
+                                level="warning",
+                                category="security",
+                                message=f"Active threats detected: {threats}",
+                                context={"active_threat_count": threats},
+                            )
+                            if agent_state is not None:
+                                agent_state["security_warned_threats"] = threats
+                    elif agent_state is not None:
+                        agent_state["security_warned_threats"] = None
                 except Exception:
                     pass
             if not ok:
@@ -1402,6 +1460,32 @@ async def telemetry_loop(
             return
         except Exception as e:
             logger.error("Telemetry loop error: %s", e, exc_info=True)
+        await asyncio.sleep(interval)
+
+
+async def security_loop(
+    config: Dict[str, Any],
+    agent_state: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Collect security posture periodically and cache it for telemetry.
+
+    Antivirus status, definitions age, and active-threat counts run every
+    ``security_interval_seconds`` (default 15 minutes). The collectors run
+    non-elevated in a worker thread so a slow PowerShell or ``systemctl`` call
+    never blocks heartbeat or telemetry delivery.
+    """
+    interval = max(60, int(config.get("security_interval_seconds", 900)))
+    while True:
+        try:
+            _record_task_activity("security")
+            posture = await asyncio.to_thread(collect_security_posture)
+            if agent_state is not None:
+                agent_state["security"] = posture
+            logger.debug("Security posture collected: %s", posture)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - never kill the security loop
+            logger.warning("Security check failed: %s", e, exc_info=True)
         await asyncio.sleep(interval)
 
 
@@ -1945,6 +2029,8 @@ async def run_agent(
                 )
             ),
         ]
+        if bool(config.get("security_checks_enabled", True)):
+            tasks.append(asyncio.ensure_future(security_loop(config, agent_state)))
         asyncio.ensure_future(_cancel_on_shutdown(tasks))
 
         try:

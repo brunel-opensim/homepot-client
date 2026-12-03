@@ -215,6 +215,10 @@ class AgentRepository:
         gpu_temp_c: float | None = None,
         cpu_speed_mhz: float | None = None,
         cpu_speed_max_mhz: float | None = None,
+        av_status: str | None = None,
+        av_real_time_protection: str | None = None,
+        av_definitions_age_days: int | None = None,
+        active_threat_count: int | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -252,6 +256,14 @@ class AgentRepository:
             extra["cpu_speed_mhz"] = cpu_speed_mhz
         if cpu_speed_max_mhz is not None:
             extra["cpu_speed_max_mhz"] = cpu_speed_max_mhz
+        if av_status is not None:
+            extra["av_status"] = av_status
+        if av_real_time_protection is not None:
+            extra["av_real_time_protection"] = av_real_time_protection
+        if av_definitions_age_days is not None:
+            extra["av_definitions_age_days"] = av_definitions_age_days
+        if active_threat_count is not None:
+            extra["active_threat_count"] = active_threat_count
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -328,6 +340,15 @@ class AgentRepository:
             cpu_max = entry.get("cpu_speed_max_mhz")
             if cpu_max is not None:
                 extra["cpu_speed_max_mhz"] = cpu_max
+            for security_key in (
+                "av_status",
+                "av_real_time_protection",
+                "av_definitions_age_days",
+                "active_threat_count",
+            ):
+                security_value = entry.get(security_key)
+                if security_value is not None:
+                    extra[security_key] = security_value
             metric = DeviceMetrics(
                 device_id=device_pk,
                 cpu_percent=entry["cpu_usage"],

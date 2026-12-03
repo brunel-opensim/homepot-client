@@ -23,6 +23,7 @@ DEFAULT_BATTERY_CYCLE_COUNT = 500
 DEFAULT_CPU_TEMP_C = 85.0
 DEFAULT_CPU_THROTTLE_RATIO = 0.5
 DEFAULT_WIFI_SIGNAL_DBM = -80.0
+DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS = 30
 
 
 class AnomalyDetector:
@@ -75,6 +76,9 @@ class AnomalyDetector:
             "wifi_signal_dbm": thresholds.get(
                 "wifi_signal_dbm", DEFAULT_WIFI_SIGNAL_DBM
             ),
+            "av_definitions_max_age_days": thresholds.get(
+                "av_definitions_max_age_days", DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS
+            ),
         }
 
     @staticmethod
@@ -97,7 +101,9 @@ class AnomalyDetector:
                      error_rate, network_latency_ms, flapping_count, consecutive_failures,
                      battery_percent, battery_charging, battery_soh_percent,
                      battery_cycle_count, cpu_temp_c, system_temp_c,
-                     cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm
+                     cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm,
+                     av_status, av_real_time_protection,
+                     av_definitions_age_days, active_threat_count
                      Optional keys: connectivity_offline, no_telemetry, stale_telemetry
 
         Returns:
@@ -235,6 +241,44 @@ class AnomalyDetector:
             ):
                 score += 0.2
                 anomalies.append(f"Weak Wi-Fi Signal: {wifi_signal}dBm")
+
+            # Security posture: individual signals, never a composite score.
+            av_status = metrics.get("av_status")
+            if isinstance(av_status, str):
+                av_status = av_status.lower()
+            if av_status == "no":
+                score += 0.4
+                anomalies.append("Antivirus Disabled")
+            elif av_status == "none":
+                score += 0.2
+                anomalies.append("No Antivirus Installed")
+
+            real_time = metrics.get("av_real_time_protection")
+            if isinstance(real_time, str):
+                real_time = real_time.lower()
+            if real_time == "no":
+                score += 0.4
+                anomalies.append("Real-Time Protection Disabled")
+
+            definitions_age = metrics.get("av_definitions_age_days")
+            if (
+                isinstance(definitions_age, (int, float))
+                and not isinstance(definitions_age, bool)
+                and definitions_age > self.thresholds["av_definitions_max_age_days"]
+            ):
+                score += 0.3
+                anomalies.append(
+                    f"Stale Virus Definitions: {int(definitions_age)} days"
+                )
+
+            threat_count = metrics.get("active_threat_count")
+            if (
+                isinstance(threat_count, (int, float))
+                and not isinstance(threat_count, bool)
+                and threat_count > 0
+            ):
+                score += 0.6
+                anomalies.append(f"Active Threats Detected: {int(threat_count)}")
 
             # Cap score at 1.0 and scale by sensitivity. A lower sensitivity
             # reports a smaller anomaly score (more conservative), so a

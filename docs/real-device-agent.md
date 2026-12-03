@@ -27,7 +27,7 @@ submissions.
 | `command_result_loop` | Reports terminal command results (`executed_at`) |
 | `retry_flush_loop` | Flushes failed submissions with exponential backoff |
 | `_watchdog_loop` | Local watchdog supervision |
-| `security_loop` | *(Planned)* Collects security posture (antivirus, firewall, threats, integrity, OS update age) every 15 min, with firewall/integrity/OS-update checks every 60 min, and caches the results for the telemetry loop. See [Anomaly Detection](anomaly-detection.md#security-checks-planned). |
+| `security_loop` | Collects antivirus status, definitions age, and active threats every 15 min, then caches them for the telemetry loop. Firewall, agent integrity, and OS update age are planned. See [Anomaly Detection](anomaly-detection.md#security-checks). |
 
 ### Telemetry payload
 

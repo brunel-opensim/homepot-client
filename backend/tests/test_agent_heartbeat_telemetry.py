@@ -348,6 +348,23 @@ class TestTelemetryPayloadMatchesBackendSchema:
         payload["site_id"] = "SITE-TEST"
         AgentTelemetryRequest(**payload)
 
+    def test_security_fields_validate(self):
+        """Security-posture fields pass through the backend telemetry schema."""
+        payload = build_telemetry_payload("DEVICE-TEST-0001")
+        payload.update(
+            {
+                "av_status": "no",
+                "av_real_time_protection": "yes",
+                "av_definitions_age_days": 12,
+                "active_threat_count": 2,
+            }
+        )
+        request = AgentTelemetryRequest(**payload)
+        assert request.av_status == "no"
+        assert request.av_real_time_protection == "yes"
+        assert request.av_definitions_age_days == 12
+        assert request.active_threat_count == 2
+
 
 class TestDeviceDnaPayloadMatchesBackendSchema:
     """The agent's device-DNA payload must validate against the backend schema."""

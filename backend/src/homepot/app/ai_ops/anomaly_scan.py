@@ -171,6 +171,10 @@ async def _gather_metrics(
             "network_download_bytes_s",
             "network_upload_bytes_s",
             "active_connections",
+            "av_status",
+            "av_real_time_protection",
+            "av_definitions_age_days",
+            "active_threat_count",
         ):
             if key in extra and extra[key] is not None:
                 metrics[key] = extra[key]

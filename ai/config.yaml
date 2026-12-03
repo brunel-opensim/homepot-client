@@ -232,6 +232,7 @@ anomaly_detection:
     cpu_temp_c: 85.0                # °C; above this flags "High Temperature"
     cpu_throttle_ratio: 0.5         # fraction of nominal max clock; below this flags "CPU Throttled"
     wifi_signal_dbm: -80.0          # dBm; below (more negative) this flags "Weak Wi-Fi Signal"
+    av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
 
 # Validation-gate thresholds for the AI trust envelope (ai/gates/*).
 #
