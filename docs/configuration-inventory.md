@@ -187,5 +187,5 @@ One focused PR per step, smallest and highest-value first:
 | 4. Agent cadence consolidation | Done (Electron omits cadence fields; `real_device_agent.py` `setdefault` is the source) |
 | 5. Status/severity/permission registries | Partial (command-status meta deduped; lifecycle/permission maps differ semantically and remain) |
 | 6. Backend operational constants | Done (retention intervals, background-loop cadences, offline tiers into `config.py`) |
-| 7. Emulator/OS/notification dedup | Not started |
+| 7. Emulator/OS/notification dedup | Partial (OS detection + device-type formatting deduped; emulator profiles and notification defaults need cross-process/build approaches) |
 | 8. Dead VITE flags | Not started |

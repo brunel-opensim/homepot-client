@@ -8,10 +8,7 @@ import { fetchDevice, unpairDevice, ApiError } from '../services/api'
 import { clearCachedTelemetry, getCachedDevice, setCachedDevice } from '../services/telemetryCache'
 import type { DeviceRecord } from '../services/api'
 import type { UpdateState, UpdateStatePayload } from '../services/credentialStorage'
-
-function formatDeviceType(v: string) {
-  return v.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
-}
+import { formatDeviceType } from '../utils/deviceIdentity'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
