@@ -120,9 +120,9 @@ math) and should remain in code. The actionable set is listed below.
 
 | Area | Candidates | Notes |
 |---|---|---|
-| Maintenance / retention intervals | 4 | `6h`, `6h`, `6h`, `24h` module constants; retention days already in `config.py` |
-| Background-loop cadences | 5 | `main.py` poll 60/120/60/300, command TTL 300 |
-| Offline escalation tiers | 1 | `database.py` 5/60/1440 min |
+| Maintenance / retention intervals | 4 | moved to `DatabaseSettings` (retention interval fields) |
+| Background-loop cadences | 5 | moved to `BackgroundJobsSettings` (command TTL + poll intervals) |
+| Offline escalation tiers | 1 | moved to `BackgroundJobsSettings`; `database.py` accepts tiers |
 | Agent cadence defaults | ~10 | `real_device_agent.py` `setdefault`; `command_poller.py` `check_interval` 5 |
 | Alert thresholds | 1 | `alerts.py` duplicated in `agent-config.json` |
 | Push TTL / payload / keepalive | 6 | `web_push.py` 4096/300/28d, `mqtt_push.py` 60/30/256KB, `wns_push.py` 25d |
@@ -186,6 +186,6 @@ One focused PR per step, smallest and highest-value first:
 | 3. API base consolidation | Done (frontend `src/config/api.js`, user app `backendBaseUrl`) |
 | 4. Agent cadence consolidation | Done (Electron omits cadence fields; `real_device_agent.py` `setdefault` is the source) |
 | 5. Status/severity/permission registries | Partial (command-status meta deduped; lifecycle/permission maps differ semantically and remain) |
-| 6. Backend operational constants | Not started |
+| 6. Backend operational constants | Done (retention intervals, background-loop cadences, offline tiers into `config.py`) |
 | 7. Emulator/OS/notification dedup | Not started |
 | 8. Dead VITE flags | Not started |

@@ -71,6 +71,26 @@ class DatabaseSettings(BaseSettings):
         ),
     )
 
+    #: How often (seconds) the periodic cleanup loops run. Kept here so the
+    #: cadence is visible and tunable rather than a magic constant in
+    #: ``app/maintenance.py``.
+    api_request_log_retention_interval_seconds: int = Field(
+        default=6 * 60 * 60,
+        description="Seconds between api_request_logs trim passes",
+    )
+    error_log_retention_interval_seconds: int = Field(
+        default=6 * 60 * 60,
+        description="Seconds between error_logs trim passes",
+    )
+    device_metrics_retention_interval_seconds: int = Field(
+        default=6 * 60 * 60,
+        description="Seconds between device_metrics trim passes",
+    )
+    ai_plan_retention_interval_seconds: int = Field(
+        default=24 * 60 * 60,
+        description="Seconds between AI action-plan archive passes",
+    )
+
 
 class AuthSettings(BaseSettings):
     """Authentication configuration settings."""
@@ -208,6 +228,48 @@ class CorsSettings(BaseSettings):
         return v
 
 
+class BackgroundJobsSettings(BaseSettings):
+    """Cadence and threshold settings for the API's background loops.
+
+    These drive the periodic maintenance/expiry/escalation loops in
+    ``homepot.main`` (legacy entrypoint, still exercised by the test suite) so
+    their intervals are visible and tunable instead of inline literals.
+    """
+
+    command_expiry_ttl_seconds: int = Field(
+        default=300,
+        description="Seconds before a pending/sent command is expired as stale",
+    )
+    command_expiry_poll_interval_seconds: int = Field(
+        default=60,
+        description="Seconds between stale-command expiry passes",
+    )
+    intent_expiry_poll_interval_seconds: int = Field(
+        default=120,
+        description="Seconds between enrolment-intent expiry passes",
+    )
+    stale_device_poll_interval_seconds: int = Field(
+        default=60,
+        description="Seconds between stale-device offline detection passes",
+    )
+    offline_escalation_poll_interval_seconds: int = Field(
+        default=300,
+        description="Seconds between offline-escalation alert passes",
+    )
+    offline_escalation_warning_minutes: int = Field(
+        default=5,
+        description="Offline minutes before a warning escalation alert",
+    )
+    offline_escalation_high_minutes: int = Field(
+        default=60,
+        description="Offline minutes before a high escalation alert",
+    )
+    offline_escalation_critical_minutes: int = Field(
+        default=1440,
+        description="Offline minutes before a critical escalation alert",
+    )
+
+
 class Settings(BaseSettings):
     """Main application settings."""
 
@@ -242,6 +304,9 @@ class Settings(BaseSettings):
     devices: DeviceSettings = Field(default_factory=DeviceSettings)
     websocket: WebSocketSettings = Field(default_factory=WebSocketSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    background_jobs: BackgroundJobsSettings = Field(
+        default_factory=BackgroundJobsSettings
+    )
 
     # Mobivisor API settings
     mobivisor_api_url: str = Field(
