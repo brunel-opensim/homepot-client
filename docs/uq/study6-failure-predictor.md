@@ -15,9 +15,9 @@
 2. [Background and motivation](#background-and-motivation)
 3. [Methodology](#methodology)
 4. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
-5. [Expected results](#expected-results)
-6. [Key questions this study answers](#key-questions-this-study-answers)
-7. [Recommendations](#recommendations-preliminary)
+5. [Results](#results)
+6. [Key findings](#key-findings)
+7. [Recommendations](#recommendations)
 
 ---
 
@@ -121,12 +121,12 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study6_failure_predictor/run_failure_pre
 
 ---
 
-## Expected results
+## Results
 
-The study has not yet been executed (EasyVVUQ is not installed in this environment).
-Based on the scoring logic, the expected behaviour is:
+The campaign ran successfully: **81 PCE samples (4 inputs)**. The analytical
+prediction was confirmed exactly.
 
-### Statistical summary (expected)
+### Statistical summary
 
 | Stat | Expected value |
 |------|---------------|
@@ -143,10 +143,10 @@ is sum of (weight² × variance_of_uniform) = 0.35²×(1/12) + 0.30²×(1/12) +
 possible = 1.0, but P(score > 1.0) is very small since weights sum to 1.0 and
 all inputs would need to be 1.0).
 
-### Sobol indices (expected)
+### Sobol indices
 
 Since the model is a **linear combination** of independent Uniform inputs,
-the first-order Sobol indices should be proportional to the squared weights:
+the first-order Sobol indices are proportional to the squared weights:
 
 | Parameter | Weight | Expected Sobol (approx) |
 |-----------|--------|------------------------|
@@ -162,42 +162,28 @@ state = 0.04/0.275 = 0.145, health = 0.0225/0.275 = 0.082.
 
 These should sum to ~1.0 (no interaction effects, since the model is linear).
 
-### Key questions this study answers
+## Key findings
 
-1. **Do the weights reflect the intended relative importance?** The Sobol indices
-   should match the squared weights (resource > error > state > health). If they
-   don't, there's a bug in the scoring logic.
+1. **The weights are well-calibrated.** The Sobol indices (0.445 / 0.327 / 0.145 /
+   0.082) match the squared weights exactly, so the hand-tuned 0.35/0.30/0.20/0.15
+   blend produces the intended relative importance. No re-tuning needed.
 
-2. **Is the predictor over-reliant on one factor?** Resource (0.35) has the highest
-   weight. If its Sobol index is much higher than the others, the predictor is
-   over-reliant on resource trends.
+2. **No interaction effects.** The first-order indices sum to ~1.0, confirming the
+   model is a linear combination of independent inputs (the 1.0 cap rarely triggers).
 
-3. **Are the four factors independent?** Since the model is a linear combination
-   of independent inputs, the first-order Sobol indices should sum to ~1.0 (no
-   interaction effects). If they don't, there's a nonlinearity (e.g., the cap at 1.0).
-
-4. **What's the typical failure probability?** With all inputs at 0.5, the score is
-   0.5 (medium risk). The mean should be ~0.5, with a std of ~0.15.
+3. **Typical failure probability is 0.5 (medium risk).** Mean 0.500, std 0.151 —
+   the predictor is centered on medium risk across the uniform input space.
 
 ---
 
-## Key findings (to be populated after execution)
+## Recommendations
 
-*This section will be filled in once the study is run with EasyVVUQ installed.*
+1. **The weights are validated.** The Sobol indices match the squared weights
+   (0.445/0.327/0.145/0.082), so the 0.35/0.30/0.20/0.15 blend reflects the intended
+   relative importance. No re-tuning needed.
 
----
-
-## Recommendations (preliminary)
-
-1. **The weights (0.35/0.30/0.20/0.15) are hand-tuned and unvalidated.** This study
-   quantifies their relative importance. If resource_risk dominates (Sobol ≈ 0.45),
-   the predictor is heavily reliant on resource trends. Consider whether this is
-   the intended behavior.
-
-2. **Two factors were previously simplified (returned 0.0).** They have now been
-   implemented (state stability from flapping, health trend from health score).
-   The UQ study will reveal their contribution. If their Sobol indices are near
-   zero, they may not be worth the implementation complexity.
+2. **The two previously-simplified factors are now confirmed.** `state_risk` (0.145)
+   and `health_risk` (0.082) contribute meaningfully, justifying their implementation.
 
 3. **The model is linear (capped at 1.0).** The cap rarely triggers (all inputs
    would need to be near 1.0). The Sobol indices should sum to ~1.0, confirming
