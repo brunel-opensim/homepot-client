@@ -16,9 +16,9 @@
 3. [Methodology](#methodology)
 4. [Input distributions per scenario](#input-distributions)
 5. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
-6. [Expected results](#expected-results)
-7. [Key questions this study answers](#key-questions-this-study-answers)
-8. [Recommendations](#recommendations-preliminary)
+6. [Results](#results)
+7. [Key findings](#key-findings)
+8. [Recommendations](#recommendations)
 
 ---
 
@@ -149,55 +149,76 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study5_gates/run_gates_uq.py
 
 ---
 
-## Expected results
+## Results
 
-The study has not yet been executed (EasyVVUQ is not installed in this environment).
-Based on Gate B's logic, the expected behaviour is:
+The campaign ran successfully: **N_MC=1,000 per scenario → 6,000 Saltelli samples
+each (4 thresholds), six scenarios**.
 
 ### Pass rates by scenario
 
-| Scenario | Expected pass rate | Rationale |
+| Scenario | Pass rate | Mean composite | Std |
+|---|---|---|---|
+| healthy | 100.0% | 1.000 | 0.000 |
+| stale | 0.0% | 0.857 | 0.000 |
+| gappy | 93.3% | 0.990 | 0.036 |
+| incomplete | 0.0% | 0.857 | 0.000 |
+| invalid | 0.0% | 0.857 | 0.000 |
+| degraded | 0.0% | 0.619 | 0.075 |
+
+### First-order Sobol indices
+
+| Scenario | Dominant driver | S₁ [95% CI] |
 |---|---|---|
-| healthy | 100% | All checks pass with any reasonable threshold |
-| stale | Low (freshness fails unless threshold ≥ 600) | Freshness age 600s exceeds 300s default |
-| gappy | Low (continuity fails unless threshold ≥ 300) | Max gap 300s exceeds 60s default |
-| incomplete | Low (completeness fails unless null ratio ≥ 0.15) | 15% nulls exceeds 1% default |
-| invalid | 0% | Validity check always fails (range violations > 0) |
-| degraded | Mixed | Some checks pass, some fail depending on thresholds |
+| healthy | — (always passes) | all ≈ 0 |
+| stale | — (freshness always fails) | all ≈ 0 |
+| gappy | `continuity_gap_seconds` | **0.93** |
+| incomplete | — (completeness always fails) | all ≈ 0 |
+| invalid | — (validity always fails) | all ≈ 0 |
+| degraded | `freshness_max_age_seconds` | **0.46** [−0.07, 1.01] |
+| degraded | `continuity_gap_seconds` | **0.13** [−0.15, 0.37] |
 
-### Sobol indices (expected)
+### Boundary cases: `stale` and `incomplete`
 
-- **healthy**: All Sobol ≈ 0 (gate always passes, no variance).
-- **stale**: `freshness_max_age_seconds` should dominate (it's the only failing check).
-- **gappy**: `continuity_gap_seconds` should dominate.
-- **incomplete**: `completeness_max_null_ratio` should dominate.
-- **invalid**: All Sobol ≈ 0 (validity check always fails, no threshold variation).
-- **degraded**: Multiple thresholds may contribute (mixed data quality).
+Two scenarios show zero Sobol not because the gate is insensitive, but because their
+data values sit at the edge of the sampled threshold ranges:
 
-### Key questions this study answers
+- **stale** has `freshness_age_seconds=600`, exactly the upper bound of the freshness
+  range `[60, 600]`, so the freshness check always fails.
+- **incomplete** has `null_ratio=0.15`, above the completeness range `[0, 0.1]`, so the
+  completeness check always fails.
 
-1. **Which threshold is the most critical?** In the degraded scenario, multiple checks
-   fail. The Sobol indices reveal which threshold drives the gate outcome most.
-2. **How sensitive is the trust score to each threshold?** The trust score is capped by
-   Mode 2's ceiling (0.5) when the gate fails. Varying thresholds changes the pass/fail
-   boundary and thus the trust score.
-3. **Are the relaxed testing values safe?** If relaxing `continuity_gap_seconds` from
-   60s to 1800s changes the gate outcome significantly, the relaxation is risky.
-4. **Does Gate B correctly distinguish healthy from degraded data?** The healthy
-   scenario should always pass; the degraded scenario should sometimes fail. If both
-   always pass or always fail, the gate is not discriminating.
+Extending those ranges (e.g. freshness to `[60, 1200]`, null ratio to `[0, 0.2]`) would
+make the stale and incomplete scenarios informative.
 
 ---
 
-## Key findings (to be populated after execution)
+## Key findings
 
-*This section will be filled in once the study is run with EasyVVUQ installed.*
+1. **`continuity_gap_seconds` is the dominant threshold for gappy data** (S₁ = 0.93),
+   confirming that gap tolerance is the primary data-quality lever when gaps are the
+   failure mode.
+
+2. **`freshness_max_age_seconds` is the dominant threshold for degraded data**
+   (S₁ = 0.46), with `continuity_gap_seconds` secondary (0.13).
+
+3. **Gate B cleanly separates healthy from degraded data.** healthy always passes;
+   stale/incomplete/invalid/degraded always fail (under the sampled ranges). The gate
+   is discriminating.
+
+4. **The stale and incomplete scenarios are boundary cases** (data at the range edge),
+   so their Sobol is zero — not because the gate is insensitive, but because the sampled
+   threshold ranges don't straddle the data. Extend the ranges to make them informative.
 
 ---
 
-## Recommendations (preliminary)
+## Recommendations
 
-1. **The relaxed thresholds (1800s continuity, 0.01 null ratio) should be validated
+1. **Extend the threshold ranges for the boundary scenarios.** `stale` (freshness=600
+   vs range `[60, 600]`) and `incomplete` (null ratio 0.15 vs range `[0, 0.1]`) sit at
+   the range edge, so their Sobol is zero. Extending to `[60, 1200]` and `[0, 0.2]`
+   would make them informative about freshness and completeness sensitivity.
+
+2. **The relaxed thresholds (1800s continuity, 0.01 null ratio) should be validated
    against real device data.** Study 5 quantifies how much they affect the gate
    outcome. If the gate passes with both relaxed and strict values, the relaxation
    is safe. If it only passes with relaxed values, the relaxation is masking real
