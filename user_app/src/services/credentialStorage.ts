@@ -49,6 +49,7 @@ declare global {
         getUpdateState(): Promise<UpdateStatePayload>
         getLoginItemSettings(): Promise<{ enabled: boolean; supported: boolean }>
         setLoginItemSettings(openAtLogin: boolean): Promise<{ enabled: boolean; ok: boolean }>
+        onNavigate(callback: (path: string) => void): () => void
       }
       updates: {
         onStatus(callback: (payload: UpdateStatePayload) => void): () => void

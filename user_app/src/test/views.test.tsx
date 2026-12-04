@@ -255,9 +255,13 @@ describe('DeviceInfo', () => {
   function installUpdateApi(overrides: {
     seed?: unknown
     updateNow?: () => Promise<unknown>
+    checkForUpdates?: () => Promise<unknown>
   } = {}) {
     const updateNow = overrides.updateNow
       ? vi.fn(overrides.updateNow)
+      : vi.fn().mockResolvedValue({ status: 'checking' })
+    const checkForUpdates = overrides.checkForUpdates
+      ? vi.fn(overrides.checkForUpdates)
       : vi.fn().mockResolvedValue({ status: 'checking' })
     ;(window as unknown as { electronAPI?: unknown }).electronAPI = {
       device: {
@@ -268,6 +272,7 @@ describe('DeviceInfo', () => {
         getVersion: vi.fn().mockResolvedValue('0.1.0'),
         getRecentLogs: vi.fn().mockResolvedValue([]),
         updateNow,
+        checkForUpdates,
         getUpdateState: vi.fn().mockResolvedValue(
           overrides.seed ?? { state: { kind: 'idle' }, currentVersion: '0.1.0', mode: 'source' },
         ),
@@ -276,7 +281,7 @@ describe('DeviceInfo', () => {
         onStatus: vi.fn().mockReturnValue(() => {}),
       },
     } as never
-    return { updateNow }
+    return { updateNow, checkForUpdates }
   }
 
   it('renders DNA table with backend data', async () => {
@@ -370,6 +375,30 @@ describe('DeviceInfo', () => {
     routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
     renderWithProviders(<DeviceInfo />)
     expect(await screen.findByRole('button', { name: /Update app/ })).toBeInTheDocument()
+  })
+
+  it('refreshes the update state when Settings opens', async () => {
+    const { checkForUpdates } = installUpdateApi()
+    routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
+    renderWithProviders(<DeviceInfo />)
+    expect(await screen.findByText('HOMEPOT Agent')).toBeInTheDocument()
+    await waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not re-check when the state was refreshed recently', async () => {
+    const { checkForUpdates } = installUpdateApi({
+      seed: {
+        state: { kind: 'not-available' },
+        currentVersion: '0.1.0',
+        mode: 'packaged',
+        lastCheckedAt: new Date().toISOString(),
+      },
+    })
+    routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
+    renderWithProviders(<DeviceInfo />)
+    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(checkForUpdates).not.toHaveBeenCalled()
   })
 
   it('reads and toggles the start-at-login switch', async () => {

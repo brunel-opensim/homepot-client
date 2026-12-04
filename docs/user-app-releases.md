@@ -219,8 +219,10 @@ server directory is a verified mirror of the GitHub release, so the Downloads
 page and the auto-updater always read the same bytes.
 
 ### Check schedule
-- **First check**: 30 seconds after app launch (lets the app settle)
-- **Periodic check**: every 4 hours thereafter
+- **First check**: 5 seconds after app launch
+- **Periodic check**: every 10 minutes thereafter
+- **On demand**: when Settings opens, when the window regains focus (throttled
+  to once every 2 minutes), and when the machine wakes from sleep
 
 The background check is **check-only**: it notifies "update available" but never
 downloads or restarts on its own.
@@ -259,8 +261,11 @@ Downloads page. This is the one-step-back path.
 | Neither | Disabled | Reports "Automatic updates are not enabled for this build" |
 
 ### What the Dashboard technician sees
-- **Settings page**: "Last checked" timestamp + current version
-- **Tray icon tooltip**: Changes to show update availability
+- **Settings page**: "Last checked" timestamp + current version; opening the
+  page refreshes the state immediately instead of waiting for the next poll
+- **Tray icon**: tooltip and a clickable "Update vX.Y.Z available" menu item
+  that opens Settings. On macOS the menu bar shows an "Update" title and the
+  dock icon gets a badge; on Windows the taskbar icon gets an overlay
 - **OS notifications**: Native toast when update available and when downloaded
 
 ### Important notes

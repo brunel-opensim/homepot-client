@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, powerMonitor } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -97,6 +97,25 @@ type SourceUpdateInfo = {
 
 let updateState: UpdateState = { kind: 'idle' }
 let lastCheckedAt: string | null = null
+
+// Update detection cadence. The feed is a small latest*.yml, so polling often
+// is cheap; the point is to surface a release within minutes, not hours.
+const UPDATE_INITIAL_DELAY_MS = 5_000
+const UPDATE_POLL_INTERVAL_MS = 10 * 60 * 1000
+const UPDATE_FOCUS_MIN_GAP_MS = 2 * 60 * 1000
+
+// Coalesce overlapping checks (launch timer, focus, Settings mount, resume)
+// onto one in-flight promise: electron-updater rejects a second concurrent
+// check, and callers should not have to care.
+let updateCheckInFlight: Promise<Record<string, unknown>> | null = null
+
+// The version known to be available, kept separately from updateState so a
+// brief `checking` state does not make the tray indicator flicker off.
+let availableUpdateVersion: string | null = null
+
+// Last tray/badge representation applied, so download-progress events do not
+// rebuild the tray menu on every percentage point.
+let trayIndicatorKey = ''
 
 // When true, a one-shot update (app:updateNow) is in flight: once an update is
 // available it is downloaded, and once downloaded it is installed immediately.
@@ -216,6 +235,7 @@ function sendUpdateStatus(): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('app:update:status', payload)
   }
+  refreshUpdateIndicators()
 }
 
 function setupAutoUpdater(): void {
@@ -232,6 +252,7 @@ function setupAutoUpdater(): void {
   })
 
   autoUpdater.on('update-available', (info) => {
+    availableUpdateVersion = info.version
     updateState = { kind: 'available', version: info.version, channel: 'packaged' }
     sendUpdateStatus()
     recordAppEvent(
@@ -256,7 +277,6 @@ function setupAutoUpdater(): void {
     } catch {
       // Notifications may be unavailable on some platforms; ignore.
     }
-    if (tray) tray.setToolTip(`HOMEPOT Agent — Update v${info.version} available`)
   })
 
   autoUpdater.on('update-not-available', () => {
@@ -265,6 +285,7 @@ function setupAutoUpdater(): void {
     installOnDownload = false
     if (rollingBack) resetUpdaterChannel()
     pendingUpdateCommandId = undefined
+    availableUpdateVersion = null
     updateState = { kind: 'not-available' }
     sendUpdateStatus()
     recordAppEvent(
@@ -274,7 +295,6 @@ function setupAutoUpdater(): void {
         ? 'No previous version available to roll back to'
         : 'Update not available',
     )
-    if (tray) tray.setToolTip('HOMEPOT Agent')
     if (cmdId) {
       void reportCommandResult(
         cmdId,
@@ -294,6 +314,7 @@ function setupAutoUpdater(): void {
   })
 
   autoUpdater.on('update-downloaded', (info) => {
+    availableUpdateVersion = info.version
     updateState = { kind: 'downloaded', version: info.version }
     sendUpdateStatus()
     recordAppEvent('info', 'updater', `Update downloaded v${info.version}`)
@@ -396,7 +417,15 @@ function recoverFromDownloadError(message: string): UpdateState {
 
 // --- Update check (shared by IPC handler and auto-check) ---------------------
 
-async function performUpdateCheck(): Promise<Record<string, unknown>> {
+function performUpdateCheck(): Promise<Record<string, unknown>> {
+  if (updateCheckInFlight) return updateCheckInFlight
+  updateCheckInFlight = doPerformUpdateCheck().finally(() => {
+    updateCheckInFlight = null
+  })
+  return updateCheckInFlight
+}
+
+async function doPerformUpdateCheck(): Promise<Record<string, unknown>> {
   lastCheckedAt = new Date().toISOString()
   const mode = updateMode()
   const currentVersion = app.getVersion()
@@ -408,6 +437,7 @@ async function performUpdateCheck(): Promise<Record<string, unknown>> {
     if (info.behindCount > 0) {
       const version = info.latestTag ?? `+${info.behindCount} commit${info.behindCount === 1 ? '' : 's'}`
       const detail = sourceDetail(info)
+      availableUpdateVersion = version
       updateState = { kind: 'available', version, detail, channel: 'source' }
       sendUpdateStatus()
       recordAppEvent('info', 'updater', `Source update available (${detail})`)
@@ -420,6 +450,7 @@ async function performUpdateCheck(): Promise<Record<string, unknown>> {
       return { mode, status: 'error', currentVersion, message, info }
     }
     const detail = `Up to date with origin/${info.branch}${info.dirty ? ' · working tree has uncommitted changes' : ''}`
+    availableUpdateVersion = null
     updateState = { kind: 'not-available', detail }
     sendUpdateStatus()
     return { mode, status: 'not-available', currentVersion, detail, info }
@@ -459,14 +490,32 @@ async function runAutoUpdateCheck(): Promise<void> {
   }
 }
 
+/** Run a background check unless one is in flight or the last one is recent. */
+function maybeRunAutoUpdateCheck(minGapMs: number): void {
+  if (updateCheckInFlight) return
+  const last = lastCheckedAt ? Date.parse(lastCheckedAt) : 0
+  if (Number.isFinite(last) && Date.now() - last < minGapMs) return
+  void runAutoUpdateCheck()
+}
+
 function scheduleAutoUpdateChecks(): void {
-  // First check 30s after launch (let the app settle), then every 4 hours.
+  // Check shortly after launch, then on a short interval. The Settings page
+  // and window focus also trigger a throttled check, so a release published
+  // while the app is open shows up within minutes instead of hours.
   setTimeout(() => {
     void runAutoUpdateCheck()
-  }, 30000)
+  }, UPDATE_INITIAL_DELAY_MS)
   setInterval(() => {
     void runAutoUpdateCheck()
-  }, 4 * 60 * 60 * 1000)
+  }, UPDATE_POLL_INTERVAL_MS)
+
+  // A machine that was asleep can be hours stale; re-check when it wakes.
+  powerMonitor.on('resume', () => {
+    void runAutoUpdateCheck()
+  })
+  powerMonitor.on('unlock-screen', () => {
+    maybeRunAutoUpdateCheck(UPDATE_FOCUS_MIN_GAP_MS)
+  })
 }
 
 // --- Source (git) update helpers -------------------------------------------
@@ -804,6 +853,79 @@ function createWindow() {
       mainWindow?.hide()
     }
   })
+
+  // Opening the window is a natural moment to refresh the update state. The
+  // throttle keeps repeated focus changes from hammering the feed.
+  mainWindow.on('focus', () => {
+    maybeRunAutoUpdateCheck(UPDATE_FOCUS_MIN_GAP_MS)
+  })
+}
+
+function showMainWindow(): void {
+  mainWindow?.show()
+  mainWindow?.focus()
+}
+
+function openSettingsFromTray(): void {
+  showMainWindow()
+  mainWindow?.webContents.send('app:navigate', '/settings')
+}
+
+function buildTrayMenu(): Menu {
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: 'Show', click: showMainWindow },
+  ]
+  if (availableUpdateVersion) {
+    items.push(
+      { type: 'separator' },
+      {
+        label: `Update v${availableUpdateVersion} available`,
+        click: openSettingsFromTray,
+      },
+    )
+  }
+  items.push(
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      click: () => {
+        tray?.destroy()
+        tray = null
+        app.quit()
+      },
+    },
+  )
+  return Menu.buildFromTemplate(items)
+}
+
+/** Reflect update availability in the tray, dock badge, and taskbar overlay. */
+function refreshUpdateIndicators(): void {
+  const version = availableUpdateVersion
+  const key = version ?? 'none'
+  if (key === trayIndicatorKey) return
+  trayIndicatorKey = key
+
+  if (tray) {
+    tray.setToolTip(version ? `HOMEPOT Agent - Update v${version} available` : 'HOMEPOT Agent')
+    tray.setContextMenu(buildTrayMenu())
+    if (process.platform === 'darwin') {
+      // A short title is visible next to the icon in the macOS menu bar.
+      tray.setTitle(version ? 'Update' : '')
+    }
+  }
+
+  if (process.platform === 'darwin') {
+    app.dock?.setBadge(version ? '1' : '')
+  } else if (process.platform === 'win32' && mainWindow) {
+    if (version) {
+      const overlay = nativeImage
+        .createFromPath(getAssetPath('electron', 'tray-icon.png'))
+        .resize({ width: 16, height: 16 })
+      mainWindow.setOverlayIcon(overlay, `Update v${version} available`)
+    } else {
+      mainWindow.setOverlayIcon(null, '')
+    }
+  }
 }
 
 function createTray() {
@@ -817,30 +939,12 @@ function createTray() {
 
   tray = new Tray(icon)
   tray.setToolTip('HOMEPOT Agent')
+  tray.setContextMenu(buildTrayMenu())
+  tray.on('click', showMainWindow)
 
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: 'Show',
-      click: () => {
-        mainWindow?.show()
-        mainWindow?.focus()
-      },
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit',
-      click: () => {
-        tray?.destroy()
-        tray = null
-        app.quit()
-      },
-    },
-  ])
-  tray.setContextMenu(contextMenu)
-  tray.on('click', () => {
-    mainWindow?.show()
-    mainWindow?.focus()
-  })
+  // A state may already be known if the tray is recreated after a check.
+  trayIndicatorKey = ''
+  refreshUpdateIndicators()
 }
 
 function ensureCredentialsDir(): void {
