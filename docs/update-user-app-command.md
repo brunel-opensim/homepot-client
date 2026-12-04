@@ -80,9 +80,9 @@ per-device model matters.
 ### 2. One-shot update flow
 
 The explicit update action chains check → download → restart automatically. The
-**background auto-check** (30s after launch + every 4h) stays **check-only** —
-it notifies "update available" but never auto-restarts without an explicit
-action.
+**background auto-check** (5s after launch, every 10 minutes, on window focus,
+and when the machine wakes) stays **check-only** — it notifies "update
+available" but never auto-restarts without an explicit action.
 
 | Mode | Check | Download | Restart |
 |---|---|---|---|

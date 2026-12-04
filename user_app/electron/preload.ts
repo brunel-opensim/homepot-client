@@ -36,6 +36,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getUpdateState: () => ipcRenderer.invoke('app:getUpdateState'),
     getLoginItemSettings: () => ipcRenderer.invoke('app:getLoginItemSettings'),
     setLoginItemSettings: (openAtLogin: boolean) => ipcRenderer.invoke('app:setLoginItemSettings', openAtLogin),
+    onNavigate: (callback: (path: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, path: string) => callback(path)
+      ipcRenderer.on('app:navigate', listener)
+      return () => {
+        ipcRenderer.removeListener('app:navigate', listener)
+      }
+    },
     prefill,
   },
   updates: {

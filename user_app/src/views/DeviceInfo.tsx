@@ -174,6 +174,14 @@ export default function DeviceInfo() {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined
     let cancelled = false
+    async function refreshUpdateState() {
+      if (cancelled) return
+      const current = await window.electronAPI?.app?.getUpdateState?.()
+      if (!current || cancelled) return
+      // Never re-check while a check, download, or install is already running.
+      if (['checking', 'downloading', 'downloaded', 'updating'].includes(current.state.kind)) return
+      void window.electronAPI?.app?.checkForUpdates?.()
+    }
     async function setup() {
       if (!window.electronAPI) return
       try {
@@ -190,18 +198,33 @@ export default function DeviceInfo() {
           setUpdateState(seed.state)
           if (seed.lastCheckedAt) setLastCheckedAt(seed.lastCheckedAt)
         }
+        // Opening Settings is an explicit request for fresh state, so do not
+        // wait for the background poll. The main process coalesces checks and
+        // the seed timestamp throttles repeat mounts, so this stays cheap.
+        const active = seed && ['checking', 'downloading', 'downloaded', 'updating'].includes(seed.state.kind)
+        const last = seed?.lastCheckedAt ? Date.parse(seed.lastCheckedAt) : 0
+        if (!cancelled && !active && (!Number.isFinite(last) || Date.now() - last >= 60_000)) {
+          void window.electronAPI.app?.checkForUpdates?.()
+        }
       } catch {
         // Best-effort: without an update backend the view just shows the idle
         // "Check for Updates" state.
       }
     }
     setup()
-    // The main process auto-checks at 30s after launch and every 4h; the state
-    // is pushed here via app:update:status events. No renderer-side check is
-    // scheduled (a one-shot must never fire automatically at launch).
+    // While Settings is open, refresh once a minute so a release published in
+    // the background appears without the operator leaving the page. The main
+    // process still coalesces overlapping checks.
+    const interval = window.setInterval(() => {
+      void refreshUpdateState()
+    }, 60_000)
+    // The main process also checks shortly after launch, every 10 minutes, on
+    // window focus, and when the machine wakes; state is pushed here via
+    // app:update:status events.
     return () => {
       cancelled = true
       unsubscribe?.()
+      window.clearInterval(interval)
     }
   }, [])
 

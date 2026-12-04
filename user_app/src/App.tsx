@@ -1,5 +1,5 @@
-import { type ReactNode } from 'react'
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { type ReactNode, useEffect } from 'react'
+import { HashRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { useApp } from './context/AppContext'
 import { AppProvider } from './context/AppProvider'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -22,9 +22,19 @@ function Wrapped({ children }: { children: ReactNode }) {
   return <ErrorBoundary>{children}</ErrorBoundary>
 }
 
+/** Let the tray menu open a page (e.g. Settings) in the running renderer. */
+function IpcNavigation() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    return window.electronAPI?.app?.onNavigate?.((path) => navigate(path))
+  }, [navigate])
+  return null
+}
+
 export default function App() {
   return (
     <HashRouter>
+      <IpcNavigation />
       <AppProvider>
         <PermissionConsentPrompt />
         <Routes>

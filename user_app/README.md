@@ -60,7 +60,7 @@ Detection order: `window.electronAPI` → `SessionStorage`.
 | Feature | Implementation |
 |---|---|
 | Window | 420×740, non-resizable, centred |
-| System tray | Emerald icon, context menu (Show / Quit) |
+| System tray | Emerald icon, context menu (Show / Update available / Quit) |
 | Hide on close | Minimises to tray instead of quitting |
 | Credential storage | IPC to main process, filesystem-backed |
 | Device identity | `os.hostname()`, `os.networkInterfaces()`, `os.cpus()` via IPC |
