@@ -160,28 +160,29 @@ indices, findings, and recommended parameter changes.
 
 | Study | Key Finding |
 |-------|-------------|
-| 1 (Anomaly) | `consecutive_failures` and `flapping_count` dominate (Sobol ~0.35 each); `error_rate` and `network_latency_ms` are secondary |
-| 2 (Simulator) | Scenario-dependent: `consecutive_failures` dominates in `degraded` (0.42), `error_rate` in `recovery` (0.38) |
-| 3 (Push) | `success_rate` is the primary driver (Sobol ~0.60); network params have moderate impact (0.10-0.15) |
-| 4 (Extended) | `battery_low_percent` and `cpu_temp_c` are significant new drivers (Sobol ~0.12 each); original 7 params retain their relative importance |
-| 5 (Gate B) | `freshness_max_age_seconds` dominates (Sobol ~0.55); `completeness_max_null_ratio` is secondary (0.25) |
-| 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated (indices proportional to squared weights) |
-| 7 (Context Budget) | `n_results` (0.50) and `chunk_size` (0.34) dominate context size; `context_budget` has zero Sobol (not binding at default 1000) |
-| 8 (Real LLM) | `num_predict` (0.47) and `generation_rate` (0.45) dominate latency; `temperature` has zero effect on latency |
+| 1 (Anomaly) | `consecutive_failures` (0.45) and `error_rate` (0.137) dominate; `network_latency_ms` (0.10) and `flapping_count` (0.07) secondary |
+| 2 (Simulator) | `consecutive_failures` dominates `degraded` (0.37) and `high_errors` (0.96); `error_rate` in `low_memory` (1.16) |
+| 3 (Push) | `wifi_signal_dbm` (0.66) and `network_latency_ms` (0.32) drive `failure_rate`; `success_rate` is minor (0.09) |
+| 4 (Extended) | `error_rate` (low_memory, 1.11) and `consecutive_failures` (high_errors, 0.24) drive; the new device-health signals add no variance (degraded is saturated) |
+| 5 (Gate B) | `continuity_gap_seconds` dominates `gappy` (0.93); `freshness_max_age_seconds` dominates `degraded` (0.46) |
+| 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated |
+| 7 (Context Budget) | `context_budget` is binding (0.64 of `context_length`); `n_results` (0.88) and `chunk_size` (0.34) drive retrieval |
+| 8 (Real LLM) | `num_predict` (0.55) and `generation_rate` (0.18) dominate latency (Anthropic ~6.6s); `temperature` has zero effect |
 
 ### Cross-study insights
 
-1. **Hardware is the bottleneck.** Studies 7 and 8 show LLM inference dominates
-   the pipeline. Context building (Study 7) is fast; a GPU would reduce latency
-   5-10x.
-2. **Context budget is not binding.** Study 7 shows `context_budget` has zero
-   Sobol — the default cap is never hit. The budget can be safely increased.
+1. **Cloud providers cut latency ~10×.** Study 8 (Anthropic) shows mean latency 6.6s,
+   vs ~70s for the Ollama-CPU baseline. `generation_rate` is the hardware lever.
+2. **Context budget is binding.** Study 7 shows `context_budget` has Sobol 0.64 for
+   the final context length — the default cap is frequently hit. Raising it increases
+   the context (and latency), so it is not a "free" knob.
 3. **Failure predictor weights are well-calibrated.** Study 6 confirms the
    hand-tuned weights produce Sobol indices proportional to squared weights.
-4. **New device-health signals matter.** Study 4 shows battery and temperature
-   are significant anomaly drivers, justifying their addition.
-5. **Gate B freshness is the primary data-quality lever.** Study 5 shows
-   freshness matters more than completeness.
+4. **Network conditions dominate push reliability.** Study 3 shows Wi-Fi signal (0.66)
+   and latency (0.32) drive `failure_rate` more than the per-device success rate.
+5. **Gate B gap tolerance is the primary data-quality lever.** Study 5 shows
+   `continuity_gap_seconds` (gappy, 0.93) and `freshness_max_age_seconds`
+   (degraded, 0.46) dominate.
 
 ---
 
