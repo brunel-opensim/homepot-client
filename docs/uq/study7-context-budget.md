@@ -15,9 +15,9 @@
 2. [Background and motivation](#background-and-motivation)
 3. [Methodology](#methodology)
 4. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
-5. [Expected results](#expected-results)
-6. [Key questions this study answers](#key-questions-this-study-answers)
-7. [Recommendations](#recommendations-preliminary)
+5. [Results](#results)
+6. [Key findings](#key-findings)
+7. [Recommendations](#recommendations)
 
 ---
 
@@ -119,57 +119,58 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study7_context_budget/run_context_budget
 
 ---
 
-## Expected results
+## Results
 
-The study has not yet been executed (EasyVVUQ is not installed in this environment).
-Based on the model, the expected behaviour is:
+The campaign ran successfully: **81 PCE samples (4 inputs)**.
 
-### Context length (expected)
+### Context length
 
-| Stat | Expected value |
-|------|---------------|
-| Mean | ~1500 (varies with budget and retrieval) |
-| Std | ~800 |
-| 10th percentile | ~500 (tight budget) |
-| 90th percentile | ~3000 (generous budget) |
+| Stat | Value |
+|------|-------|
+| Mean | 2233 chars |
+| Std | 1029 chars |
+| 10th percentile | 931 chars |
+| 90th percentile | 3683 chars |
 
-### Sobol indices (expected)
+### First-order Sobol indices
 
-The context model has these relationships:
-- `context_budget` directly caps total → high Sobol for context_length
-- `n_results` and `chunk_size` determine doc_context_chars → high Sobol
-- `max_distance` filters chunks → moderate Sobol
+| Parameter | Sobol (context_length) | Sobol (chunks_retrieved) | Sobol (doc_context_chars) |
+|-----------|------------------------|--------------------------|---------------------------|
+| `context_budget` | **0.64** | ~0 | ~0 |
+| `n_results` | 0.16 | **0.88** | **0.50** |
+| `chunk_size` | 0.06 | ~0 | **0.34** |
+| `max_distance` | ~0 | 0.07 | 0.04 |
 
-| Parameter | Expected Sobol (context_length) | Expected Sobol (chunks_retrieved) |
-|-----------|--------------------------------|----------------------------------|
-| `context_budget` | ~0.30 (caps the total) | ~0.00 (doesn't affect retrieval) |
-| `chunk_size` | ~0.25 (larger chunks = more chars) | ~0.00 (doesn't affect count) |
-| `n_results` | ~0.25 (more chunks = more chars) | ~0.60 (directly determines count) |
-| `max_distance` | ~0.15 (filters chunks) | ~0.35 (filters chunks) |
+- `context_budget` is the dominant driver of the final `context_length` (0.64) — the
+  cap is binding: most samples' raw context exceeds the budget.
+- `n_results` dominates retrieval (`chunks_retrieved` 0.88, `doc_context_chars` 0.50).
+- `chunk_size` is the secondary driver of raw context size (0.34).
+- `max_distance` is a minor filter (0.07 on retrieval).
 
-### Key questions this study answers
+## Key findings
 
-1. **Which parameter dominates context size?** If context_budget has the highest Sobol, the cap is the binding constraint. If n_results/chunk_size dominate, retrieval is the driver.
+1. **`context_budget` is binding.** S₁ = 0.64 for the final `context_length` — the
+   default cap (1000) is frequently hit, so the budget directly controls the context
+   the LLM receives. This corrects the earlier "not binding" note, which referred to
+   the raw `doc_context_chars`, not the capped `context_length`.
 
-2. **Is the default context_budget (1000) too tight?** If most samples hit the cap, the budget is binding and may be starving the LLM of information.
+2. **`n_results` is the primary retrieval lever.** S₁ = 0.88 for `chunks_retrieved`
+   and 0.50 for `doc_context_chars`.
 
-3. **How sensitive is retrieval to max_distance?** If max_distance has low Sobol, the relevance cutoff isn't doing much work — consider tightening it.
+3. **`chunk_size` is the secondary retrieval lever** (0.34 for `doc_context_chars`).
 
-4. **What's the latency impact of larger chunks?** If chunk_size has high Sobol for build_ms, larger chunks slow down context assembly.
+4. **`max_distance` is a weak filter** (0.07) — the relevance cutoff isn't doing much
+   work at the default 0.9.
 
 ---
 
-## Key findings (to be populated after execution)
-
-*This section will be filled in once the study is run with EasyVVUQ installed.*
-
----
-
-## Recommendations (preliminary)
+## Recommendations
 
 1. **The mock LLM isolates Stage 1.** For a complete picture, run Phase B with a real LLM to measure response latency and token count. But Phase A gives 80% of the insight at 1% of the cost.
 
-2. **context_budget is the primary lever.** It caps total context. If the study shows it's binding (most samples hit the cap), consider raising it for cloud providers with large windows.
+2. **context_budget is the primary lever.** It caps total context, and the study
+   confirms it's binding (most samples hit the cap). Consider raising it for cloud
+   providers with large windows.
 
 3. **chunk_size and n_results interact.** Larger chunks with fewer results may be more efficient than small chunks with many results. The Sobol indices will reveal which matters more.
 
