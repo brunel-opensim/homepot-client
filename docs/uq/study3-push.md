@@ -51,13 +51,13 @@ Each device's delivery outcome is a Bernoulli trial: success with probability $p
 failure with probability $1-p$. With $n$ devices in a campaign and independent
 deliveries:
 
-$$\text{failures} \mid n, p \sim \text{Binomial}(n,\, 1-p)$$
+$$\text{failures} \mid n, p \sim \text{Binomial}(n, 1-p)$$
 
 The uncertain inputs are:
 
 | Input | Distribution | Parameters | Mean | Notes |
 |---|---|---|---|---|
-| `success_rate` $p$ | Beta | $\alpha=19,\, \beta=1$ | 0.95 | Encodes "≈19 successes per 1 failure" — weakly informative prior |
+| `success_rate` $p$ | Beta | $\alpha=19, \beta=1$ | 0.95 | Encodes "≈19 successes per 1 failure" — weakly informative prior |
 | `num_devices` $n$ | DiscreteUniform | 1 – 50 | 25.5 | Full range of realistic campaign sizes |
 | `delivery_delay_ms` $d$ | Uniform | 100 – 500 ms | 300 | Per-device delivery delay (scales campaign completion time) |
 | `network_latency_ms` $l$ | Uniform | 10 – 200 ms | 105 | Network round-trip latency (degrades success rate) |
@@ -86,7 +86,7 @@ variance decomposition is well-defined and numerically stable:
 |---|---|
 | `expected_failures` | $n(1 - \text{effective\_p})$ |
 | `failure_rate` | $1 - \text{effective\_p}$ |
-| `campaign_time_ms` | $100 + d\,\tfrac{n}{n+1}$ |
+| `campaign_time_ms` | $100 + d \cdot \tfrac{n}{n+1}$ |
 
 Post-collation $P(\text{at least }k\text{ succeed})$ is computed from
 `scipy.stats.binom.cdf` applied to the mean success rate from the collated samples.
