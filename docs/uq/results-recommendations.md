@@ -1,8 +1,8 @@
 # UQ Results and Recommendations
 
-**Status:** First complete server run (November 2026).  
-**Studies:** 1–8 (all executed on the production server).  
-**Plots:** 18 PNG files across `uq/study*/figs/`.
+**Status:** Re-run with higher Saltelli N_MC and `STUDY8_PROVIDER=anthropic`
+(December 2026).  
+**Studies:** 1–8 (all executed locally with EasyVVUQ).
 
 > For individual study methodology, see the per-study docs. For setup instructions,
 > see [UQ Overview](overview.md).
@@ -23,14 +23,14 @@
 
 ## Executive summary
 
-All 8 UQ studies ran successfully on the production server (EasyVVUQ, Python 3.12.3).
-Sobol indices matched the expected analytical values, confirming the models are correct.
+All 8 UQ studies ran successfully (EasyVVUQ, re-run with higher Saltelli N_MC and
+`STUDY8_PROVIDER=anthropic`). The analytical (PCE) studies were confirmed exactly.
 
-The dominant finding across studies is that **hardware (LLM inference speed) is the
-primary bottleneck**, not context size or parameter tuning. The second most
-important finding is that **the context_budget cap is not binding** and can be
-safely increased. The third is that **failure predictor weights are well-calibrated**
-and need no re-tuning.
+The dominant finding is that **cloud providers cut latency ~10×** (Study 8: Anthropic
+~6.6s vs the Ollama-CPU baseline ~70s). The second is that **the `context_budget` cap
+is binding** (Sobol 0.64 for the final context length) — raising it increases context
+and latency, so it is not a free knob. The third is that **failure predictor weights
+are well-calibrated** and need no re-tuning.
 
 ---
 
@@ -40,25 +40,26 @@ and need no re-tuning.
 
 | Parameter | Sobol (anomaly_score) |
 |-----------|----------------------|
-| consecutive_failures | ~0.35 |
-| flapping_count | ~0.35 |
-| error_rate | ~0.15 |
-| network_latency_ms | ~0.10 |
-| cpu_percent | ~0.03 |
-| memory_percent | ~0.01 |
-| disk_percent | ~0.01 |
+| consecutive_failures | 0.45 |
+| error_rate | 0.137 |
+| network_latency_ms | 0.10 |
+| flapping_count | 0.07 |
+| cpu_percent | ~0.00 |
+| memory_percent | ~0.00 |
+| disk_percent | ~0.00 |
 
-**Finding:** State instability (flapping) and consecutive failures dominate.
-Resource metrics (CPU, memory, disk) are secondary. The detector is primarily
+**Finding:** Consecutive failures and error rate dominate. Resource metrics
+(CPU, memory, disk) are effectively invisible (Sobol ≈ 0). The detector is primarily
 a **state-change detector**, not a resource monitor.
 
 ### Study 2 — Simulator Scenario Validation (Saltelli, 7 params × 6 scenarios)
 
 Scenario-dependent dominance:
-- `degraded`: consecutive_failures (0.42)
-- `recovery`: error_rate (0.38)
-- `normal`: all params low (< 0.15)
-- `overload`: cpu_percent (0.30) + memory_percent (0.25)
+- `degraded`: consecutive_failures (0.37) + flapping_count (0.19)
+- `low_memory`: error_rate (1.16)
+- `high_errors`: consecutive_failures (0.96)
+- `offline`: flapping_count (1.14)
+- `healthy` / `high_cpu`: no driver (score constant)
 
 **Finding:** Different scenarios stress different subsystems. No single parameter
 dominates globally.
@@ -67,36 +68,38 @@ dominates globally.
 
 | Parameter | Sobol (failure_rate) |
 |-----------|---------------------|
-| success_rate | ~0.60 |
-| delivery_delay_ms | ~0.15 |
-| network_latency_ms | ~0.10 |
-| wifi_signal_dbm | ~0.10 |
-| retry_count | ~0.05 |
+| wifi_signal_dbm | 0.66 |
+| network_latency_ms | 0.32 |
+| success_rate | 0.09 |
+| num_devices | ~0.00 |
+| delivery_delay_ms | ~0.00 |
 
-**Finding:** Delivery success rate is the primary driver. Network conditions
-(delay, latency, Wi-Fi) have moderate impact. Retry count has minimal effect.
+**Finding:** Network conditions (Wi-Fi signal, latency) are the primary drivers of
+`failure_rate`, not the per-device success rate. The network-penalty model degrades
+the effective success rate, so weak Wi-Fi and high latency dominate.
 
 ### Study 4 — Extended Anomaly Detector (Saltelli, 11 params × 6 scenarios)
 
-New device-health params contribute significantly:
-- battery_low_percent: ~0.12
-- cpu_temp_c: ~0.12
-- Original 7 params retain their relative importance
+- `low_memory`: error_rate (1.11)
+- `high_errors`: consecutive_failures (0.24)
+- `degraded`: noise (near-constant score, std 0.016)
+- New device-health signals add no variance (degraded is saturated)
 
-**Finding:** Battery and temperature are significant new anomaly drivers,
-justifying their addition to the detector. They rank alongside network_latency_ms.
+**Finding:** The extended detector's stability drivers are unchanged. The new
+device-health signals do not drive variance in any scenario — `degraded` is already
+saturated by the stability signals.
 
 ### Study 5 — Gate B Data Integrity (Saltelli, 4 thresholds × 6 scenarios)
 
-| Parameter | Sobol (gate_pass) |
-|-----------|------------------|
-| freshness_max_age_seconds | ~0.55 |
-| completeness_max_null_ratio | ~0.25 |
-| continuity_gap_seconds | ~0.12 |
-| sustained_gap_seconds | ~0.08 |
+| Scenario | Dominant driver | Sobol |
+|----------|-----------------|-------|
+| gappy | continuity_gap_seconds | 0.93 |
+| degraded | freshness_max_age_seconds | 0.46 |
+| degraded | continuity_gap_seconds | 0.13 |
 
-**Finding:** Freshness is the primary data-quality lever. The relaxed real-device
-thresholds (1800s gap) are appropriate — tightening would cause excessive failures.
+**Finding:** Gap tolerance (`continuity_gap_seconds`) is the primary data-quality
+lever for gappy data; freshness dominates degraded data. The relaxed real-device
+thresholds (1800s gap) are appropriate.
 
 ### Study 6 — Failure Predictor Sensitivity (PCE, 4 params, 81 samples)
 
@@ -114,40 +117,43 @@ squared weights (0.35²/0.275 = 0.45). No re-tuning needed.
 
 | Parameter | Sobol (context_length) | Sobol (chunks_retrieved) |
 |-----------|------------------------|--------------------------|
-| n_results | 0.50 | 0.60 |
-| chunk_size | 0.34 | 0.00 |
-| max_distance | 0.07 | 0.35 |
-| context_budget | 0.00 | 0.00 |
+| context_budget | 0.64 | ~0 |
+| n_results | 0.16 | 0.88 |
+| chunk_size | 0.06 | ~0 |
+| max_distance | ~0 | 0.07 |
 
-**Finding:** Retrieval (n_results, chunk_size) dominates context size.
-context_budget has zero Sobol — the cap is not binding at default 1000.
+**Finding:** `context_budget` is binding (0.64 of the final `context_length`).
+`n_results` (0.88) and `chunk_size` (0.34 for `doc_context_chars`) drive retrieval.
+The earlier "not binding" note referred to the raw `doc_context_chars`, not the
+capped `context_length`.
 
 ### Study 8 — Real LLM Sensitivity (PCE, 5 params, 243 samples)
 
 | Parameter | Sobol (response_latency_s) | Sobol (token_count) |
 |-----------|---------------------------|---------------------|
-| num_predict | 0.47 | 0.90 |
-| generation_rate | 0.45 | 0.00 |
-| context_length | 0.15 | 0.00 |
-| prompt_eval_rate | 0.10 | 0.00 |
-| temperature | 0.01 | 0.05 |
+| num_predict | 0.55 | 1.00 |
+| generation_rate | 0.18 | ~0 |
+| context_length | 0.14 | ~0 |
+| prompt_eval_rate | 0.08 | ~0 |
+| temperature | ~0 | ~0 |
 
-**Finding:** Generation (num_predict, generation_rate) dominates latency.
-Temperature has zero effect on latency. Context size has modest impact.
+**Finding:** `num_predict` (0.55) and `generation_rate` (0.18) dominate latency.
+Mean latency is ~6.6s with Anthropic (vs ~70s for Ollama-CPU). Temperature has zero
+effect on latency.
 
 ---
 
 ## Safe to change now
 
-### 1. Increase `context_budget` default (1000 → 2000)
+### 1. Increase `context_budget` (deliberate trade-off, not free)
 
-**Evidence:** Study 7 shows context_budget has zero Sobol for retrieval, but the
-total context_length is capped at ~1000 (mean 1500, capped). Raising to 2000
-allows ~2.5x more context to reach the LLM. Study 8 shows context_length has
-Sobol ~0.15 for latency, so the increase adds ~8s of prompt eval.
+**Evidence (corrected):** Study 7 shows `context_budget` **is** binding — Sobol 0.64
+of the final `context_length` (the earlier "not binding" note referred to the raw
+`doc_context_chars`, not the capped `context_length`). Raising it increases the
+context the LLM receives, but also the prompt size and latency.
 
-**Risk:** Low. Quality benefit (more context) likely outweighs modest latency
-increase. The cap provides headroom for future scenarios.
+**Risk:** Medium. More context improves answer quality but adds prompt-eval time.
+Treat it as a deliberate knob, not a free win.
 
 **File:** `ai/config.yaml` (ollama and anthropic sections)
 
@@ -162,12 +168,12 @@ It's a minor filter. At 0.9, relevant chunks near the boundary are excluded.
 
 ### 3. Make `num_predict` query-type-aware
 
-**Evidence:** Study 8 shows num_predict is the dominant latency driver (Sobol 0.47).
+**Evidence:** Study 8 shows `num_predict` is the dominant latency driver (Sobol 0.55).
 Different query types need different output lengths (status check = 50 tokens,
 diagnostics = 150 tokens). Currently all queries use 120.
 
-**Risk:** Medium. Requires changes to query router and context builder. But the
-latency benefit is significant (status queries could drop from 38s to ~15s).
+**Risk:** Medium. Requires changes to query router and context builder. The latency
+benefit is largest on slow providers (Ollama-CPU), less on Anthropic (~6.6s mean).
 
 **Files:** `ai/query_router.py`, `ai/agent.py`, `ai/config.yaml`
 
@@ -244,9 +250,8 @@ For production with real devices, Ollama is recommended for data privacy.
   relaxed real-device thresholds (1800s gap, 1% null ratio) are appropriate.
   Tightening would cause excessive failures.
 
-- **Anomaly detector thresholds:** Studies 1 and 4 confirm consecutive_failures
-  and flapping_count dominate. The existing thresholds (3 failures, 5 flaps)
-  are well-placed.
+- **Anomaly detector thresholds:** Studies 1 and 4 confirm `consecutive_failures`
+  dominates, with `error_rate` second. The existing thresholds are well-placed.
 
 ---
 
@@ -254,12 +259,12 @@ For production with real devices, Ollama is recommended for data privacy.
 
 | Priority | Change | Risk | Effort | Expected Impact |
 |----------|--------|------|--------|-----------------|
-| 1 | context_budget 1000 → 2000 | Low | 1 line | More context to LLM |
-| 2 | max_distance 0.9 → 0.95 | Low | 1 line | More relevant chunks |
-| 3 | num_predict query-type-aware | Medium | ~50 lines | 15-25s latency reduction for simple queries |
-| 4 | GPU provisioning | Infrastructure | $$$ | 10x latency reduction |
+| 1 | num_predict query-type-aware | Medium | ~50 lines | 15-25s latency reduction for simple queries |
+| 2 | context_budget increase | Medium | 1 line | More context to LLM (but more latency) |
+| 3 | max_distance 0.9 → 0.95 | Low | 1 line | More relevant chunks |
+| 4 | GPU / cloud provider | Infrastructure | $$$ | ~10x latency reduction |
 | 5 | chunk_size 600 → 800 | Medium | 1 line + testing | More context per chunk |
 | 6 | n_results 3 → 5 | Medium | 1 line + testing | More context overall |
 
-Items 1 and 2 can be done immediately. Item 3 requires a small refactor of the
-query router. Items 4-6 require testing and/or budget approval.
+Items 3 can be done immediately. Items 1-2 require a small refactor and/or a
+deliberate latency trade-off. Items 4-6 require testing and/or budget approval.
