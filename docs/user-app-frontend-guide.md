@@ -283,10 +283,11 @@ Packaging the User App moves it from a simulation-only shell toward managing a
 - **Bundled emulator for pilot sites.** `homepot-emulator` lets a device still
   provision in "launch emulated device" mode from the packaged app, without the
   `emulators/` source tree on disk.
-- **Auto-update via draft releases.** The CI `package` job builds mac+win+linux
-  and the `publish` job uploads them to **draft GitHub releases**
-  (`electron-updater` reads `latest-mac.yml` / `latest.yml`). Drafts are held
-  back until a technician promotes them, so updates roll out deliberately.
+- **Auto-update via GitHub releases.** The CI `package` job builds mac+win+linux
+  and the `publish` job uploads them to a GitHub release
+  (`electron-updater` reads `latest-mac.yml` / `latest.yml`). `publish=true`
+  promotes the release automatically; `publish=false` leaves a draft until a
+  technician promotes it, so updates can roll out deliberately.
   See [`packaging/README.md`](https://github.com/brunel-opensim/homepot-client/blob/main/packaging/README.md)
   for the full build/flows.
 

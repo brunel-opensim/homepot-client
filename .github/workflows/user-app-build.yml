@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish draft release (needed for auto-update on real devices)'
+        description: 'Publish the release after upload (true), or leave it as a draft (false)'
         type: string
         required: false
         default: 'false'
@@ -718,3 +718,17 @@ jobs:
             esac
           done
           gh release upload "${VERSION}" "${assets[@]}" --clobber
+
+      - name: Publish the release
+        if: github.event.inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.APP_VERSION }}"
+          # The upload steps above verified every checksum and refused to
+          # overwrite a published version with different bytes, so promoting
+          # now is safe. --latest matches the manual promotion this replaces.
+          gh release edit "${VERSION}" --draft=false --latest
+          echo "Published ${VERSION}"

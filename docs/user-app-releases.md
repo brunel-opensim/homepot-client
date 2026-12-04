@@ -55,7 +55,8 @@ created, because the number did not move.
 
 - a push to `main` touching `user_app/**`, `packaging/**`, `backend/**`, or the workflow itself;
 - a pull request touching the same paths (build and test, no publish);
-- a manual dispatch with **`publish=true`**.
+- a manual dispatch with **`publish=true`** (build, upload, and publish) or
+  **`publish=false`** (build and upload, leaving a draft for review).
 
 A push only ever *builds*. Publishing is always a manual dispatch:
 
@@ -96,8 +97,8 @@ download), and it must **not** be gated on, or every build fails forever.
 
 ## 5. The guard: no republishing different bytes
 
-The publish job creates a **draft** release and uploads with `--clobber`. Without
-a check, this sequence would silently corrupt a release:
+The publish job creates (or reuses) a **draft** release and uploads with
+`--clobber`. Without a check, this sequence would silently corrupt a release:
 
 1. merge a change that alters what goes inside the installers;
 2. run a build — `package.json` still says `0.3.2`;
@@ -129,19 +130,26 @@ Two implementation details worth knowing if you edit this step:
   The tag endpoint returns **404 for drafts**, and a draft is the normal case.
 - `gh release view --json assets` cannot be used: it does not surface `digest`.
 
-## 6. A publish run leaves a draft
+## 6. Publishing vs. leaving a draft
 
-The workflow **never publishes the release**. It creates a draft, so nothing is
-visible to devices until someone deliberately promotes it:
+The `publish` input controls what happens after the assets are uploaded:
 
-```bash
-gh release edit v0.3.2 --draft=false --latest
-```
+- **`publish=true`** — the workflow promotes the release at the end
+  (`gh release edit <tag> --draft=false --latest`). The run has already verified
+  every checksum and refused to overwrite a published version with different
+  bytes, so this is the normal release path.
+- **`publish=false`** — the workflow uploads the assets to a **draft** and stops.
+  Nothing is visible to devices until you promote it deliberately:
 
-This matters because the mirror (`mirror-downloads.sh`) refuses to mirror a
-draft, so a draft never reaches `/downloads` — and thus never reaches a device.
-Promoting is therefore the step that makes devices see a new version, and it is
-worth a deliberate look first:
+  ```bash
+  gh release edit v0.3.2 --draft=false --latest
+  ```
+
+The mirror (`mirror-downloads.sh`) refuses to mirror a draft, so a draft never
+reaches `/downloads` — and thus never reaches a device. Whether the workflow
+publishes directly or you promote a draft by hand, that promotion is what makes
+devices see the new version. If you want a look first, dispatch with
+`publish=false` and inspect:
 
 ```bash
 gh release view v0.3.2 --json tagName,isDraft --jq '"tag=\(.tagName) draft=\(.isDraft)"'
@@ -176,18 +184,19 @@ Practical consequence: never hand-copy an installer into the server's
    ```
 2. Merge the bump to `main`.
 3. Confirm the build for that commit succeeded.
-4. Dispatch the publish run with `publish=true`.
-5. Verify the draft before promoting it:
+4. Dispatch the publish run. Use `publish=true` to publish immediately, or
+   `publish=false` to stage a draft and promote it after review
+   (`gh release edit v0.3.X --draft=false --latest`).
+5. Verify the release:
    - **14 assets**, including `checksums.json` and the three blockmaps;
    - every manifest entry matches the release's own digests and sizes;
    - each feed's `sha512` matches the manifest, and its `version:` matches.
-6. Promote it: `gh release edit v0.3.X --draft=false --latest`.
-7. Dry-run the mirror on the server, then install it:
+6. Dry-run the mirror on the server, then install it:
    ```bash
    DRY_RUN=1 ~/bin/mirror-downloads.sh v0.3.X
    ~/bin/mirror-downloads.sh v0.3.X
    ```
-8. Confirm the Downloads page shows the new version with digests, and that
+7. Confirm the Downloads page shows the new version with digests, and that
    missing paths now 404 rather than returning the SPA page.
 
 Note that the *dashboard* serving that page has its own independent version:

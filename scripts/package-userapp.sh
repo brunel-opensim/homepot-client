@@ -33,7 +33,7 @@ clean           Remove local packaging artifacts.
 Options:
 --ref <branch>  Git ref to build with release (default: main).
 --run-id <id>   GitHub Actions run ID to download.
---publish       Create/update the draft GitHub release after packaging.
+--publish       Publish the GitHub release after packaging (otherwise leave a draft).
 --skip-tests   Skip linting and tests when using all.
 -h, --help     Show this help.
 
@@ -143,7 +143,12 @@ release() {
     local publish=false
     local dispatch_started_at
     dispatch_started_at="$(date -u +%s)"
-    if $PUBLISH; then publish=true; fi
+    if $PUBLISH; then
+        publish=true
+        info "The release will be published when packaging succeeds."
+    else
+        info "The release will be left as a draft."
+    fi
     gh workflow run "$WORKFLOW_FILE" --ref "$REF" -f "publish=$publish"
     info "Waiting for the packaging workflow to be registered"
     local attempts=0

@@ -218,9 +218,10 @@ rather than inside it. electron-builder preserves the executable bit on POSIX
 - `package` — mac/win/linux matrix; each job installs
   `pyinstaller fastapi uvicorn httpx==0.27.0 psutil platformdirs`, builds both
   specs into `pyinstaller-dist`, then runs `electron-builder`.
-- `publish` — manual (`workflow_dispatch` with `publish=true`); collects all
-  artifacts and uploads to a **draft GitHub release**. Drafts are held back so
-  a technician promotes them deliberately; `electron-updater`
+- `publish` — manual (`workflow_dispatch`); collects all artifacts and uploads
+  them to a GitHub release. With `publish=true` it promotes the release at the
+  end (`--draft=false --latest`); with `publish=false` it leaves a **draft** so
+  a technician can promote it deliberately. `electron-updater`
   (`latest-mac.yml` / `latest.yml`) drives auto-update on real devices.
 
 ## Gotchas learned (read before changing anything)
