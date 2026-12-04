@@ -125,7 +125,6 @@ export default function ClaimDevice() {
     <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-white flex flex-col">
       <div className="flex-1 p-6 flex flex-col justify-center max-w-md mx-auto w-full">
         <div className="text-center mb-8">
-          <div className="text-5xl mb-3">🔗</div>
           <h1 className="text-2xl font-bold">Claim Device</h1>
           <p className="text-gray-400 mt-2">
             Enter the claim token provided by your administrator

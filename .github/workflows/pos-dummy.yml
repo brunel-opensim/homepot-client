@@ -82,7 +82,7 @@ jobs:
     - name: Run POSDummy Test (Quick)
       if: steps.test-mode.outputs.mode == 'quick'
       run: |
-        echo "🏃‍♂️ Running Quick POSDummy verification..."
+        echo "Running Quick POSDummy verification..."
         ./scripts/run-pos-dummy.sh --quick
         
     - name: Run POSDummy Test (Full)

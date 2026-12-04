@@ -186,9 +186,9 @@ check_docs() {
         if [[ -f "$file" ]]; then
             # Basic syntax check - look for common issues
             if grep -q "^#" "$file"; then
-                echo -e "${GREEN}✓ $file${NC}"
+                echo -e "${GREEN}OK $file${NC}"
             else
-                echo -e "${YELLOW}⚠ $file (no headers found)${NC}"
+                echo -e "${YELLOW}Warning: $file (no headers found)${NC}"
             fi
         fi
     done

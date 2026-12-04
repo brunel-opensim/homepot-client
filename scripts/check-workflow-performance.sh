@@ -84,10 +84,10 @@ echo "$RUNS" | jq -r '
   "Recent Runs:",
   "─────────────────────────────────────────────────────────",
   (.runs[0:10] | .[] | 
-    if .conclusion == "success" then "✓" 
-    elif .conclusion == "failure" then "✗" 
-    elif .conclusion == "cancelled" then "⊘"
-    else "◷" end + 
+    if .conclusion == "success" then "pass" 
+    elif .conclusion == "failure" then "fail" 
+    elif .conclusion == "cancelled" then "cancelled"
+    else "running" end + 
     " [\(.commit)] \(.duration / 60 | floor)m \(.duration % 60 | floor)s - \(.title)"
   )
 ' 

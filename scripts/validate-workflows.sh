@@ -394,8 +394,8 @@ validate_posdummy() {
         
         # Parse POSDummy results if verbose
         if [[ "$VERBOSE" == true ]]; then
-            local phases_passed=$(echo "$posdummy_output" | grep -c "✅" || echo "0")
-            local phases_warned=$(echo "$posdummy_output" | grep -c "⚠" || echo "0")
+            local phases_passed=$(echo "$posdummy_output" | grep -c "Check .* passed" || echo "0")
+            local phases_warned=$(echo "$posdummy_output" | grep -c "Warning" || echo "0")
             log_verbose "POSDummy results: $phases_passed phases passed, $phases_warned warnings"
             
             # Show specific phase results in verbose mode
@@ -416,7 +416,7 @@ validate_posdummy() {
             echo "$posdummy_output" | head -20
         else
             # Show just the key failure info
-            local failure_summary=$(echo "$posdummy_output" | grep -E "(❌|FAILED|Error)" | head -3)
+            local failure_summary=$(echo "$posdummy_output" | grep -E "(FAILED|failed|Error)" | head -3)
             if [[ -n "$failure_summary" ]]; then
                 log_error "POSDummy failure summary:"
                 echo "$failure_summary"
@@ -898,7 +898,7 @@ validate_git_hygiene() {
         echo -e "${RED}Found in git${NC}"
         log_verbose "Database files should not be committed to version control"
         git ls-files | grep -E '\.db$' | while read -r file; do
-            echo -e "      ${RED}✗${NC} $file"
+            echo -e "      ${RED}FAIL${NC} $file"
         done
         echo -e "      ${YELLOW}Fix: git rm --cached <file>${NC}"
         failed=true
@@ -912,7 +912,7 @@ validate_git_hygiene() {
         echo -e "${RED}Found in git${NC}"
         log_verbose "Environment files with secrets should not be committed"
         git ls-files | grep -E '^\.env$|^backend/\.env$|^frontend/\.env$' | while read -r file; do
-            echo -e "      ${RED}✗${NC} $file"
+            echo -e "      ${RED}FAIL${NC} $file"
         done
         echo -e "      ${YELLOW}Only .env.example should be committed${NC}"
         failed=true
@@ -926,7 +926,7 @@ validate_git_hygiene() {
         echo -e "${RED}Found in git${NC}"
         log_verbose "Log files should not be committed"
         git ls-files | grep -E '\.log$' | while read -r file; do
-            echo -e "      ${RED}✗${NC} $file"
+            echo -e "      ${RED}FAIL${NC} $file"
         done
         failed=true
     else
@@ -1546,7 +1546,7 @@ validate_frontend() {
             echo -e "${RED}Failed - run: cd frontend && npm run test${NC}"
             log_verbose "Test suite failed"
             if [[ "$VERBOSE" == true ]]; then
-                local failure_summary=$(echo "$test_output" | grep -E "(FAILED|Error|✗)" | head -3)
+                local failure_summary=$(echo "$test_output" | grep -E "(FAILED|failed|Error)" | head -3)
                 if [[ -n "$failure_summary" ]]; then
                     log_error "Test failure summary:"
                     echo "$failure_summary"

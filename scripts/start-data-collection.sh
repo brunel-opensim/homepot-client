@@ -44,7 +44,7 @@ async def check():
             await session.execute(text('SELECT 1'))
         return True
     except Exception as e:
-        print(f'✗ Database connection failed: {e}')
+        print(f'ERROR: Database connection failed: {e}')
         return False
 
 if not asyncio.run(check()):
@@ -52,7 +52,7 @@ if not asyncio.run(check()):
 " 2>/dev/null
 
 if [ $? -ne 0 ]; then
-    echo "✗ Cannot connect to database!"
+    echo "ERROR: Cannot connect to database!"
     echo "   1. Ensure PostgreSQL is running"
     echo "   2. Check credentials in .env file"
     echo "   3. Run: ./scripts/init-postgresql.sh"
@@ -68,7 +68,7 @@ if [ -n "$PORT_PID" ]; then
     # Force if still alive
     kill -9 "$PORT_PID" 2>/dev/null || true
     sleep 1
-    echo "✓ Port 8000 is now available"
+    echo "OK: Port 8000 is now available"
 fi
 
 echo ""

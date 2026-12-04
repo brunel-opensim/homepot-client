@@ -66,10 +66,12 @@ def test_strips_tag_and_source_together():
 
 def test_strips_emoji_but_keeps_arrows_and_punctuation():
     """Emoji/status glyphs are removed; arrows and common punctuation survive."""
-    text = "Health ✅ | Latency ⚠️ | Risk 🔴 high → escalate"
-    assert _strip_answer_markup(text) == "Health  | Latency  | Risk  high → escalate"
+    text = "Health \u2705 | Latency \u26a0\ufe0f | Risk \U0001f534 high \u2192 escalate"
+    assert (
+        _strip_answer_markup(text) == "Health  | Latency  | Risk  high \u2192 escalate"
+    )
     # Keycap (# + combining keycap) is stripped too.
-    assert _strip_answer_markup("Status ⚠️ pending") == "Status  pending"
+    assert _strip_answer_markup("Status \u26a0\ufe0f pending") == "Status  pending"
 
 
 def test_detects_issued_sent_and_status_claims():

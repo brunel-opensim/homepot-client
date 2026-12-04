@@ -506,7 +506,7 @@ export default function HomeDashboard() {
         <div className="px-5 pt-4 pb-5">
           <div className="w-full bg-slate-700 rounded-lg px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-red-400 text-sm animate-pulse">♥</span>
+              <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" aria-hidden="true" />
               <span className="text-slate-400 text-xs font-medium">Heartbeat</span>
             </div>
             <span className="text-slate-200 text-xs font-mono">

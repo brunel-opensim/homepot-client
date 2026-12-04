@@ -225,7 +225,6 @@ export default function PermissionConsentPrompt() {
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 font-sans">
       <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-600 p-6">
         <div className="flex items-center gap-2 mb-3">
-          <span className="text-xl">🔐</span>
           <h2 className="text-slate-100 font-bold text-base">{title}</h2>
         </div>
         <p className="text-slate-300 text-sm leading-relaxed">{body}</p>
