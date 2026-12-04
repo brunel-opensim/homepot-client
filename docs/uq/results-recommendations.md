@@ -262,7 +262,7 @@ For production with real devices, Ollama is recommended for data privacy.
 | 1 | num_predict query-type-aware | Medium | ~50 lines | 15-25s latency reduction for simple queries |
 | 2 | context_budget increase | Medium | 1 line | More context to LLM (but more latency) |
 | 3 | max_distance 0.9 → 0.95 | Low | 1 line | More relevant chunks |
-| 4 | GPU / cloud provider | Infrastructure | $$$ | ~10x latency reduction |
+| 4 | GPU / cloud provider | Infrastructure | High cost | ~10x latency reduction |
 | 5 | chunk_size 600 → 800 | Medium | 1 line + testing | More context per chunk |
 | 6 | n_results 3 → 5 | Medium | 1 line + testing | More context overall |
 

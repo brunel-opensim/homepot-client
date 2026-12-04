@@ -39,10 +39,10 @@ four factors:
 
 | Factor | Weight | Internal thresholds | Status |
 |--------|--------|---------------------|--------|
-| Resource trends (CPU/Memory/Disk) | 0.35 | CPU > 80%, Memory > 85% | ✅ Implemented |
-| Error frequency and severity | 0.30 | Error rate > 10/day (1.0) or > 5/day (0.6) | ✅ Implemented |
-| State transition instability | 0.20 | Flapping > 5 (1.0) or > 2 (0.5) | ✅ Implemented (PR) |
-| Historical health score | 0.15 | Health score < 30 (1.0), < 50 (0.6), < 70 (0.3) | ✅ Implemented (PR) |
+| Resource trends (CPU/Memory/Disk) | 0.35 | CPU > 80%, Memory > 85% | Implemented |
+| Error frequency and severity | 0.30 | Error rate > 10/day (1.0) or > 5/day (0.6) | Implemented |
+| State transition instability | 0.20 | Flapping > 5 (1.0) or > 2 (0.5) | Implemented (PR) |
+| Historical health score | 0.15 | Health score < 30 (1.0), < 50 (0.6), < 70 (0.3) | Implemented (PR) |
 
 The scoring logic is:
 
