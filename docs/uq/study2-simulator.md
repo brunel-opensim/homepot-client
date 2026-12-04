@@ -153,7 +153,7 @@ The campaign ran successfully: **54,000 Saltelli samples (N_MC=1,000, 9,000 per 
 ### Score distributions by scenario
 
 | Scenario | Mean | Std | P10 | P50 | P90 |
-|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|
 | healthy | **0.000** | 0.000 | 0.000 | 0.000 | 0.000 |
 | high_cpu | 0.080 | 0.080 | 0.000 | 0.000 | 0.160 |
 | low_memory | 0.486 | 0.155 | 0.160 | 0.560 | 0.560 |
