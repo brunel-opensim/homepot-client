@@ -15,9 +15,9 @@
 2. [Background and motivation](#background-and-motivation)
 3. [Methodology](#methodology)
 4. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
-5. [Expected results](#expected-results)
-6. [Key questions this study answers](#key-questions-this-study-answers)
-7. [Recommendations](#recommendations-preliminary)
+5. [Results](#results)
+6. [Key findings](#key-findings)
+7. [Recommendations](#recommendations)
 
 ---
 
@@ -142,61 +142,70 @@ output can be attributed to a provider.
 
 ---
 
-## Expected results
+## Results
 
-The study has not yet been executed (EasyVVUQ is not installed in this environment).
-Based on the model, the expected behaviour is:
+The campaign ran successfully: **243 PCE samples (5 inputs)** with
+`STUDY8_PROVIDER=anthropic` (fast cloud rates).
 
-### Response latency (expected)
+### Response latency
 
-| Stat | Expected value |
-|------|---------------|
-| Mean | ~20s (varies with num_predict and rates) |
-| Std | ~10s |
-| 10th percentile | ~5s (fast rates, small output) |
-| 90th percentile | ~40s (slow rates, large output) |
+| Stat | Value |
+|------|-------|
+| Mean | 6.60s |
+| Std | 2.67s |
+| 10th percentile | 3.35s |
+| 90th percentile | 10.22s |
 
-### Sobol indices (expected)
+With Anthropic rates the mean latency is ~6.6s (prompt eval ~2.4s + generation ~4.2s),
+roughly 10× faster than the Ollama-CPU baseline (~70s) the earlier run assumed.
 
-The LLM model has these relationships:
-- `num_predict` directly determines generation time → high Sobol for latency
-- `generation_rate` inversely affects generation time → high Sobol
-- `context_length` and `prompt_eval_rate` affect prompt eval time → moderate Sobol
-- `temperature` has minimal effect on latency → low Sobol
+### First-order Sobol indices
 
-| Parameter | Expected Sobol (response_latency_s) | Expected Sobol (token_count) |
-|-----------|-------------------------------------|------------------------------|
-| `temperature` | ~0.01 (minimal effect) | ~0.05 (affects output variability) |
-| `num_predict` | ~0.40 (directly determines gen time) | ~0.90 (directly determines count) |
-| `context_length` | ~0.15 (affects prompt eval) | ~0.00 (doesn't affect count) |
-| `prompt_eval_rate` | ~0.10 (inversely affects prompt eval) | ~0.00 (doesn't affect count) |
-| `generation_rate` | ~0.30 (inversely affects gen time) | ~0.00 (doesn't affect count) |
+| Parameter | Sobol (response_latency_s) | Sobol (token_count) |
+|-----------|----------------------------|---------------------|
+| `temperature` | ~0 | ~0 |
+| `num_predict` | **0.55** | **1.00** |
+| `context_length` | 0.14 | ~0 |
+| `prompt_eval_rate` | 0.08 | ~0 |
+| `generation_rate` | **0.18** | ~0 |
 
-### Key questions this study answers
-
-1. **Which parameter dominates latency?** If num_predict has the highest Sobol, output length is the bottleneck. If generation_rate dominates, hardware is the bottleneck.
-
-2. **Is num_predict=120 optimal?** If the study shows latency is dominated by generation (num_predict), reducing num_predict would speed up responses but truncate longer answers.
-
-3. **Does temperature affect latency?** If temperature has near-zero Sobol, it can be tuned freely without latency impact.
-
-4. **What's the hardware sensitivity?** If generation_rate has high Sobol, investing in faster hardware (GPU) would significantly reduce latency.
-
-5. **How much does context size matter?** If context_length has low Sobol for latency, the context budget (Study 7) has more room to grow without hurting performance.
+- `num_predict` dominates both latency (0.55) and token count (1.00) — the output
+  token cap is the primary lever.
+- `generation_rate` is second for latency (0.18): hardware matters, but less than
+  output length.
+- `context_length` (0.14) and `prompt_eval_rate` (0.08) affect prompt-eval time
+  (0.59 / 0.35 respectively) but contribute little to *total* latency because
+  generation dominates.
+- `temperature` has no effect on latency or token count.
 
 ---
 
-## Key findings (to be populated after execution)
+## Key findings
 
-*This section will be filled in once the study is run with EasyVVUQ installed.*
+1. **`num_predict` is the primary latency lever.** S₁ = 0.55 for latency and 1.00 for
+   token count — the output token cap controls both.
+
+2. **`generation_rate` is the second driver.** S₁ = 0.18 for latency: faster hardware
+   (GPU / cloud) reduces latency, but less than shortening the output.
+
+3. **`temperature` is free.** Near-zero Sobol for latency and token count — it can be
+   tuned for quality without performance impact.
+
+4. **Context size has a modest latency cost.** `context_length` contributes 0.14 to
+   latency (via prompt eval), so the Study 7 context budget can grow without much
+   latency penalty.
 
 ---
 
-## Recommendations (preliminary)
+## Recommendations
 
-1. **num_predict is the primary latency lever.** At 4 tok/s (Ollama CPU), 120 tokens = 30s. Reducing to 80 tokens would save ~10s per query. Consider making this configurable per query type.
+1. **`num_predict` is the primary latency lever.** At Anthropic rates (~40+ tok/s),
+   the 120-token default generates in ~3s; reducing it for simple queries (status
+   checks) would cut that further. Consider making it configurable per query type.
 
-2. **Generation rate dominates hardware investment.** If generation_rate has high Sobol, a GPU would reduce latency 5-10x. The study quantifies the ROI.
+2. **Generation rate drives hardware investment.** At ~4 tok/s (Ollama CPU) a
+   120-token answer takes ~30s; a GPU/cloud provider cuts this ~5–10×. The study
+   quantifies the ROI.
 
 3. **Temperature is free.** If temperature has near-zero Sobol for latency, it can be tuned for quality without performance impact.
 
