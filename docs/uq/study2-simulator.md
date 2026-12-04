@@ -148,18 +148,18 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study2_simulator/run_simulator_uq.py
 
 ## Results
 
-The campaign ran successfully: **16,200 Saltelli samples (N_MC=300, 2,700 per scenario)**.
+The campaign ran successfully: **54,000 Saltelli samples (N_MC=1,000, 9,000 per scenario)**.
 
 ### Score distributions by scenario
 
-| Scenario | Mean | Std | P10 | P50 | P90 | Alert rate (≥ 0.3) | Critical rate (≥ 0.8) |
+| Scenario | Mean | Std | P10 | P50 | P90 |
 |---|---|---|---|---|---|---|---|
-| healthy | **0.000** | 0.000 | 0.000 | 0.000 | 0.000 | **0.0%** | 0.0% |
-| high_cpu | 0.100 | 0.100 | 0.000 | 0.200 | 0.200 | 0.0% | 0.0% |
-| low_memory | 0.606 | 0.195 | 0.200 | 0.700 | 0.700 | 81.2% | 0.0% |
-| high_errors | 0.746 | 0.250 | 0.500 | 0.500 | 1.000 | 100.0% | 49.3% |
-| degraded | 0.971 | 0.103 | 1.000 | 1.000 | 1.000 | 100.0% | 92.3% |
-| offline | **0.981** | 0.059 | 1.000 | 1.000 | 1.000 | **100.0%** | **100.0%** |
+| healthy | **0.000** | 0.000 | 0.000 | 0.000 | 0.000 |
+| high_cpu | 0.080 | 0.080 | 0.000 | 0.000 | 0.160 |
+| low_memory | 0.486 | 0.155 | 0.160 | 0.560 | 0.560 |
+| high_errors | 0.600 | 0.200 | 0.400 | 0.400 | 0.800 |
+| degraded | 0.778 | 0.079 | 0.800 | 0.800 | 0.800 |
+| offline | **0.784** | 0.048 | 0.800 | 0.800 | 0.800 |
 
 ![Anomaly score by simulator scenario — violin plot](images/scenario_violin.png)
 
@@ -170,15 +170,15 @@ The campaign ran successfully: **16,200 Saltelli samples (N_MC=300, 2,700 per sc
 | Scenario | consec. fail | flapping | error rate | latency ms | CPU % | mem % | disk % |
 |---|---|---|---|---|---|---|---|
 | healthy | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| high_cpu | 0.00 | 0.00 | 0.00 | 0.00 | **0.88** | 0.00 | 0.00 |
-| low_memory | 0.00 | 0.00 | **0.98** | 0.00 | 0.00 | 0.00 | 0.00 |
-| high_errors | **≈1.0**† | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
-| degraded | **0.72** | **≈1.0**† | 0.00 | 0.00 | 0.24 | 0.03 | 0.00 |
-| offline | 0.00 | **0.44** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| high_cpu | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| low_memory | 0.00 | 0.00 | **1.16**† | 0.00 | 0.00 | 0.00 | 0.00 |
+| high_errors | **0.96** | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| degraded | **0.37** | 0.19 | 0.00 | 0.00 | 0.00 | 0.08 | 0.00 |
+| offline | 0.00 | **1.14**† | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
 
-*† Raw estimate slightly exceeds 1.0 — a known numerical artefact of the Saltelli
-estimator on near-binary step functions with small N_MC. The qualitative finding
-(near-total control by that parameter) is reliable.*
+*† Raw estimate exceeds 1.0 — a known numerical artefact of the Saltelli estimator on
+near-binary step functions. The qualitative finding (near-total control by that
+parameter) is reliable.*
 
 ![First-order Sobol indices — score sensitivity by scenario and metric](images/sobol_heatmap.png)
 
@@ -224,19 +224,21 @@ estimated index.
    detector is silent. This is consistent with Study 1 findings (low weight and high
    threshold for resource metrics).
 
-3. **The `low_memory` scenario has an 81.2% alert rate**, despite `memory_percent` being
-   in the edge-case range for ~18.8% of samples (the 90% threshold is at the bottom of
-   the 90–95% range). All triggered alerts are in the "moderate" band (0.3–0.8).
+3. **The `low_memory` scenario scores in the moderate band** (mean 0.49, range
+   0.16–0.56), driven by `error_rate` rather than memory — memory alone has no variance
+   because it is always above threshold.
 
 4. **False positive and false negative rates are both 0%** for the boundary scenarios,
    confirming the simulator produces well-calibrated data for the *current* detector.
 
 5. **Sobol indices confirm the Study 1 ranking** within each scenario:
-   - `high_cpu`: CPU % dominates (S₁ = 0.88) — only resource-based signal active here.
-   - `low_memory`: error_rate dominates (S₁ = 0.98) — despite the name, memory alone
+   - `high_cpu`: no dominant driver (CPU % S₁ ≈ 0) — the 85–95% CPU range does not
+     trigger the 90% threshold often enough to create variance.
+   - `low_memory`: error_rate dominates (S₁ = 1.16) — despite the name, memory alone
      has no variance because it is always above threshold.
-   - `high_errors` and `degraded`: consecutive_failures near-totally controls the score.
-   - `offline`: flapping_count (S₁ = 0.44) — the only variable signal when all metrics
+   - `high_errors`: consecutive_failures (S₁ = 0.96) near-totally controls the score.
+   - `degraded`: consecutive_failures (0.37) + flapping_count (0.19) dominate.
+   - `offline`: flapping_count (S₁ = 1.14) — the only variable signal when all metrics
      are zero.
 
 ---
