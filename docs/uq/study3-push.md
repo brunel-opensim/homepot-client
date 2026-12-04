@@ -65,11 +65,11 @@ The uncertain inputs are:
 
 Network quality degrades the effective success rate:
 
-$$\text{latency\_penalty} = \min(l / 500,\; 0.3) \quad \text{(up to 30\% from high latency)}$$
+$$\text{latency penalty} = \min(l / 500,\; 0.3) \quad \text{(up to 30\% from high latency)}$$
 
-$$\text{signal\_penalty} = \max(0,\; \min((-s - 70) / 30,\; 0.3)) \quad \text{(up to 30\% from weak signal)}$$
+$$\text{signal penalty} = \max(0,\; \min((-s - 70) / 30,\; 0.3)) \quad \text{(up to 30\% from weak signal)}$$
 
-$$\text{effective\_p} = \max(0.1,\; p - \text{latency\_penalty} - \text{signal\_penalty})$$
+$$p_{\text{eff}} = \max(0.1,\; p - \text{latency penalty} - \text{signal penalty})$$
 
 Campaign completion time is the maximum delay across all $n$ concurrent deliveries:
 
@@ -84,8 +84,8 @@ variance decomposition is well-defined and numerically stable:
 
 | Output | Formula |
 |---|---|
-| `expected_failures` | $n(1 - \text{effective\_p})$ |
-| `failure_rate` | $1 - \text{effective\_p}$ |
+| `expected_failures` | $n(1 - p_{\text{eff}})$ |
+| `failure_rate` | $1 - p_{\text{eff}}$ |
 | `campaign_time_ms` | $100 + d \cdot \tfrac{n}{n+1}$ |
 
 Post-collation $P(\text{at least }k\text{ succeed})$ is computed from
