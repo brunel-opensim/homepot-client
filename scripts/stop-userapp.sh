@@ -36,17 +36,17 @@ if [ -f "$PID_FILE" ]; then
             if ps -p "$USERAPP_PID" >/dev/null 2>&1; then
                 kill -KILL -- "-$USERAPP_PGID" 2>/dev/null || true
             fi
-            echo -e "${GREEN}✓${NC} Stopped User App process group (PID: $USERAPP_PID)"
+            echo -e "${GREEN}OK${NC} Stopped User App process group (PID: $USERAPP_PID)"
         else
             kill "$USERAPP_PID" 2>/dev/null || true
-            echo -e "${GREEN}✓${NC} Stopped legacy User App wrapper (PID: $USERAPP_PID)"
+            echo -e "${GREEN}OK${NC} Stopped legacy User App wrapper (PID: $USERAPP_PID)"
         fi
     else
-        echo -e "${YELLOW}⚠${NC} User App was not running (stale PID file)"
+        echo -e "${YELLOW}Warning${NC} User App was not running (stale PID file)"
     fi
     rm -f "$PID_FILE"
 else
-    echo -e "${YELLOW}⚠${NC} No PID file found for User App"
+    echo -e "${YELLOW}Warning${NC} No PID file found for User App"
 fi
 
 # Compatibility cleanup for processes started before process-group tracking.
@@ -82,7 +82,7 @@ fi
 # Fallback: kill anything running on port 5174
 if lsof -Pi :5174 -sTCP:LISTEN -t >/dev/null 2>&1; then
     lsof -ti:5174 | xargs kill 2>/dev/null
-    echo -e "${GREEN}✓${NC} Killed remaining processes on port 5174"
+    echo -e "${GREEN}OK${NC} Killed remaining processes on port 5174"
 fi
 
 echo ""

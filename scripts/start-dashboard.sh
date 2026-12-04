@@ -94,19 +94,19 @@ echo ""
 ################################################################################
 
 print_step() {
-    echo -e "\n${BLUE}▶${NC} $1"
+    echo -e "\n${BLUE}*${NC} $1"
 }
 
 print_success() {
-    echo -e "${GREEN}✓${NC} $1"
+    echo -e "${GREEN}OK${NC} $1"
 }
 
 print_error() {
-    echo -e "${RED}✗${NC} $1"
+    echo -e "${RED}ERROR${NC} $1"
 }
 
 print_warning() {
-    echo -e "${YELLOW}⚠${NC} $1"
+    echo -e "${YELLOW}Warning${NC} $1"
 }
 
 print_info() {

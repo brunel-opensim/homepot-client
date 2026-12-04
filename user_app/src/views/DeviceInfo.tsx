@@ -402,7 +402,7 @@ export default function DeviceInfo() {
           ) : updateState.kind === 'available' ? (
             <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
               <p className="text-teal-300 text-xs font-medium text-center">
-                ⬇  v{updateState.version} available
+                Update v{updateState.version} available
               </p>
               {updateState.detail && (
                 <p className="text-teal-400 text-xs text-center break-words">{updateState.detail}</p>
@@ -552,7 +552,7 @@ export default function DeviceInfo() {
               onClick={() => setShowConfirm(true)}
               className="w-full py-2.5 rounded-lg border border-red-800 bg-red-950 hover:bg-red-900 text-red-400 hover:text-red-300 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              🔌  Disconnect & Unpair Device
+              Disconnect & Unpair Device
             </button>
           ) : (
             <div className="flex flex-col gap-2 bg-red-950 border border-red-800 rounded-xl p-4">

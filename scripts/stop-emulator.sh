@@ -37,13 +37,13 @@ kill_by_pidfile() {
             if ps -p $pid > /dev/null 2>&1; then
                 kill -9 $pid 2>/dev/null
             fi
-            echo -e "${GREEN}✓${NC} Stopped $service (PID: $pid)"
+            echo -e "${GREEN}OK${NC} Stopped $service (PID: $pid)"
         else
-            echo -e "${YELLOW}⚠${NC} $service was not running (stale PID file)"
+            echo -e "${YELLOW}Warning${NC} $service was not running (stale PID file)"
         fi
         rm -f "$pidfile"
     else
-        echo -e "${YELLOW}⚠${NC} No PID file found for $service"
+        echo -e "${YELLOW}Warning${NC} No PID file found for $service"
     fi
 }
 
@@ -72,7 +72,7 @@ kill_by_pidfile "$REPO_ROOT/logs/emulator.pid" "emulator"
 # Fallback: kill any remaining POS emulator processes (any OS wrapper or the engine)
 if pkill -f "emulators/(linux|android|windows|macos|ios)_pos_emulator.py" 2>/dev/null \
     || pkill -f "emulators/pos_engine.py" 2>/dev/null; then
-    echo -e "${GREEN}✓${NC} Killed remaining emulator processes"
+    echo -e "${GREEN}OK${NC} Killed remaining emulator processes"
 fi
 
 echo ""

@@ -829,13 +829,14 @@ _LEADING_ANSWER_TAG_RE = re.compile(r"^(?:\s*\[ANSWER\]\s*:?\s*)+", re.IGNORECAS
 _SOURCE_LINE_RE = re.compile(r"^\s*Sources?:", re.IGNORECASE)
 # Emoji and emoji-adjacent symbols. The system prompt asks the model not to use
 # them, but that is a soft hint; strip them deterministically so the answer text
-# never reaches the UI with a status glyph (✅ ⚠️ 🔴 …). Arrows (→) and common
-# punctuation (· — –) are intentionally left intact.
+# never reaches the UI with a status glyph (check marks, warning signs,
+# coloured circles). Arrows (→) and common punctuation (· — –) are
+# intentionally left intact.
 _EMOJI_RE = re.compile(
     "["
     "\U0001f000-\U0001faff"  # emoji pictographs / supplementary symbols
-    "\u2600-\u27bf"  # misc symbols + dingbats (✅ ⚠ ★ …)
-    "\u2b00-\u2bff"  # misc symbols (⭐ ⬛ …)
+    "\u2600-\u27bf"  # misc symbols + dingbats (check marks, warning signs, stars)
+    "\u2b00-\u2bff"  # misc symbols (stars, squares)
     "\ufe0f"  # variation selector-16
     "\u200d"  # zero-width joiner (emoji ZWJ sequences)
     "\u20e3"  # combining enclosing keycap

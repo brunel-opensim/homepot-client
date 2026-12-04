@@ -34,13 +34,13 @@ kill_by_pidfile() {
             if ps -p $pid > /dev/null 2>&1; then
                 kill -9 $pid 2>/dev/null
             fi
-            echo -e "${GREEN}✓${NC} Stopped $service (PID: $pid)"
+            echo -e "${GREEN}OK${NC} Stopped $service (PID: $pid)"
         else
-            echo -e "${YELLOW}⚠${NC} $service was not running (stale PID file)"
+            echo -e "${YELLOW}Warning${NC} $service was not running (stale PID file)"
         fi
         rm -f "$pidfile"
     else
-        echo -e "${YELLOW}⚠${NC} No PID file found for $service"
+        echo -e "${YELLOW}Warning${NC} No PID file found for $service"
     fi
 }
 
@@ -49,8 +49,8 @@ kill_by_pidfile "$REPO_ROOT/logs/backend.pid" "backend"
 kill_by_pidfile "$REPO_ROOT/logs/frontend.pid" "frontend"
 
 # Also kill by process name as backup
-pkill -f "uvicorn homepot.app.main" 2>/dev/null && echo -e "${GREEN}✓${NC} Killed any remaining backend processes"
-pkill -f "vite" 2>/dev/null && echo -e "${GREEN}✓${NC} Killed any remaining frontend processes"
+pkill -f "uvicorn homepot.app.main" 2>/dev/null && echo -e "${GREEN}OK${NC} Killed any remaining backend processes"
+pkill -f "vite" 2>/dev/null && echo -e "${GREEN}OK${NC} Killed any remaining frontend processes"
 
 echo ""
 echo -e "${GREEN}All HOMEPOT services stopped.${NC}"
