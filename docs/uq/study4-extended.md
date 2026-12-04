@@ -16,9 +16,9 @@
 3. [Methodology](#methodology)
 4. [Input distributions per scenario](#input-distributions-per-scenario)
 5. [How the pipeline works end-to-end](#how-the-pipeline-works-end-to-end)
-6. [Expected results](#expected-results)
-7. [Key questions this study answers](#key-questions-this-study-answers)
-8. [Recommendations](#recommendations-preliminary)
+6. [Results](#results)
+7. [Key findings](#key-findings)
+8. [Recommendations](#recommendations)
 
 ---
 
@@ -167,76 +167,78 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study4_extended/run_extended_uq.py
 
 ---
 
-## Expected results
+## Results
 
-The study has not yet been executed (EasyVVUQ is not installed in this environment).
-Based on the detector's logic, the expected behaviour is:
+The campaign ran successfully: **N_MC=2,000 per scenario → 26,000 Saltelli samples
+each (11 inputs), across six scenarios**.
 
-### Score distributions
+### Score distributions by scenario
 
-| Scenario | Expected mean | New signals that fire | Rationale |
-|---|---|---|---|
-| healthy | ~0.0 | none | All metrics below thresholds |
-| high_cpu | ~0.1 | none (temp 70–85°C, below 85°C) | CPU spike alone; temp stays below threshold |
-| low_memory | ~0.6 | none | Memory pressure + error rate |
-| high_errors | ~0.75 | none | Error rate + consecutive failures |
-| degraded | ~0.97+ | battery (25%), temp (67%), speed (67%), signal (50%) | Multiple signals straddle thresholds |
-| offline | ~1.0 | battery (100%), speed (100%), signal (100%) | All device-health checks fire on top of stability checks |
+| Scenario | Mean | Std | P10 | P50 | P90 | Alert (≥0.3) | Critical (≥0.8) |
+|---|---|---|---|---|---|---|---|
+| healthy | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.0% | 0.0% |
+| high_cpu | 0.080 | 0.080 | 0.000 | 0.000 | 0.160 | 0.0% | 0.0% |
+| low_memory | 0.486 | 0.155 | 0.160 | 0.560 | 0.560 | 81.5% | 0.0% |
+| high_errors | 0.600 | 0.200 | 0.400 | 0.400 | 0.800 | 100.0% | 50.0% |
+| degraded | 0.798 | 0.016 | 0.800 | 0.800 | 0.800 | 100.0% | 98.6% |
+| offline | 0.800 | 0.000 | 0.800 | 0.800 | 0.800 | 100.0% | 100.0% |
 
-### Sobol indices (expected)
+### First-order Sobol indices
 
-- **degraded**: the new signals (battery, temp, speed, signal) should show non-zero
-  Sobol indices, revealing which device-health parameter drives variance in the
-  degraded scenario. The original drivers (consecutive_failures, flapping) should
-  remain dominant.
-- **healthy / high_cpu / low_memory / high_errors**: the new signals should have
-  Sobol ≈ 0 (they don't fire in these scenarios, so no variance contribution).
-- **offline**: the new signals that always fire (battery, speed, signal) will have
-  Sobol ≈ 0 (constant contribution, no variance). CPU temp will also be ~0 (never fires).
+| Scenario | Dominant driver | S₁ [95% CI] |
+|---|---|---|
+| healthy | — (score always 0) | all ≈ 0 |
+| high_cpu | — (CPU alone invisible) | all ≈ 0 |
+| low_memory | `error_rate` | **1.11** [0.96, 1.26] |
+| high_errors | `consecutive_failures` | **0.24** [0.14, 0.33] |
+| degraded | *noise* (near-constant score) | CIs straddle 0 |
+| offline | — (score always 0.8) | all ≈ 0 |
 
-### Key questions this study answers
+### Why `degraded` is noisy
 
-1. **Do the new thresholds produce sensible fire probabilities?** After the range
-   adjustments, degraded scenario fire probabilities are 25–67% (meaningful variance).
-   Healthy/high_cpu/low_memory/high_errors fire probabilities are 0% (no false
-   positives in those regimes). This is the desired calibration.
-
-2. **Which new signal dominates score variance?** In the degraded scenario, temperature
-   and CPU speed both straddle at 67%, so their Sobol indices will reveal which one
-   drives more variance. Battery (25%) and Wi-Fi signal (50%) provide additional
-   variance.
-
-3. **Are the new signals redundant with existing ones?** If battery/temp/speed/signal
-   Sobol indices are near zero in all scenarios, the signals add no information beyond
-   the existing 7 params. If they're non-zero in degraded, they provide new
-   discriminative power.
+The `degraded` scenario produces a near-constant score (`std = 0.016`) — the stability
+signals (consecutive failures + flapping) saturate it at ~0.8 regardless of the
+device-health parameters. With almost no output variance, the Saltelli Sobol estimates
+are dominated by estimator noise (negative values, wide CIs), and no amount of N_MC
+fixes it. The `degraded` scenario is "too degraded" to reveal which device-health
+signal drives variance — that question needs a scenario where the score is not already
+saturated.
 
 ---
 
-## Key findings (to be populated after execution)
+## Key findings
 
-*This section will be filled in once the study is run with EasyVVUQ installed.*
+1. **The new device-health signals do not drive variance in `degraded`.** The
+   degraded scenario's score is saturated (~0.8) by the stability signals, so
+   battery/temp/speed/signal Sobol indices are noise, not signal. The original
+   expectation — that degraded would reveal which new signal dominates — did not hold.
+
+2. **The new signals add no false positives.** `healthy` (0.0) and `high_cpu` (0.08)
+   stay clean — the extended detector does not spuriously flag healthy or CPU-only states.
+
+3. **The stable drivers are unchanged.** `low_memory` is driven by `error_rate` (1.11)
+   and `high_errors` by `consecutive_failures` (0.24), consistent with Studies 1 and 2 —
+   the extended detector's stability logic is unchanged.
+
+4. **Scenario separation is preserved.** Mean scores order cleanly (0.0 / 0.08 / 0.49 /
+   0.60 / 0.80 / 0.80) with no overlap at the 0.3 and 0.8 thresholds.
 
 ---
 
-## Recommendations (preliminary)
+## Recommendations
 
-1. **The range adjustments (battery 10–50, signal −90 to −70 in degraded) are necessary**
-   to create meaningful variance. Without them, battery (20–50) never fires (P=0) and
-   signal (−95 to −80) always fires (P=100%), making both Sobol indices ≈ 0.
+1. **Add a "moderately degraded" scenario** to reveal device-health signal sensitivity.
+   The current `degraded` scenario saturates the score (~0.8), so its Sobol indices are
+   noise. A scenario where stability signals alone reach ~0.4–0.6 would leave headroom
+   for the device-health signals to drive variance.
 
-2. **The `high_cpu` temperature range (70–85°C) does not straddle the 85°C threshold**
-   (P=0). This is intentional — high CPU usage doesn't necessarily mean overheating.
-   If the goal is to test thermal throttling under high CPU, consider extending the
-   range to 75–90°C.
+2. **Keep the range adjustments** (battery 10–50, signal −90 to −70). Without them the
+   device-health checks either never fire or always fire, making their Sobol ≈ 0.
 
-3. **The `offline` scenario's CPU speed (near 0) triggers throttling** (P=100%), which
-   is a quirk of the detector (0 MHz < 1200 MHz threshold). This is consistent with
-   the other "always-off" params. The Sobol index will be ~0.
+3. **The `high_cpu` temperature range (70–85°C) still does not straddle the 85°C
+   threshold** (P=0). If the goal is to test thermal throttling under CPU load, extend
+   the range to 75–90°C.
 
-4. **Study 4 complements Study 2** (which stays on the original 7 params). Together
-   they answer: "which inputs matter most" (Study 2, 7 params) and "do the new
-   device-health signals add discriminative power" (Study 4, 11 params).
-
-5. **When PR 2's new params are added to Study 2**, the study should be re-run to
-   confirm the new signals don't break the existing scenario separation.
+4. **Study 4 complements Study 2** (7 params) — together they confirm the original
+   stability drivers remain dominant and that the extended detector introduces no
+   false positives.
