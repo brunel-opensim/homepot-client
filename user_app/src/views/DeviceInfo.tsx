@@ -174,6 +174,14 @@ export default function DeviceInfo() {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined
     let cancelled = false
+    async function refreshUpdateState() {
+      if (cancelled) return
+      const current = await window.electronAPI?.app?.getUpdateState?.()
+      if (!current || cancelled) return
+      // Never re-check while a check, download, or install is already running.
+      if (['checking', 'downloading', 'downloaded', 'updating'].includes(current.state.kind)) return
+      void window.electronAPI?.app?.checkForUpdates?.()
+    }
     async function setup() {
       if (!window.electronAPI) return
       try {
@@ -204,12 +212,19 @@ export default function DeviceInfo() {
       }
     }
     setup()
-    // The main process checks shortly after launch, every 10 minutes, on
+    // While Settings is open, refresh once a minute so a release published in
+    // the background appears without the operator leaving the page. The main
+    // process still coalesces overlapping checks.
+    const interval = window.setInterval(() => {
+      void refreshUpdateState()
+    }, 60_000)
+    // The main process also checks shortly after launch, every 10 minutes, on
     // window focus, and when the machine wakes; state is pushed here via
-    // app:update:status events. The check above only refreshes on mount.
+    // app:update:status events.
     return () => {
       cancelled = true
       unsubscribe?.()
+      window.clearInterval(interval)
     }
   }, [])
 

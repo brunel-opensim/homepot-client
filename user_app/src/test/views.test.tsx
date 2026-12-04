@@ -385,6 +385,21 @@ describe('DeviceInfo', () => {
     await waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1))
   })
 
+  it('does not refresh while a download is in progress', async () => {
+    const { checkForUpdates } = installUpdateApi({
+      seed: {
+        state: { kind: 'downloading', percent: 40 },
+        currentVersion: '0.1.0',
+        mode: 'packaged',
+      },
+    })
+    routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
+    renderWithProviders(<DeviceInfo />)
+    expect(await screen.findByText(/Downloading/)).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(checkForUpdates).not.toHaveBeenCalled()
+  })
+
   it('does not re-check when the state was refreshed recently', async () => {
     const { checkForUpdates } = installUpdateApi({
       seed: {

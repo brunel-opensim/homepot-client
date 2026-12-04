@@ -221,8 +221,9 @@ page and the auto-updater always read the same bytes.
 ### Check schedule
 - **First check**: 5 seconds after app launch
 - **Periodic check**: every 10 minutes thereafter
-- **On demand**: when Settings opens, when the window regains focus (throttled
-  to once every 2 minutes), and when the machine wakes from sleep
+- **On demand**: when Settings opens and once a minute while it stays open,
+  when the window regains focus (throttled to once every 2 minutes), and when
+  the machine wakes from sleep
 
 The background check is **check-only**: it notifies "update available" but never
 downloads or restarts on its own.
