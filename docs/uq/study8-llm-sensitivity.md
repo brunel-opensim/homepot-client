@@ -156,6 +156,8 @@ The campaign ran successfully: **243 PCE samples (5 inputs)** with
 | 10th percentile | 3.35s |
 | 90th percentile | 10.22s |
 
+![Distribution of response latency](images/hist_response_latency.png)
+
 With Anthropic rates the mean latency is ~6.6s (prompt eval ~2.4s + generation ~4.2s),
 roughly 10× faster than the Ollama-CPU baseline (~70s) the earlier run assumed.
 
@@ -177,6 +179,8 @@ roughly 10× faster than the Ollama-CPU baseline (~70s) the earlier run assumed.
   (0.59 / 0.35 respectively) but contribute little to *total* latency because
   generation dominates.
 - `temperature` has no effect on latency or token count.
+
+![First-order Sobol indices](images/sobol_response_latency.png)
 
 ---
 

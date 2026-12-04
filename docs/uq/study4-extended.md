@@ -183,6 +183,8 @@ each (11 inputs), across six scenarios**.
 | degraded | 0.798 | 0.016 | 0.800 | 0.800 | 0.800 | 100.0% | 98.6% |
 | offline | 0.800 | 0.000 | 0.800 | 0.800 | 0.800 | 100.0% | 100.0% |
 
+![Anomaly score by simulator scenario (extended, 11 inputs)](images/study4_scenario_violin.png)
+
 ### First-order Sobol indices
 
 | Scenario | Dominant driver | S₁ [95% CI] |
@@ -193,6 +195,8 @@ each (11 inputs), across six scenarios**.
 | high_errors | `consecutive_failures` | **0.24** [0.14, 0.33] |
 | degraded | *noise* (near-constant score) | CIs straddle 0 |
 | offline | — (score always 0.8) | all ≈ 0 |
+
+![First-order Sobol indices by scenario and metric (extended)](images/study4_sobol_heatmap.png)
 
 ### Why `degraded` is noisy
 

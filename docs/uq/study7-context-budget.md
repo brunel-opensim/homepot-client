@@ -132,6 +132,8 @@ The campaign ran successfully: **81 PCE samples (4 inputs)**.
 | 10th percentile | 931 chars |
 | 90th percentile | 3683 chars |
 
+![Distribution of context length](images/hist_context_length.png)
+
 ### First-order Sobol indices
 
 | Parameter | Sobol (context_length) | Sobol (chunks_retrieved) | Sobol (doc_context_chars) |
@@ -146,6 +148,8 @@ The campaign ran successfully: **81 PCE samples (4 inputs)**.
 - `n_results` dominates retrieval (`chunks_retrieved` 0.88, `doc_context_chars` 0.50).
 - `chunk_size` is the secondary driver of raw context size (0.34).
 - `max_distance` is a minor filter (0.07 on retrieval).
+
+![First-order Sobol indices](images/sobol_context_length.png)
 
 ## Key findings
 

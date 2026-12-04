@@ -165,6 +165,8 @@ each (4 thresholds), six scenarios**.
 | invalid | 0.0% | 0.857 | 0.000 |
 | degraded | 0.0% | 0.619 | 0.075 |
 
+![Gate B pass rate by scenario](images/gate_pass_rate.png)
+
 ### First-order Sobol indices
 
 | Scenario | Dominant driver | S₁ [95% CI] |
@@ -176,6 +178,8 @@ each (4 thresholds), six scenarios**.
 | invalid | — (validity always fails) | all ≈ 0 |
 | degraded | `freshness_max_age_seconds` | **0.46** [−0.07, 1.01] |
 | degraded | `continuity_gap_seconds` | **0.13** [−0.15, 0.37] |
+
+![First-order Sobol indices by threshold and scenario](images/sobol_gate_thresholds.png)
 
 ### Boundary cases: `stale` and `incomplete`
 

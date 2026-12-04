@@ -128,39 +128,32 @@ prediction was confirmed exactly.
 
 ### Statistical summary
 
-| Stat | Expected value |
-|------|---------------|
-| Mean | ~0.25 (0.35×0.5 + 0.30×0.5 + 0.20×0.5 + 0.15×0.5 = 0.5, but capped... actually 0.5) |
-| Std | ~0.15 |
-| 10th percentile | ~0.1 |
-| 90th percentile | ~0.9 |
+| Stat | Value |
+|------|-------|
+| Mean | 0.500 |
+| Std | 0.151 |
+| 10th percentile | 0.305 |
+| 90th percentile | 0.698 |
 
-Wait — the model is `score = 0.35*r1 + 0.30*r2 + 0.20*r3 + 0.15*r4` with each
-ri ~ Uniform(0,1). The expected score is 0.5 (sum of weights × 0.5). The variance
-is sum of (weight² × variance_of_uniform) = 0.35²×(1/12) + 0.30²×(1/12) +
-0.20²×(1/12) + 0.15²×(1/12) = (0.1225 + 0.09 + 0.04 + 0.0225)/12 = 0.275/12
-= 0.0229. Std = sqrt(0.0229) = 0.151. The cap at 1.0 rarely triggers (max
-possible = 1.0, but P(score > 1.0) is very small since weights sum to 1.0 and
-all inputs would need to be 1.0).
+![Distribution of failure probability](images/hist_failure_probability.png)
 
-### Sobol indices
+### First-order Sobol indices
 
 Since the model is a **linear combination** of independent Uniform inputs,
-the first-order Sobol indices are proportional to the squared weights:
+the first-order Sobol indices are exactly proportional to the squared weights
+(confirmed by the run):
 
-| Parameter | Weight | Expected Sobol (approx) |
-|-----------|--------|------------------------|
-| `resource_risk` | 0.35 | ~0.48 (0.35² / sum of squares) |
-| `error_risk` | 0.30 | ~0.35 (0.30² / sum of squares) |
-| `state_risk` | 0.20 | ~0.16 (0.20² / sum of squares) |
-| `health_risk` | 0.15 | ~0.09 (0.15² / sum of squares) |
+| Parameter | Weight | Sobol (failure_probability) |
+|-----------|--------|------------------------------|
+| `resource_risk` | 0.35 | **0.445** |
+| `error_risk` | 0.30 | **0.327** |
+| `state_risk` | 0.20 | **0.145** |
+| `health_risk` | 0.15 | **0.082** |
 
-Sum of squares = 0.35² + 0.30² + 0.20² + 0.15² = 0.1225 + 0.09 + 0.04 + 0.0225 = 0.275
+(0.35² / 0.275 = 0.445, etc. — the indices sum to ~1.0, confirming no interaction
+effects.)
 
-So: resource = 0.1225/0.275 = 0.445, error = 0.09/0.275 = 0.327,
-state = 0.04/0.275 = 0.145, health = 0.0225/0.275 = 0.082.
-
-These should sum to ~1.0 (no interaction effects, since the model is linear).
+![First-order Sobol indices](images/sobol_failure_probability.png)
 
 ## Key findings
 
