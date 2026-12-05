@@ -5,13 +5,15 @@ platform, or a permission failure degrades the affected signal to ``unknown``
 (or ``None`` for numeric values) instead of raising, so the telemetry loop can
 always ship a payload. See ``docs/anomaly-detection.md`` for the signal model.
 
-Antivirus, definitions age, active-threat counts, the firewall state, and the
-OS security-update age are collected here. Agent file integrity is added in a
-later change.
+Antivirus, definitions age, active-threat counts, the firewall state, the OS
+security-update age, and the agent's own file digest are collected here. The
+server compares that digest against a per-device baseline (trust on first use)
+and derives the ``match``/``mismatch`` verdict.
 """
 
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -19,6 +21,7 @@ import platform
 import re
 import shutil
 import subprocess  # noqa: S404 - fixed argv, no shell
+import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -103,6 +106,13 @@ _LEADING_TIMESTAMP_RE = re.compile(
 
 # Only the tail of a package-manager log is read; the newest entries live there.
 _OS_UPDATE_LOG_TAIL_BYTES = 256 * 1024
+
+# Agent files covered by the self-integrity digest. In a PyInstaller build the
+# Python modules live inside the executable, so the digest covers the binary;
+# from source it covers the agent package files plus the bundled config.
+_AGENT_PACKAGE_DIR = Path(__file__).resolve().parent.parent
+_AGENT_CONFIG_FILE = _AGENT_PACKAGE_DIR / "agent-config.json"
+_INTEGRITY_CHUNK_BYTES = 1024 * 1024
 
 
 def _unknown_posture() -> Dict[str, Any]:
@@ -579,16 +589,79 @@ def _collect_os_update_age(system: str) -> Optional[int]:
     return None
 
 
+def _hash_file(path: Path) -> Optional[str]:
+    """Return the SHA-256 hex digest of ``path``, or ``None`` on failure."""
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(_INTEGRITY_CHUNK_BYTES), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _source_agent_files() -> List[Path]:
+    """Return the agent source files covered by the integrity digest."""
+    try:
+        files = [
+            path
+            for path in _AGENT_PACKAGE_DIR.rglob("*.py")
+            if "__pycache__" not in path.parts
+        ]
+    except OSError:
+        return []
+    if _AGENT_CONFIG_FILE.is_file():
+        files.append(_AGENT_CONFIG_FILE)
+    return sorted(
+        files, key=lambda path: path.relative_to(_AGENT_PACKAGE_DIR).as_posix()
+    )
+
+
+def _integrity_result(
+    digest: Optional[str], scope: Optional[str], file_count: Optional[int]
+) -> Dict[str, Any]:
+    """Build the integrity posture fields with consistent ``None`` fallbacks."""
+    return {
+        "agent_file_integrity_digest": digest,
+        "agent_file_integrity_scope": scope,
+        "agent_file_integrity_file_count": file_count,
+    }
+
+
+def _collect_agent_integrity() -> Dict[str, Any]:
+    """Return a digest over the agent's own files for server-side comparison."""
+    if getattr(sys, "frozen", False):
+        executable = getattr(sys, "executable", None)
+        if not executable:
+            return _integrity_result(None, "frozen", None)
+        digest = _hash_file(Path(executable))
+        return _integrity_result(digest, "frozen", 1 if digest else None)
+
+    files = _source_agent_files()
+    if not files:
+        return _integrity_result(None, "source", None)
+    lines: List[str] = []
+    for path in files:
+        digest = _hash_file(path)
+        if digest is None:
+            return _integrity_result(None, "source", None)
+        relative = path.relative_to(_AGENT_PACKAGE_DIR).as_posix()
+        lines.append(f"{relative}:{digest}")
+    aggregate = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+    return _integrity_result(aggregate, "source", len(files))
+
+
 def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
     """Collect the non-elevated security signals for this host.
 
     Fast signals (``av_status``, ``av_real_time_protection``,
     ``av_definitions_age_days``, ``active_threat_count``) are always collected.
-    The firewall and OS security-update age are slow signals: they are
-    collected only when ``include_slow`` is true, so callers running fast
-    checks more often can keep a cached value. Unsupported or unreadable values
-    degrade to ``unknown``/``None`` so the caller can always attach the record
-    to telemetry.
+    The firewall, OS security-update age, and agent file digest are slow
+    signals: they are collected only when ``include_slow`` is true, so callers
+    running fast checks more often can keep a cached value. Unsupported or
+    unreadable values degrade to ``unknown``/``None`` so the caller can always
+    attach the record to telemetry.
     """
     system = platform.system().lower()
     try:
@@ -615,4 +688,9 @@ def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - keep other signals on failure
             logger.debug("OS update age collection failed: %s", exc)
             posture["os_security_update_age_days"] = None
+        try:
+            posture.update(_collect_agent_integrity())
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Agent integrity collection failed: %s", exc)
+            posture.update(_integrity_result(None, None, None))
     return posture

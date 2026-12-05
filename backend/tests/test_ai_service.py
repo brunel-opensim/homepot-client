@@ -307,6 +307,22 @@ def test_anomaly_detector_fresh_definitions_ignored():
     assert all("Stale Virus Definitions" not in r for r in reasons)
 
 
+def test_anomaly_detector_agent_file_integrity_mismatch():
+    """An agent file-integrity mismatch contributes 0.6 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"agent_file_integrity": "mismatch"})
+    assert score == 0.6
+    assert any("Agent File Integrity Mismatch" in r for r in reasons)
+
+
+def test_anomaly_detector_agent_file_integrity_match_ignored():
+    """A match or unknown integrity value does not fire the signal."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"agent_file_integrity": "match"})
+    assert score == 0.0
+    assert all("Agent File Integrity Mismatch" not in r for r in reasons)
+
+
 def test_anomaly_detector_stale_os_updates():
     """OS updates older than the configured threshold contribute 0.2."""
     detector = AnomalyDetector(sensitivity=1.0)
@@ -341,6 +357,7 @@ def test_anomaly_detector_security_unknown_ignored():
             "av_definitions_age_days": None,
             "active_threat_count": None,
             "firewall_status": "unknown",
+            "agent_file_integrity": "unknown",
             "os_security_update_age_days": None,
         }
     )
@@ -358,11 +375,12 @@ def test_anomaly_detector_security_signals_capped():
             "av_definitions_age_days": 90,
             "active_threat_count": 1,
             "firewall_status": "no",
+            "agent_file_integrity": "mismatch",
             "os_security_update_age_days": 90,
         }
     )
     assert score == 1.0
-    assert len(reasons) == 6
+    assert len(reasons) == 7
 
 
 # ==========================================

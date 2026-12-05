@@ -50,6 +50,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "av_none": 0.2,
     "real_time_protection_off": 0.4,
     "firewall_disabled": 0.3,
+    "agent_file_integrity_mismatch": 0.6,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -146,7 +147,8 @@ class AnomalyDetector:
                      cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm,
                      av_status, av_real_time_protection,
                      av_definitions_age_days, active_threat_count,
-                     firewall_status, os_security_update_age_days
+                     firewall_status, agent_file_integrity,
+                     os_security_update_age_days
                      Optional keys: connectivity_offline, no_telemetry, stale_telemetry
 
         Returns:
@@ -309,6 +311,13 @@ class AnomalyDetector:
             if firewall == "no":
                 score += self.score_weights["firewall_disabled"]
                 anomalies.append("Firewall Disabled")
+
+            integrity = metrics.get("agent_file_integrity")
+            if isinstance(integrity, str):
+                integrity = integrity.lower()
+            if integrity == "mismatch":
+                score += self.score_weights["agent_file_integrity_mismatch"]
+                anomalies.append("Agent File Integrity Mismatch")
 
             definitions_age = metrics.get("av_definitions_age_days")
             if (

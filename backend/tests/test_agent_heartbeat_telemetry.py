@@ -358,6 +358,9 @@ class TestTelemetryPayloadMatchesBackendSchema:
                 "av_definitions_age_days": 12,
                 "active_threat_count": 2,
                 "agent_file_integrity": "mismatch",
+                "agent_file_integrity_digest": "a" * 64,
+                "agent_file_integrity_scope": "source",
+                "agent_file_integrity_file_count": 7,
                 "os_security_update_age_days": 10,
             }
         )
@@ -367,6 +370,9 @@ class TestTelemetryPayloadMatchesBackendSchema:
         assert request.av_definitions_age_days == 12
         assert request.active_threat_count == 2
         assert request.agent_file_integrity == "mismatch"
+        assert request.agent_file_integrity_digest == "a" * 64
+        assert request.agent_file_integrity_scope == "source"
+        assert request.agent_file_integrity_file_count == 7
         assert request.os_security_update_age_days == 10
 
 

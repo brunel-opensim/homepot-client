@@ -96,6 +96,9 @@ _SECURITY_METRIC_KEYS = (
     "active_threat_count",
     "firewall_status",
     "os_security_update_age_days",
+    "agent_file_integrity_digest",
+    "agent_file_integrity_scope",
+    "agent_file_integrity_file_count",
 )
 
 
@@ -140,6 +143,13 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     integrity = security.get("agent_file_integrity")
     if isinstance(integrity, str):
         message += f" | integrity {integrity}"
+    else:
+        # The server derives match/mismatch from this digest against its
+        # per-device baseline; the agent can only show that the check ran.
+        digest = security.get("agent_file_integrity_digest")
+        if isinstance(digest, str) and digest:
+            scope = security.get("agent_file_integrity_scope") or "unknown"
+            message += f" | integrity {scope} {digest[:8]}"
     return message
 
 
@@ -1531,12 +1541,13 @@ async def security_loop(
     """Collect security posture periodically and cache it for telemetry.
 
     Antivirus status, definitions age, and active-threat counts run every
-    ``security_interval_seconds`` (default 15 minutes). The firewall and OS
-    security-update age (slow signals) run every ``security_slow_every_cycles``
-    cycles (default 4, so every 60 minutes); intermediate cycles keep the cached
-    slow values. The collectors run non-elevated in a worker thread so a slow
-    PowerShell, ``system_profiler``, or ``systemctl`` call never blocks
-    heartbeat or telemetry delivery.
+    ``security_interval_seconds`` (default 15 minutes). The firewall, OS
+    security-update age, and agent file digest (slow signals) run every
+    ``security_slow_every_cycles`` cycles (default 4, so every 60 minutes);
+    intermediate cycles keep the cached slow values. The collectors run
+    non-elevated in a worker thread so a slow PowerShell, ``system_profiler``,
+    hashing pass, or ``systemctl`` call never blocks heartbeat or telemetry
+    delivery.
     """
     interval = max(60, int(config.get("security_interval_seconds", 900)))
     slow_every = max(1, int(config.get("security_slow_every_cycles", 4)))
