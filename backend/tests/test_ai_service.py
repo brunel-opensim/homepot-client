@@ -283,6 +283,14 @@ def test_anomaly_detector_real_time_protection_off():
     assert any("Real-Time Protection Disabled" in r for r in reasons)
 
 
+def test_anomaly_detector_firewall_disabled():
+    """A disabled firewall contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"firewall_status": "no"})
+    assert score == 0.3
+    assert any("Firewall Disabled" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)
@@ -316,6 +324,7 @@ def test_anomaly_detector_security_unknown_ignored():
             "av_real_time_protection": "unknown",
             "av_definitions_age_days": None,
             "active_threat_count": None,
+            "firewall_status": "unknown",
         }
     )
     assert score == 0.0
@@ -323,7 +332,7 @@ def test_anomaly_detector_security_unknown_ignored():
 
 
 def test_anomaly_detector_security_signals_capped():
-    """All antivirus signals together cap at 1.0."""
+    """All security signals together cap at 1.0."""
     detector = AnomalyDetector(sensitivity=1.0)
     score, reasons = detector.check_anomaly(
         {
@@ -331,10 +340,11 @@ def test_anomaly_detector_security_signals_capped():
             "av_real_time_protection": "no",
             "av_definitions_age_days": 90,
             "active_threat_count": 1,
+            "firewall_status": "no",
         }
     )
     assert score == 1.0
-    assert len(reasons) == 4
+    assert len(reasons) == 5
 
 
 # ==========================================

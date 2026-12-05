@@ -48,6 +48,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "av_disabled": 0.4,
     "av_none": 0.2,
     "real_time_protection_off": 0.4,
+    "firewall_disabled": 0.3,
     "stale_definitions": 0.3,
     "active_threats": 0.6,
 }
@@ -138,7 +139,8 @@ class AnomalyDetector:
                      battery_cycle_count, cpu_temp_c, system_temp_c,
                      cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm,
                      av_status, av_real_time_protection,
-                     av_definitions_age_days, active_threat_count
+                     av_definitions_age_days, active_threat_count,
+                     firewall_status
                      Optional keys: connectivity_offline, no_telemetry, stale_telemetry
 
         Returns:
@@ -294,6 +296,13 @@ class AnomalyDetector:
             if real_time == "no":
                 score += self.score_weights["real_time_protection_off"]
                 anomalies.append("Real-Time Protection Disabled")
+
+            firewall = metrics.get("firewall_status")
+            if isinstance(firewall, str):
+                firewall = firewall.lower()
+            if firewall == "no":
+                score += self.score_weights["firewall_disabled"]
+                anomalies.append("Firewall Disabled")
 
             definitions_age = metrics.get("av_definitions_age_days")
             if (

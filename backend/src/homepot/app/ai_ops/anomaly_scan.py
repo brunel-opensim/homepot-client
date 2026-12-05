@@ -187,6 +187,7 @@ async def _gather_metrics(
             "av_real_time_protection",
             "av_definitions_age_days",
             "active_threat_count",
+            "firewall_status",
             "agent_file_integrity",
         ):
             if key in extra and extra[key] is not None:

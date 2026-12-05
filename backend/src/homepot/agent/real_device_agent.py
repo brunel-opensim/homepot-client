@@ -94,6 +94,7 @@ _SECURITY_METRIC_KEYS = (
     "av_real_time_protection",
     "av_definitions_age_days",
     "active_threat_count",
+    "firewall_status",
 )
 
 
@@ -282,6 +283,7 @@ def load_agent_config() -> Dict[str, Any]:
     data.setdefault("command_poll_interval_seconds", 60)
     data.setdefault("security_checks_enabled", True)
     data.setdefault("security_interval_seconds", 900)
+    data.setdefault("security_slow_every_cycles", 4)
     data.setdefault("ipc_enabled", True)
     data.setdefault("ipc_host", "127.0.0.1")
     data.setdefault("ipc_port", 8765)
@@ -1470,22 +1472,35 @@ async def security_loop(
     """Collect security posture periodically and cache it for telemetry.
 
     Antivirus status, definitions age, and active-threat counts run every
-    ``security_interval_seconds`` (default 15 minutes). The collectors run
-    non-elevated in a worker thread so a slow PowerShell or ``systemctl`` call
-    never blocks heartbeat or telemetry delivery.
+    ``security_interval_seconds`` (default 15 minutes). The firewall (a slow
+    signal) runs every ``security_slow_every_cycles`` cycles (default 4, so
+    every 60 minutes); intermediate cycles keep the cached firewall value.
+    The collectors run non-elevated in a worker thread so a slow PowerShell or
+    ``systemctl`` call never blocks heartbeat or telemetry delivery.
     """
     interval = max(60, int(config.get("security_interval_seconds", 900)))
+    slow_every = max(1, int(config.get("security_slow_every_cycles", 4)))
+    cycle = 0
     while True:
         try:
             _record_task_activity("security")
-            posture = await asyncio.to_thread(collect_security_posture)
+            include_slow = cycle % slow_every == 0
+            posture = await asyncio.to_thread(
+                collect_security_posture, include_slow=include_slow
+            )
             if agent_state is not None:
-                agent_state["security"] = posture
+                cached = agent_state.get("security")
+                if isinstance(cached, dict):
+                    cached.update(posture)
+                    agent_state["security"] = cached
+                else:
+                    agent_state["security"] = posture
             logger.debug("Security posture collected: %s", posture)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - never kill the security loop
             logger.warning("Security check failed: %s", e, exc_info=True)
+        cycle += 1
         await asyncio.sleep(interval)
 
 
