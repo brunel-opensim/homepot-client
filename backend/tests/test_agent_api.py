@@ -330,3 +330,108 @@ def test_telemetry_persists_security_fields(client: TestClient):
         assert metric.extra_metrics["os_security_update_age_days"] == 10
     finally:
         db.close()
+
+
+def _set_agent_version(device_id: str, version: str) -> None:
+    """Set the stored agent version used as the integrity baseline key."""
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter_by(device_id=device_id).one()
+        device.config = {**(device.config or {}), "agent_version": version}
+        db.commit()
+    finally:
+        db.close()
+
+
+def _post_integrity_telemetry(client: TestClient, device_id: str, digest: str) -> None:
+    """Post one telemetry entry carrying an agent integrity digest."""
+    response = client.post(
+        "/api/v1/agent/telemetry",
+        headers=_device_headers(device_id, "test-api-key"),
+        json={
+            "device_id": device_id,
+            "cpu_usage": 10.0,
+            "memory_usage": 20.0,
+            "disk_usage": 30.0,
+            "agent_file_integrity_digest": digest,
+            "agent_file_integrity_scope": "source",
+            "agent_file_integrity_file_count": 7,
+        },
+    )
+    assert response.status_code == 200
+
+
+def _integrity_verdicts(device_id: str) -> list[str]:
+    """Return the stored integrity verdicts for a device, oldest first."""
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter_by(device_id=device_id).one()
+        metrics = (
+            db.query(DeviceMetrics)
+            .filter_by(device_id=int(device.id))
+            .order_by(DeviceMetrics.id.asc())
+            .all()
+        )
+        return [m.extra_metrics["agent_file_integrity"] for m in metrics]
+    finally:
+        db.close()
+
+
+def test_telemetry_derives_agent_integrity_from_baseline(client: TestClient):
+    """The first digest seeds a baseline; later changes are mismatches."""
+    site = _seed_site("site-integrity-1")
+    _create_device("agent-integrity-1", int(site.id))
+    _set_agent_version("agent-integrity-1", "0.3.50")
+
+    _post_integrity_telemetry(client, "agent-integrity-1", "a" * 64)
+    _post_integrity_telemetry(client, "agent-integrity-1", "a" * 64)
+    _post_integrity_telemetry(client, "agent-integrity-1", "b" * 64)
+
+    assert _integrity_verdicts("agent-integrity-1") == [
+        "unknown",
+        "match",
+        "mismatch",
+    ]
+
+
+def test_telemetry_integrity_reseeds_on_agent_version_change(client: TestClient):
+    """A new agent version reseeds the baseline instead of flagging a mismatch."""
+    site = _seed_site("site-integrity-2")
+    _create_device("agent-integrity-2", int(site.id))
+    _set_agent_version("agent-integrity-2", "0.3.50")
+
+    _post_integrity_telemetry(client, "agent-integrity-2", "a" * 64)
+    _post_integrity_telemetry(client, "agent-integrity-2", "b" * 64)
+    _set_agent_version("agent-integrity-2", "0.3.51")
+    _post_integrity_telemetry(client, "agent-integrity-2", "c" * 64)
+
+    assert _integrity_verdicts("agent-integrity-2") == [
+        "unknown",
+        "mismatch",
+        "unknown",
+    ]
+
+
+def test_telemetry_bulk_derives_agent_integrity(client: TestClient):
+    """The bulk path seeds and compares the same way as single telemetry."""
+    site = _seed_site("site-integrity-3")
+    _create_device("agent-integrity-3", int(site.id))
+    _set_agent_version("agent-integrity-3", "0.3.50")
+
+    entry = {
+        "device_id": "agent-integrity-3",
+        "cpu_usage": 10.0,
+        "memory_usage": 20.0,
+        "disk_usage": 30.0,
+        "agent_file_integrity_digest": "d" * 64,
+        "agent_file_integrity_scope": "source",
+        "agent_file_integrity_file_count": 7,
+    }
+    response = client.post(
+        "/api/v1/agent/telemetry",
+        headers=_device_headers("agent-integrity-3", "test-api-key"),
+        json=[entry, entry],
+    )
+
+    assert response.status_code == 200
+    assert _integrity_verdicts("agent-integrity-3") == ["unknown", "match"]

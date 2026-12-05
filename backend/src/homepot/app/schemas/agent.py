@@ -232,6 +232,21 @@ class AgentTelemetryRequest(BaseModel):
         default=None,
         description="Agent file integrity state: match, mismatch, or unknown",
     )
+    agent_file_integrity_digest: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description="SHA-256 hex digest of the agent's own files",
+    )
+    agent_file_integrity_scope: Optional[str] = Field(
+        default=None,
+        max_length=16,
+        description="What the digest covers: source or frozen",
+    )
+    agent_file_integrity_file_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Number of files covered by the agent integrity digest",
+    )
     os_security_update_age_days: Optional[int] = Field(
         default=None,
         ge=0,

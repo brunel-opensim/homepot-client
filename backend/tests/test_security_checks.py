@@ -23,6 +23,7 @@ def test_unknown_on_unsupported_platform(monkeypatch):
     assert posture["active_threat_count"] is None
     assert posture["firewall_status"] == "unknown"
     assert posture["os_security_update_age_days"] is None
+    assert "agent_file_integrity_digest" in posture
 
 
 def test_macos_reports_xprotect_enabled(monkeypatch):
@@ -185,6 +186,7 @@ def test_collect_security_posture_omits_slow_checks(monkeypatch):
     posture = security_checks.collect_security_posture(include_slow=False)
     assert "firewall_status" not in posture
     assert "os_security_update_age_days" not in posture
+    assert "agent_file_integrity_digest" not in posture
 
 
 def test_windows_firewall_enabled(monkeypatch):
@@ -361,6 +363,75 @@ def test_update_age_unknown_on_unsupported_platform():
     assert security_checks._collect_os_update_age("Plan9") is None
 
 
+def _write_agent_package(root):
+    """Create a minimal agent package tree for integrity tests."""
+    agent_dir = root / "agent"
+    agent_dir.mkdir()
+    (agent_dir / "alpha.py").write_text("print('alpha')\n")
+    (agent_dir / "beta.py").write_text("print('beta')\n")
+    (agent_dir / "agent-config.json").write_text("{}\n")
+    return agent_dir
+
+
+def test_source_agent_integrity_digest_is_stable(monkeypatch, tmp_path):
+    """The source digest covers the agent package and is deterministic."""
+    agent_dir = _write_agent_package(tmp_path)
+    monkeypatch.setattr(security_checks, "_AGENT_PACKAGE_DIR", agent_dir)
+    monkeypatch.setattr(
+        security_checks, "_AGENT_CONFIG_FILE", agent_dir / "agent-config.json"
+    )
+
+    first = security_checks._collect_agent_integrity()
+    second = security_checks._collect_agent_integrity()
+
+    assert first == second
+    assert first["agent_file_integrity_scope"] == "source"
+    assert first["agent_file_integrity_file_count"] == 3
+    assert len(first["agent_file_integrity_digest"]) == 64
+
+
+def test_source_agent_integrity_changes_with_file_content(monkeypatch, tmp_path):
+    """Changing an agent file changes the aggregate digest."""
+    agent_dir = _write_agent_package(tmp_path)
+    monkeypatch.setattr(security_checks, "_AGENT_PACKAGE_DIR", agent_dir)
+    monkeypatch.setattr(
+        security_checks, "_AGENT_CONFIG_FILE", agent_dir / "agent-config.json"
+    )
+
+    before = security_checks._collect_agent_integrity()["agent_file_integrity_digest"]
+    (agent_dir / "alpha.py").write_text("print('tampered')\n")
+    after = security_checks._collect_agent_integrity()["agent_file_integrity_digest"]
+
+    assert before != after
+
+
+def test_frozen_agent_integrity_hashes_executable(monkeypatch, tmp_path):
+    """A frozen agent hashes its executable."""
+    executable = tmp_path / "homepot-agent"
+    executable.write_bytes(b"frozen-binary")
+    monkeypatch.setattr(security_checks.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(security_checks.sys, "executable", str(executable))
+
+    posture = security_checks._collect_agent_integrity()
+
+    assert posture["agent_file_integrity_scope"] == "frozen"
+    assert posture["agent_file_integrity_file_count"] == 1
+    assert posture["agent_file_integrity_digest"] == security_checks._hash_file(
+        executable
+    )
+
+
+def test_frozen_agent_integrity_without_executable_is_unknown(monkeypatch):
+    """A frozen agent with no executable path reports unknown."""
+    monkeypatch.setattr(security_checks.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(security_checks.sys, "executable", "")
+
+    posture = security_checks._collect_agent_integrity()
+
+    assert posture["agent_file_integrity_scope"] == "frozen"
+    assert posture["agent_file_integrity_digest"] is None
+
+
 def test_apply_security_metrics_attaches_cached_values():
     """Cached security values are copied into the telemetry payload."""
     from homepot.agent.real_device_agent import _apply_security_metrics
@@ -374,6 +445,9 @@ def test_apply_security_metrics_attaches_cached_values():
             "active_threat_count": 0,
             "firewall_status": "no",
             "os_security_update_age_days": 12,
+            "agent_file_integrity_digest": "a" * 64,
+            "agent_file_integrity_scope": "source",
+            "agent_file_integrity_file_count": 7,
         }
     }
 
@@ -385,6 +459,9 @@ def test_apply_security_metrics_attaches_cached_values():
     assert payload["active_threat_count"] == 0
     assert payload["firewall_status"] == "no"
     assert payload["os_security_update_age_days"] == 12
+    assert payload["agent_file_integrity_digest"] == "a" * 64
+    assert payload["agent_file_integrity_scope"] == "source"
+    assert payload["agent_file_integrity_file_count"] == 7
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -431,12 +508,25 @@ def test_format_security_status_handles_unknown_values():
     assert "firewall unknown" in message
 
 
-def test_format_security_status_includes_integrity_when_present():
-    """A future integrity value is included once its collector lands."""
+def test_format_security_status_includes_integrity_verdict():
+    """A server-derived verdict is shown when the cache carries one."""
     from homepot.agent.real_device_agent import _format_security_status
 
     message = _format_security_status({"agent_file_integrity": "mismatch"})
     assert "integrity mismatch" in message
+
+
+def test_format_security_status_shows_integrity_digest():
+    """Before the server verdict, the summary shows the digest scope/prefix."""
+    from homepot.agent.real_device_agent import _format_security_status
+
+    message = _format_security_status(
+        {
+            "agent_file_integrity_digest": "a" * 64,
+            "agent_file_integrity_scope": "source",
+        }
+    )
+    assert "integrity source aaaaaaaa" in message
 
 
 def test_security_status_level_warns_on_problems():

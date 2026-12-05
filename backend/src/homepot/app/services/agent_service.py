@@ -1,6 +1,7 @@
 ﻿"""Service layer for agent registration, heartbeat, telemetry, and provisioning."""
 
 from datetime import datetime, timedelta, timezone
+import re
 import secrets
 from typing import Any, Dict, List, Sequence, cast
 import uuid
@@ -43,6 +44,52 @@ def _generate_unique_device_id(repository: AgentRepository) -> str:
     while repository.get_device_by_device_id(device_id):
         device_id = generate_device_id()
     return device_id
+
+
+_INTEGRITY_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+_AGENT_INTEGRITY_BASELINES_KEY = "agent_integrity_baselines"
+_VALID_INTEGRITY_SCOPES = {"source", "frozen"}
+
+
+def _resolve_agent_file_integrity(
+    repository: AgentRepository,
+    device: Any,
+    *,
+    digest: str | None,
+    scope: str | None,
+    reported: str | None,
+) -> str | None:
+    """Derive match/mismatch/unknown from the agent's self-reported digest.
+
+    The first digest seen for a device, scope, and agent version becomes the
+    trusted baseline (trust on first use). Later reports are compared against
+    it; a version change reseeds the baseline and reports ``unknown`` for that
+    cycle. Without a digest the agent's own verdict is passed through so older
+    agents keep working.
+    """
+    if not digest or not scope:
+        return reported
+    normalized = digest.strip().lower()
+    if scope not in _VALID_INTEGRITY_SCOPES or not _INTEGRITY_DIGEST_RE.match(
+        normalized
+    ):
+        return "unknown"
+
+    config = dict(cast(Dict[str, Any], device.config or {}))
+    baselines = dict(
+        cast(Dict[str, Any], config.get(_AGENT_INTEGRITY_BASELINES_KEY) or {})
+    )
+    agent_version = config.get("agent_version")
+    baseline = baselines.get(scope)
+    if not isinstance(baseline, dict) or baseline.get("version") != agent_version:
+        baselines[scope] = {"version": agent_version, "digest": normalized}
+        config[_AGENT_INTEGRITY_BASELINES_KEY] = baselines
+        device.config = config
+        repository.save_device(device)
+        return "unknown"
+    if baseline.get("digest") == normalized:
+        return "match"
+    return "mismatch"
 
 
 class DuplicateDeviceNameError(ValueError):
@@ -327,6 +374,13 @@ class AgentService:
                     raise LookupError(f"Device '{payload.device_id}' not found")
 
                 provenance = derive_provenance(device)
+                agent_file_integrity = _resolve_agent_file_integrity(
+                    self.repository,
+                    device,
+                    digest=payload.agent_file_integrity_digest,
+                    scope=payload.agent_file_integrity_scope,
+                    reported=payload.agent_file_integrity,
+                )
                 self.repository.save_telemetry_entry(
                     device_pk=int(device.id),
                     timestamp=payload.timestamp,
@@ -355,7 +409,12 @@ class AgentService:
                     av_definitions_age_days=payload.av_definitions_age_days,
                     active_threat_count=payload.active_threat_count,
                     firewall_status=payload.firewall_status,
-                    agent_file_integrity=payload.agent_file_integrity,
+                    agent_file_integrity=agent_file_integrity,
+                    agent_file_integrity_digest=payload.agent_file_integrity_digest,
+                    agent_file_integrity_scope=payload.agent_file_integrity_scope,
+                    agent_file_integrity_file_count=(
+                        payload.agent_file_integrity_file_count
+                    ),
                     os_security_update_age_days=payload.os_security_update_age_days,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
@@ -378,39 +437,56 @@ class AgentService:
             if not device or not device.id:
                 raise LookupError(f"Device '{first_device_id}' not found")
 
-            serialized_entries = [
-                {
-                    "cpu_usage": item.cpu_usage,
-                    "memory_usage": item.memory_usage,
-                    "disk_usage": item.disk_usage,
-                    "disk_io_bytes_s": item.disk_io_bytes_s,
-                    "uptime_seconds": item.uptime_seconds,
-                    "network_latency_ms": item.network_latency_ms,
-                    "network_download_bytes_s": item.network_download_bytes_s,
-                    "network_upload_bytes_s": item.network_upload_bytes_s,
-                    "active_connections": item.active_connections,
-                    "wifi_signal_dbm": item.wifi_signal_dbm,
-                    "wifi_link_rate_mbps": item.wifi_link_rate_mbps,
-                    "battery_percent": item.battery_percent,
-                    "battery_charging": item.battery_charging,
-                    "battery_soh_percent": item.battery_soh_percent,
-                    "battery_cycle_count": item.battery_cycle_count,
-                    "cpu_temp_c": item.cpu_temp_c,
-                    "system_temp_c": item.system_temp_c,
-                    "gpu_temp_c": item.gpu_temp_c,
-                    "cpu_speed_mhz": item.cpu_speed_mhz,
-                    "cpu_speed_max_mhz": item.cpu_speed_max_mhz,
-                    "av_status": item.av_status,
-                    "av_real_time_protection": item.av_real_time_protection,
-                    "av_definitions_age_days": item.av_definitions_age_days,
-                    "active_threat_count": item.active_threat_count,
-                    "firewall_status": item.firewall_status,
-                    "agent_file_integrity": item.agent_file_integrity,
-                    "os_security_update_age_days": item.os_security_update_age_days,
-                    "timestamp": item.timestamp,
-                }
-                for item in entries
-            ]
+            serialized_entries = []
+            for item in entries:
+                agent_file_integrity = _resolve_agent_file_integrity(
+                    self.repository,
+                    device,
+                    digest=item.agent_file_integrity_digest,
+                    scope=item.agent_file_integrity_scope,
+                    reported=item.agent_file_integrity,
+                )
+                serialized_entries.append(
+                    {
+                        "cpu_usage": item.cpu_usage,
+                        "memory_usage": item.memory_usage,
+                        "disk_usage": item.disk_usage,
+                        "disk_io_bytes_s": item.disk_io_bytes_s,
+                        "uptime_seconds": item.uptime_seconds,
+                        "network_latency_ms": item.network_latency_ms,
+                        "network_download_bytes_s": item.network_download_bytes_s,
+                        "network_upload_bytes_s": item.network_upload_bytes_s,
+                        "active_connections": item.active_connections,
+                        "wifi_signal_dbm": item.wifi_signal_dbm,
+                        "wifi_link_rate_mbps": item.wifi_link_rate_mbps,
+                        "battery_percent": item.battery_percent,
+                        "battery_charging": item.battery_charging,
+                        "battery_soh_percent": item.battery_soh_percent,
+                        "battery_cycle_count": item.battery_cycle_count,
+                        "cpu_temp_c": item.cpu_temp_c,
+                        "system_temp_c": item.system_temp_c,
+                        "gpu_temp_c": item.gpu_temp_c,
+                        "cpu_speed_mhz": item.cpu_speed_mhz,
+                        "cpu_speed_max_mhz": item.cpu_speed_max_mhz,
+                        "av_status": item.av_status,
+                        "av_real_time_protection": item.av_real_time_protection,
+                        "av_definitions_age_days": item.av_definitions_age_days,
+                        "active_threat_count": item.active_threat_count,
+                        "firewall_status": item.firewall_status,
+                        "agent_file_integrity": agent_file_integrity,
+                        "agent_file_integrity_digest": (
+                            item.agent_file_integrity_digest
+                        ),
+                        "agent_file_integrity_scope": item.agent_file_integrity_scope,
+                        "agent_file_integrity_file_count": (
+                            item.agent_file_integrity_file_count
+                        ),
+                        "os_security_update_age_days": (
+                            item.os_security_update_age_days
+                        ),
+                        "timestamp": item.timestamp,
+                    }
+                )
 
             provenance = derive_provenance(device)
             self.repository.save_telemetry_bulk(

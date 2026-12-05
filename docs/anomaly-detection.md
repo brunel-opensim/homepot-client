@@ -118,10 +118,10 @@ is summed, capped at `1.0`, then scaled by `sensitivity`.
 Device security posture is collected by an agent background task
 (`security_loop`) and surfaced through the anomaly detector as individual
 signals — the same mechanism as the device-health signals (battery,
-temperature, Wi-Fi). The antivirus group (antivirus status, definitions age,
-and active threats), the firewall check, and the OS security-update age are
-implemented; file integrity remains planned. Fast checks run every 15 minutes;
-the firewall and OS update age run every 60 minutes (every fourth cycle). See
+temperature, Wi-Fi). All four groups are implemented: antivirus status,
+definitions age, and active threats; the firewall; the OS security-update age;
+and agent file integrity. Fast checks run every 15 minutes; the firewall, OS
+update age, and file digest run every 60 minutes (every fourth cycle). See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -158,21 +158,33 @@ update history cannot be read. Because it is an approximation of "last OS
 update" rather than a security-only feed, a routine package operation can reset
 the age.
 
+Agent file integrity uses a server-side, per-device baseline (trust on first
+use). The agent hashes its own files — the `homepot-agent` executable in a
+PyInstaller build, or the `homepot/agent` package files plus `agent-config.json`
+when run from source — and reports the digest plus a scope. The backend stores
+the first digest for a device, scope, and agent version as the baseline in the
+device config, then reports `match` when it recurs, `mismatch` when it changes,
+and `unknown` on the first observation or after a version change (which
+reseeds the baseline). The digest is never trusted as a verdict; the backend
+derives it. This detects tampering after enrolment without shipping a
+build-time manifest, but the first observation is trusted, and an attacker who
+can also change the reported agent version could force a reseed.
+
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
-`0.6 x 0.8 = 0.48` would down-rank an active infection to Level 1. The integrity
-override is wired into the classifier and becomes active when its collector
-lands.
+`0.6 x 0.8 = 0.48` would down-rank an active infection to Level 1. Both signals
+also contribute their `+0.6` weight to the raw score.
 
 ### Design decisions (recorded)
 
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
   score". Every `security_loop` cycle posts a one-line `security` summary to
   Live Logs (antivirus, real-time protection, definitions age, active threats,
-  firewall, OS update age, plus integrity once it lands), so technicians can
+  firewall, OS update age, and the integrity digest prefix), so technicians can
   see the interval check ran and what it found. Active threats additionally
-  emit a warning on their next telemetry cycle; an integrity mismatch will do
-  the same once its collector lands.
+  emit a warning on their next telemetry cycle. The integrity verdict is
+  derived server-side, so the Live Logs line shows the digest and scope rather
+  than `match`/`mismatch`; the verdict appears in Alerts once scored.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
   `av_definitions_max_age_days` and `os_security_update_max_age_days`);
@@ -181,6 +193,12 @@ lands.
   `telemetry_interval_seconds` (agent).
 - **Persistence** — the agent caches collector results and attaches them to the
   normal telemetry payload; the backend stores them in `extra_metrics`.
+- **Integrity registry** — the backend keeps a per-device, per-scope,
+  per-agent-version baseline in the device config
+  (`agent_integrity_baselines`) and derives `agent_file_integrity` from the
+  reported digest. The agent never reports the verdict itself, so a compromised
+  agent cannot simply claim `match`; it can still lie about the digest, and the
+  first observation is trusted (TOFU).
 - **Value model** — lowercase string enums for the boolean-like signals
   (`yes`/`no`/`unknown`, plus `none` for antivirus), integer days/counts.
   Matches the existing `ConnectivityState` convention.
@@ -199,7 +217,7 @@ lands.
 1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.
 2. Firewall (Windows/macOS/Linux; ufw/firewalld on Linux) — implemented.
 3. OS security update age (Windows/macOS/Linux) — implemented.
-4. Agent file integrity (requires the server-side hash-registry design).
+4. Agent file integrity (server-side per-device baseline; trust on first use) — implemented.
 
 ## Multi-level detection
 
