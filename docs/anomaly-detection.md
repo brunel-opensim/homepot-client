@@ -118,10 +118,11 @@ is summed, capped at `1.0`, then scaled by `sensitivity`.
 Device security posture is collected by an agent background task
 (`security_loop`) and surfaced through the anomaly detector as individual
 signals — the same mechanism as the device-health signals (battery,
-temperature, Wi-Fi). All four groups are implemented: antivirus status,
+temperature, Wi-Fi). Five groups are now implemented: antivirus status,
 definitions age, and active threats; the firewall; the OS security-update age;
-and agent file integrity. Fast checks run every 15 minutes; the firewall, OS
-update age, and file digest run every 60 minutes (every fourth cycle). See
+agent file integrity; and disk encryption plus Secure Boot. Fast checks run every
+15 minutes; the firewall, OS update age, file digest, disk encryption, and Secure
+Boot run every 60 minutes (every fourth cycle). See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -134,6 +135,9 @@ update age, and file digest run every 60 minutes (every fourth cycle). See
 | Stale virus definitions | `av_definitions_age_days` | integer (days) | `> threshold` (default 30) | +0.3 |
 | Active threats detected | `active_threat_count` | integer (count) | `> 0` | +0.6 |
 | Firewall disabled | `firewall_status` | `yes` / `no` / `unknown` | `no` | +0.3 |
+| Disk encryption disabled | `disk_encryption_status` | `yes` / `no` / `partial` / `unknown` | `no` | +0.5 |
+| Disk encryption partial | `disk_encryption_status` | (as above) | `partial` | +0.3 |
+| Secure Boot disabled | `secure_boot_status` | `yes` / `no` / `unknown` | `no` | +0.2 |
 | Agent file integrity mismatch | `agent_file_integrity` | `match` / `mismatch` / `unknown` | `mismatch` | +0.6 |
 | Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
 
@@ -172,6 +176,8 @@ reseeds the baseline). The digest is never trusted as a verdict; the backend
 derives it. This detects tampering after enrolment without shipping a
 build-time manifest, but the first observation is trusted, and an attacker who
 can also change the reported agent version could force a reseed.
+
+Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
 
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
@@ -221,6 +227,7 @@ also contribute their `+0.6` weight to the raw score.
 2. Firewall (Windows/macOS/Linux; ufw/firewalld on Linux) — implemented.
 3. OS security update age (Windows/macOS/Linux) — implemented.
 4. Agent file integrity (server-side per-device baseline; trust on first use) — implemented.
+5. Disk encryption + Secure Boot (BitLocker/FileVault/LUKS; UEFI Secure Boot) — implemented.
 
 ## Multi-level detection
 
