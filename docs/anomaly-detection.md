@@ -138,16 +138,19 @@ update age, and file digest run every 60 minutes (every fourth cycle). See
 | Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
 
 A missing (`None`) field means `unknown` and never fires a signal.
-`av_real_time_protection` is omitted when `av_status` is `none` (not
-applicable). Windows "active threats" counts current threats from
-`Get-MpThreat`, not historical detections from `Get-MpThreatDetection`.
-Windows firewall uses the Public profile as the primary signal in v1; the
-Domain and Private profiles are not separately surfaced. Linux firewall checks
-`ufw` and `firewalld` via `systemctl is-active`, reporting `unknown` when
-neither backend is installed. Linux antivirus collectors recognise ClamAV and
-Microsoft Defender for Endpoint; active-threat counts are Windows-only. macOS
-reports XProtect as enabled and leaves definitions age and threat count
-`unknown`.
+`av_real_time_protection` only fires when it is explicitly `no`; when it cannot
+be determined it stays `unknown`, including when `av_status` is `none` or `no`,
+so an absent or disabled engine is not double-counted. Windows "active threats"
+counts current threats from `Get-MpThreat`, not historical detections from
+`Get-MpThreatDetection`. Windows firewall uses the Public profile as the primary
+signal in v1; the Domain and Private profiles are not separately surfaced. Linux
+firewall checks `ufw` and `firewalld` via `systemctl is-active`, reporting
+`unknown` when neither backend is installed. Linux antivirus collectors
+recognise five engines: ClamAV, Microsoft Defender for Endpoint, Sophos,
+CrowdStrike, and SentinelOne. ClamAV and Defender report a verifiable state; the
+others report `unknown` because their enablement cannot be checked without
+engine-specific commands. Active-threat counts are Windows-only. macOS reports
+XProtect as enabled and leaves definitions age and threat count `unknown`.
 
 OS update age uses the newest installed update as a proxy: Windows reads
 `Get-HotFix`/`Win32_QuickFixEngineering`, macOS reads the newest OS or security
