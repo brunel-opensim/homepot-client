@@ -1076,166 +1076,110 @@ export const DirectConnectWidget = ({
   );
 };
 
-const POSTURE_STATUS_META = {
-  yes: { label: 'Enabled', cls: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' },
-  no: { label: 'Disabled', cls: 'bg-red-500/10 text-red-400 border border-red-500/20' },
-  partial: { label: 'Partial', cls: 'bg-amber-500/10 text-amber-400 border border-amber-500/20' },
-  unknown: { label: 'Unknown', cls: 'bg-gray-500/10 text-gray-400 border border-gray-500/20' },
-};
-
-const postureMeta = (value) =>
-  POSTURE_STATUS_META[(value || 'unknown').toLowerCase()] || POSTURE_STATUS_META.unknown;
-
 export const ComplianceWidget = ({ posture, device }) => {
-  const rows = [
-    { label: 'Disk encryption', value: posture?.disk_encryption_status },
-    { label: 'Secure Boot', value: posture?.secure_boot_status },
-    { label: 'Pending reboot', value: posture?.pending_reboot },
-    { label: 'Service health', value: posture?.app_service_status },
-  ];
+  const statusTone = (value) => {
+    const v = (value || 'unknown').toLowerCase();
+    if (['yes', 'healthy', 'running', 'good', 'supported', 'enabled'].includes(v)) {
+      return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+    }
+    if (['no', 'failing', 'stopped', 'poor', 'disabled'].includes(v)) {
+      return 'bg-red-500/10 text-red-400 border border-red-500/20';
+    }
+    if (['partial', 'fair', 'warning'].includes(v)) {
+      return 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
+    }
+    return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
+  };
 
-  const pendingUpdates = posture?.pending_update_count;
+  const items = [];
+  if (posture) {
+    items.push({ label: 'Disk encryption', value: posture.disk_encryption_status || 'unknown' });
+    items.push({ label: 'Secure Boot', value: posture.secure_boot_status || 'unknown' });
+    items.push({ label: 'Pending reboot', value: posture.pending_reboot || 'unknown' });
+    items.push({
+      label: 'Pending updates',
+      value:
+        typeof posture.pending_update_count === 'number' ? posture.pending_update_count : 'Unknown',
+      tone: 'bg-slate-500/10 text-slate-200 border border-[#1f2735] font-mono',
+    });
+    items.push({ label: 'Service health', value: posture.app_service_status || 'unknown' });
+    items.push({
+      label: 'Clock skew',
+      value:
+        typeof posture.clock_skew_seconds === 'number'
+          ? `${posture.clock_skew_seconds}s`
+          : 'Unknown',
+      tone:
+        typeof posture.clock_skew_seconds === 'number' && Math.abs(posture.clock_skew_seconds) > 300
+          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    });
+    if (posture.smart_disk_status) {
+      items.push({ label: 'Disk health', value: posture.smart_disk_status });
+    }
+    if (posture.thermal_throttling) {
+      items.push({
+        label: 'Thermal throttling',
+        value: posture.thermal_throttling === 'yes' ? 'Active' : posture.thermal_throttling,
+      });
+    }
+    if (posture.network_quality_status) {
+      items.push({ label: 'Network quality', value: posture.network_quality_status });
+    }
+  }
+  if (device?.peripheral_health_status && device.peripheral_health_status !== 'unknown') {
+    items.push({
+      label: 'Peripherals',
+      value: `${device.peripheral_health_status}${device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}`,
+    });
+  }
+  if (device?.os_eol_status && device.os_eol_status !== 'unknown') {
+    items.push({
+      label: 'OS support',
+      value: `${device.os_eol_status}${device.os_eol_date ? ` (${device.os_eol_date})` : ''}`,
+    });
+  }
+  if (device?.credential_expires_at) {
+    const expiring = new Date(device.credential_expires_at) < new Date(Date.now() + 30 * 86400000);
+    items.push({
+      label: 'Credential expiry',
+      value: new Date(device.credential_expires_at).toLocaleDateString(),
+      tone: expiring
+        ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    });
+  }
 
   return (
     <Card>
-      <h3 className="text-sm text-slate-300 font-medium mb-3">COMPLIANCE & POSTURE</h3>
-      <div className="border-t border-[#1f2735] mb-3"></div>
-      <div className="space-y-2 text-sm">
-        {rows.map((row) => {
-          const meta = postureMeta(row.value);
-          return (
-            <div key={row.label} className="flex items-center justify-between">
-              <span className="text-slate-400">{row.label}</span>
-              <span className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${meta.cls}`}>
-                {meta.label}
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-sm text-slate-300 font-medium">COMPLIANCE & POSTURE</h3>
+        <span className="text-[10px] text-slate-500 font-mono">LATEST {items.length}</span>
+      </div>
+      <div className="border-t border-[#1f2735] mb-2"></div>
+      {items.length === 0 ? (
+        <div className="text-slate-500 text-xs italic text-center py-4">
+          No posture data reported yet
+        </div>
+      ) : (
+        <div className="space-y-2 max-h-[320px] overflow-y-auto custom-scrollbar pr-2">
+          {items.map((item, idx) => (
+            <div
+              key={`${item.label}-${idx}`}
+              className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50"
+            >
+              <span className="text-slate-300 text-xs font-medium">{item.label}</span>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-medium uppercase ${
+                  item.tone || statusTone(item.value)
+                }`}
+              >
+                {item.value}
               </span>
             </div>
-          );
-        })}
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">Pending updates</span>
-          <span className="text-slate-200 text-xs font-mono">
-            {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
-          </span>
+          ))}
         </div>
-        {posture?.smart_disk_status && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">Disk health</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                posture.smart_disk_status === 'healthy'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : posture.smart_disk_status === 'warning'
-                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                    : posture.smart_disk_status === 'failing'
-                      ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
-              }`}
-            >
-              {posture.smart_disk_status}
-            </span>
-          </div>
-        )}
-        {posture?.thermal_throttling && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">Thermal throttling</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                posture.thermal_throttling === 'no'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : posture.thermal_throttling === 'yes'
-                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                    : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
-              }`}
-            >
-              {posture.thermal_throttling === 'yes' ? 'Active' : posture.thermal_throttling}
-            </span>
-          </div>
-        )}
-        {posture?.network_quality_status && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">Network quality</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                posture.network_quality_status === 'good'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : posture.network_quality_status === 'fair'
-                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                    : posture.network_quality_status === 'poor'
-                      ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
-              }`}
-            >
-              {posture.network_quality_status}
-            </span>
-          </div>
-        )}
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">Clock skew</span>
-          <span
-            className={`px-2 py-0.5 rounded text-xs font-medium ${
-              typeof posture?.clock_skew_seconds === 'number' &&
-              Math.abs(posture.clock_skew_seconds) > 300
-                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-            }`}
-          >
-            {typeof posture?.clock_skew_seconds === 'number'
-              ? `${posture.clock_skew_seconds}s`
-              : 'Unknown'}
-          </span>
-        </div>
-        {device?.peripheral_health_status && device.peripheral_health_status !== 'unknown' && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">Peripherals</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                device.peripheral_health_status === 'healthy'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-              }`}
-            >
-              {device.peripheral_health_status}
-              {device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}
-            </span>
-          </div>
-        )}
-        {device?.os_eol_status && device.os_eol_status !== 'unknown' && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">OS support</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                device.os_eol_status === 'supported'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-red-500/10 text-red-400 border border-red-500/20'
-              }`}
-            >
-              {device.os_eol_status}
-              {device.os_eol_date ? ` (${device.os_eol_date})` : ''}
-            </span>
-          </div>
-        )}
-        {device?.credential_expires_at && (
-          <div className="flex items-center justify-between">
-            <span className="text-slate-400">Credential expiry</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                new Date(device.credential_expires_at) < new Date(Date.now() + 30 * 86400000)
-                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                  : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              }`}
-            >
-              {new Date(device.credential_expires_at).toLocaleDateString()}
-            </span>
-          </div>
-        )}
-        {!posture?.disk_encryption_status &&
-          !posture?.secure_boot_status &&
-          !posture?.pending_reboot &&
-          !device?.credential_expires_at && (
-            <p className="text-xs text-slate-500 italic">No posture data reported yet.</p>
-          )}
-      </div>
+      )}
     </Card>
   );
 };
