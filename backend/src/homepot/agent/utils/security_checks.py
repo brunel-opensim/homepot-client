@@ -652,6 +652,183 @@ def _collect_agent_integrity() -> Dict[str, Any]:
     return _integrity_result(aggregate, "source", len(files))
 
 
+# Windows BitLocker volumes and Secure Boot state. ``Get-BitLockerVolume`` and
+# ``Confirm-SecureBootUEFI`` are best-effort and may require elevation; a
+# failure degrades the affected signal to ``unknown`` instead of raising.
+_WINDOWS_DISK_ENCRYPTION_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "$vols=@(Get-BitLockerVolume -ErrorAction SilentlyContinue);"
+    "$encrypted=0; $total=0;"
+    "foreach ($v in $vols) { $total++; "
+    "if ($v.ProtectionStatus -eq 'On') { $encrypted++ } }"
+    "[pscustomobject]@{encrypted=$encrypted;total=$total}"
+    "|ConvertTo-Json -Compress"
+)
+_WINDOWS_SECURE_BOOT_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "try { Confirm-SecureBootUEFI } catch { $null }"
+)
+
+
+def _collect_windows_disk_encryption() -> str:
+    """Return the Windows BitLocker state: yes, no, partial, or unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_DISK_ENCRYPTION_SCRIPT,
+        ]
+    )
+    if not raw:
+        return "unknown"
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable Windows disk-encryption status: %s", raw)
+        return "unknown"
+    if not isinstance(data, dict):
+        return "unknown"
+    total = _as_int(data.get("total")) or 0
+    encrypted = _as_int(data.get("encrypted")) or 0
+    if total is None or total == 0:
+        return "unknown"
+    if encrypted == total:
+        return "yes"
+    if encrypted == 0:
+        return "no"
+    return "partial"
+
+
+def _collect_windows_secure_boot() -> str:
+    """Return the Windows Secure Boot state: yes, no, or unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_SECURE_BOOT_SCRIPT,
+        ]
+    )
+    if raw is None:
+        return "unknown"
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        return "yes"
+    if normalized == "false":
+        return "no"
+    return "unknown"
+
+
+def _collect_macos_disk_encryption() -> str:
+    """Return the macOS FileVault state: yes, no, or unknown."""
+    raw = _run(["fdesetup", "status"])
+    if raw is None:
+        return "unknown"
+    lowered = raw.lower()
+    if "filevault is on" in lowered:
+        return "yes"
+    if "filevault is off" in lowered:
+        return "no"
+    return "unknown"
+
+
+def _collect_macos_secure_boot() -> str:
+    """Return the macOS Secure Boot state: yes, no, or unknown."""
+    raw = _run(["system_profiler", "SPiBridgeDataType", "-json"])
+    if not raw:
+        raw = _run(["system_profiler", "SPHardwareDataType", "-json"])
+    if not raw:
+        return "unknown"
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable macOS hardware profile")
+        return "unknown"
+    entries = None
+    if isinstance(data, dict):
+        entries = data.get("SPiBridgeDataType") or data.get("SPHardwareDataType")
+    if not isinstance(entries, list):
+        return "unknown"
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        for key, value in entry.items():
+            if "secure" not in str(key).lower() or "boot" not in str(key).lower():
+                continue
+            normalized = str(value).lower()
+            if "no security" in normalized:
+                return "no"
+            if "security" in normalized:
+                return "yes"
+    return "unknown"
+
+
+def _collect_linux_disk_encryption() -> str:
+    """Return whether any Linux block device is a dm-crypt/LUKS volume."""
+    raw = _run(["lsblk", "-rno", "TYPE"])
+    if raw is None:
+        return "unknown"
+    types = [line.strip().lower() for line in raw.splitlines() if line.strip()]
+    if "crypt" in types:
+        return "yes"
+    if types:
+        return "no"
+    return "unknown"
+
+
+def _collect_linux_secure_boot() -> str:
+    """Return the Linux Secure Boot state: yes, no, or unknown."""
+    if shutil.which("mokutil") is not None:
+        raw = _run(["mokutil", "--sb-state"])
+        if raw is not None:
+            lowered = raw.lower()
+            if "enabled" in lowered:
+                return "yes"
+            if "disabled" in lowered:
+                return "no"
+    efivars = Path("/sys/firmware/efi/efivars")
+    try:
+        candidates = list(efivars.glob("SecureBoot-*"))
+    except OSError:
+        candidates = []
+    for path in candidates:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if data:
+            if data[0] == 1:
+                return "yes"
+            if data[0] == 0:
+                return "no"
+    return "unknown"
+
+
+def _collect_disk_encryption(system: str) -> str:
+    """Return the disk-encryption state for ``system``."""
+    if system == "windows":
+        return _collect_windows_disk_encryption()
+    if system == "darwin":
+        return _collect_macos_disk_encryption()
+    if system == "linux":
+        return _collect_linux_disk_encryption()
+    return "unknown"
+
+
+def _collect_secure_boot(system: str) -> str:
+    """Return the Secure Boot state for ``system``."""
+    if system == "windows":
+        return _collect_windows_secure_boot()
+    if system == "darwin":
+        return _collect_macos_secure_boot()
+    if system == "linux":
+        return _collect_linux_secure_boot()
+    return "unknown"
+
+
 def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
     """Collect the non-elevated security signals for this host.
 
@@ -693,4 +870,14 @@ def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - keep other signals on failure
             logger.debug("Agent integrity collection failed: %s", exc)
             posture.update(_integrity_result(None, None, None))
+        try:
+            posture["disk_encryption_status"] = _collect_disk_encryption(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Disk encryption collection failed: %s", exc)
+            posture["disk_encryption_status"] = "unknown"
+        try:
+            posture["secure_boot_status"] = _collect_secure_boot(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Secure Boot collection failed: %s", exc)
+            posture["secure_boot_status"] = "unknown"
     return posture

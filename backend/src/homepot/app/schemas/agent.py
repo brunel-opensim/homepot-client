@@ -252,6 +252,13 @@ class AgentTelemetryRequest(BaseModel):
         ge=0,
         description="Age of the newest installed OS security update in whole days",
     )
+    disk_encryption_status: Optional[str] = Field(
+        default=None,
+        description="Disk encryption state: yes, no, partial, or unknown",
+    )
+    secure_boot_status: Optional[str] = Field(
+        default=None, description="Secure Boot state: yes, no, or unknown"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

@@ -183,7 +183,7 @@ also contribute their `+0.6` weight to the raw score.
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
   score". Every `security_loop` cycle posts a one-line `security` summary to
   Live Logs (antivirus, real-time protection, definitions age, active threats,
-  firewall, OS update age, and the integrity digest prefix), so technicians can
+  firewall, OS update age, disk encryption, Secure Boot, and the integrity digest prefix), so technicians can
   see the interval check ran and what it found. Active threats additionally
   emit a warning on their next telemetry cycle. The integrity verdict is
   derived server-side, so the Live Logs line shows the digest and scope rather

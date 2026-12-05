@@ -99,6 +99,8 @@ _SECURITY_METRIC_KEYS = (
     "agent_file_integrity_digest",
     "agent_file_integrity_scope",
     "agent_file_integrity_file_count",
+    "disk_encryption_status",
+    "secure_boot_status",
 )
 
 
@@ -139,6 +141,18 @@ _FIREWALL_LABELS = {
     "unknown": "firewall unknown",
 }
 
+_ENCRYPTION_LABELS = {
+    "yes": "disk encryption enabled",
+    "no": "disk encryption disabled",
+    "partial": "disk encryption partial",
+    "unknown": "disk encryption unknown",
+}
+_SECURE_BOOT_LABELS = {
+    "yes": "secure boot enabled",
+    "no": "secure boot disabled",
+    "unknown": "secure boot unknown",
+}
+
 
 def _format_security_status(security: Dict[str, Any]) -> str:
     """Build a one-line, human-readable summary of the cached posture."""
@@ -147,12 +161,20 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     definitions = security.get("av_definitions_age_days")
     threats = security.get("active_threat_count")
     firewall = str(security.get("firewall_status") or "unknown").lower()
+    encryption = str(security.get("disk_encryption_status") or "unknown").lower()
+    secure_boot = str(security.get("secure_boot_status") or "unknown").lower()
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
         real_time, f"real-time protection {real_time}"
     )
     firewall_label = _FIREWALL_LABELS.get(firewall, f"firewall {firewall}")
+    encryption_label = _ENCRYPTION_LABELS.get(
+        encryption, f"disk encryption {encryption}"
+    )
+    secure_boot_label = _SECURE_BOOT_LABELS.get(
+        secure_boot, f"secure boot {secure_boot}"
+    )
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
@@ -160,6 +182,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
         f" | definitions {defs_text} | threats {threats_text}"
         f" | {firewall_label}"
     )
+    message += f" | {encryption_label}"
+    message += f" | {secure_boot_label}"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -183,6 +207,10 @@ def _security_status_level(security: Dict[str, Any]) -> str:
     if security.get("av_real_time_protection") == "no":
         return "warning"
     if security.get("firewall_status") == "no":
+        return "warning"
+    if security.get("disk_encryption_status") in {"no", "partial"}:
+        return "warning"
+    if security.get("secure_boot_status") == "no":
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:
@@ -1471,7 +1499,7 @@ async def telemetry_loop(
                     ipc_server.config.app,  # type: ignore[arg-type]
                     last_telemetry=payload,
                 )
-            # Emit resource warning events when thresholds are exceeded
+            # Surface security findings; CPU/memory/disk stay in the graphs.
             if ok:
                 try:
                     from homepot.agent.utils.event_reporter import emit_log_event

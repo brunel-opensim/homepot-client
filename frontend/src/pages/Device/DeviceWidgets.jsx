@@ -1050,3 +1050,43 @@ export const DirectConnectWidget = ({
     </div>
   );
 };
+
+const POSTURE_STATUS_META = {
+  yes: { label: 'Enabled', cls: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' },
+  no: { label: 'Disabled', cls: 'bg-red-500/10 text-red-400 border border-red-500/20' },
+  partial: { label: 'Partial', cls: 'bg-amber-500/10 text-amber-400 border border-amber-500/20' },
+  unknown: { label: 'Unknown', cls: 'bg-gray-500/10 text-gray-400 border border-gray-500/20' },
+};
+
+const postureMeta = (value) =>
+  POSTURE_STATUS_META[(value || 'unknown').toLowerCase()] || POSTURE_STATUS_META.unknown;
+
+export const ComplianceWidget = ({ posture }) => {
+  const rows = [
+    { label: 'Disk encryption', value: posture?.disk_encryption_status },
+    { label: 'Secure Boot', value: posture?.secure_boot_status },
+  ];
+
+  return (
+    <Card>
+      <h3 className="text-sm text-slate-300 font-medium mb-3">COMPLIANCE & POSTURE</h3>
+      <div className="border-t border-[#1f2735] mb-3"></div>
+      <div className="space-y-2 text-sm">
+        {rows.map((row) => {
+          const meta = postureMeta(row.value);
+          return (
+            <div key={row.label} className="flex items-center justify-between">
+              <span className="text-slate-400">{row.label}</span>
+              <span className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${meta.cls}`}>
+                {meta.label}
+              </span>
+            </div>
+          );
+        })}
+        {!posture?.disk_encryption_status && !posture?.secure_boot_status && (
+          <p className="text-xs text-slate-500 italic">No posture data reported yet.</p>
+        )}
+      </div>
+    </Card>
+  );
+};
