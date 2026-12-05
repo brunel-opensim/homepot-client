@@ -10,6 +10,7 @@ import {
   Radio,
   FileText,
   Shield,
+  ShieldCheck,
   TerminalSquare,
   History,
   Activity,
@@ -1141,6 +1142,16 @@ export default function Device() {
                     )}
                   </button>
                   <button
+                    onClick={() => setActiveTab('compliance')}
+                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                      activeTab === 'compliance'
+                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
+                        : 'border-transparent text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4" /> Compliance
+                  </button>
+                  <button
                     onClick={() => setActiveTab('commands')}
                     className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                       activeTab === 'commands'
@@ -1159,6 +1170,9 @@ export default function Device() {
                   {activeTab === 'audit' && <AuditWidget audit={auditLogs} />}
                   {activeTab === 'jobs' && <JobHistoryWidget jobs={jobHistory} />}
                   {activeTab === 'alerts' && <AlertsWidget alerts={alerts} />}
+                  {activeTab === 'compliance' && (
+                    <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} device={device} />
+                  )}
                   {activeTab === 'commands' && (
                     <CommandHistoryWidget
                       device={device}
@@ -1201,8 +1215,6 @@ export default function Device() {
                 deviceName={device?.name}
                 elevated={device?.device_permissions?.root_access === true}
               />
-
-              <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} device={device} />
 
               <PeripheralsWidget peripherals={device?.peripherals} />
             </div>
