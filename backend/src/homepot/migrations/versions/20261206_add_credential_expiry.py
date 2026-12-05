@@ -1,7 +1,7 @@
 """Add expires_at column to device_credentials.
 
 Revision ID: 20261206_add_credential_expiry
-Revises: 20261128_add_provenance_to_alerts_anomaly_scans
+Revises: 20261128_add_hostname_and_incident_id
 Create Date: 2026-12-06
 """
 
@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "20261206_add_credential_expiry"
-down_revision = "20261128_add_provenance_to_alerts_anomaly_scans"
+down_revision = "20261128_add_hostname_and_incident_id"
 branch_labels = None
 depends_on = None
 
