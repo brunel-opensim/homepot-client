@@ -26,6 +26,7 @@
   "command_poll_interval_seconds": 60,
   "security_checks_enabled": true,
   "security_interval_seconds": 900,
+  "security_slow_every_cycles": 4,
 
   "ipc_enabled": true,
   "ipc_host": "127.0.0.1",

@@ -5,9 +5,9 @@ platform, or a permission failure degrades the affected signal to ``unknown``
 (or ``None`` for numeric values) instead of raising, so the telemetry loop can
 always ship a payload. See ``docs/anomaly-detection.md`` for the signal model.
 
-Antivirus, definitions age, and active-threat counts are collected here. The
-remaining security signals (firewall, agent file integrity, OS update age) are
-added in later changes.
+Antivirus, definitions age, active-threat counts, and the firewall state are
+collected here. Agent file integrity and OS security-update age are added in
+later changes.
 """
 
 import json
@@ -54,6 +54,20 @@ _WINDOWS_THREAT_SCRIPT = (
     "$t=@(Get-MpThreat -ErrorAction SilentlyContinue);"
     "if (Get-Command Get-MpThreat -ErrorAction SilentlyContinue) "
     "{ $t.Count } else { $null }"
+)
+
+# v1 surfaces the Public profile only; Domain and Private are not reported.
+_WINDOWS_FIREWALL_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "$p=Get-NetFirewallProfile -Profile Public -ErrorAction SilentlyContinue;"
+    "if ($p) { [pscustomobject]@{enabled=$p.Enabled}|ConvertTo-Json -Compress }"
+)
+
+# Linux firewall backends we recognise. The first installed backend whose unit
+# is active marks the host as protected.
+_LINUX_FIREWALL_UNITS: Tuple[Tuple[str, str], ...] = (
+    ("ufw", "ufw"),
+    ("firewall-cmd", "firewalld"),
 )
 
 
@@ -285,22 +299,113 @@ def _collect_linux() -> Dict[str, Any]:
     return posture
 
 
-def collect_security_posture() -> Dict[str, Any]:
-    """Collect the non-elevated antivirus security signals for this host.
+def _service_state_to_yes_no(state: Optional[str]) -> str:
+    """Map ``systemctl is-active`` output to ``yes``/``no``/``unknown``."""
+    if state == "active":
+        return "yes"
+    if state in {"inactive", "failed", "deactivating"}:
+        return "no"
+    return "unknown"
 
-    Returns a dict with ``av_status``, ``av_real_time_protection``,
-    ``av_definitions_age_days``, and ``active_threat_count``. Unsupported or
-    unreadable values are ``unknown``/``None`` so the caller can always attach
-    the record to telemetry.
+
+def _collect_windows_firewall() -> str:
+    """Return the Windows Public-profile firewall state."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_FIREWALL_SCRIPT,
+        ]
+    )
+    if not raw:
+        return "unknown"
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable Windows firewall status: %s", raw)
+        return "unknown"
+    if not isinstance(data, dict):
+        return "unknown"
+    return _yes_no(data.get("enabled"))
+
+
+def _collect_macos_firewall() -> str:
+    """Return the macOS application-firewall state, non-elevated."""
+    for command in (
+        "/usr/libexec/ApplicationFirewall/socketfilterfw",
+        "socketfilterfw",
+    ):
+        raw = _run([command, "--getglobalstate"])
+        if raw is None:
+            continue
+        lowered = raw.lower()
+        if "state = 1" in lowered:
+            return "yes"
+        if "state = 0" in lowered:
+            return "no"
+        if "enabled" in lowered:
+            return "yes"
+        if "disabled" in lowered:
+            return "no"
+        return "unknown"
+    return "unknown"
+
+
+def _collect_linux_firewall() -> str:
+    """Return the Linux firewall state from ufw or firewalld, non-elevated."""
+    states: List[Optional[str]] = []
+    for command, unit in _LINUX_FIREWALL_UNITS:
+        if shutil.which(command) is None:
+            continue
+        states.append(_run(["systemctl", "is-active", unit], accept_nonzero=True))
+    if "active" in states:
+        return "yes"
+    if states and all(_service_state_to_yes_no(state) == "no" for state in states):
+        return "no"
+    return "unknown"
+
+
+def _collect_firewall(system: str) -> str:
+    """Return the firewall state for ``system``: yes, no, or unknown."""
+    if system == "windows":
+        return _collect_windows_firewall()
+    if system == "darwin":
+        return _collect_macos_firewall()
+    if system == "linux":
+        return _collect_linux_firewall()
+    return "unknown"
+
+
+def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
+    """Collect the non-elevated security signals for this host.
+
+    Fast signals (``av_status``, ``av_real_time_protection``,
+    ``av_definitions_age_days``, ``active_threat_count``) are always collected.
+    The firewall is a slow signal: it is collected only when ``include_slow``
+    is true, so callers running fast checks more often can keep a cached value.
+    Unsupported or unreadable values degrade to ``unknown``/``None`` so the
+    caller can always attach the record to telemetry.
     """
     system = platform.system().lower()
     try:
         if system == "windows":
-            return _collect_windows()
-        if system == "darwin":
-            return _collect_macos()
-        if system == "linux":
-            return _collect_linux()
+            posture = _collect_windows()
+        elif system == "darwin":
+            posture = _collect_macos()
+        elif system == "linux":
+            posture = _collect_linux()
+        else:
+            posture = _unknown_posture()
     except Exception as exc:  # noqa: BLE001 - collector must never break telemetry
         logger.debug("Security posture collection failed: %s", exc)
-    return _unknown_posture()
+        posture = _unknown_posture()
+
+    if include_slow:
+        try:
+            posture["firewall_status"] = _collect_firewall(system)
+        except Exception as exc:  # noqa: BLE001 - keep fast signals on failure
+            logger.debug("Firewall posture collection failed: %s", exc)
+            posture["firewall_status"] = "unknown"
+    return posture

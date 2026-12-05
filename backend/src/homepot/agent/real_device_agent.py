@@ -94,6 +94,7 @@ _SECURITY_METRIC_KEYS = (
     "av_real_time_protection",
     "av_definitions_age_days",
     "active_threat_count",
+    "firewall_status",
 )
 
 
@@ -115,6 +116,44 @@ def _apply_security_metrics(
         value = security.get(key)
         if value is not None:
             payload[key] = value
+
+
+def _format_security_status(security: Dict[str, Any]) -> str:
+    """Build a one-line summary of the cached security posture."""
+    av = security.get("av_status") or "unknown"
+    real_time = security.get("av_real_time_protection") or "unknown"
+    definitions = security.get("av_definitions_age_days")
+    threats = security.get("active_threat_count")
+    firewall = security.get("firewall_status") or "unknown"
+
+    defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
+    threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
+    message = (
+        f"Security check: av {av} | real-time {real_time}"
+        f" | definitions {defs_text} | threats {threats_text}"
+        f" | firewall {firewall}"
+    )
+    updates = security.get("os_security_update_age_days")
+    if isinstance(updates, int):
+        message += f" | updates {updates}d"
+    integrity = security.get("agent_file_integrity")
+    if isinstance(integrity, str):
+        message += f" | integrity {integrity}"
+    return message
+
+
+def _security_status_level(security: Dict[str, Any]) -> str:
+    """Return ``warning`` when the cached posture has a definite problem."""
+    if security.get("av_status") in {"no", "none"}:
+        return "warning"
+    if security.get("av_real_time_protection") == "no":
+        return "warning"
+    if security.get("firewall_status") == "no":
+        return "warning"
+    threats = security.get("active_threat_count")
+    if isinstance(threats, int) and threats > 0:
+        return "warning"
+    return "info"
 
 
 # Set when the device has been unpaired (credentials revoked / 403) so the
@@ -282,6 +321,7 @@ def load_agent_config() -> Dict[str, Any]:
     data.setdefault("command_poll_interval_seconds", 60)
     data.setdefault("security_checks_enabled", True)
     data.setdefault("security_interval_seconds", 900)
+    data.setdefault("security_slow_every_cycles", 4)
     data.setdefault("ipc_enabled", True)
     data.setdefault("ipc_host", "127.0.0.1")
     data.setdefault("ipc_port", 8765)
@@ -1447,6 +1487,26 @@ async def telemetry_loop(
                                 agent_state["security_warned_threats"] = threats
                     elif agent_state is not None:
                         agent_state["security_warned_threats"] = None
+                    # Post a Live Logs summary once per security_loop cycle so
+                    # every interval security check is visible to technicians.
+                    if agent_state is not None:
+                        security = agent_state.get("security")
+                        generation = agent_state.get("security_generation")
+                        if (
+                            isinstance(security, dict)
+                            and generation is not None
+                            and generation
+                            != agent_state.get("security_logged_generation")
+                        ):
+                            await emit_log_event(
+                                client,
+                                config,
+                                level=_security_status_level(security),
+                                category="security",
+                                message=_format_security_status(security),
+                                context=dict(security),
+                            )
+                            agent_state["security_logged_generation"] = generation
                 except Exception:
                     pass
             if not ok:
@@ -1470,22 +1530,41 @@ async def security_loop(
     """Collect security posture periodically and cache it for telemetry.
 
     Antivirus status, definitions age, and active-threat counts run every
-    ``security_interval_seconds`` (default 15 minutes). The collectors run
-    non-elevated in a worker thread so a slow PowerShell or ``systemctl`` call
-    never blocks heartbeat or telemetry delivery.
+    ``security_interval_seconds`` (default 15 minutes). The firewall (a slow
+    signal) runs every ``security_slow_every_cycles`` cycles (default 4, so
+    every 60 minutes); intermediate cycles keep the cached firewall value.
+    The collectors run non-elevated in a worker thread so a slow PowerShell or
+    ``systemctl`` call never blocks heartbeat or telemetry delivery.
     """
     interval = max(60, int(config.get("security_interval_seconds", 900)))
+    slow_every = max(1, int(config.get("security_slow_every_cycles", 4)))
+    cycle = 0
     while True:
         try:
             _record_task_activity("security")
-            posture = await asyncio.to_thread(collect_security_posture)
+            include_slow = cycle % slow_every == 0
+            posture = await asyncio.to_thread(
+                collect_security_posture, include_slow=include_slow
+            )
             if agent_state is not None:
-                agent_state["security"] = posture
+                cached = agent_state.get("security")
+                if isinstance(cached, dict):
+                    cached.update(posture)
+                    agent_state["security"] = cached
+                else:
+                    agent_state["security"] = posture
+                # Bump a generation counter so the telemetry loop can post one
+                # Live Logs summary per security cycle, even when values are
+                # unchanged (technicians can see the interval check ran).
+                agent_state["security_generation"] = (
+                    agent_state.get("security_generation", 0) + 1
+                )
             logger.debug("Security posture collected: %s", posture)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - never kill the security loop
             logger.warning("Security check failed: %s", e, exc_info=True)
+        cycle += 1
         await asyncio.sleep(interval)
 
 

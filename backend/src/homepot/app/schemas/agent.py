@@ -224,6 +224,10 @@ class AgentTelemetryRequest(BaseModel):
         ge=0,
         description="Current active threats reported by the antivirus engine",
     )
+    firewall_status: Optional[str] = Field(
+        default=None,
+        description="Firewall state: yes, no, or unknown",
+    )
     agent_file_integrity: Optional[str] = Field(
         default=None,
         description="Agent file integrity state: match, mismatch, or unknown",

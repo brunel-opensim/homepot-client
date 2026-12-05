@@ -119,9 +119,10 @@ Device security posture is collected by an agent background task
 (`security_loop`) and surfaced through the anomaly detector as individual
 signals — the same mechanism as the device-health signals (battery,
 temperature, Wi-Fi). The antivirus group (antivirus status, definitions age,
-and active threats) is implemented; firewall, file integrity, and OS update
-age remain planned. Fast checks run every 15 minutes; the remaining slow
-checks will run every 60 minutes. See
+and active threats) and the firewall check are implemented; file integrity and
+OS update age remain planned. Fast checks run every 15 minutes; the firewall
+runs every 60 minutes (every fourth cycle), and the remaining slow checks will
+follow the same cadence. See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -142,10 +143,12 @@ A missing (`None`) field means `unknown` and never fires a signal.
 applicable). Windows "active threats" counts current threats from
 `Get-MpThreat`, not historical detections from `Get-MpThreatDetection`.
 Windows firewall uses the Public profile as the primary signal in v1; the
-Domain and Private profiles are not separately surfaced. Linux collectors
-recognise ClamAV and Microsoft Defender for Endpoint; active-threat counts are
-Windows-only. macOS reports XProtect as enabled and leaves definitions age and
-threat count `unknown`.
+Domain and Private profiles are not separately surfaced. Linux firewall checks
+`ufw` and `firewalld` via `systemctl is-active`, reporting `unknown` when
+neither backend is installed. Linux antivirus collectors recognise ClamAV and
+Microsoft Defender for Endpoint; active-threat counts are Windows-only. macOS
+reports XProtect as enabled and leaves definitions age and threat count
+`unknown`.
 
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
@@ -156,14 +159,18 @@ lands.
 ### Design decisions (recorded)
 
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
-  score". For the two critical findings (active threats, integrity mismatch),
-  the agent also emits a Live Log warning on its next telemetry cycle.
+  score". Every `security_loop` cycle posts a one-line `security` summary to
+  Live Logs (antivirus, real-time protection, definitions age, active threats,
+  firewall, plus future slow checks), so technicians can see the interval check
+  ran and what it found. Active threats additionally emit a warning on their
+  next telemetry cycle; an integrity mismatch will do the same once its
+  collector lands.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
-  `av_definitions_max_age_days` and `os_security_update_max_age_days`);
-  cadences and enable/disable live in the agent `agent-config.json`. This
-  mirrors the existing split between `battery_low_percent` (server) and
-  `telemetry_interval_seconds` (agent).
+  `av_definitions_max_age_days`, with `os_security_update_max_age_days` added
+  when that check lands); cadences and enable/disable live in the agent
+  `agent-config.json`. This mirrors the existing split between
+  `battery_low_percent` (server) and `telemetry_interval_seconds` (agent).
 - **Persistence** — the agent caches collector results and attaches them to the
   normal telemetry payload; the backend stores them in `extra_metrics`.
 - **Value model** — lowercase string enums for the boolean-like signals
@@ -174,14 +181,15 @@ lands.
   `/Library/Preferences/com.apple.alf.plist` no longer exists; use
   `socketfilterfw --getglobalstate` (read-only, works without elevation on
   current macOS) and fall back to `unknown` if it fails. Linux firewall uses
-  `systemctl is-active ufw` rather than `sudo ufw status`.
+  `systemctl is-active ufw` (and `firewalld` when ufw is absent) rather than
+  `sudo ufw status`.
 - **Cadence** — AV/threats/definitions every 15 min; firewall/integrity/updates
   every 60 min (every 4th security-loop cycle).
 
 ### Implementation plan (multi-PR)
 
 1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.
-2. Firewall (Windows/macOS/Linux).
+2. Firewall (Windows/macOS/Linux; ufw/firewalld on Linux) — implemented.
 3. OS security update age (Windows/macOS/Linux).
 4. Agent file integrity (requires the server-side hash-registry design).
 
