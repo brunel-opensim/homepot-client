@@ -422,6 +422,7 @@ class AgentService:
                     pending_update_count=payload.pending_update_count,
                     app_service_status=payload.app_service_status,
                     app_service_name=payload.app_service_name,
+                    clock_skew_seconds=payload.clock_skew_seconds,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -496,6 +497,7 @@ class AgentService:
                         "pending_update_count": item.pending_update_count,
                         "app_service_status": item.app_service_status,
                         "app_service_name": item.app_service_name,
+                        "clock_skew_seconds": item.clock_skew_seconds,
                         "timestamp": item.timestamp,
                     }
                 )

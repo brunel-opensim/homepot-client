@@ -105,6 +105,7 @@ _SECURITY_METRIC_KEYS = (
     "pending_update_count",
     "app_service_status",
     "app_service_name",
+    "clock_skew_seconds",
 )
 
 
@@ -182,6 +183,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     reboot = str(security.get("pending_reboot") or "unknown").lower()
     pending_updates = security.get("pending_update_count")
     app_service = str(security.get("app_service_status") or "unknown").lower()
+    clock_skew = security.get("clock_skew_seconds")
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
@@ -209,6 +211,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     if isinstance(pending_updates, int):
         message += f" | pending updates {pending_updates}"
     message += f" | {app_service_label}"
+    if isinstance(clock_skew, int) and not isinstance(clock_skew, bool):
+        message += f" | clock skew {clock_skew}s"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -240,6 +244,9 @@ def _security_status_level(security: Dict[str, Any]) -> str:
     if security.get("pending_reboot") == "yes":
         return "warning"
     if security.get("app_service_status") == "stopped":
+        return "warning"
+    skew = security.get("clock_skew_seconds")
+    if isinstance(skew, int) and not isinstance(skew, bool) and abs(skew) > 300:
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:

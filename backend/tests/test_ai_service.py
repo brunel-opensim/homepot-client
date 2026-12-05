@@ -339,6 +339,14 @@ def test_anomaly_detector_app_service_stopped():
     assert any("Monitored Service Stopped" in r for r in reasons)
 
 
+def test_anomaly_detector_clock_skew():
+    """A large clock skew contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"clock_skew_seconds": 400})
+    assert score == 0.3
+    assert any("Clock Skew" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

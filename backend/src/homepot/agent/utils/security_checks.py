@@ -1099,6 +1099,40 @@ def _collect_app_service_status(system: str, name: Optional[str]) -> str:
     return "unknown"
 
 
+def _collect_clock_skew(config: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Return the agent clock skew in seconds relative to the backend, or None."""
+    backend_url = None
+    if isinstance(config, dict):
+        backend_url = config.get("backend_url")
+    if not isinstance(backend_url, str) or not backend_url.strip():
+        return None
+    import email.utils
+    import urllib.error
+    import urllib.request
+
+    url = backend_url.rstrip("/") + "/"
+    try:
+        request = urllib.request.Request(url, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=5.0) as response:  # noqa: S310
+                date_header = response.headers.get("Date")
+        except urllib.error.HTTPError as exc:
+            # Even error responses carry a Date header we can use.
+            date_header = exc.headers.get("Date") if exc.headers else None
+        if not date_header:
+            return None
+        server_time = email.utils.parsedate_to_datetime(date_header)
+        if server_time is None:
+            return None
+        if server_time.tzinfo is None:
+            server_time = server_time.replace(tzinfo=timezone.utc)
+        skew = (datetime.now(timezone.utc) - server_time).total_seconds()
+        return int(skew)
+    except Exception as exc:  # noqa: BLE001 - best-effort
+        logger.debug("Clock skew collection failed: %s", exc)
+        return None
+
+
 def collect_security_posture(
     include_slow: bool = True, config: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
@@ -1173,4 +1207,9 @@ def collect_security_posture(
         except Exception as exc:  # noqa: BLE001 - keep other signals on failure
             logger.debug("Pending update count collection failed: %s", exc)
             posture["pending_update_count"] = None
+        try:
+            posture["clock_skew_seconds"] = _collect_clock_skew(config)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Clock skew collection failed: %s", exc)
+            posture["clock_skew_seconds"] = None
     return posture

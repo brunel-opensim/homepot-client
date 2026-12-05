@@ -57,6 +57,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "pending_reboot": 0.3,
     "pending_updates": 0.2,
     "app_service_stopped": 0.4,
+    "clock_skew": 0.3,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -356,6 +357,12 @@ class AnomalyDetector:
             if app_service == "stopped":
                 score += self.score_weights["app_service_stopped"]
                 anomalies.append("Monitored Service Stopped")
+
+            clock_skew = metrics.get("clock_skew_seconds")
+            if isinstance(clock_skew, int) and not isinstance(clock_skew, bool):
+                if abs(clock_skew) > 300:
+                    score += self.score_weights["clock_skew"]
+                    anomalies.append(f"Clock Skew: {clock_skew}s")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):

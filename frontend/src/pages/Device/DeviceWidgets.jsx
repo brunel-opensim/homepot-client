@@ -1103,6 +1103,21 @@ export const ComplianceWidget = ({ posture, device }) => {
             {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
           </span>
         </div>
+        <div className="flex items-center justify-between">
+          <span className="text-slate-400">Clock skew</span>
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium ${
+              typeof posture?.clock_skew_seconds === 'number' &&
+              Math.abs(posture.clock_skew_seconds) > 300
+                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+            }`}
+          >
+            {typeof posture?.clock_skew_seconds === 'number'
+              ? `${posture.clock_skew_seconds}s`
+              : 'Unknown'}
+          </span>
+        </div>
         {device?.credential_expires_at && (
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Credential expiry</span>

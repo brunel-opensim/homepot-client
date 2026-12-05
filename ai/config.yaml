@@ -267,6 +267,7 @@ anomaly_detection:
     pending_reboot: 0.3             # host requires a reboot
     pending_updates: 0.2            # pending OS updates available
     app_service_stopped: 0.4        # monitored service reported stopped
+    clock_skew: 0.3                 # agent clock differs from backend by > 5 min
     stale_definitions: 0.3          # virus definitions older than max age
     stale_os_updates: 0.2           # OS security updates older than max age
     active_threats: 0.6             # one or more active threats detected
