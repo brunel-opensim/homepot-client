@@ -347,6 +347,14 @@ def test_anomaly_detector_clock_skew():
     assert any("Clock Skew" in r for r in reasons)
 
 
+def test_anomaly_detector_network_quality_poor():
+    """Poor network quality contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"network_quality_status": "poor"})
+    assert score == 0.3
+    assert any("Poor Network Quality" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

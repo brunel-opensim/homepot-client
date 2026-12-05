@@ -423,6 +423,11 @@ class AgentService:
                     app_service_status=payload.app_service_status,
                     app_service_name=payload.app_service_name,
                     clock_skew_seconds=payload.clock_skew_seconds,
+                    wifi_band=payload.wifi_band,
+                    wifi_channel=payload.wifi_channel,
+                    network_interface_errors=payload.network_interface_errors,
+                    packet_loss_percent=payload.packet_loss_percent,
+                    network_quality_status=payload.network_quality_status,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -498,6 +503,11 @@ class AgentService:
                         "app_service_status": item.app_service_status,
                         "app_service_name": item.app_service_name,
                         "clock_skew_seconds": item.clock_skew_seconds,
+                        "wifi_band": item.wifi_band,
+                        "wifi_channel": item.wifi_channel,
+                        "network_interface_errors": item.network_interface_errors,
+                        "packet_loss_percent": item.packet_loss_percent,
+                        "network_quality_status": item.network_quality_status,
                         "timestamp": item.timestamp,
                     }
                 )

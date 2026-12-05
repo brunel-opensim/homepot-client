@@ -58,6 +58,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "pending_updates": 0.2,
     "app_service_stopped": 0.4,
     "clock_skew": 0.3,
+    "network_quality_poor": 0.3,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -363,6 +364,11 @@ class AnomalyDetector:
                 if abs(clock_skew) > 300:
                     score += self.score_weights["clock_skew"]
                     anomalies.append(f"Clock Skew: {clock_skew}s")
+
+            network_quality = metrics.get("network_quality_status")
+            if isinstance(network_quality, str) and network_quality.lower() == "poor":
+                score += self.score_weights["network_quality_poor"]
+                anomalies.append("Poor Network Quality")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):

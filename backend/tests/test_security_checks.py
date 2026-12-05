@@ -192,6 +192,7 @@ def test_collect_security_posture_omits_slow_checks(monkeypatch):
     assert "pending_reboot" not in posture
     assert "pending_update_count" not in posture
     assert "clock_skew_seconds" not in posture
+    assert "packet_loss_percent" not in posture
 
 
 def test_windows_firewall_enabled(monkeypatch):
@@ -460,6 +461,11 @@ def test_apply_security_metrics_attaches_cached_values():
             "app_service_status": "stopped",
             "app_service_name": "pos",
             "clock_skew_seconds": 400,
+            "wifi_band": "5GHz",
+            "wifi_channel": 36,
+            "network_interface_errors": 2,
+            "packet_loss_percent": 1.5,
+            "network_quality_status": "fair",
         }
     }
 
@@ -481,6 +487,11 @@ def test_apply_security_metrics_attaches_cached_values():
     assert payload["app_service_status"] == "stopped"
     assert payload["app_service_name"] == "pos"
     assert payload["clock_skew_seconds"] == 400
+    assert payload["wifi_band"] == "5GHz"
+    assert payload["wifi_channel"] == 36
+    assert payload["network_interface_errors"] == 2
+    assert payload["packet_loss_percent"] == 1.5
+    assert payload["network_quality_status"] == "fair"
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -581,6 +592,7 @@ def test_security_status_level_warns_on_problems():
     assert _security_status_level({"pending_reboot": "yes"}) == "warning"
     assert _security_status_level({"app_service_status": "stopped"}) == "warning"
     assert _security_status_level({"clock_skew_seconds": 400}) == "warning"
+    assert _security_status_level({"network_quality_status": "poor"}) == "warning"
     assert _security_status_level({"active_threat_count": 2}) == "warning"
 
 

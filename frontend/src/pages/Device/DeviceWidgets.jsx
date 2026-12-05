@@ -593,6 +593,21 @@ export const DeviceInfoWidget = ({ device }) => (
           {device?.local_ip || device?.ip_address || 'N/A'}
         </span>
       </div>
+      {device?.wifi_band && (
+        <div className="flex justify-between">
+          <span className="text-slate-400">Wi-Fi band</span>
+          <span className="text-slate-200 text-xs mt-0.5">
+            {device.wifi_band}
+            {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
+          </span>
+        </div>
+      )}
+      {typeof device?.network_interface_errors === 'number' && (
+        <div className="flex justify-between">
+          <span className="text-slate-400">Interface errors</span>
+          <span className="text-slate-200 text-xs mt-0.5">{device.network_interface_errors}</span>
+        </div>
+      )}
       <div className="flex justify-between">
         <span className="text-slate-400">Hostname</span>
         <span className="text-slate-200 font-mono">{device?.hostname || 'N/A'}</span>
@@ -1103,6 +1118,24 @@ export const ComplianceWidget = ({ posture, device }) => {
             {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
           </span>
         </div>
+        {posture?.network_quality_status && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Network quality</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                posture.network_quality_status === 'good'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : posture.network_quality_status === 'fair'
+                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                    : posture.network_quality_status === 'poor'
+                      ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
+              }`}
+            >
+              {posture.network_quality_status}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="text-slate-400">Clock skew</span>
           <span

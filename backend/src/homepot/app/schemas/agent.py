@@ -275,6 +275,19 @@ class AgentTelemetryRequest(BaseModel):
     clock_skew_seconds: Optional[int] = Field(
         default=None, description="Agent clock skew in seconds relative to the backend"
     )
+    wifi_band: Optional[str] = Field(default=None, description="Wi-Fi band in use")
+    wifi_channel: Optional[int] = Field(
+        default=None, ge=0, description="Wi-Fi channel in use"
+    )
+    network_interface_errors: Optional[int] = Field(
+        default=None, ge=0, description="Summed network interface errors"
+    )
+    packet_loss_percent: Optional[float] = Field(
+        default=None, ge=0, le=100, description="Packet loss percentage"
+    )
+    network_quality_status: Optional[str] = Field(
+        default=None, description="Network quality: good, fair, poor, or unknown"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

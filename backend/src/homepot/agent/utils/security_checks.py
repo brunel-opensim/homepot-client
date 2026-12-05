@@ -1133,6 +1133,161 @@ def _collect_clock_skew(config: Optional[Dict[str, Any]]) -> Optional[int]:
         return None
 
 
+def _wifi_band_from_channel(channel: Optional[int]) -> Optional[str]:
+    if channel is None:
+        return None
+    if channel <= 14:
+        return "2.4GHz"
+    if channel <= 165:
+        return "5GHz"
+    return "6GHz"
+
+
+def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
+    channel = None
+    if system == "windows":
+        raw = _run(["netsh", "wlan", "show", "interfaces"])
+        if raw:
+            for line in raw.splitlines():
+                if ":" in line:
+                    key, _, value = line.partition(":")
+                    if key.strip().lower() == "channel":
+                        try:
+                            channel = int(value.strip())
+                        except ValueError:
+                            channel = None
+    elif system == "darwin":
+        raw = _run(["system_profiler", "SPAirPortDataType", "-json"])
+        if raw:
+            try:
+                data = json.loads(raw)
+            except (TypeError, ValueError):
+                data = None
+            entries = data.get("SPAirPortDataType") if isinstance(data, dict) else None
+            if isinstance(entries, list):
+                for entry in entries:
+                    if isinstance(entry, dict):
+                        for value in entry.values():
+                            if isinstance(value, dict):
+                                ch = value.get(
+                                    "spairport_current_channel"
+                                ) or value.get("channel")
+                                if isinstance(ch, str):
+                                    digits = "".join(c for c in ch if c.isdigit())
+                                    if digits:
+                                        try:
+                                            channel = int(digits)
+                                        except ValueError:
+                                            channel = None
+    elif system == "linux":
+        if shutil.which("iw") is not None:
+            raw = _run(["iw", "dev"])
+            if raw:
+                for line in raw.splitlines():
+                    line = line.strip()
+                    if line.startswith("channel "):
+                        parts = line.split()
+                        if len(parts) >= 2:
+                            try:
+                                channel = int(parts[1])
+                            except ValueError:
+                                channel = None
+        if channel is None and shutil.which("iwconfig") is not None:
+            raw = _run(["iwconfig"])
+            if raw:
+                import re as _re
+
+                match = _re.search(r"Channel[= ]+(\d+)", raw, _re.IGNORECASE)
+                if match:
+                    try:
+                        channel = int(match.group(1))
+                    except ValueError:
+                        channel = None
+    band = _wifi_band_from_channel(channel)
+    return band, channel
+
+
+def _collect_interface_errors(system: str) -> Optional[int]:
+    try:
+        import psutil
+
+        counters = psutil.net_io_counters(pernic=True)
+    except Exception:  # noqa: BLE001
+        return None
+    total = 0
+    found = False
+    for name, stats in (counters or {}).items():
+        if name.lower().startswith("lo"):
+            continue
+        try:
+            total += int(getattr(stats, "errin", 0) or 0) + int(
+                getattr(stats, "errout", 0) or 0
+            )
+            found = True
+        except (TypeError, ValueError):
+            continue
+    return total if found else None
+
+
+def _collect_packet_loss(config: Optional[Dict[str, Any]]) -> Optional[float]:
+    backend_url = None
+    if isinstance(config, dict):
+        backend_url = config.get("backend_url")
+    host = None
+    if isinstance(backend_url, str):
+        import urllib.parse
+
+        try:
+            host = urllib.parse.urlparse(backend_url).hostname
+        except ValueError:
+            host = None
+    if not host:
+        return None
+    import re as _re
+
+    if sys.platform.startswith("win"):
+        raw = _run(["ping", "-n", "3", "-w", "1000", host], accept_nonzero=True)
+    elif sys.platform == "darwin":
+        raw = _run(["ping", "-c", "3", "-t", "2", host], accept_nonzero=True)
+    else:
+        raw = _run(["ping", "-c", "3", "-W", "2", host], accept_nonzero=True)
+    if raw is None:
+        return None
+    match = _re.search(r"(\d+)%\s*loss", raw, _re.IGNORECASE)
+    if not match:
+        match = _re.search(r"(\d+)%\s*packet loss", raw, _re.IGNORECASE)
+    if match:
+        try:
+            return float(match.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _network_quality_status(
+    interface_errors: Optional[int], packet_loss: Optional[float]
+) -> str:
+    if interface_errors is None and packet_loss is None:
+        return "unknown"
+    poor = False
+    fair = False
+    if isinstance(interface_errors, int):
+        if interface_errors > 10:
+            poor = True
+        elif interface_errors > 0:
+            fair = True
+    if isinstance(packet_loss, (int, float)) and not isinstance(packet_loss, bool):
+        if packet_loss > 5:
+            poor = True
+        elif packet_loss > 0:
+            fair = True
+    if poor:
+        return "poor"
+    if fair:
+        return "fair"
+    return "good"
+
+
 def collect_security_posture(
     include_slow: bool = True, config: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
@@ -1170,6 +1325,36 @@ def collect_security_posture(
         posture["app_service_status"] = "unknown"
     if service_name is not None:
         posture["app_service_name"] = service_name
+
+    # Network quality (Wi-Fi band/channel and interface errors are fast;
+    # packet loss is a slow network probe.)
+    try:
+        band, channel = _collect_wifi(system)
+        if band is not None:
+            posture["wifi_band"] = band
+        if channel is not None:
+            posture["wifi_channel"] = channel
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Wi-Fi quality collection failed: %s", exc)
+    try:
+        errors = _collect_interface_errors(system)
+        if errors is not None:
+            posture["network_interface_errors"] = errors
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Interface error collection failed: %s", exc)
+    if include_slow:
+        try:
+            loss = _collect_packet_loss(config)
+            if loss is not None:
+                posture["packet_loss_percent"] = loss
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Packet loss collection failed: %s", exc)
+    errors = posture.get("network_interface_errors")
+    loss = posture.get("packet_loss_percent")
+    posture["network_quality_status"] = _network_quality_status(
+        errors if isinstance(errors, int) else None,
+        loss if isinstance(loss, (int, float)) and not isinstance(loss, bool) else None,
+    )
 
     if include_slow:
         try:

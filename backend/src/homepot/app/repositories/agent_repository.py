@@ -232,6 +232,11 @@ class AgentRepository:
         app_service_status: str | None = None,
         app_service_name: str | None = None,
         clock_skew_seconds: int | None = None,
+        wifi_band: str | None = None,
+        wifi_channel: int | None = None,
+        network_interface_errors: int | None = None,
+        packet_loss_percent: float | None = None,
+        network_quality_status: str | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -303,6 +308,16 @@ class AgentRepository:
             extra["app_service_name"] = app_service_name
         if clock_skew_seconds is not None:
             extra["clock_skew_seconds"] = clock_skew_seconds
+        if wifi_band is not None:
+            extra["wifi_band"] = wifi_band
+        if wifi_channel is not None:
+            extra["wifi_channel"] = wifi_channel
+        if network_interface_errors is not None:
+            extra["network_interface_errors"] = network_interface_errors
+        if packet_loss_percent is not None:
+            extra["packet_loss_percent"] = packet_loss_percent
+        if network_quality_status is not None:
+            extra["network_quality_status"] = network_quality_status
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -397,6 +412,11 @@ class AgentRepository:
                 "app_service_status",
                 "app_service_name",
                 "clock_skew_seconds",
+                "wifi_band",
+                "wifi_channel",
+                "network_interface_errors",
+                "packet_loss_percent",
+                "network_quality_status",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:
