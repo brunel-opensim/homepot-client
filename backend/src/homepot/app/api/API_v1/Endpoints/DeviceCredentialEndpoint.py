@@ -1,5 +1,6 @@
 """API endpoints for device credential management (rotation, revocation)."""
 
+from datetime import datetime, timedelta, timezone
 import logging
 import secrets
 from typing import Any, Dict
@@ -87,6 +88,7 @@ def rotate_device_key(
             device_id=device.id,
             key_hash=new_key_hash,
             is_active=True,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=365),
         )
         db.add(new_credential)
 

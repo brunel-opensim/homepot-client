@@ -1810,6 +1810,8 @@ class DatabaseService:
                 device_id=device.id,
                 key_hash=api_key_hash,
                 is_active=True,
+                expires_at=datetime.datetime.now(datetime.timezone.utc)
+                + datetime.timedelta(days=365),
             )
             session.add(credential)
 

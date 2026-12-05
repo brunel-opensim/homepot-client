@@ -450,6 +450,7 @@ class DeviceCredential(Base):
     device_id = Column(Integer, ForeignKey("devices.id"), nullable=False, index=True)
     key_hash = Column(String(255), nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     rotated_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)

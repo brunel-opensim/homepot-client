@@ -579,6 +579,14 @@ export const DeviceInfoWidget = ({ device }) => (
           {device?.credential_status || 'N/A'}
         </span>
       </div>
+      {device?.credential_expires_at && (
+        <div className="flex justify-between">
+          <span className="text-slate-400">Credential expires</span>
+          <span className="text-slate-200 text-xs mt-0.5">
+            {new Date(device.credential_expires_at).toLocaleDateString()}
+          </span>
+        </div>
+      )}
       <div className="flex justify-between">
         <span className="text-slate-400">IP Address</span>
         <span className="text-slate-200 font-mono">
