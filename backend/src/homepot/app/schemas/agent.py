@@ -272,6 +272,9 @@ class AgentTelemetryRequest(BaseModel):
     app_service_name: Optional[str] = Field(
         default=None, description="Name of the monitored service, if configured"
     )
+    clock_skew_seconds: Optional[int] = Field(
+        default=None, description="Agent clock skew in seconds relative to the backend"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

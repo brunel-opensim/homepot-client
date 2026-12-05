@@ -231,6 +231,7 @@ class AgentRepository:
         pending_update_count: int | None = None,
         app_service_status: str | None = None,
         app_service_name: str | None = None,
+        clock_skew_seconds: int | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -300,6 +301,8 @@ class AgentRepository:
             extra["app_service_status"] = app_service_status
         if app_service_name is not None:
             extra["app_service_name"] = app_service_name
+        if clock_skew_seconds is not None:
+            extra["clock_skew_seconds"] = clock_skew_seconds
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -393,6 +396,7 @@ class AgentRepository:
                 "pending_update_count",
                 "app_service_status",
                 "app_service_name",
+                "clock_skew_seconds",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:

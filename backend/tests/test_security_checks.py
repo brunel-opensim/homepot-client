@@ -191,6 +191,7 @@ def test_collect_security_posture_omits_slow_checks(monkeypatch):
     assert "secure_boot_status" not in posture
     assert "pending_reboot" not in posture
     assert "pending_update_count" not in posture
+    assert "clock_skew_seconds" not in posture
 
 
 def test_windows_firewall_enabled(monkeypatch):
@@ -458,6 +459,7 @@ def test_apply_security_metrics_attaches_cached_values():
             "pending_update_count": 3,
             "app_service_status": "stopped",
             "app_service_name": "pos",
+            "clock_skew_seconds": 400,
         }
     }
 
@@ -478,6 +480,7 @@ def test_apply_security_metrics_attaches_cached_values():
     assert payload["pending_update_count"] == 3
     assert payload["app_service_status"] == "stopped"
     assert payload["app_service_name"] == "pos"
+    assert payload["clock_skew_seconds"] == 400
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -577,6 +580,7 @@ def test_security_status_level_warns_on_problems():
     assert _security_status_level({"secure_boot_status": "no"}) == "warning"
     assert _security_status_level({"pending_reboot": "yes"}) == "warning"
     assert _security_status_level({"app_service_status": "stopped"}) == "warning"
+    assert _security_status_level({"clock_skew_seconds": 400}) == "warning"
     assert _security_status_level({"active_threat_count": 2}) == "warning"
 
 
