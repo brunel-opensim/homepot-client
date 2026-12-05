@@ -291,6 +291,30 @@ def test_anomaly_detector_firewall_disabled():
     assert any("Firewall Disabled" in r for r in reasons)
 
 
+def test_anomaly_detector_disk_encryption_disabled():
+    """Disabled disk encryption contributes 0.5 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"disk_encryption_status": "no"})
+    assert score == 0.5
+    assert any("Disk Encryption Disabled" in r for r in reasons)
+
+
+def test_anomaly_detector_disk_encryption_partial():
+    """Partial disk encryption contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"disk_encryption_status": "partial"})
+    assert score == 0.3
+    assert any("Disk Encryption Partial" in r for r in reasons)
+
+
+def test_anomaly_detector_secure_boot_disabled():
+    """Disabled Secure Boot contributes 0.2 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"secure_boot_status": "no"})
+    assert score == 0.2
+    assert any("Secure Boot Disabled" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

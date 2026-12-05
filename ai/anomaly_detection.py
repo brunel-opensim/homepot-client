@@ -51,6 +51,9 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "real_time_protection_off": 0.4,
     "firewall_disabled": 0.3,
     "agent_file_integrity_mismatch": 0.6,
+    "disk_encryption_disabled": 0.5,
+    "disk_encryption_partial": 0.3,
+    "secure_boot_disabled": 0.2,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -311,6 +314,23 @@ class AnomalyDetector:
             if firewall == "no":
                 score += self.score_weights["firewall_disabled"]
                 anomalies.append("Firewall Disabled")
+
+            encryption = metrics.get("disk_encryption_status")
+            if isinstance(encryption, str):
+                encryption = encryption.lower()
+            if encryption == "no":
+                score += self.score_weights["disk_encryption_disabled"]
+                anomalies.append("Disk Encryption Disabled")
+            elif encryption == "partial":
+                score += self.score_weights["disk_encryption_partial"]
+                anomalies.append("Disk Encryption Partial")
+
+            secure_boot = metrics.get("secure_boot_status")
+            if isinstance(secure_boot, str):
+                secure_boot = secure_boot.lower()
+            if secure_boot == "no":
+                score += self.score_weights["secure_boot_disabled"]
+                anomalies.append("Secure Boot Disabled")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):

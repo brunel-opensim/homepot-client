@@ -31,6 +31,7 @@ import {
   LogsWidget,
   PeripheralsWidget,
   StatBlock,
+  ComplianceWidget,
 } from './DeviceWidgets';
 
 // Device Capability Definitions
@@ -220,6 +221,7 @@ export default function Device() {
   // Real Data States
   // metrics: raw data not currently used for display (we use stats)
   const [errorLogs, setErrorLogs] = useState([]);
+  const [metricsData, setMetricsData] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [jobHistory, setJobHistory] = useState([]);
   const [pushHistory, setPushHistory] = useState([]);
@@ -277,6 +279,7 @@ export default function Device() {
             setJobHistory(jobsData);
             setErrorLogs(errorData);
             setPushHistory(historyData || []);
+            setMetricsData(metricsData || []);
 
             // Process Stats
             const stats = buildStatsFromMetrics(metricsData);
@@ -322,6 +325,7 @@ export default function Device() {
       api.devices
         .getMetrics(id, 20)
         .then((metricsData) => {
+          setMetricsData(metricsData || []);
           const stats = buildStatsFromMetrics(metricsData);
           if (stats) setStats(stats);
         })
@@ -1199,6 +1203,8 @@ export default function Device() {
               />
 
               <PeripheralsWidget peripherals={device?.peripherals} />
+
+              <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} />
             </div>
           </div>
         </div>

@@ -261,6 +261,9 @@ anomaly_detection:
     real_time_protection_off: 0.4   # real-time protection disabled
     firewall_disabled: 0.3          # host firewall reported disabled
     agent_file_integrity_mismatch: 0.6  # agent files differ from the baseline
+    disk_encryption_disabled: 0.5   # disk encryption reported disabled
+    disk_encryption_partial: 0.3    # only some volumes encrypted
+    secure_boot_disabled: 0.2       # Secure Boot reported disabled
     stale_definitions: 0.3          # virus definitions older than max age
     stale_os_updates: 0.2           # OS security updates older than max age
     active_threats: 0.6             # one or more active threats detected

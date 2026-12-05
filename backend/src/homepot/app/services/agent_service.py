@@ -416,6 +416,8 @@ class AgentService:
                         payload.agent_file_integrity_file_count
                     ),
                     os_security_update_age_days=payload.os_security_update_age_days,
+                    disk_encryption_status=payload.disk_encryption_status,
+                    secure_boot_status=payload.secure_boot_status,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -484,6 +486,8 @@ class AgentService:
                         "os_security_update_age_days": (
                             item.os_security_update_age_days
                         ),
+                        "disk_encryption_status": item.disk_encryption_status,
+                        "secure_boot_status": item.secure_boot_status,
                         "timestamp": item.timestamp,
                     }
                 )
