@@ -118,6 +118,44 @@ def _apply_security_metrics(
             payload[key] = value
 
 
+def _format_security_status(security: Dict[str, Any]) -> str:
+    """Build a one-line summary of the cached security posture."""
+    av = security.get("av_status") or "unknown"
+    real_time = security.get("av_real_time_protection") or "unknown"
+    definitions = security.get("av_definitions_age_days")
+    threats = security.get("active_threat_count")
+    firewall = security.get("firewall_status") or "unknown"
+
+    defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
+    threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
+    message = (
+        f"Security check: av {av} | real-time {real_time}"
+        f" | definitions {defs_text} | threats {threats_text}"
+        f" | firewall {firewall}"
+    )
+    updates = security.get("os_security_update_age_days")
+    if isinstance(updates, int):
+        message += f" | updates {updates}d"
+    integrity = security.get("agent_file_integrity")
+    if isinstance(integrity, str):
+        message += f" | integrity {integrity}"
+    return message
+
+
+def _security_status_level(security: Dict[str, Any]) -> str:
+    """Return ``warning`` when the cached posture has a definite problem."""
+    if security.get("av_status") in {"no", "none"}:
+        return "warning"
+    if security.get("av_real_time_protection") == "no":
+        return "warning"
+    if security.get("firewall_status") == "no":
+        return "warning"
+    threats = security.get("active_threat_count")
+    if isinstance(threats, int) and threats > 0:
+        return "warning"
+    return "info"
+
+
 # Set when the device has been unpaired (credentials revoked / 403) so the
 # graceful shutdown ends with UNPAIRED_EXIT_CODE (the Electron supervisor
 # stops the agent without counting it as a crash and runs the unpair cleanup).
@@ -1449,6 +1487,26 @@ async def telemetry_loop(
                                 agent_state["security_warned_threats"] = threats
                     elif agent_state is not None:
                         agent_state["security_warned_threats"] = None
+                    # Post a Live Logs summary once per security_loop cycle so
+                    # every interval security check is visible to technicians.
+                    if agent_state is not None:
+                        security = agent_state.get("security")
+                        generation = agent_state.get("security_generation")
+                        if (
+                            isinstance(security, dict)
+                            and generation is not None
+                            and generation
+                            != agent_state.get("security_logged_generation")
+                        ):
+                            await emit_log_event(
+                                client,
+                                config,
+                                level=_security_status_level(security),
+                                category="security",
+                                message=_format_security_status(security),
+                                context=dict(security),
+                            )
+                            agent_state["security_logged_generation"] = generation
                 except Exception:
                     pass
             if not ok:
@@ -1495,6 +1553,12 @@ async def security_loop(
                     agent_state["security"] = cached
                 else:
                     agent_state["security"] = posture
+                # Bump a generation counter so the telemetry loop can post one
+                # Live Logs summary per security cycle, even when values are
+                # unchanged (technicians can see the interval check ran).
+                agent_state["security_generation"] = (
+                    agent_state.get("security_generation", 0) + 1
+                )
             logger.debug("Security posture collected: %s", posture)
         except asyncio.CancelledError:
             raise

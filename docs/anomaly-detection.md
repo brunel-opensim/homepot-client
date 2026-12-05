@@ -159,8 +159,12 @@ lands.
 ### Design decisions (recorded)
 
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
-  score". For the two critical findings (active threats, integrity mismatch),
-  the agent also emits a Live Log warning on its next telemetry cycle.
+  score". Every `security_loop` cycle posts a one-line `security` summary to
+  Live Logs (antivirus, real-time protection, definitions age, active threats,
+  firewall, plus future slow checks), so technicians can see the interval check
+  ran and what it found. Active threats additionally emit a warning on their
+  next telemetry cycle; an integrity mismatch will do the same once its
+  collector lands.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
   `av_definitions_max_age_days`, with `os_security_update_max_age_days` added
