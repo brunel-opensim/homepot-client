@@ -846,12 +846,23 @@ _WINDOWS_PENDING_REBOOT_SCRIPT = (
 )
 _WINDOWS_PENDING_UPDATES_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
-    "try {"
-    " $s=New-Object -ComObject Microsoft.Update.Session;"
-    " $q=$s.CreateUpdateSearcher();"
-    " $r=$q.Search(\"IsInstalled=0 and Type='Software'\");"
-    " $r.Updates.Count"
-    "} catch { $null }"
+    "$job = Start-Job -ScriptBlock {"
+    " try {"
+    "  $s = New-Object -ComObject Microsoft.Update.Session;"
+    "  $q = $s.CreateUpdateSearcher();"
+    "  $r = $q.Search(\"IsInstalled=0 and Type='Software'\");"
+    "  $r.Updates.Count"
+    " } catch { $null }"
+    "};"
+    "if (Wait-Job $job -Timeout 10) {"
+    " $result = Receive-Job $job;"
+    " Remove-Job $job -Force;"
+    " $result"
+    "} else {"
+    " Stop-Job $job;"
+    " Remove-Job $job -Force;"
+    " $null"
+    "}"
 )
 
 
