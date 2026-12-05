@@ -56,6 +56,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "secure_boot_disabled": 0.2,
     "pending_reboot": 0.3,
     "pending_updates": 0.2,
+    "app_service_stopped": 0.4,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -348,6 +349,13 @@ class AnomalyDetector:
                 if pending_updates > 0:
                     score += self.score_weights["pending_updates"]
                     anomalies.append(f"Pending OS Updates: {pending_updates}")
+
+            app_service = metrics.get("app_service_status")
+            if isinstance(app_service, str):
+                app_service = app_service.lower()
+            if app_service == "stopped":
+                score += self.score_weights["app_service_stopped"]
+                anomalies.append("Monitored Service Stopped")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):

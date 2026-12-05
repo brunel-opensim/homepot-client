@@ -1007,7 +1007,101 @@ def _collect_pending_update_count(system: str) -> Optional[int]:
     return None
 
 
-def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
+def _monitored_service_name(config: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Return the configured service name to monitor, if any."""
+    if isinstance(config, dict):
+        name = config.get("monitored_service_name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    # Fall back to the agent config file so collectors work without arguments.
+    try:
+        data = json.loads(_AGENT_CONFIG_FILE.read_text())
+        if isinstance(data, dict):
+            name = data.get("monitored_service_name")
+            if isinstance(name, str) and name.strip():
+                return name.strip()
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _collect_windows_app_service(name: str) -> str:
+    """Return the Windows service/process state: running, stopped, or unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            (
+                "$ErrorActionPreference='SilentlyContinue';"
+                f"$s=Get-Service -Name '{name}' -ErrorAction SilentlyContinue;"
+                "if ($s) { $s.Status } else {"
+                f" $p=Get-Process -Name '{name}' -ErrorAction SilentlyContinue;"
+                " if ($p) { 'Running' } else { 'Stopped' }"
+                "}"
+            ),
+        ]
+    )
+    if raw is None:
+        return "unknown"
+    normalized = raw.strip().lower()
+    if normalized in {"running", "run"}:
+        return "running"
+    if normalized in {"stopped", "stop"}:
+        return "stopped"
+    return "unknown"
+
+
+def _collect_macos_app_service(name: str) -> str:
+    """Return the macOS process state: running, stopped, or unknown."""
+    raw = _run(["pgrep", "-x", name], accept_nonzero=True)
+    if raw is None:
+        # pgrep missing or errored
+        if shutil.which("pgrep") is None:
+            return "unknown"
+        return "stopped"
+    if raw.strip():
+        return "running"
+    return "stopped"
+
+
+def _collect_linux_app_service(name: str) -> str:
+    """Return the Linux service/process state: running, stopped, or unknown."""
+    if shutil.which("systemctl") is not None:
+        raw = _run(["systemctl", "is-active", name], accept_nonzero=True)
+        if raw is not None:
+            normalized = raw.strip().lower()
+            if normalized == "active":
+                return "running"
+            if normalized in {"inactive", "failed", "deactivating"}:
+                return "stopped"
+    if shutil.which("pgrep") is not None:
+        raw = _run(["pgrep", "-x", name], accept_nonzero=True)
+        if raw is None:
+            return "stopped"
+        if raw.strip():
+            return "running"
+        return "stopped"
+    return "unknown"
+
+
+def _collect_app_service_status(system: str, name: Optional[str]) -> str:
+    """Return the monitored service state for ``system``."""
+    if not name:
+        return "unknown"
+    if system == "windows":
+        return _collect_windows_app_service(name)
+    if system == "darwin":
+        return _collect_macos_app_service(name)
+    if system == "linux":
+        return _collect_linux_app_service(name)
+    return "unknown"
+
+
+def collect_security_posture(
+    include_slow: bool = True, config: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """Collect the non-elevated security signals for this host.
 
     Fast signals (``av_status``, ``av_real_time_protection``,
@@ -1031,6 +1125,17 @@ def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - collector must never break telemetry
         logger.debug("Security posture collection failed: %s", exc)
         posture = _unknown_posture()
+
+    service_name = _monitored_service_name(config)
+    try:
+        posture["app_service_status"] = _collect_app_service_status(
+            system, service_name
+        )
+    except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+        logger.debug("App service collection failed: %s", exc)
+        posture["app_service_status"] = "unknown"
+    if service_name is not None:
+        posture["app_service_name"] = service_name
 
     if include_slow:
         try:

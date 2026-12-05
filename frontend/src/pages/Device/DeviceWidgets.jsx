@@ -1076,6 +1076,7 @@ export const ComplianceWidget = ({ posture, device }) => {
     { label: 'Disk encryption', value: posture?.disk_encryption_status },
     { label: 'Secure Boot', value: posture?.secure_boot_status },
     { label: 'Pending reboot', value: posture?.pending_reboot },
+    { label: 'Service health', value: posture?.app_service_status },
   ];
 
   const pendingUpdates = posture?.pending_update_count;

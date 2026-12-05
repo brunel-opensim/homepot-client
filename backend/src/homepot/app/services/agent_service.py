@@ -420,6 +420,8 @@ class AgentService:
                     secure_boot_status=payload.secure_boot_status,
                     pending_reboot=payload.pending_reboot,
                     pending_update_count=payload.pending_update_count,
+                    app_service_status=payload.app_service_status,
+                    app_service_name=payload.app_service_name,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -492,6 +494,8 @@ class AgentService:
                         "secure_boot_status": item.secure_boot_status,
                         "pending_reboot": item.pending_reboot,
                         "pending_update_count": item.pending_update_count,
+                        "app_service_status": item.app_service_status,
+                        "app_service_name": item.app_service_name,
                         "timestamp": item.timestamp,
                     }
                 )
