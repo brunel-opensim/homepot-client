@@ -355,6 +355,30 @@ def test_anomaly_detector_network_quality_poor():
     assert any("Poor Network Quality" in r for r in reasons)
 
 
+def test_anomaly_detector_smart_disk_warning():
+    """A SMART disk warning contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"smart_disk_status": "warning"})
+    assert score == 0.3
+    assert any("Disk Health Warning" in r for r in reasons)
+
+
+def test_anomaly_detector_smart_disk_failing():
+    """A failing SMART disk contributes 0.6 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"smart_disk_status": "failing"})
+    assert score == 0.6
+    assert any("Disk Health Failing" in r for r in reasons)
+
+
+def test_anomaly_detector_thermal_throttling():
+    """Active thermal throttling contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"thermal_throttling": "yes"})
+    assert score == 0.3
+    assert any("Thermal Throttling Active" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

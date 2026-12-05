@@ -1118,6 +1118,40 @@ export const ComplianceWidget = ({ posture, device }) => {
             {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
           </span>
         </div>
+        {posture?.smart_disk_status && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Disk health</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                posture.smart_disk_status === 'healthy'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : posture.smart_disk_status === 'warning'
+                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                    : posture.smart_disk_status === 'failing'
+                      ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
+              }`}
+            >
+              {posture.smart_disk_status}
+            </span>
+          </div>
+        )}
+        {posture?.thermal_throttling && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Thermal throttling</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                posture.thermal_throttling === 'no'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : posture.thermal_throttling === 'yes'
+                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                    : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
+              }`}
+            >
+              {posture.thermal_throttling === 'yes' ? 'Active' : posture.thermal_throttling}
+            </span>
+          </div>
+        )}
         {posture?.network_quality_status && (
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Network quality</span>

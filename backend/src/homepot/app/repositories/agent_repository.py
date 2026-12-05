@@ -237,6 +237,8 @@ class AgentRepository:
         network_interface_errors: int | None = None,
         packet_loss_percent: float | None = None,
         network_quality_status: str | None = None,
+        smart_disk_status: str | None = None,
+        thermal_throttling: str | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -318,6 +320,10 @@ class AgentRepository:
             extra["packet_loss_percent"] = packet_loss_percent
         if network_quality_status is not None:
             extra["network_quality_status"] = network_quality_status
+        if smart_disk_status is not None:
+            extra["smart_disk_status"] = smart_disk_status
+        if thermal_throttling is not None:
+            extra["thermal_throttling"] = thermal_throttling
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -417,6 +423,8 @@ class AgentRepository:
                 "network_interface_errors",
                 "packet_loss_percent",
                 "network_quality_status",
+                "smart_disk_status",
+                "thermal_throttling",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:

@@ -111,6 +111,8 @@ _SECURITY_METRIC_KEYS = (
     "network_interface_errors",
     "packet_loss_percent",
     "network_quality_status",
+    "smart_disk_status",
+    "thermal_throttling",
 )
 
 
@@ -182,6 +184,18 @@ _NETWORK_QUALITY_LABELS = {
     "unknown": "network quality unknown",
 }
 
+_SMART_DISK_LABELS = {
+    "healthy": "disk health healthy",
+    "warning": "disk health warning",
+    "failing": "disk health failing",
+    "unknown": "disk health unknown",
+}
+_THERMAL_LABELS = {
+    "yes": "thermal throttling active",
+    "no": "no thermal throttling",
+    "unknown": "thermal throttling unknown",
+}
+
 
 def _format_security_status(security: Dict[str, Any]) -> str:
     """Build a one-line, human-readable summary of the cached posture."""
@@ -197,6 +211,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     app_service = str(security.get("app_service_status") or "unknown").lower()
     clock_skew = security.get("clock_skew_seconds")
     network_quality = str(security.get("network_quality_status") or "unknown").lower()
+    smart_disk = str(security.get("smart_disk_status") or "unknown").lower()
+    thermal = str(security.get("thermal_throttling") or "unknown").lower()
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
@@ -214,6 +230,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     network_quality_label = _NETWORK_QUALITY_LABELS.get(
         network_quality, f"network quality {network_quality}"
     )
+    smart_disk_label = _SMART_DISK_LABELS.get(smart_disk, f"disk health {smart_disk}")
+    thermal_label = _THERMAL_LABELS.get(thermal, f"thermal throttling {thermal}")
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
@@ -230,6 +248,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     if isinstance(clock_skew, int) and not isinstance(clock_skew, bool):
         message += f" | clock skew {clock_skew}s"
     message += f" | {network_quality_label}"
+    message += f" | {smart_disk_label}"
+    message += f" | {thermal_label}"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -266,6 +286,10 @@ def _security_status_level(security: Dict[str, Any]) -> str:
     if isinstance(skew, int) and not isinstance(skew, bool) and abs(skew) > 300:
         return "warning"
     if security.get("network_quality_status") == "poor":
+        return "warning"
+    if security.get("smart_disk_status") in {"warning", "failing"}:
+        return "warning"
+    if security.get("thermal_throttling") == "yes":
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:
