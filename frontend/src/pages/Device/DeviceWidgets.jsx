@@ -1200,6 +1200,21 @@ export const ComplianceWidget = ({ posture, device }) => {
             </span>
           </div>
         )}
+        {device?.os_eol_status && device.os_eol_status !== 'unknown' && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">OS support</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                device.os_eol_status === 'supported'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : 'bg-red-500/10 text-red-400 border border-red-500/20'
+              }`}
+            >
+              {device.os_eol_status}
+              {device.os_eol_date ? ` (${device.os_eol_date})` : ''}
+            </span>
+          </div>
+        )}
         {device?.credential_expires_at && (
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Credential expiry</span>

@@ -31,6 +31,7 @@ from homepot.app.auth_utils import (
 )
 from homepot.app.models import AnalyticsModel as analytics_models
 from homepot.app.schemas.permissions import os_family
+from homepot.app.utils.os_eol import os_eol_info
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.canonical_ids import generate_device_id
 from homepot.client import HomepotClient
@@ -616,6 +617,24 @@ async def get_device(
                     if any(c.is_active for c in (device.credentials or []))
                     else "inactive"
                 ),
+                "os_eol_status": os_eol_info(
+                    device.os_details
+                    if isinstance(device.os_details, str)
+                    else (
+                        device.config.get("os_details")
+                        if isinstance(device.config, dict)
+                        else None
+                    )
+                )[0],
+                "os_eol_date": os_eol_info(
+                    device.os_details
+                    if isinstance(device.os_details, str)
+                    else (
+                        device.config.get("os_details")
+                        if isinstance(device.config, dict)
+                        else None
+                    )
+                )[1],
                 "peripheral_health_status": _peripheral_health_status(
                     device.peripherals
                 ),
