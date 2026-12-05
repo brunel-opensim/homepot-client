@@ -106,6 +106,11 @@ _SECURITY_METRIC_KEYS = (
     "app_service_status",
     "app_service_name",
     "clock_skew_seconds",
+    "wifi_band",
+    "wifi_channel",
+    "network_interface_errors",
+    "packet_loss_percent",
+    "network_quality_status",
 )
 
 
@@ -170,6 +175,13 @@ _APP_SERVICE_LABELS = {
     "unknown": "service status unknown",
 }
 
+_NETWORK_QUALITY_LABELS = {
+    "good": "network quality good",
+    "fair": "network quality fair",
+    "poor": "network quality poor",
+    "unknown": "network quality unknown",
+}
+
 
 def _format_security_status(security: Dict[str, Any]) -> str:
     """Build a one-line, human-readable summary of the cached posture."""
@@ -184,6 +196,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     pending_updates = security.get("pending_update_count")
     app_service = str(security.get("app_service_status") or "unknown").lower()
     clock_skew = security.get("clock_skew_seconds")
+    network_quality = str(security.get("network_quality_status") or "unknown").lower()
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
@@ -198,6 +211,9 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     )
     reboot_label = _REBOOT_LABELS.get(reboot, f"reboot {reboot}")
     app_service_label = _APP_SERVICE_LABELS.get(app_service, f"service {app_service}")
+    network_quality_label = _NETWORK_QUALITY_LABELS.get(
+        network_quality, f"network quality {network_quality}"
+    )
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
@@ -213,6 +229,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     message += f" | {app_service_label}"
     if isinstance(clock_skew, int) and not isinstance(clock_skew, bool):
         message += f" | clock skew {clock_skew}s"
+    message += f" | {network_quality_label}"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -247,6 +264,8 @@ def _security_status_level(security: Dict[str, Any]) -> str:
         return "warning"
     skew = security.get("clock_skew_seconds")
     if isinstance(skew, int) and not isinstance(skew, bool) and abs(skew) > 300:
+        return "warning"
+    if security.get("network_quality_status") == "poor":
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:
