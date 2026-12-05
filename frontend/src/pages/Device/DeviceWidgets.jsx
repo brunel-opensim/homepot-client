@@ -1071,7 +1071,7 @@ const POSTURE_STATUS_META = {
 const postureMeta = (value) =>
   POSTURE_STATUS_META[(value || 'unknown').toLowerCase()] || POSTURE_STATUS_META.unknown;
 
-export const ComplianceWidget = ({ posture }) => {
+export const ComplianceWidget = ({ posture, device }) => {
   const rows = [
     { label: 'Disk encryption', value: posture?.disk_encryption_status },
     { label: 'Secure Boot', value: posture?.secure_boot_status },
@@ -1102,9 +1102,24 @@ export const ComplianceWidget = ({ posture }) => {
             {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
           </span>
         </div>
+        {device?.credential_expires_at && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Credential expiry</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                new Date(device.credential_expires_at) < new Date(Date.now() + 30 * 86400000)
+                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                  : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+              }`}
+            >
+              {new Date(device.credential_expires_at).toLocaleDateString()}
+            </span>
+          </div>
+        )}
         {!posture?.disk_encryption_status &&
           !posture?.secure_boot_status &&
-          !posture?.pending_reboot && (
+          !posture?.pending_reboot &&
+          !device?.credential_expires_at && (
             <p className="text-xs text-slate-500 italic">No posture data reported yet.</p>
           )}
       </div>
