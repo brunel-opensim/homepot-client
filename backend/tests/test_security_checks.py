@@ -488,12 +488,31 @@ def test_format_security_status_includes_all_signals():
             "os_security_update_age_days": 9,
         }
     )
-    assert "av yes" in message
-    assert "real-time yes" in message
+    assert "antivirus enabled" in message
+    assert "real-time protection enabled" in message
     assert "definitions 5d" in message
     assert "threats 0" in message
-    assert "firewall yes" in message
+    assert "firewall enabled" in message
     assert "updates 9d" in message
+
+
+def test_format_security_status_uses_plain_words_for_problems():
+    """Disabled or absent controls read as words, not raw enum values."""
+    from homepot.agent.real_device_agent import _format_security_status
+
+    message = _format_security_status(
+        {
+            "av_status": "no",
+            "av_real_time_protection": "no",
+            "firewall_status": "no",
+        }
+    )
+    assert "antivirus disabled" in message
+    assert "real-time protection disabled" in message
+    assert "firewall disabled" in message
+
+    message = _format_security_status({"av_status": "none"})
+    assert "no antivirus" in message
 
 
 def test_format_security_status_handles_unknown_values():
@@ -501,8 +520,8 @@ def test_format_security_status_handles_unknown_values():
     from homepot.agent.real_device_agent import _format_security_status
 
     message = _format_security_status({})
-    assert "av unknown" in message
-    assert "real-time unknown" in message
+    assert "antivirus unknown" in message
+    assert "real-time protection unknown" in message
     assert "definitions unknown" in message
     assert "threats unknown" in message
     assert "firewall unknown" in message
