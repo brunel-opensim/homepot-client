@@ -288,6 +288,13 @@ class AgentTelemetryRequest(BaseModel):
     network_quality_status: Optional[str] = Field(
         default=None, description="Network quality: good, fair, poor, or unknown"
     )
+    smart_disk_status: Optional[str] = Field(
+        default=None,
+        description="SMART disk health: healthy, warning, failing, or unknown",
+    )
+    thermal_throttling: Optional[str] = Field(
+        default=None, description="Thermal throttling state: yes, no, or unknown"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

@@ -59,6 +59,9 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "app_service_stopped": 0.4,
     "clock_skew": 0.3,
     "network_quality_poor": 0.3,
+    "smart_disk_warning": 0.3,
+    "smart_disk_failing": 0.6,
+    "thermal_throttling": 0.3,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -369,6 +372,23 @@ class AnomalyDetector:
             if isinstance(network_quality, str) and network_quality.lower() == "poor":
                 score += self.score_weights["network_quality_poor"]
                 anomalies.append("Poor Network Quality")
+
+            smart_disk = metrics.get("smart_disk_status")
+            if isinstance(smart_disk, str):
+                smart_disk = smart_disk.lower()
+            if smart_disk == "warning":
+                score += self.score_weights["smart_disk_warning"]
+                anomalies.append("Disk Health Warning")
+            elif smart_disk == "failing":
+                score += self.score_weights["smart_disk_failing"]
+                anomalies.append("Disk Health Failing")
+
+            thermal = metrics.get("thermal_throttling")
+            if isinstance(thermal, str):
+                thermal = thermal.lower()
+            if thermal == "yes":
+                score += self.score_weights["thermal_throttling"]
+                anomalies.append("Thermal Throttling Active")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):

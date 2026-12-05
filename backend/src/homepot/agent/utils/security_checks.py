@@ -1288,6 +1288,134 @@ def _network_quality_status(
     return "good"
 
 
+def _collect_windows_smart_disk() -> str:
+    """Return the Windows physical disk health: healthy, warning, failing, unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='SilentlyContinue';"
+            "$d=Get-PhysicalDisk -ErrorAction SilentlyContinue;"
+            "if ($d) { ($d | Select-Object -ExpandProperty HealthStatus) -join ',' }",
+        ]
+    )
+    if not raw:
+        return "unknown"
+    lowered = raw.lower()
+    if "unhealthy" in lowered or "failed" in lowered:
+        return "failing"
+    if "warning" in lowered:
+        return "warning"
+    if "healthy" in lowered:
+        return "healthy"
+    return "unknown"
+
+
+def _collect_macos_smart_disk() -> str:
+    """Return the macOS SMART status: healthy, failing, or unknown."""
+    raw = _run(["diskutil", "info", "/"])
+    if raw is None:
+        return "unknown"
+    lowered = raw.lower()
+    if "smart status" in lowered:
+        if "verified" in lowered or "passed" in lowered:
+            return "healthy"
+        if "failing" in lowered or "failed" in lowered:
+            return "failing"
+        if "warning" in lowered:
+            return "warning"
+    return "unknown"
+
+
+def _collect_linux_smart_disk() -> str:
+    """Return the Linux SMART status via smartctl, or unknown."""
+    if shutil.which("smartctl") is None:
+        return "unknown"
+    # Pick the first disk.
+    disk = None
+    if shutil.which("lsblk") is not None:
+        raw = _run(["lsblk", "-dn", "-o", "NAME,TYPE"])
+        if raw:
+            for line in raw.splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and parts[1] == "disk":
+                    disk = parts[0]
+                    break
+    if disk is None:
+        disk = "sda"
+    raw = _run(["smartctl", "-H", f"/dev/{disk}"], accept_nonzero=True)
+    if raw is None:
+        return "unknown"
+    lowered = raw.lower()
+    if "passed" in lowered:
+        return "healthy"
+    if "failed" in lowered:
+        return "failing"
+    return "unknown"
+
+
+def _collect_smart_disk(system: str) -> str:
+    """Return the SMART disk health for ``system``."""
+    if system == "windows":
+        return _collect_windows_smart_disk()
+    if system == "darwin":
+        return _collect_macos_smart_disk()
+    if system == "linux":
+        return _collect_linux_smart_disk()
+    return "unknown"
+
+
+def _collect_windows_thermal_throttling() -> str:
+    """Windows thermal throttling is not reliably detectable non-elevated."""
+    return "unknown"
+
+
+def _collect_macos_thermal_throttling() -> str:
+    """Return whether macOS is thermally throttling via pmset."""
+    raw = _run(["pmset", "-g", "therm"])
+    if raw is None:
+        return "unknown"
+    for line in raw.splitlines():
+        if "cpu_speed_limit" in line.lower():
+            parts = line.split()
+            if parts:
+                try:
+                    value = int(parts[-1])
+                except ValueError:
+                    return "unknown"
+                if value < 100:
+                    return "yes"
+                return "no"
+    return "unknown"
+
+
+def _collect_linux_thermal_throttling() -> str:
+    """Return whether Linux has recorded CPU thermal throttling."""
+    for name in ("core_throttle_count", "package_throttle_count"):
+        path = Path(f"/sys/devices/system/cpu/cpu0/thermal_throttle/{name}")
+        try:
+            value = int(path.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if value > 0:
+            return "yes"
+        return "no"
+    return "unknown"
+
+
+def _collect_thermal_throttling(system: str) -> str:
+    """Return the thermal throttling state for ``system``."""
+    if system == "windows":
+        return _collect_windows_thermal_throttling()
+    if system == "darwin":
+        return _collect_macos_thermal_throttling()
+    if system == "linux":
+        return _collect_linux_thermal_throttling()
+    return "unknown"
+
+
 def collect_security_posture(
     include_slow: bool = True, config: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
@@ -1397,4 +1525,14 @@ def collect_security_posture(
         except Exception as exc:  # noqa: BLE001 - keep other signals on failure
             logger.debug("Clock skew collection failed: %s", exc)
             posture["clock_skew_seconds"] = None
+        try:
+            posture["smart_disk_status"] = _collect_smart_disk(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("SMART disk collection failed: %s", exc)
+            posture["smart_disk_status"] = "unknown"
+        try:
+            posture["thermal_throttling"] = _collect_thermal_throttling(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Thermal throttling collection failed: %s", exc)
+            posture["thermal_throttling"] = "unknown"
     return posture

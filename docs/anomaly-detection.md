@@ -143,6 +143,9 @@ Boot, and reboot/update counts run every 60 minutes (every fourth cycle). See
 | Pending OS updates | `pending_update_count` | integer (count) | `> 0` | +0.2 |
 | Monitored service stopped | `app_service_status` | `running` / `stopped` / `unknown` | `stopped` | +0.4 |
 | Clock skew | `clock_skew_seconds` | integer (seconds) | `abs > 300` | +0.3 |
+| SMART disk warning | `smart_disk_status` | `healthy` / `warning` / `failing` / `unknown` | `warning` | +0.3 |
+| SMART disk failing | `smart_disk_status` | (as above) | `failing` | +0.6 |
+| Thermal throttling | `thermal_throttling` | `yes` / `no` / `unknown` | `yes` | +0.3 |
 | Agent file integrity mismatch | `agent_file_integrity` | `match` / `mismatch` / `unknown` | `mismatch` | +0.6 |
 | Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
 
@@ -193,6 +196,12 @@ in the agent config is checked via the OS service manager (Windows
 Clock skew collector: compares the agent clock to the backend's `Date`
 header (HTTP) and reports the difference in seconds. Degrades to `None`
 when the backend is unreachable.
+
+SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and
+returns unknown for throttling (not reliably detectable non-elevated);
+macOS uses `diskutil info /` and `pmset -g therm`; Linux uses `smartctl`
+and `/sys/.../thermal_throttle/*`. All degrade to `unknown` when the
+tooling is missing.
 
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
@@ -254,6 +263,7 @@ lapse. Rotation issues a new credential with a fresh expiry.
 6. Pending reboot + pending update count (Windows/macOS/Linux) — implemented.
 7. App/service health (configurable monitored service) — implemented.
 8. Clock skew against the backend — implemented.
+9. SMART disk health + thermal throttling — implemented.
 
 ## Multi-level detection
 

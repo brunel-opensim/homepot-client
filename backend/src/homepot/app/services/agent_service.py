@@ -428,6 +428,8 @@ class AgentService:
                     network_interface_errors=payload.network_interface_errors,
                     packet_loss_percent=payload.packet_loss_percent,
                     network_quality_status=payload.network_quality_status,
+                    smart_disk_status=payload.smart_disk_status,
+                    thermal_throttling=payload.thermal_throttling,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -508,6 +510,8 @@ class AgentService:
                         "network_interface_errors": item.network_interface_errors,
                         "packet_loss_percent": item.packet_loss_percent,
                         "network_quality_status": item.network_quality_status,
+                        "smart_disk_status": item.smart_disk_status,
+                        "thermal_throttling": item.thermal_throttling,
                         "timestamp": item.timestamp,
                     }
                 )

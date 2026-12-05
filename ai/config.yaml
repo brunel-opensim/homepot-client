@@ -269,6 +269,9 @@ anomaly_detection:
     app_service_stopped: 0.4        # monitored service reported stopped
     clock_skew: 0.3                 # agent clock differs from backend by > 5 min
     network_quality_poor: 0.3       # network quality reported poor
+    smart_disk_warning: 0.3         # SMART disk health warning
+    smart_disk_failing: 0.6         # SMART disk health failing
+    thermal_throttling: 0.3         # CPU thermal throttling active
     stale_definitions: 0.3          # virus definitions older than max age
     stale_os_updates: 0.2           # OS security updates older than max age
     active_threats: 0.6             # one or more active threats detected
