@@ -559,7 +559,9 @@ class TestLiveLogsLoop:
             assert body["device_id"] == "live-log-device"
             assert body["category"] == "status"
             assert body["level"] == "info"
-            assert "cpu" in body["message"]
+            assert "Status report: ONLINE" in body["message"]
+            assert "mem" not in body["message"]
+            assert "disk" not in body["message"]
             return httpx.Response(200, json={"status": "success"})
 
         self.received = 0
@@ -607,11 +609,50 @@ class TestLiveLogsLoop:
             f"{self.received}"
         )
 
-    def test_build_status_report_has_live_fields(self):
-        """build_status_report exposes the fields the live-log message uses."""
+    def test_build_status_report_has_status_fields(self):
+        """The status-request snapshot still carries the graph metrics."""
         report = build_status_report(dict(self.CONFIG))
         for key in ("cpu_usage", "memory_usage", "disk_usage", "uptime_seconds"):
             assert key in report, f"missing {key} in status report"
+
+
+def test_status_log_omits_graph_metrics():
+    """The Live Logs status line leaves CPU/mem/disk to the dashboard graphs."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from homepot.agent.real_device_agent import _report_status_to_live_logs
+
+    report = {
+        "battery_percent": 80.0,
+        "cpu_usage": 91.0,
+        "memory_usage": 92.0,
+        "disk_usage": 93.0,
+        "cpu_temp_c": 51.0,
+        "cpu_speed_mhz": 2400.0,
+    }
+
+    async def send():
+        client = AsyncMock()
+        client.post.return_value = SimpleNamespace(raise_for_status=lambda: None)
+        await _report_status_to_live_logs(
+            client,
+            {
+                "device_id": "status-log-device",
+                "backend_url": "https://backend.example.com",
+                "api_key": "secret",
+            },
+            report,
+        )
+        return client.post.await_args
+
+    call = asyncio.run(send())
+    message = call.kwargs["json"]["message"]
+    assert "Status report: ONLINE" in message
+    assert "91.0%" not in message
+    assert "mem" not in message
+    assert "disk" not in message
+    assert "cpu 51.0C" in message
 
 
 class TestHeartbeatLoopSuspension:

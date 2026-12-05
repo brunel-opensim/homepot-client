@@ -1471,34 +1471,11 @@ async def telemetry_loop(
                     ipc_server.config.app,  # type: ignore[arg-type]
                     last_telemetry=payload,
                 )
-            # Emit resource warning events when thresholds are exceeded
+            # Surface security findings; CPU/memory/disk stay in the graphs.
             if ok:
                 try:
                     from homepot.agent.utils.event_reporter import emit_log_event
 
-                    cpu = payload.get("cpu_usage", 0)
-                    mem = payload.get("memory_usage", 0)
-                    disk = payload.get("disk_usage", 0)
-                    warnings = []
-                    if cpu and cpu >= 90:
-                        warnings.append(f"CPU usage high: {cpu}%")
-                    if mem and mem >= 90:
-                        warnings.append(f"Memory usage high: {mem}%")
-                    if disk and disk >= 90:
-                        warnings.append(f"Disk usage high: {disk}%")
-                    if warnings:
-                        await emit_log_event(
-                            client,
-                            config,
-                            level="warning",
-                            category="resource",
-                            message="; ".join(warnings),
-                            context={
-                                "cpu_usage": cpu,
-                                "memory_usage": mem,
-                                "disk_usage": disk,
-                            },
-                        )
                     # Critical security finding: surface active threats once per
                     # detection episode rather than on every telemetry cycle.
                     threats = payload.get("active_threat_count")

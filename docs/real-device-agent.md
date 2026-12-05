@@ -104,17 +104,20 @@ processing site-level operations. The agent does NOT create jobs on its own.
 ### Live Logs
 Shows real-time device log lines (via `ErrorLog` records). The agent posts
 status snapshots every 30s (deduplicated) and structured events (command
-execution, connectivity issues, resource warnings) as they occur.
+execution, connectivity issues, security findings) as they occur.
 
 Status report lines include (when available):
 - Battery: `bat X% (charging)` or `bat X%`
-- Network: `net wifi (SSID)` or `net ethernet`
+- Network: `net wifi (SSID)` or `net ethernet`, plus `down X/s up X/s`
+- Wi-Fi: `wifi -XdBm` signal strength
+- Connections: `N conns`
 - Temperature: `cpu X C`, `sys X C`, `gpu X C`
 - CPU speed: `X.XGHz`
 
 Device detail metrics (uptime, CPU %, memory %, disk %, IP, OS, hostname) are
 shown separately on the device details page and are excluded from the live log
-to reduce noise.
+to reduce noise. Threshold alerts for CPU, memory, and disk are raised by the
+Alerts system rather than repeated as Live Logs lines.
 
 **Source**: Agent posts to `POST /api/v1/agent/logs`.
 
