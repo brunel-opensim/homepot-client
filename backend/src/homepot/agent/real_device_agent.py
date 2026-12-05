@@ -101,6 +101,8 @@ _SECURITY_METRIC_KEYS = (
     "agent_file_integrity_file_count",
     "disk_encryption_status",
     "secure_boot_status",
+    "pending_reboot",
+    "pending_update_count",
 )
 
 
@@ -153,6 +155,12 @@ _SECURE_BOOT_LABELS = {
     "unknown": "secure boot unknown",
 }
 
+_REBOOT_LABELS = {
+    "yes": "reboot required",
+    "no": "no reboot required",
+    "unknown": "reboot status unknown",
+}
+
 
 def _format_security_status(security: Dict[str, Any]) -> str:
     """Build a one-line, human-readable summary of the cached posture."""
@@ -163,6 +171,8 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     firewall = str(security.get("firewall_status") or "unknown").lower()
     encryption = str(security.get("disk_encryption_status") or "unknown").lower()
     secure_boot = str(security.get("secure_boot_status") or "unknown").lower()
+    reboot = str(security.get("pending_reboot") or "unknown").lower()
+    pending_updates = security.get("pending_update_count")
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
@@ -175,6 +185,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     secure_boot_label = _SECURE_BOOT_LABELS.get(
         secure_boot, f"secure boot {secure_boot}"
     )
+    reboot_label = _REBOOT_LABELS.get(reboot, f"reboot {reboot}")
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
@@ -184,6 +195,9 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     )
     message += f" | {encryption_label}"
     message += f" | {secure_boot_label}"
+    message += f" | {reboot_label}"
+    if isinstance(pending_updates, int):
+        message += f" | pending updates {pending_updates}"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -211,6 +225,8 @@ def _security_status_level(security: Dict[str, Any]) -> str:
     if security.get("disk_encryption_status") in {"no", "partial"}:
         return "warning"
     if security.get("secure_boot_status") == "no":
+        return "warning"
+    if security.get("pending_reboot") == "yes":
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:

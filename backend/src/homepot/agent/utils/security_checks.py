@@ -829,6 +829,173 @@ def _collect_secure_boot(system: str) -> str:
     return "unknown"
 
 
+# Pending reboot and pending OS update count. These are slow, best-effort
+# signals collected on the same cycle as the firewall and OS update age.
+_WINDOWS_PENDING_REBOOT_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "$pending=$false;"
+    "if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+    "WindowsUpdate\\Auto Update\\RebootRequired') { $pending=$true }"
+    "if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+    "Component Based Servicing\\RebootPending') { $pending=$true }"
+    "$pfro=(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\"
+    "Session Manager' -Name PendingFileRenameOperations "
+    "-ErrorAction SilentlyContinue).PendingFileRenameOperations;"
+    "if ($pfro) { $pending=$true }"
+    "[pscustomobject]@{pending=$pending}|ConvertTo-Json -Compress"
+)
+_WINDOWS_PENDING_UPDATES_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "try {"
+    " $s=New-Object -ComObject Microsoft.Update.Session;"
+    " $q=$s.CreateUpdateSearcher();"
+    " $r=$q.Search(\"IsInstalled=0 and Type='Software'\");"
+    " $r.Updates.Count"
+    "} catch { $null }"
+)
+
+
+def _collect_windows_pending_reboot() -> str:
+    """Return the Windows pending-reboot state: yes, no, or unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_PENDING_REBOOT_SCRIPT,
+        ]
+    )
+    if not raw:
+        return "unknown"
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable Windows pending-reboot status: %s", raw)
+        return "unknown"
+    if not isinstance(data, dict):
+        return "unknown"
+    return _yes_no(data.get("pending"))
+
+
+def _collect_windows_pending_update_count() -> Optional[int]:
+    """Return the number of pending Windows updates, or ``None``."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_PENDING_UPDATES_SCRIPT,
+        ]
+    )
+    if raw is None:
+        return None
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return None
+    if value < 0:
+        return None
+    return value
+
+
+def _collect_macos_pending_reboot() -> str:
+    """Return the macOS pending-reboot state from ``softwareupdate``."""
+    raw = _run(["softwareupdate", "--list"], accept_nonzero=True)
+    if raw is None:
+        return "unknown"
+    lowered = raw.lower()
+    if "restart" in lowered:
+        return "yes"
+    return "no"
+
+
+def _collect_macos_pending_update_count() -> Optional[int]:
+    """Return the number of pending macOS updates, or ``None``."""
+    raw = _run(["softwareupdate", "--list"], accept_nonzero=True)
+    if raw is None:
+        return None
+    count = 0
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("*") or "label:" in stripped.lower():
+            count += 1
+    # ``softwareupdate --list`` prints a header line containing "Label:" in
+    # older macOS versions; guard against a zero-count false negative by
+    # requiring at least one match to have been found.
+    return count if count > 0 else 0
+
+
+def _collect_linux_pending_reboot() -> str:
+    """Return the Linux pending-reboot state."""
+    if Path("/var/run/reboot-required").is_file():
+        return "yes"
+    if shutil.which("needs-restarting") is not None:
+        raw = _run(["needs-restarting", "-r"], accept_nonzero=True)
+        if raw is not None:
+            lowered = raw.lower()
+            if "reboot is required" in lowered or "should reboot" in lowered:
+                return "yes"
+            if "reboot is not required" in lowered or "no reboot" in lowered:
+                return "no"
+            return "unknown"
+    # No indicator file and no helper: treat absence as "no reboot required"
+    # on Debian/Ubuntu-style hosts where the file is the standard signal.
+    if Path("/var/run/reboot-required").exists() is False:
+        return "no"
+    return "unknown"
+
+
+def _collect_linux_pending_update_count() -> Optional[int]:
+    """Return the number of pending Linux updates, or ``None``."""
+    # apt / apt-get
+    if shutil.which("apt-get") is not None:
+        raw = _run(["apt-get", "-s", "upgrade"], accept_nonzero=True)
+        if raw is not None:
+            match = re.search(r"(\d+)\s+upgraded", raw)
+            if match:
+                try:
+                    return int(match.group(1))
+                except ValueError:
+                    pass
+    # pacman
+    if shutil.which("checkupdates") is not None:
+        raw = _run(["checkupdates"], accept_nonzero=True)
+        if raw is not None:
+            lines = [line for line in raw.splitlines() if line.strip()]
+            return len(lines)
+    # dnf
+    if shutil.which("dnf") is not None:
+        raw = _run(["dnf", "check-update", "-q"], accept_nonzero=True)
+        if raw is not None:
+            lines = [line for line in raw.splitlines() if line.strip()]
+            return len(lines)
+    return None
+
+
+def _collect_pending_reboot(system: str) -> str:
+    """Return the pending-reboot state for ``system``."""
+    if system == "windows":
+        return _collect_windows_pending_reboot()
+    if system == "darwin":
+        return _collect_macos_pending_reboot()
+    if system == "linux":
+        return _collect_linux_pending_reboot()
+    return "unknown"
+
+
+def _collect_pending_update_count(system: str) -> Optional[int]:
+    """Return the pending-update count for ``system``."""
+    if system == "windows":
+        return _collect_windows_pending_update_count()
+    if system == "darwin":
+        return _collect_macos_pending_update_count()
+    if system == "linux":
+        return _collect_linux_pending_update_count()
+    return None
+
+
 def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
     """Collect the non-elevated security signals for this host.
 
@@ -880,4 +1047,14 @@ def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - keep other signals on failure
             logger.debug("Secure Boot collection failed: %s", exc)
             posture["secure_boot_status"] = "unknown"
+        try:
+            posture["pending_reboot"] = _collect_pending_reboot(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Pending reboot collection failed: %s", exc)
+            posture["pending_reboot"] = "unknown"
+        try:
+            posture["pending_update_count"] = _collect_pending_update_count(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("Pending update count collection failed: %s", exc)
+            posture["pending_update_count"] = None
     return posture

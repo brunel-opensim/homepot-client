@@ -227,6 +227,8 @@ class AgentRepository:
         os_security_update_age_days: int | None = None,
         disk_encryption_status: str | None = None,
         secure_boot_status: str | None = None,
+        pending_reboot: str | None = None,
+        pending_update_count: int | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -288,6 +290,10 @@ class AgentRepository:
             extra["disk_encryption_status"] = disk_encryption_status
         if secure_boot_status is not None:
             extra["secure_boot_status"] = secure_boot_status
+        if pending_reboot is not None:
+            extra["pending_reboot"] = pending_reboot
+        if pending_update_count is not None:
+            extra["pending_update_count"] = pending_update_count
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -377,6 +383,8 @@ class AgentRepository:
                 "os_security_update_age_days",
                 "disk_encryption_status",
                 "secure_boot_status",
+                "pending_reboot",
+                "pending_update_count",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:

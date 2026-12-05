@@ -120,9 +120,10 @@ Device security posture is collected by an agent background task
 signals — the same mechanism as the device-health signals (battery,
 temperature, Wi-Fi). Five groups are now implemented: antivirus status,
 definitions age, and active threats; the firewall; the OS security-update age;
-agent file integrity; and disk encryption plus Secure Boot. Fast checks run every
-15 minutes; the firewall, OS update age, file digest, disk encryption, and Secure
-Boot run every 60 minutes (every fourth cycle). See
+agent file integrity; disk encryption plus Secure Boot; and pending reboot /
+pending update count. Fast checks run every
+15 minutes; the firewall, OS update age, file digest, disk encryption, Secure
+Boot, and reboot/update counts run every 60 minutes (every fourth cycle). See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -138,6 +139,8 @@ Boot run every 60 minutes (every fourth cycle). See
 | Disk encryption disabled | `disk_encryption_status` | `yes` / `no` / `partial` / `unknown` | `no` | +0.5 |
 | Disk encryption partial | `disk_encryption_status` | (as above) | `partial` | +0.3 |
 | Secure Boot disabled | `secure_boot_status` | `yes` / `no` / `unknown` | `no` | +0.2 |
+| Pending reboot required | `pending_reboot` | `yes` / `no` / `unknown` | `yes` | +0.3 |
+| Pending OS updates | `pending_update_count` | integer (count) | `> 0` | +0.2 |
 | Agent file integrity mismatch | `agent_file_integrity` | `match` / `mismatch` / `unknown` | `mismatch` | +0.6 |
 | Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
 
@@ -178,6 +181,8 @@ build-time manifest, but the first observation is trusted, and an attacker who
 can also change the reported agent version could force a reseed.
 
 Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
+
+Pending reboot and update count collectors: Windows checks the WindowsUpdate/Component Based Servicing reboot keys and `PendingFileRenameOperations`, and uses the Windows Update COM searcher for the pending count; macOS parses `softwareupdate --list`; Linux checks `/var/run/reboot-required`, `needs-restarting`, and the apt, pacman, or dnf package managers. All degrade to `unknown`/`None` when the tooling is unavailable.
 
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
@@ -228,6 +233,7 @@ also contribute their `+0.6` weight to the raw score.
 3. OS security update age (Windows/macOS/Linux) — implemented.
 4. Agent file integrity (server-side per-device baseline; trust on first use) — implemented.
 5. Disk encryption + Secure Boot (BitLocker/FileVault/LUKS; UEFI Secure Boot) — implemented.
+6. Pending reboot + pending update count (Windows/macOS/Linux) — implemented.
 
 ## Multi-level detection
 

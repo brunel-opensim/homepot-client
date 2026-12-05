@@ -315,6 +315,22 @@ def test_anomaly_detector_secure_boot_disabled():
     assert any("Secure Boot Disabled" in r for r in reasons)
 
 
+def test_anomaly_detector_pending_reboot():
+    """A pending reboot contributes 0.3 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"pending_reboot": "yes"})
+    assert score == 0.3
+    assert any("Pending Reboot Required" in r for r in reasons)
+
+
+def test_anomaly_detector_pending_updates():
+    """Pending OS updates contribute 0.2 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"pending_update_count": 4})
+    assert score == 0.2
+    assert any("Pending OS Updates" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

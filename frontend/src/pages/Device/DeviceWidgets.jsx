@@ -1065,7 +1065,10 @@ export const ComplianceWidget = ({ posture }) => {
   const rows = [
     { label: 'Disk encryption', value: posture?.disk_encryption_status },
     { label: 'Secure Boot', value: posture?.secure_boot_status },
+    { label: 'Pending reboot', value: posture?.pending_reboot },
   ];
+
+  const pendingUpdates = posture?.pending_update_count;
 
   return (
     <Card>
@@ -1083,9 +1086,17 @@ export const ComplianceWidget = ({ posture }) => {
             </div>
           );
         })}
-        {!posture?.disk_encryption_status && !posture?.secure_boot_status && (
-          <p className="text-xs text-slate-500 italic">No posture data reported yet.</p>
-        )}
+        <div className="flex items-center justify-between">
+          <span className="text-slate-400">Pending updates</span>
+          <span className="text-slate-200 text-xs font-mono">
+            {typeof pendingUpdates === 'number' ? pendingUpdates : 'Unknown'}
+          </span>
+        </div>
+        {!posture?.disk_encryption_status &&
+          !posture?.secure_boot_status &&
+          !posture?.pending_reboot && (
+            <p className="text-xs text-slate-500 italic">No posture data reported yet.</p>
+          )}
       </div>
     </Card>
   );
