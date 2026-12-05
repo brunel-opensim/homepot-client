@@ -95,6 +95,7 @@ _SECURITY_METRIC_KEYS = (
     "av_definitions_age_days",
     "active_threat_count",
     "firewall_status",
+    "os_security_update_age_days",
 )
 
 
@@ -1530,11 +1531,12 @@ async def security_loop(
     """Collect security posture periodically and cache it for telemetry.
 
     Antivirus status, definitions age, and active-threat counts run every
-    ``security_interval_seconds`` (default 15 minutes). The firewall (a slow
-    signal) runs every ``security_slow_every_cycles`` cycles (default 4, so
-    every 60 minutes); intermediate cycles keep the cached firewall value.
-    The collectors run non-elevated in a worker thread so a slow PowerShell or
-    ``systemctl`` call never blocks heartbeat or telemetry delivery.
+    ``security_interval_seconds`` (default 15 minutes). The firewall and OS
+    security-update age (slow signals) run every ``security_slow_every_cycles``
+    cycles (default 4, so every 60 minutes); intermediate cycles keep the cached
+    slow values. The collectors run non-elevated in a worker thread so a slow
+    PowerShell, ``system_profiler``, or ``systemctl`` call never blocks
+    heartbeat or telemetry delivery.
     """
     interval = max(60, int(config.get("security_interval_seconds", 900)))
     slow_every = max(1, int(config.get("security_slow_every_cycles", 4)))

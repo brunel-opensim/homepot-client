@@ -313,6 +313,7 @@ def test_telemetry_persists_security_fields(client: TestClient):
             "av_definitions_age_days": 12,
             "active_threat_count": 2,
             "agent_file_integrity": "match",
+            "os_security_update_age_days": 10,
         },
     )
 
@@ -326,5 +327,6 @@ def test_telemetry_persists_security_fields(client: TestClient):
         assert metric.extra_metrics["av_definitions_age_days"] == 12
         assert metric.extra_metrics["active_threat_count"] == 2
         assert metric.extra_metrics["agent_file_integrity"] == "match"
+        assert metric.extra_metrics["os_security_update_age_days"] == 10
     finally:
         db.close()

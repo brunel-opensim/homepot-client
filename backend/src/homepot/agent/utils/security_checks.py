@@ -5,15 +5,18 @@ platform, or a permission failure degrades the affected signal to ``unknown``
 (or ``None`` for numeric values) instead of raising, so the telemetry loop can
 always ship a payload. See ``docs/anomaly-detection.md`` for the signal model.
 
-Antivirus, definitions age, active-threat counts, and the firewall state are
-collected here. Agent file integrity and OS security-update age are added in
-later changes.
+Antivirus, definitions age, active-threat counts, the firewall state, and the
+OS security-update age are collected here. Agent file integrity is added in a
+later change.
 """
 
+from datetime import datetime, timezone
+import gzip
 import json
 import logging
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess  # noqa: S404 - fixed argv, no shell
 import time
@@ -69,6 +72,37 @@ _LINUX_FIREWALL_UNITS: Tuple[Tuple[str, str], ...] = (
     ("ufw", "ufw"),
     ("firewall-cmd", "firewalld"),
 )
+
+# Newest installed Windows hotfix. ``Get-HotFix`` returns Win32_QuickFixEngineering
+# entries with an ``InstalledOn`` date and works without elevation.
+_WINDOWS_UPDATE_SCRIPT = (
+    "$ErrorActionPreference='SilentlyContinue';"
+    "$u=Get-HotFix | Where-Object { $_.InstalledOn } |"
+    "Sort-Object InstalledOn -Descending | Select-Object -First 1;"
+    "if ($u) {"
+    " $u.InstalledOn.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')"
+    "}"
+)
+
+# Package-manager logs used to approximate the last OS update on Linux. The
+# parsers below look for the newest timestamp each backend records; if none is
+# parseable, the newest log mtime is used as a coarse fallback.
+_APT_HISTORY_LOGS: Tuple[Path, ...] = (
+    Path("/var/log/apt/history.log"),
+    Path("/var/log/apt/history.log.1.gz"),
+)
+_DPKG_LOG = Path("/var/log/dpkg.log")
+_PACMAN_LOG = Path("/var/log/pacman.log")
+_DNF_LOG = Path("/var/log/dnf.log")
+
+_APT_END_DATE_RE = re.compile(r"^End-Date:\s*(.+)$", re.MULTILINE)
+_LEADING_TIMESTAMP_RE = re.compile(
+    r"^\[?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[+-]\d{4})?)\]?",
+    re.MULTILINE,
+)
+
+# Only the tail of a package-manager log is read; the newest entries live there.
+_OS_UPDATE_LOG_TAIL_BYTES = 256 * 1024
 
 
 def _unknown_posture() -> Dict[str, Any]:
@@ -378,15 +412,183 @@ def _collect_firewall(system: str) -> str:
     return "unknown"
 
 
+def _parse_datetime(value: str) -> Optional[datetime]:
+    """Parse a timestamp emitted by an OS update tool, or ``None``."""
+    text = re.sub(r"\s+", " ", value.strip())
+    if not text:
+        return None
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S %z",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%dT%H:%M:%S",
+    ):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _days_since(moment: datetime) -> Optional[int]:
+    """Return the whole-day age of ``moment`` relative to now, or ``None``."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    delta = datetime.now(timezone.utc) - moment
+    return max(0, int(delta.total_seconds() // 86400))
+
+
+def _read_log_tail(
+    path: Path, max_bytes: int = _OS_UPDATE_LOG_TAIL_BYTES
+) -> Optional[str]:
+    """Return the tail of a (possibly gzipped) log file, or ``None``."""
+    try:
+        if not path.is_file():
+            return None
+        if path.suffix == ".gz":
+            with gzip.open(path, "rt", errors="replace") as handle:
+                return handle.read()
+        with path.open("rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            if size > max_bytes:
+                handle.seek(size - max_bytes)
+                data = handle.read()
+                newline = data.find(b"\n")
+                if newline != -1:
+                    data = data[newline + 1 :]
+            else:
+                handle.seek(0)
+                data = handle.read()
+        return data.decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _latest_timestamp(text: str, pattern: "re.Pattern[str]") -> Optional[datetime]:
+    """Return the newest timestamp matched by ``pattern`` in ``text``."""
+    for match in reversed(pattern.findall(text)):
+        parsed = _parse_datetime(match)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _linux_last_update_datetime() -> Optional[datetime]:
+    """Return the newest package-manager update timestamp, or ``None``."""
+    candidates: List[datetime] = []
+    for log in _APT_HISTORY_LOGS:
+        text = _read_log_tail(log)
+        if text:
+            found = _latest_timestamp(text, _APT_END_DATE_RE)
+            if found is not None:
+                candidates.append(found)
+    for log in (_DPKG_LOG, _PACMAN_LOG, _DNF_LOG):
+        text = _read_log_tail(log)
+        if text:
+            found = _latest_timestamp(text, _LEADING_TIMESTAMP_RE)
+            if found is not None:
+                candidates.append(found)
+    if candidates:
+        return max(candidates)
+
+    # No parseable entry: fall back to the newest log modification time. This is
+    # coarse but still reflects the last package-manager write.
+    mtimes: List[float] = []
+    for log in (*_APT_HISTORY_LOGS, _DPKG_LOG, _PACMAN_LOG, _DNF_LOG):
+        try:
+            mtimes.append(log.stat().st_mtime)
+        except OSError:
+            continue
+    if not mtimes:
+        return None
+    return datetime.fromtimestamp(max(mtimes), tz=timezone.utc)
+
+
+def _collect_windows_update_age() -> Optional[int]:
+    """Return the age in days of the newest installed Windows hotfix."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_UPDATE_SCRIPT,
+        ]
+    )
+    if not raw:
+        return None
+    parsed = _parse_datetime(raw)
+    if parsed is None:
+        logger.debug("Unparseable Windows update date: %s", raw)
+        return None
+    return _days_since(parsed)
+
+
+def _collect_macos_update_age() -> Optional[int]:
+    """Return the age in days of the newest macOS OS/security install."""
+    raw = _run(["system_profiler", "SPInstallHistoryDataType", "-json"])
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable macOS install history")
+        return None
+    entries = data.get("SPInstallHistoryDataType") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return None
+
+    latest: Optional[datetime] = None
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("_name", "")).lower()
+        # Ignore app installs; keep OS releases and security updates.
+        if "macos" not in name and "security" not in name:
+            continue
+        # ``system_profiler`` uses ``install_date``; accept ``installDate`` too.
+        raw_date = entry.get("install_date") or entry.get("installDate") or ""
+        parsed = _parse_datetime(str(raw_date))
+        if parsed is not None and (latest is None or parsed > latest):
+            latest = parsed
+    if latest is None:
+        return None
+    return _days_since(latest)
+
+
+def _collect_linux_update_age() -> Optional[int]:
+    """Return the age in days of the newest Linux package-manager update."""
+    moment = _linux_last_update_datetime()
+    if moment is None:
+        return None
+    return _days_since(moment)
+
+
+def _collect_os_update_age(system: str) -> Optional[int]:
+    """Return the OS security-update age in days, or ``None`` if unknown."""
+    if system == "windows":
+        return _collect_windows_update_age()
+    if system == "darwin":
+        return _collect_macos_update_age()
+    if system == "linux":
+        return _collect_linux_update_age()
+    return None
+
+
 def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
     """Collect the non-elevated security signals for this host.
 
     Fast signals (``av_status``, ``av_real_time_protection``,
     ``av_definitions_age_days``, ``active_threat_count``) are always collected.
-    The firewall is a slow signal: it is collected only when ``include_slow``
-    is true, so callers running fast checks more often can keep a cached value.
-    Unsupported or unreadable values degrade to ``unknown``/``None`` so the
-    caller can always attach the record to telemetry.
+    The firewall and OS security-update age are slow signals: they are
+    collected only when ``include_slow`` is true, so callers running fast
+    checks more often can keep a cached value. Unsupported or unreadable values
+    degrade to ``unknown``/``None`` so the caller can always attach the record
+    to telemetry.
     """
     system = platform.system().lower()
     try:
@@ -408,4 +610,9 @@ def collect_security_posture(include_slow: bool = True) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - keep fast signals on failure
             logger.debug("Firewall posture collection failed: %s", exc)
             posture["firewall_status"] = "unknown"
+        try:
+            posture["os_security_update_age_days"] = _collect_os_update_age(system)
+        except Exception as exc:  # noqa: BLE001 - keep other signals on failure
+            logger.debug("OS update age collection failed: %s", exc)
+            posture["os_security_update_age_days"] = None
     return posture

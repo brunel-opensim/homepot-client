@@ -356,6 +356,7 @@ class AgentService:
                     active_threat_count=payload.active_threat_count,
                     firewall_status=payload.firewall_status,
                     agent_file_integrity=payload.agent_file_integrity,
+                    os_security_update_age_days=payload.os_security_update_age_days,
                     provenance=provenance.value if provenance else None,
                     collection_interval_seconds=payload.collection_interval_seconds,
                 )
@@ -405,6 +406,7 @@ class AgentService:
                     "active_threat_count": item.active_threat_count,
                     "firewall_status": item.firewall_status,
                     "agent_file_integrity": item.agent_file_integrity,
+                    "os_security_update_age_days": item.os_security_update_age_days,
                     "timestamp": item.timestamp,
                 }
                 for item in entries

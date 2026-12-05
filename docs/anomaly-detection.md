@@ -119,10 +119,9 @@ Device security posture is collected by an agent background task
 (`security_loop`) and surfaced through the anomaly detector as individual
 signals — the same mechanism as the device-health signals (battery,
 temperature, Wi-Fi). The antivirus group (antivirus status, definitions age,
-and active threats) and the firewall check are implemented; file integrity and
-OS update age remain planned. Fast checks run every 15 minutes; the firewall
-runs every 60 minutes (every fourth cycle), and the remaining slow checks will
-follow the same cadence. See
+and active threats), the firewall check, and the OS security-update age are
+implemented; file integrity remains planned. Fast checks run every 15 minutes;
+the firewall and OS update age run every 60 minutes (every fourth cycle). See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -150,6 +149,15 @@ Microsoft Defender for Endpoint; active-threat counts are Windows-only. macOS
 reports XProtect as enabled and leaves definitions age and threat count
 `unknown`.
 
+OS update age uses the newest installed update as a proxy: Windows reads
+`Get-HotFix`/`Win32_QuickFixEngineering`, macOS reads the newest OS or security
+entry in `system_profiler SPInstallHistoryDataType`, and Linux parses the
+package-manager history (`apt`/`dpkg`, `pacman`, or `dnf`) and falls back to the
+newest log modification time. All three degrade to `unknown` (`None`) when the
+update history cannot be read. Because it is an approximation of "last OS
+update" rather than a security-only feed, a routine package operation can reset
+the age.
+
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
 `0.6 x 0.8 = 0.48` would down-rank an active infection to Level 1. The integrity
@@ -161,16 +169,16 @@ lands.
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
   score". Every `security_loop` cycle posts a one-line `security` summary to
   Live Logs (antivirus, real-time protection, definitions age, active threats,
-  firewall, plus future slow checks), so technicians can see the interval check
-  ran and what it found. Active threats additionally emit a warning on their
-  next telemetry cycle; an integrity mismatch will do the same once its
-  collector lands.
+  firewall, OS update age, plus integrity once it lands), so technicians can
+  see the interval check ran and what it found. Active threats additionally
+  emit a warning on their next telemetry cycle; an integrity mismatch will do
+  the same once its collector lands.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
-  `av_definitions_max_age_days`, with `os_security_update_max_age_days` added
-  when that check lands); cadences and enable/disable live in the agent
-  `agent-config.json`. This mirrors the existing split between
-  `battery_low_percent` (server) and `telemetry_interval_seconds` (agent).
+  `av_definitions_max_age_days` and `os_security_update_max_age_days`);
+  cadences and enable/disable live in the agent `agent-config.json`. This
+  mirrors the existing split between `battery_low_percent` (server) and
+  `telemetry_interval_seconds` (agent).
 - **Persistence** — the agent caches collector results and attaches them to the
   normal telemetry payload; the backend stores them in `extra_metrics`.
 - **Value model** — lowercase string enums for the boolean-like signals
@@ -190,7 +198,7 @@ lands.
 
 1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.
 2. Firewall (Windows/macOS/Linux; ufw/firewalld on Linux) — implemented.
-3. OS security update age (Windows/macOS/Linux).
+3. OS security update age (Windows/macOS/Linux) — implemented.
 4. Agent file integrity (requires the server-side hash-registry design).
 
 ## Multi-level detection
