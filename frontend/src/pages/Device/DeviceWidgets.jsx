@@ -1118,6 +1118,21 @@ export const ComplianceWidget = ({ posture, device }) => {
               : 'Unknown'}
           </span>
         </div>
+        {device?.peripheral_health_status && device.peripheral_health_status !== 'unknown' && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-400">Peripherals</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                device.peripheral_health_status === 'healthy'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+              }`}
+            >
+              {device.peripheral_health_status}
+              {device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}
+            </span>
+          </div>
+        )}
         {device?.credential_expires_at && (
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Credential expiry</span>

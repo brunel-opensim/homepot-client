@@ -66,6 +66,42 @@ logger = logging.getLogger(__name__)
 MONITOR_DISMISS_MINUTES = 30
 
 
+def _peripheral_health_status(peripherals: Any) -> str:
+    """Return healthy/degraded/unknown from a device's peripheral map."""
+    if not isinstance(peripherals, dict) or not peripherals:
+        return "unknown"
+    statuses = []
+    for items in peripherals.values():
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict):
+                statuses.append(str(item.get("status") or "").lower())
+    if not statuses:
+        return "unknown"
+    if any(s in {"error", "offline", "failed"} for s in statuses):
+        return "degraded"
+    return "healthy"
+
+
+def _peripheral_error_count(peripherals: Any) -> int:
+    """Count peripherals reporting an error/offline state."""
+    if not isinstance(peripherals, dict) or not peripherals:
+        return 0
+    count = 0
+    for items in peripherals.values():
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict) and str(item.get("status") or "").lower() in {
+                "error",
+                "offline",
+                "failed",
+            }:
+                count += 1
+    return count
+
+
 def _compute_connectivity(device: Device) -> str:
     """Return online/offline/unknown based on heartbeat recency.
 
@@ -580,6 +616,10 @@ async def get_device(
                     if any(c.is_active for c in (device.credentials or []))
                     else "inactive"
                 ),
+                "peripheral_health_status": _peripheral_health_status(
+                    device.peripherals
+                ),
+                "peripheral_error_count": _peripheral_error_count(device.peripherals),
                 "credential_expires_at": (
                     next(
                         (
