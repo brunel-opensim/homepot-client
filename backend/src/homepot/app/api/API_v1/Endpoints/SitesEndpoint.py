@@ -63,8 +63,8 @@ def _device_is_online(device: Device) -> bool:
     if heartbeat.tzinfo is None:
         heartbeat = heartbeat.replace(tzinfo=timezone.utc)
     delta = datetime.now(timezone.utc) - heartbeat
-    threshold = get_settings().devices.device_offline_threshold
-    is_online: bool = delta.total_seconds() <= threshold
+    reconnecting_after = get_settings().devices.device_reconnecting_after_seconds
+    is_online: bool = delta.total_seconds() <= reconnecting_after
     return is_online
 
 

@@ -163,6 +163,43 @@ async def test_connectivity_reflects_lifecycle_state(temp_db: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_connectivity_connecting_state(temp_db: Any) -> None:
+    """A stale-but-recent heartbeat reports connecting, not online or offline."""
+    from datetime import datetime, timedelta, timezone
+
+    from homepot.app.api.API_v1.Endpoints.DevicesEndpoints import (
+        _compute_connectivity,
+    )
+
+    db_service = await get_database_service()
+
+    unique_suffix = str(uuid.uuid4())[:8]
+    site_id = f"test-site-conn-connecting-{unique_suffix}"
+
+    async with db_service.get_session() as session:
+        site = Site(site_id=site_id, name="Test Site", is_active=True)
+        session.add(site)
+        await session.commit()
+        await session.refresh(site)
+
+        connecting_heartbeat = datetime.now(timezone.utc) - timedelta(seconds=120)
+        device = Device(
+            device_id=f"test-conn-connecting-{unique_suffix}",
+            name="Connecting",
+            device_type="pos_terminal",
+            site_id=site.id,
+            is_active=True,
+            lifecycle_state=LifecycleState.ACTIVE.value,
+            last_heartbeat_at=connecting_heartbeat,
+        )
+        session.add(device)
+        await session.commit()
+        await session.refresh(device)
+
+        assert _compute_connectivity(device) == "connecting"
+
+
+@pytest.mark.asyncio
 async def test_lifecycle_unpair_sets_state(temp_db: Any) -> None:
     """Unpairing a device should set lifecycle_state to unpaired."""
     db_service = await get_database_service()

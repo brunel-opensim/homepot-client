@@ -13,7 +13,7 @@ Every device in HOMEPOT has **three independent status fields** that together de
 | Field | Values | Meaning |
 |-------|--------|---------|
 | `lifecycle_state` | `pending` → `active` → `suspended` → `retired` | Administrative lifecycle phase |
-| `connectivity_state` | `online`, `offline`, `unknown` | Computed from heartbeat recency (last 120s) |
+| `connectivity_state` | `online`, `connecting`, `offline`, `unknown` | Computed from heartbeat recency |
 | `health_state` | `healthy`, `warning`, `error`, `unknown` | Derived from latest health check result |
 
 ### Lifecycle State

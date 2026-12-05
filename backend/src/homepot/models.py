@@ -161,6 +161,7 @@ class ConnectivityState(str, Enum):
 
     UNKNOWN = "unknown"
     ONLINE = "online"
+    CONNECTING = "connecting"
     OFFLINE = "offline"
 
 

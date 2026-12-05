@@ -166,6 +166,10 @@ class DeviceSettings(BaseSettings):
     device_offline_threshold: int = Field(
         default=300, description="Seconds before marking device as offline"
     )
+    device_reconnecting_after_seconds: int = Field(
+        default=60,
+        description="Seconds of missed heartbeats before a device is shown as connecting",
+    )
     max_concurrent_jobs: int = Field(
         default=10, description="Maximum concurrent jobs per device"
     )

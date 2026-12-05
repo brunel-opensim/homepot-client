@@ -1361,6 +1361,7 @@ async def heartbeat_loop(
     """Continuously send heartbeats and update local IPC state."""
     url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/heartbeat"
     interval = int(config["heartbeat_interval_seconds"])
+    was_unreachable = False
     while True:
         try:
             _record_task_activity("heartbeat")
@@ -1399,7 +1400,23 @@ async def heartbeat_loop(
                         status="ONLINE",
                         last_heartbeat=payload["timestamp"],
                     )
+                if was_unreachable:
+                    was_unreachable = False
+                    try:
+                        from homepot.agent.utils.event_reporter import emit_log_event
+
+                        await emit_log_event(
+                            client,
+                            config,
+                            level="info",
+                            category="connectivity",
+                            message="Backend reachable again: heartbeat succeeded",
+                            context={"retry_queue_size": len(retry_queue)},
+                        )
+                    except Exception:
+                        pass
             else:
+                was_unreachable = True
                 retry_queue.enqueue({"url": url, "payload": payload})
                 if ipc_server is not None:
                     update_local_agent_state(

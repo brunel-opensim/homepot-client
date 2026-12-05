@@ -23,6 +23,7 @@ const LIFECYCLE_COLORS = {
 
 const CONNECTIVITY_COLORS = {
   online: 'text-green-400',
+  connecting: 'text-amber-400',
   offline: 'text-gray-400',
   unknown: 'text-gray-500',
 };

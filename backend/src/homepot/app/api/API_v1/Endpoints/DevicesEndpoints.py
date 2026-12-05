@@ -85,13 +85,14 @@ def _compute_connectivity(device: Device) -> str:
     heartbeat = device.last_heartbeat_at
     if heartbeat.tzinfo is None:
         heartbeat = heartbeat.replace(tzinfo=timezone.utc)
-    delta = datetime.now(timezone.utc) - heartbeat
-    threshold = get_settings().devices.device_offline_threshold
-    return (
-        ConnectivityState.ONLINE.value
-        if delta.total_seconds() <= threshold
-        else ConnectivityState.OFFLINE.value
-    )
+    delta_seconds = (datetime.now(timezone.utc) - heartbeat).total_seconds()
+    reconnecting_after = get_settings().devices.device_reconnecting_after_seconds
+    offline_threshold = get_settings().devices.device_offline_threshold
+    if delta_seconds <= reconnecting_after:
+        return ConnectivityState.ONLINE.value
+    if delta_seconds <= offline_threshold:
+        return ConnectivityState.CONNECTING.value
+    return ConnectivityState.OFFLINE.value
 
 
 router = APIRouter()
