@@ -120,10 +120,12 @@ Device security posture is collected by an agent background task
 signals — the same mechanism as the device-health signals (battery,
 temperature, Wi-Fi). Five groups are now implemented: antivirus status,
 definitions age, and active threats; the firewall; the OS security-update age;
-agent file integrity; disk encryption plus Secure Boot; and pending reboot /
-pending update count. Fast checks run every
+agent file integrity; disk encryption plus Secure Boot; pending reboot /
+pending update count; app/service health; clock skew; network quality; and
+SMART disk health + thermal throttling. Fast checks run every
 15 minutes; the firewall, OS update age, file digest, disk encryption, Secure
-Boot, and reboot/update counts run every 60 minutes (every fourth cycle). See
+Boot, reboot/update counts, and the slow collectors run every 60 minutes
+(every fourth cycle). See
 [Real Device Agent](real-device-agent.md) for the collector/cadence side.
 
 ### Signals
@@ -146,6 +148,7 @@ Boot, and reboot/update counts run every 60 minutes (every fourth cycle). See
 | SMART disk warning | `smart_disk_status` | `healthy` / `warning` / `failing` / `unknown` | `warning` | +0.3 |
 | SMART disk failing | `smart_disk_status` | (as above) | `failing` | +0.6 |
 | Thermal throttling | `thermal_throttling` | `yes` / `no` / `unknown` | `yes` | +0.3 |
+| Poor network quality | `network_quality_status` | `good` / `fair` / `poor` / `unknown` | `poor` | +0.3 |
 | Agent file integrity mismatch | `agent_file_integrity` | `match` / `mismatch` / `unknown` | `mismatch` | +0.6 |
 | Stale OS security updates | `os_security_update_age_days` | integer (days) | `> threshold` (default 30) | +0.2 |
 
@@ -202,6 +205,10 @@ returns unknown for throttling (not reliably detectable non-elevated);
 macOS uses `diskutil info /` and `pmset -g therm`; Linux uses `smartctl`
 and `/sys/.../thermal_throttle/*`. All degrade to `unknown` when the
 tooling is missing.
+
+Network quality collector: Wi-Fi band/channel via netsh/system_profiler/iw,
+interface errors via psutil, and packet loss via a short ping to the backend.
+Degrades to `unknown` when the tooling or network is unavailable.
 
 Active threats and an agent file-integrity mismatch bypass the
 sensitivity-scaled score and force **Level 3 (critical)**. Without the override,
@@ -264,6 +271,8 @@ lapse. Rotation issues a new credential with a fresh expiry.
 7. App/service health (configurable monitored service) — implemented.
 8. Clock skew against the backend — implemented.
 9. SMART disk health + thermal throttling — implemented.
+10. Network quality (Wi-Fi band/channel, interface errors, packet loss) — implemented.
+11. OS version support / EOL status (backend-derived) — implemented.
 
 ## Multi-level detection
 

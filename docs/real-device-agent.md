@@ -27,7 +27,9 @@ submissions.
 | `command_result_loop` | Reports terminal command results (`executed_at`) |
 | `retry_flush_loop` | Flushes failed submissions with exponential backoff |
 | `_watchdog_loop` | Local watchdog supervision |
-| `security_loop` | Collects antivirus status, definitions age, and active threats every 15 min, and the firewall, OS security-update age, agent file digest, disk encryption, Secure Boot state, pending reboot, and pending update count every fourth cycle (60 min), then caches them for telemetry and posts a one-line security summary to Live Logs each cycle. The backend derives the integrity verdict from the digest against a per-device baseline. See [Anomaly Detection](anomaly-detection.md#security-checks). |
+| `security_loop` | Collects antivirus status, definitions age, and active threats every 15 min, and the firewall, OS security-update age, agent file digest, disk encryption, Secure Boot state,
+  pending reboot, pending update count, app/service health, clock skew, network quality,
+  and SMART disk/thermal state every fourth cycle (60 min), then caches them for telemetry and posts a one-line security summary to Live Logs each cycle. The backend derives the integrity verdict from the digest against a per-device baseline. See [Anomaly Detection](anomaly-detection.md#security-checks). |
 
 ### Telemetry payload
 
