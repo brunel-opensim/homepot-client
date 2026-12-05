@@ -122,20 +122,43 @@ def _apply_security_metrics(
             payload[key] = value
 
 
+_AV_STATUS_LABELS = {
+    "yes": "antivirus enabled",
+    "no": "antivirus disabled",
+    "none": "no antivirus",
+    "unknown": "antivirus unknown",
+}
+_REAL_TIME_LABELS = {
+    "yes": "real-time protection enabled",
+    "no": "real-time protection disabled",
+    "unknown": "real-time protection unknown",
+}
+_FIREWALL_LABELS = {
+    "yes": "firewall enabled",
+    "no": "firewall disabled",
+    "unknown": "firewall unknown",
+}
+
+
 def _format_security_status(security: Dict[str, Any]) -> str:
-    """Build a one-line summary of the cached security posture."""
-    av = security.get("av_status") or "unknown"
-    real_time = security.get("av_real_time_protection") or "unknown"
+    """Build a one-line, human-readable summary of the cached posture."""
+    av = str(security.get("av_status") or "unknown").lower()
+    real_time = str(security.get("av_real_time_protection") or "unknown").lower()
     definitions = security.get("av_definitions_age_days")
     threats = security.get("active_threat_count")
-    firewall = security.get("firewall_status") or "unknown"
+    firewall = str(security.get("firewall_status") or "unknown").lower()
 
+    av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
+    real_time_label = _REAL_TIME_LABELS.get(
+        real_time, f"real-time protection {real_time}"
+    )
+    firewall_label = _FIREWALL_LABELS.get(firewall, f"firewall {firewall}")
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
-        f"Security check: av {av} | real-time {real_time}"
+        f"Security check: {av_label} | {real_time_label}"
         f" | definitions {defs_text} | threats {threats_text}"
-        f" | firewall {firewall}"
+        f" | {firewall_label}"
     )
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
