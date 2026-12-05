@@ -226,6 +226,14 @@ also contribute their `+0.6` weight to the raw score.
 - **Cadence** — AV/threats/definitions every 15 min; firewall/integrity/updates
   every 60 min (every 4th security-loop cycle).
 
+### Backend-derived compliance signals
+
+Some posture signals are derived on the backend rather than collected by
+the agent. The device credential (API key) carries an `expires_at`
+timestamp (default 365 days from issuance); the device detail page shows
+`credential_expires_at` so operators can rotate credentials before they
+lapse. Rotation issues a new credential with a fresh expiry.
+
 ### Implementation plan (multi-PR)
 
 1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.

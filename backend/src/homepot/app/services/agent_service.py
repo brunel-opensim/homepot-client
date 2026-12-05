@@ -591,6 +591,7 @@ class AgentService:
                 device_id=created.id,
                 key_hash=hash_password(api_key),
                 is_active=True,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
             )
             self.db.add(credential)
 
@@ -700,6 +701,7 @@ class AgentService:
                 device_id=created.id,
                 key_hash=hash_password(api_key),
                 is_active=True,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
             )
             self.db.add(credential)
 

@@ -580,6 +580,16 @@ async def get_device(
                     if any(c.is_active for c in (device.credentials or []))
                     else "inactive"
                 ),
+                "credential_expires_at": (
+                    next(
+                        (
+                            c.expires_at.isoformat()
+                            for c in (device.credentials or [])
+                            if c.is_active and c.expires_at
+                        ),
+                        None,
+                    )
+                ),
                 "device_permissions": device.device_permissions
                 or {
                     "root_access": False,
@@ -1701,6 +1711,7 @@ async def reenrol_device(
                 device_id=device.id,
                 key_hash=new_key_hash,
                 is_active=True,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
             )
             session.add(new_credential)
 
@@ -1923,6 +1934,7 @@ async def transfer_device(
                 device_id=device.id,
                 key_hash=new_key_hash,
                 is_active=True,
+                expires_at=datetime.now(timezone.utc) + timedelta(days=365),
             )
             session.add(new_credential)
 

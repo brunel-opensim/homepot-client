@@ -1204,7 +1204,7 @@ export default function Device() {
 
               <PeripheralsWidget peripherals={device?.peripherals} />
 
-              <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} />
+              <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} device={device} />
             </div>
           </div>
         </div>
