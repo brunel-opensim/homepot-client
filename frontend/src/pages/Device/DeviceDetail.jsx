@@ -1202,9 +1202,9 @@ export default function Device() {
                 elevated={device?.device_permissions?.root_access === true}
               />
 
-              <PeripheralsWidget peripherals={device?.peripherals} />
-
               <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} device={device} />
+
+              <PeripheralsWidget peripherals={device?.peripherals} />
             </div>
           </div>
         </div>
