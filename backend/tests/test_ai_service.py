@@ -331,6 +331,14 @@ def test_anomaly_detector_pending_updates():
     assert any("Pending OS Updates" in r for r in reasons)
 
 
+def test_anomaly_detector_app_service_stopped():
+    """A stopped monitored service contributes 0.4 and a clear reason."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"app_service_status": "stopped"})
+    assert score == 0.4
+    assert any("Monitored Service Stopped" in r for r in reasons)
+
+
 def test_anomaly_detector_stale_definitions():
     """Definitions older than the configured threshold contribute 0.3."""
     detector = AnomalyDetector(sensitivity=1.0)

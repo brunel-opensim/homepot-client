@@ -103,6 +103,8 @@ _SECURITY_METRIC_KEYS = (
     "secure_boot_status",
     "pending_reboot",
     "pending_update_count",
+    "app_service_status",
+    "app_service_name",
 )
 
 
@@ -161,6 +163,12 @@ _REBOOT_LABELS = {
     "unknown": "reboot status unknown",
 }
 
+_APP_SERVICE_LABELS = {
+    "running": "service running",
+    "stopped": "service stopped",
+    "unknown": "service status unknown",
+}
+
 
 def _format_security_status(security: Dict[str, Any]) -> str:
     """Build a one-line, human-readable summary of the cached posture."""
@@ -173,6 +181,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     secure_boot = str(security.get("secure_boot_status") or "unknown").lower()
     reboot = str(security.get("pending_reboot") or "unknown").lower()
     pending_updates = security.get("pending_update_count")
+    app_service = str(security.get("app_service_status") or "unknown").lower()
 
     av_label = _AV_STATUS_LABELS.get(av, f"antivirus {av}")
     real_time_label = _REAL_TIME_LABELS.get(
@@ -186,6 +195,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
         secure_boot, f"secure boot {secure_boot}"
     )
     reboot_label = _REBOOT_LABELS.get(reboot, f"reboot {reboot}")
+    app_service_label = _APP_SERVICE_LABELS.get(app_service, f"service {app_service}")
     defs_text = f"{int(definitions)}d" if isinstance(definitions, int) else "unknown"
     threats_text = str(int(threats)) if isinstance(threats, int) else "unknown"
     message = (
@@ -198,6 +208,7 @@ def _format_security_status(security: Dict[str, Any]) -> str:
     message += f" | {reboot_label}"
     if isinstance(pending_updates, int):
         message += f" | pending updates {pending_updates}"
+    message += f" | {app_service_label}"
     updates = security.get("os_security_update_age_days")
     if isinstance(updates, int):
         message += f" | updates {updates}d"
@@ -227,6 +238,8 @@ def _security_status_level(security: Dict[str, Any]) -> str:
     if security.get("secure_boot_status") == "no":
         return "warning"
     if security.get("pending_reboot") == "yes":
+        return "warning"
+    if security.get("app_service_status") == "stopped":
         return "warning"
     threats = security.get("active_threat_count")
     if isinstance(threats, int) and threats > 0:
@@ -1618,7 +1631,7 @@ async def security_loop(
             _record_task_activity("security")
             include_slow = cycle % slow_every == 0
             posture = await asyncio.to_thread(
-                collect_security_posture, include_slow=include_slow
+                collect_security_posture, include_slow=include_slow, config=config
             )
             if agent_state is not None:
                 cached = agent_state.get("security")

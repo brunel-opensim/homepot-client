@@ -265,6 +265,13 @@ class AgentTelemetryRequest(BaseModel):
     pending_update_count: Optional[int] = Field(
         default=None, ge=0, description="Number of pending OS updates"
     )
+    app_service_status: Optional[str] = Field(
+        default=None,
+        description="Monitored service state: running, stopped, or unknown",
+    )
+    app_service_name: Optional[str] = Field(
+        default=None, description="Name of the monitored service, if configured"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

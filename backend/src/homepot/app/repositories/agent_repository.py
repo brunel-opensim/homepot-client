@@ -229,6 +229,8 @@ class AgentRepository:
         secure_boot_status: str | None = None,
         pending_reboot: str | None = None,
         pending_update_count: int | None = None,
+        app_service_status: str | None = None,
+        app_service_name: str | None = None,
         provenance: str | None = None,
         collection_interval_seconds: int | None = None,
     ) -> DeviceMetrics:
@@ -294,6 +296,10 @@ class AgentRepository:
             extra["pending_reboot"] = pending_reboot
         if pending_update_count is not None:
             extra["pending_update_count"] = pending_update_count
+        if app_service_status is not None:
+            extra["app_service_status"] = app_service_status
+        if app_service_name is not None:
+            extra["app_service_name"] = app_service_name
         metric = DeviceMetrics(
             device_id=device_pk,
             cpu_percent=cpu_usage,
@@ -385,6 +391,8 @@ class AgentRepository:
                 "secure_boot_status",
                 "pending_reboot",
                 "pending_update_count",
+                "app_service_status",
+                "app_service_name",
             ):
                 security_value = entry.get(security_key)
                 if security_value is not None:

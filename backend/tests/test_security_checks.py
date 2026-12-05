@@ -456,6 +456,8 @@ def test_apply_security_metrics_attaches_cached_values():
             "secure_boot_status": "yes",
             "pending_reboot": "yes",
             "pending_update_count": 3,
+            "app_service_status": "stopped",
+            "app_service_name": "pos",
         }
     }
 
@@ -474,6 +476,8 @@ def test_apply_security_metrics_attaches_cached_values():
     assert payload["secure_boot_status"] == "yes"
     assert payload["pending_reboot"] == "yes"
     assert payload["pending_update_count"] == 3
+    assert payload["app_service_status"] == "stopped"
+    assert payload["app_service_name"] == "pos"
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -572,6 +576,7 @@ def test_security_status_level_warns_on_problems():
     assert _security_status_level({"disk_encryption_status": "partial"}) == "warning"
     assert _security_status_level({"secure_boot_status": "no"}) == "warning"
     assert _security_status_level({"pending_reboot": "yes"}) == "warning"
+    assert _security_status_level({"app_service_status": "stopped"}) == "warning"
     assert _security_status_level({"active_threat_count": 2}) == "warning"
 
 
