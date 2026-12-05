@@ -270,3 +270,33 @@ def test_os_details_cli_flag_overrides_config(tmp_path):
     )
     assert cfg.os_details == "Android 14"
     assert emu.derive_os_capabilities(cfg.os_details)["root_access"] is False
+
+
+def test_status_log_omits_graph_metrics():
+    """The emulator Live Logs line leaves CPU/mem/disk/latency to the graphs."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    cfg = emu.build_config(emu.parse_args([], defaults=None), defaults=None)
+    cfg.os_details = "Android 14"
+    eng = emu.POSEmulator(cfg)
+    eng._device_id = "device-test-001"
+    eng._api_key = "api-key-test"
+    report = eng._status_report()
+
+    async def send():
+        eng._http = AsyncMock()
+        eng._http.post.return_value = SimpleNamespace(status_code=200)
+        await eng._report_status_log(report)
+        return eng._http.post.await_args
+
+    call = asyncio.run(send())
+    message = call.kwargs["json"]["message"]
+    assert "cpu" not in message
+    assert "mem" not in message
+    assert "disk" not in message
+    assert "net" not in message
+    assert "uptime" in message
+    assert cfg.mock_firmware in message
+    assert cfg.mock_ip in message

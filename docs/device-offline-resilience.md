@@ -341,7 +341,7 @@ remain.
 ### Existing provisions that help
 
 - **Alert system**: `Alert` model with severity levels and categories (hardware, network, software, security). Used by `alerts_loop` for threshold breaches.
-- **Live Logs**: Agent posts connectivity warnings ("Backend unreachable: heartbeat failed") and resource warnings. Dashboard polls every 2s.
+- **Live Logs**: Agent posts connectivity warnings ("Backend unreachable: heartbeat failed") and security findings. Dashboard polls every 2s.
 - **Audit Trail**: Agent posts lifecycle events (agent_started, agent_stopped, permission_changed).
 - **Retry queue**: Failed submissions are persisted to disk and retried with exponential backoff.
 - **Command expiry**: Stale `PENDING`/`SENT` commands expire after TTL (default 300s).

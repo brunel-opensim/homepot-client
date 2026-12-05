@@ -1182,6 +1182,8 @@ class POSEmulator:
         }
 
     async def _report_status_log(self, report: dict[str, object]) -> None:
+        # CPU, memory, disk, and latency already appear as dashboard graphs;
+        # keep Live Logs for context the graphs do not carry.
         payload = {
             "device_id": self.device_id,
             "level": "info",
@@ -1189,9 +1191,6 @@ class POSEmulator:
             "message": (
                 "Status report: ONLINE | uptime "
                 f"{self._format_uptime(cast(float, report['uptime_seconds']))} | "
-                f"cpu {report['cpu_usage']}% | mem {report['memory_usage']}% | "
-                f"disk {report['disk_usage']}% | "
-                f"net {report['network_latency_ms']}ms | "
                 f"fw {report['firmware_version']} | {report['local_ip']}"
             ),
             "timestamp": datetime.now(timezone.utc).isoformat(),
