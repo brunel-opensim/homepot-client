@@ -43,6 +43,45 @@ def isolated_db(tmp_path):
     engine.dispose()
 
 
+@pytest.mark.asyncio
+async def test_anomaly_scan_stops_before_app_shutdown(tmp_path, monkeypatch):
+    """Shutdown waits for an in-flight scan to release its database transaction."""
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from homepot.app.ai_ops import anomaly_scan
+    from homepot.app.main import app, start_anomaly_scan
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'shutdown.db'}")
+    async with engine.begin() as connection:
+        await connection.execute(text("CREATE TABLE scan_test (value INTEGER)"))
+
+    started = asyncio.Event()
+
+    async def scan_with_open_transaction():
+        async with engine.begin() as connection:
+            await connection.execute(text("INSERT INTO scan_test VALUES (1)"))
+            started.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        anomaly_scan, "run_anomaly_scan_loop", scan_with_open_transaction
+    )
+    await start_anomaly_scan()
+    task = app.state.anomaly_scan_task
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await app.router.shutdown()
+        assert task.cancelled()
+        assert app.state.anomaly_scan_task is None
+        async with engine.begin() as connection:
+            await connection.execute(text("INSERT INTO scan_test VALUES (2)"))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await engine.dispose()
+
+
 # ---------------------------------------------------------------------------
 # Level classification
 # ---------------------------------------------------------------------------

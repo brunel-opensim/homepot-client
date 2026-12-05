@@ -189,6 +189,8 @@ def test_collect_security_posture_omits_slow_checks(monkeypatch):
     assert "agent_file_integrity_digest" not in posture
     assert "disk_encryption_status" not in posture
     assert "secure_boot_status" not in posture
+    assert "pending_reboot" not in posture
+    assert "pending_update_count" not in posture
 
 
 def test_windows_firewall_enabled(monkeypatch):
@@ -452,6 +454,8 @@ def test_apply_security_metrics_attaches_cached_values():
             "agent_file_integrity_file_count": 7,
             "disk_encryption_status": "no",
             "secure_boot_status": "yes",
+            "pending_reboot": "yes",
+            "pending_update_count": 3,
         }
     }
 
@@ -468,6 +472,8 @@ def test_apply_security_metrics_attaches_cached_values():
     assert payload["agent_file_integrity_file_count"] == 7
     assert payload["disk_encryption_status"] == "no"
     assert payload["secure_boot_status"] == "yes"
+    assert payload["pending_reboot"] == "yes"
+    assert payload["pending_update_count"] == 3
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -565,6 +571,7 @@ def test_security_status_level_warns_on_problems():
     assert _security_status_level({"disk_encryption_status": "no"}) == "warning"
     assert _security_status_level({"disk_encryption_status": "partial"}) == "warning"
     assert _security_status_level({"secure_boot_status": "no"}) == "warning"
+    assert _security_status_level({"pending_reboot": "yes"}) == "warning"
     assert _security_status_level({"active_threat_count": 2}) == "warning"
 
 

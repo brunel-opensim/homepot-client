@@ -259,6 +259,12 @@ class AgentTelemetryRequest(BaseModel):
     secure_boot_status: Optional[str] = Field(
         default=None, description="Secure Boot state: yes, no, or unknown"
     )
+    pending_reboot: Optional[str] = Field(
+        default=None, description="Pending reboot state: yes, no, or unknown"
+    )
+    pending_update_count: Optional[int] = Field(
+        default=None, ge=0, description="Number of pending OS updates"
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

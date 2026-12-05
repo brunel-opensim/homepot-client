@@ -337,6 +337,19 @@ async def stop_ai_plan_retention() -> None:
         app.state.ai_plan_retention_task = None
 
 
+@app.on_event("shutdown")
+async def stop_anomaly_scan() -> None:
+    """Cancel the anomaly scan loop on shutdown."""
+    task = getattr(app.state, "anomaly_scan_task", None)
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        app.state.anomaly_scan_task = None
+
+
 @app.on_event("startup")
 async def warm_up_llm() -> None:
     """Preload the local LLM in the background so the first query isn't a cold start.

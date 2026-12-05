@@ -54,6 +54,8 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "disk_encryption_disabled": 0.5,
     "disk_encryption_partial": 0.3,
     "secure_boot_disabled": 0.2,
+    "pending_reboot": 0.3,
+    "pending_updates": 0.2,
     "stale_definitions": 0.3,
     "stale_os_updates": 0.2,
     "active_threats": 0.6,
@@ -331,6 +333,21 @@ class AnomalyDetector:
             if secure_boot == "no":
                 score += self.score_weights["secure_boot_disabled"]
                 anomalies.append("Secure Boot Disabled")
+
+            reboot = metrics.get("pending_reboot")
+            if isinstance(reboot, str):
+                reboot = reboot.lower()
+            if reboot == "yes":
+                score += self.score_weights["pending_reboot"]
+                anomalies.append("Pending Reboot Required")
+
+            pending_updates = metrics.get("pending_update_count")
+            if isinstance(pending_updates, int) and not isinstance(
+                pending_updates, bool
+            ):
+                if pending_updates > 0:
+                    score += self.score_weights["pending_updates"]
+                    anomalies.append(f"Pending OS Updates: {pending_updates}")
 
             integrity = metrics.get("agent_file_integrity")
             if isinstance(integrity, str):
