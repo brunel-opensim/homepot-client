@@ -24,6 +24,7 @@ DEFAULT_CPU_TEMP_C = 85.0
 DEFAULT_CPU_THROTTLE_RATIO = 0.5
 DEFAULT_WIFI_SIGNAL_DBM = -80.0
 DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS = 30
+DEFAULT_OS_SECURITY_UPDATE_MAX_AGE_DAYS = 30
 
 # Per-signal score contributions used when ``anomaly_detection.score_weights``
 # is absent from ``ai/config.yaml``. The keys mirror the config section and are
@@ -50,6 +51,7 @@ DEFAULT_SCORE_WEIGHTS: Dict[str, float] = {
     "real_time_protection_off": 0.4,
     "firewall_disabled": 0.3,
     "stale_definitions": 0.3,
+    "stale_os_updates": 0.2,
     "active_threats": 0.6,
 }
 
@@ -107,6 +109,10 @@ class AnomalyDetector:
             "av_definitions_max_age_days": thresholds.get(
                 "av_definitions_max_age_days", DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS
             ),
+            "os_security_update_max_age_days": thresholds.get(
+                "os_security_update_max_age_days",
+                DEFAULT_OS_SECURITY_UPDATE_MAX_AGE_DAYS,
+            ),
         }
 
         # Per-signal score contributions, configurable via
@@ -140,7 +146,7 @@ class AnomalyDetector:
                      cpu_speed_mhz, cpu_speed_max_mhz, wifi_signal_dbm,
                      av_status, av_real_time_protection,
                      av_definitions_age_days, active_threat_count,
-                     firewall_status
+                     firewall_status, os_security_update_age_days
                      Optional keys: connectivity_offline, no_telemetry, stale_telemetry
 
         Returns:
@@ -313,6 +319,17 @@ class AnomalyDetector:
                 score += self.score_weights["stale_definitions"]
                 anomalies.append(
                     f"Stale Virus Definitions: {int(definitions_age)} days"
+                )
+
+            os_update_age = metrics.get("os_security_update_age_days")
+            if (
+                isinstance(os_update_age, (int, float))
+                and not isinstance(os_update_age, bool)
+                and os_update_age > self.thresholds["os_security_update_max_age_days"]
+            ):
+                score += self.score_weights["stale_os_updates"]
+                anomalies.append(
+                    f"Stale OS Security Updates: {int(os_update_age)} days"
                 )
 
             threat_count = metrics.get("active_threat_count")

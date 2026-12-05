@@ -1,5 +1,6 @@
 """Tests for the non-elevated security-posture collectors."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import time
@@ -21,6 +22,7 @@ def test_unknown_on_unsupported_platform(monkeypatch):
     assert posture["av_definitions_age_days"] is None
     assert posture["active_threat_count"] is None
     assert posture["firewall_status"] == "unknown"
+    assert posture["os_security_update_age_days"] is None
 
 
 def test_macos_reports_xprotect_enabled(monkeypatch):
@@ -177,11 +179,12 @@ def test_definitions_age_none_when_no_files(tmp_path):
     assert security_checks._definitions_age_days(tmp_path, ("*.cvd", "*.cld")) is None
 
 
-def test_collect_security_posture_omits_slow_firewall_check(monkeypatch):
-    """Fast cycles omit the firewall so the cached value is preserved."""
+def test_collect_security_posture_omits_slow_checks(monkeypatch):
+    """Fast cycles omit slow checks so cached values are preserved."""
     _use_platform(monkeypatch, "Plan9")
     posture = security_checks.collect_security_posture(include_slow=False)
     assert "firewall_status" not in posture
+    assert "os_security_update_age_days" not in posture
 
 
 def test_windows_firewall_enabled(monkeypatch):
@@ -265,6 +268,99 @@ def test_linux_firewall_firewalld_active(monkeypatch):
     assert security_checks._collect_firewall("linux") == "yes"
 
 
+def _iso_days_ago(days: int) -> str:
+    """Return an ISO timestamp exactly ``days`` days in the past (UTC)."""
+    moment = datetime.now(timezone.utc) - timedelta(days=days)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_windows_update_age_from_newest_hotfix(monkeypatch):
+    """Windows reports the age of the newest installed hotfix."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: _iso_days_ago(5))
+    assert security_checks._collect_os_update_age("windows") == 5
+
+
+def test_windows_update_age_unparseable_is_unknown(monkeypatch):
+    """An unparseable hotfix date degrades to unknown."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "not-a-date")
+    assert security_checks._collect_os_update_age("windows") is None
+
+
+def test_macos_update_age_from_install_history(monkeypatch):
+    """Report the newest macOS OS/security install, ignoring app installs."""
+    old_app = _iso_days_ago(200)
+    recent_os = _iso_days_ago(7)
+    payload = {
+        "SPInstallHistoryDataType": [
+            {"_name": "Some App", "install_date": old_app},
+            {"_name": "macOS 15.1", "install_date": recent_os},
+        ]
+    }
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: json.dumps(payload))
+    assert security_checks._collect_os_update_age("darwin") == 7
+
+
+def test_macos_update_age_ignores_app_installs(monkeypatch):
+    """App-only install history yields an unknown OS update age."""
+    payload = {
+        "SPInstallHistoryDataType": [
+            {"_name": "Some App", "install_date": _iso_days_ago(3)}
+        ]
+    }
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: json.dumps(payload))
+    assert security_checks._collect_os_update_age("darwin") is None
+
+
+def test_linux_update_age_from_apt_history(monkeypatch):
+    """Debian-family hosts use the newest apt ``End-Date``."""
+    moment = datetime.now(timezone.utc) - timedelta(days=3)
+    end_date = moment.strftime("%Y-%m-%d  %H:%M:%S")
+    apt_log = security_checks._APT_HISTORY_LOGS[0]
+
+    def fake_read(path, *_args, **_kwargs):
+        if path == apt_log:
+            return f"Start-Date: x\nEnd-Date: {end_date}\nCommandline: apt upgrade\n"
+        return None
+
+    monkeypatch.setattr(security_checks, "_read_log_tail", fake_read)
+    assert security_checks._collect_os_update_age("linux") == 3
+
+
+def test_linux_update_age_from_pacman_log(monkeypatch):
+    """Arch hosts use the newest pacman transaction timestamp."""
+    moment = datetime.now(timezone.utc) - timedelta(days=2)
+    stamp = moment.strftime("%Y-%m-%dT%H:%M:%S+0000")
+
+    def fake_read(path, *_args, **_kwargs):
+        if path == security_checks._PACMAN_LOG:
+            return f"[{stamp}] [ALPM] upgraded linux\n"
+        return None
+
+    monkeypatch.setattr(security_checks, "_read_log_tail", fake_read)
+    assert security_checks._collect_os_update_age("linux") == 2
+
+
+def test_linux_update_age_without_logs_is_unknown(monkeypatch):
+    """No readable package-manager log means unknown, not zero."""
+    monkeypatch.setattr(security_checks, "_read_log_tail", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        security_checks, "_APT_HISTORY_LOGS", (security_checks.Path("/nope"),)
+    )
+    monkeypatch.setattr(
+        security_checks, "_DPKG_LOG", security_checks.Path("/nope-dpkg")
+    )
+    monkeypatch.setattr(
+        security_checks, "_PACMAN_LOG", security_checks.Path("/nope-pacman")
+    )
+    monkeypatch.setattr(security_checks, "_DNF_LOG", security_checks.Path("/nope-dnf"))
+    assert security_checks._collect_os_update_age("linux") is None
+
+
+def test_update_age_unknown_on_unsupported_platform():
+    """An unsupported OS reports an unknown OS update age."""
+    assert security_checks._collect_os_update_age("Plan9") is None
+
+
 def test_apply_security_metrics_attaches_cached_values():
     """Cached security values are copied into the telemetry payload."""
     from homepot.agent.real_device_agent import _apply_security_metrics
@@ -277,6 +373,7 @@ def test_apply_security_metrics_attaches_cached_values():
             "av_definitions_age_days": None,
             "active_threat_count": 0,
             "firewall_status": "no",
+            "os_security_update_age_days": 12,
         }
     }
 
@@ -287,6 +384,7 @@ def test_apply_security_metrics_attaches_cached_values():
     assert "av_definitions_age_days" not in payload
     assert payload["active_threat_count"] == 0
     assert payload["firewall_status"] == "no"
+    assert payload["os_security_update_age_days"] == 12
 
 
 def test_apply_security_metrics_without_snapshot_is_noop():
@@ -310,6 +408,7 @@ def test_format_security_status_includes_all_signals():
             "av_definitions_age_days": 5,
             "active_threat_count": 0,
             "firewall_status": "yes",
+            "os_security_update_age_days": 9,
         }
     )
     assert "av yes" in message
@@ -317,6 +416,7 @@ def test_format_security_status_includes_all_signals():
     assert "definitions 5d" in message
     assert "threats 0" in message
     assert "firewall yes" in message
+    assert "updates 9d" in message
 
 
 def test_format_security_status_handles_unknown_values():
@@ -331,17 +431,11 @@ def test_format_security_status_handles_unknown_values():
     assert "firewall unknown" in message
 
 
-def test_format_security_status_includes_future_checks():
-    """Slow checks already plumbed through the cache are included."""
+def test_format_security_status_includes_integrity_when_present():
+    """A future integrity value is included once its collector lands."""
     from homepot.agent.real_device_agent import _format_security_status
 
-    message = _format_security_status(
-        {
-            "os_security_update_age_days": 12,
-            "agent_file_integrity": "mismatch",
-        }
-    )
-    assert "updates 12d" in message
+    message = _format_security_status({"agent_file_integrity": "mismatch"})
     assert "integrity mismatch" in message
 
 

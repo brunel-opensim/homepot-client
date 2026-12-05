@@ -232,6 +232,11 @@ class AgentTelemetryRequest(BaseModel):
         default=None,
         description="Agent file integrity state: match, mismatch, or unknown",
     )
+    os_security_update_age_days: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Age of the newest installed OS security update in whole days",
+    )
     uptime_seconds: Optional[int] = Field(
         default=None, ge=0, description="System uptime in seconds"
     )

@@ -233,6 +233,7 @@ anomaly_detection:
     cpu_throttle_ratio: 0.5         # fraction of nominal max clock; below this flags "CPU Throttled"
     wifi_signal_dbm: -80.0          # dBm; below (more negative) this flags "Weak Wi-Fi Signal"
     av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
+    os_security_update_max_age_days: 30  # days; older OS updates flag "Stale OS Security Updates"
 
   # Per-signal contribution added to the raw anomaly score (0.0-1.0) when the
   # matching threshold above fires. The raw score is summed, capped at 1.0,
@@ -260,6 +261,7 @@ anomaly_detection:
     real_time_protection_off: 0.4   # real-time protection disabled
     firewall_disabled: 0.3          # host firewall reported disabled
     stale_definitions: 0.3          # virus definitions older than max age
+    stale_os_updates: 0.2           # OS security updates older than max age
     active_threats: 0.6             # one or more active threats detected
 
 # Failure-prediction engine (ai/failure_predictor.py).

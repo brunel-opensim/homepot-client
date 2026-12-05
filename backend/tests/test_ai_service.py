@@ -307,6 +307,22 @@ def test_anomaly_detector_fresh_definitions_ignored():
     assert all("Stale Virus Definitions" not in r for r in reasons)
 
 
+def test_anomaly_detector_stale_os_updates():
+    """OS updates older than the configured threshold contribute 0.2."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"os_security_update_age_days": 45})
+    assert score == 0.2
+    assert any("Stale OS Security Updates" in r for r in reasons)
+
+
+def test_anomaly_detector_fresh_os_updates_ignored():
+    """OS updates inside the threshold do not fire the stale signal."""
+    detector = AnomalyDetector(sensitivity=1.0)
+    score, reasons = detector.check_anomaly({"os_security_update_age_days": 3})
+    assert score == 0.0
+    assert all("Stale OS Security Updates" not in r for r in reasons)
+
+
 def test_anomaly_detector_active_threats():
     """Active threats are the highest-weighted security signal (0.6)."""
     detector = AnomalyDetector(sensitivity=1.0)
@@ -325,6 +341,7 @@ def test_anomaly_detector_security_unknown_ignored():
             "av_definitions_age_days": None,
             "active_threat_count": None,
             "firewall_status": "unknown",
+            "os_security_update_age_days": None,
         }
     )
     assert score == 0.0
@@ -341,10 +358,11 @@ def test_anomaly_detector_security_signals_capped():
             "av_definitions_age_days": 90,
             "active_threat_count": 1,
             "firewall_status": "no",
+            "os_security_update_age_days": 90,
         }
     )
     assert score == 1.0
-    assert len(reasons) == 5
+    assert len(reasons) == 6
 
 
 # ==========================================
