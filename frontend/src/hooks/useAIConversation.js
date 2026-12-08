@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { aiErrorMessage, isCancel } from '@/utils/aiErrorMessage';
 import { newQueryId } from '@/utils/aiQueryId';
 import { useRunEvents } from '@/hooks/useRunEvents';
+import { AI_CONVERSATION_POLL_MS } from '@/config/polling';
 
 // Intent modes the technician can pick (docs/ai-query-routing.md §6.1).
 export const AI_MODES = [
@@ -464,7 +465,7 @@ export function useAIConversation(variant = 'compact') {
       (m) => !m?.proposal?.plan_id || terminal.has(m.proposal.status)
     );
     if (allTerminal) return undefined;
-    const id = setInterval(poll, 5000);
+    const id = setInterval(poll, AI_CONVERSATION_POLL_MS);
     poll();
     return () => {
       cancelled = true;

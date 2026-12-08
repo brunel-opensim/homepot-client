@@ -9,6 +9,7 @@ import { clearCachedTelemetry, getCachedDevice, setCachedDevice } from '../servi
 import type { DeviceRecord } from '../services/api'
 import type { UpdateState, UpdateStatePayload } from '../services/credentialStorage'
 import { formatDeviceType } from '../utils/deviceIdentity'
+import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -18,9 +19,6 @@ interface DnaRow {
   label: string
   value: string
 }
-
-const OFFLINE_CHECK_TIMEOUT_MS = 12000
-const OFFLINE_CHECK_INTERVAL_MS = 1500
 
 /** Best-effort "check with the Dashboard": poll the device record until the
  *  server reports connectivity OFFLINE. Stops early on a fetch error (the

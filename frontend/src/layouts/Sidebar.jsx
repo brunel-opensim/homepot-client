@@ -12,6 +12,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import api from '@/services/api';
 import ProfileModal from '@/components/ui/ProfileModal';
+import { PENDING_APPROVALS_POLL_MS } from '@/config/polling';
 
 function NavList({ items, pendingProposals = 0 }) {
   return (
@@ -59,7 +60,7 @@ export default function Sidebar() {
       }
     };
     fetchPending();
-    const interval = setInterval(fetchPending, 15000);
+    const interval = setInterval(fetchPending, PENDING_APPROVALS_POLL_MS);
     const onProposalCreated = () => fetchPending();
     window.addEventListener('ai:proposal-created', onProposalCreated);
     return () => {

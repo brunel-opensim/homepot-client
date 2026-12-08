@@ -21,6 +21,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { DEVICE_POLL_MS } from '@/config/polling';
 
 // Predefined templates for common commands
 const FALLBACK_COMMAND_TEMPLATES = {
@@ -799,7 +800,7 @@ export default function PushReview() {
       }
     };
     fetchDevice();
-    const interval = setInterval(fetchDevice, 5000);
+    const interval = setInterval(fetchDevice, DEVICE_POLL_MS);
     return () => {
       active = false;
       clearInterval(interval);

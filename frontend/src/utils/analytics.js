@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 import { apiUrl } from '@/config/api';
+import { ANALYTICS_TIMEOUT_MS } from '@/config/polling';
 
 /**
  * @typedef {Object} AnalyticsPayload
@@ -44,7 +45,7 @@ export const trackActivity = async (
 
     await axios.post(apiUrl('/analytics/user-activity'), payload, {
       withCredentials: true,
-      timeout: 2000,
+      timeout: ANALYTICS_TIMEOUT_MS,
     });
   } catch (error) {
     console.debug('Analytics tracking failed:', error.message);
@@ -120,7 +121,7 @@ export const trackError = async (errorMessage, pageUrl, errorType = 'client_erro
       },
       {
         withCredentials: true,
-        timeout: 2000,
+        timeout: ANALYTICS_TIMEOUT_MS,
       }
     );
   } catch (error) {
