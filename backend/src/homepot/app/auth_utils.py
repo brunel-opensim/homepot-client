@@ -49,8 +49,10 @@ if not _SECRET_KEY:
     raise RuntimeError("SECRET_KEY environment variable is not set!")
 SECRET_KEY: str = _SECRET_KEY
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_HOURS = 87600  # 10 years — session persists until explicit sign-out
-REFRESH_TOKEN_EXPIRE_DAYS = 3650  # 10 years
+# Session lifetimes. Defaults keep the current behaviour (10 years, i.e. the
+# session lasts until explicit sign-out); override in backend/.env.
+ACCESS_TOKEN_EXPIRE_HOURS = int(os.getenv("ACCESS_TOKEN_EXPIRE_HOURS", "87600"))
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "3650"))
 
 COOKIE_NAME = "access_token"
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -64,6 +66,7 @@ GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI")
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # nosec # noqa: S105
+GOOGLE_TOKEN_TIMEOUT_SECONDS = float(os.getenv("GOOGLE_TOKEN_TIMEOUT_SECONDS", "10"))
 
 # Cookie and Frontend Settings
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
@@ -439,7 +442,9 @@ def exchange_google_code(code: str) -> dict:
     }
 
     try:
-        token_response = requests.post(GOOGLE_TOKEN_URL, data=token_data, timeout=10)
+        token_response = requests.post(
+            GOOGLE_TOKEN_URL, data=token_data, timeout=GOOGLE_TOKEN_TIMEOUT_SECONDS
+        )
         if token_response.status_code != 200:
             logger.error(f"Google Token Exchange Failed: {token_response.text}")
             raise HTTPException(status_code=400, detail="Token exchange failed")

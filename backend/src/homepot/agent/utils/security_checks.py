@@ -1269,15 +1269,20 @@ def _network_quality_status(
 ) -> str:
     if interface_errors is None and packet_loss is None:
         return "unknown"
+    from homepot.agent.utils.alerts import get_alert_thresholds
+
+    thresholds = get_alert_thresholds()
+    errors_poor = thresholds["network_errors_poor"]
+    loss_poor = thresholds["packet_loss_poor_percent"]
     poor = False
     fair = False
     if isinstance(interface_errors, int):
-        if interface_errors > 10:
+        if interface_errors > errors_poor:
             poor = True
         elif interface_errors > 0:
             fair = True
     if isinstance(packet_loss, (int, float)) and not isinstance(packet_loss, bool):
-        if packet_loss > 5:
+        if packet_loss > loss_poor:
             poor = True
         elif packet_loss > 0:
             fair = True

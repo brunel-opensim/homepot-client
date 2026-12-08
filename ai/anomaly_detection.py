@@ -25,6 +25,17 @@ DEFAULT_CPU_THROTTLE_RATIO = 0.5
 DEFAULT_WIFI_SIGNAL_DBM = -80.0
 DEFAULT_AV_DEFINITIONS_MAX_AGE_DAYS = 30
 DEFAULT_OS_SECURITY_UPDATE_MAX_AGE_DAYS = 30
+DEFAULT_CLOCK_SKEW_SECONDS = 300
+DEFAULT_PENDING_UPDATE_COUNT = 0
+
+# Score -> level mapping used when ``anomaly_detection.levels`` is absent.
+DEFAULT_LEVELS: Dict[str, Any] = {
+    "critical_score": 0.8,
+    "anomaly_score_threshold": 0.5,
+    "offline_after_failures": 3,
+    "critical_on_active_threats": True,
+    "critical_on_integrity_mismatch": True,
+}
 
 # Per-signal score contributions used when ``anomaly_detection.score_weights``
 # is absent from ``ai/config.yaml``. The keys mirror the config section and are
@@ -125,6 +136,12 @@ class AnomalyDetector:
                 "os_security_update_max_age_days",
                 DEFAULT_OS_SECURITY_UPDATE_MAX_AGE_DAYS,
             ),
+            "clock_skew_seconds": thresholds.get(
+                "clock_skew_seconds", DEFAULT_CLOCK_SKEW_SECONDS
+            ),
+            "pending_update_count": thresholds.get(
+                "pending_update_count", DEFAULT_PENDING_UPDATE_COUNT
+            ),
         }
 
         # Per-signal score contributions, configurable via
@@ -134,6 +151,10 @@ class AnomalyDetector:
             **DEFAULT_SCORE_WEIGHTS,
             **weights_cfg,
         }
+
+        # Score -> level mapping, configurable via ``anomaly_detection.levels``.
+        levels_cfg = section.get("levels", {}) or {}
+        self.levels: Dict[str, Any] = {**DEFAULT_LEVELS, **levels_cfg}
 
     @staticmethod
     def _load_config(config_path: str) -> Dict[str, Any]:
@@ -351,7 +372,7 @@ class AnomalyDetector:
             if isinstance(pending_updates, int) and not isinstance(
                 pending_updates, bool
             ):
-                if pending_updates > 0:
+                if pending_updates > self.thresholds["pending_update_count"]:
                     score += self.score_weights["pending_updates"]
                     anomalies.append(f"Pending OS Updates: {pending_updates}")
 
@@ -364,7 +385,7 @@ class AnomalyDetector:
 
             clock_skew = metrics.get("clock_skew_seconds")
             if isinstance(clock_skew, int) and not isinstance(clock_skew, bool):
-                if abs(clock_skew) > 300:
+                if abs(clock_skew) > self.thresholds["clock_skew_seconds"]:
                     score += self.score_weights["clock_skew"]
                     anomalies.append(f"Clock Skew: {clock_skew}s")
 

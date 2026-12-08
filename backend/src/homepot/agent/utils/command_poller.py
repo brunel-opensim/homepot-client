@@ -596,10 +596,12 @@ def _run_argv(argv: List[str]) -> Dict[str, Any]:
 
 # --- health_check -----------------------------------------------------------
 
-_HEALTH_THRESHOLDS = {
-    "cpu": 90.0,
-    "memory": 90.0,
-    "storage": 90.0,
+# health_check test name -> key in the agent's ``alert_thresholds``
+# (agent-config.json), so the diagnostic and the alert loop agree.
+_HEALTH_THRESHOLD_KEYS = {
+    "cpu": "cpu",
+    "memory": "memory",
+    "storage": "disk",
 }
 
 _HEALTH_METRIC_KEYS = {
@@ -618,13 +620,16 @@ def _run_health_check(data: Dict[str, Any]) -> Dict[str, Any]:
         requested = [requested]
     metrics = collect_system_telemetry()
 
+    from homepot.agent.utils.alerts import get_alert_thresholds
+
+    thresholds = get_alert_thresholds()
     results: Dict[str, Dict[str, Any]] = {}
     all_pass = True
     for test in requested:
         name = str(test)
-        if name in _HEALTH_THRESHOLDS:
+        if name in _HEALTH_THRESHOLD_KEYS:
             value = metrics[_HEALTH_METRIC_KEYS[name]]
-            passed = float(value) < _HEALTH_THRESHOLDS[name]
+            passed = float(value) < thresholds[_HEALTH_THRESHOLD_KEYS[name]]
             results[name] = {"status": "pass" if passed else "fail", "value": value}
         elif name == "network":
             up = any(

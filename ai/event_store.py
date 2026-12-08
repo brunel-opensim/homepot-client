@@ -27,11 +27,17 @@ class EventStore:
 
     def __init__(self, config_path: str | None = None) -> None:
         """Initialize the EventStore with configuration."""
+        use_default_config = config_path is None
         if config_path is None:
             config_path = os.path.join(os.path.dirname(__file__), "config.yaml")
 
         self.config = self._load_config(config_path)
-        self.db_url = self.config.get("database", {}).get("url")
+        # One source for the database URL: the backend settings (DATABASE__URL
+        # in backend/.env). ``database.url`` in a config file still wins when
+        # present, e.g. for tests or a standalone AI service.
+        self.db_url = (self.config.get("database", {}) or {}).get("url")
+        if not self.db_url and use_default_config:
+            self.db_url = self._backend_database_url()
         self.engine: Engine | None = None
 
         if self.db_url:
@@ -44,7 +50,22 @@ class EventStore:
 
         # In-memory cache for recent events: {device_id: [events]}
         self.cache: Dict[str, List[Dict[str, Any]]] = {}
-        self.cache_limit = 100
+        memory_cfg = self.config.get("memory", {}) or {}
+        self.cache_limit = int(memory_cfg.get("event_cache_limit", 100))
+
+    @staticmethod
+    def _backend_database_url() -> str | None:
+        """Return the backend's configured database URL, or ``None``."""
+        try:
+            from homepot.config import get_settings
+
+            url = get_settings().database.url
+        except Exception:  # noqa: BLE001 - AI service may run without backend
+            return None
+        # This store uses a synchronous engine; drop async driver suffixes.
+        for async_driver in ("+aiosqlite", "+asyncpg"):
+            url = url.replace(async_driver, "")
+        return url
 
     def _init_db(self) -> None:
         """Initialize database tables if they don't exist."""
@@ -116,16 +137,14 @@ class EventStore:
                 # For now, we only support metrics updates in this table
                 return
 
-            query = text(
-                """
+            query = text("""
                 INSERT INTO device_metrics (
                     device_id, timestamp, cpu_percent, memory_percent,
                     disk_percent, network_latency_ms, error_rate
                 ) VALUES (
                     :device_id, :timestamp, :cpu, :memory, :disk, :latency, :error_rate
                 )
-            """
-            )
+            """)
 
             with self.engine.connect() as conn:
                 conn.execute(
@@ -155,14 +174,12 @@ class EventStore:
         # Fallback to DB if cache empty
         if self.engine:
             try:
-                query = text(
-                    """
+                query = text("""
                     SELECT * FROM device_metrics
                     WHERE device_id = :device_id
                     ORDER BY timestamp DESC
                     LIMIT :limit
-                """
-                )
+                """)
                 with self.engine.connect() as conn:
                     result = conn.execute(
                         query, {"device_id": device_id, "limit": limit}

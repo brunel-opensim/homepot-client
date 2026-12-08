@@ -35,17 +35,20 @@ from homepot.models import (
 
 logger = logging.getLogger(__name__)
 
-#: Default background scan cadence (seconds).
-ANOMALY_SCAN_INTERVAL_SECONDS = 5 * 60
+#: Fallback background scan cadence; the live value is
+#: ``anomaly_detection.scan_interval_minutes`` in ``ai/config.yaml``.
+DEFAULT_SCAN_INTERVAL_MINUTES = 5
 
 #: Config fallbacks (see ``anomaly_detection`` in ``ai/config.yaml``).
 DEFAULT_PERSISTENCE_WINDOW_MINUTES = 60
 DEFAULT_PERSISTENT_BREACH_COUNT = 3
 DEFAULT_FLAPPING_WINDOW_CHECKS = 50
 
-#: A single health-check failure at/above this count promotes to Level 2
-#: regardless of score (matches the detector's "System Failure" signal).
+#: Fallback for ``anomaly_detection.levels.offline_after_failures``.
 _STATUS_SYNC_FAILURE_THRESHOLD = 3
+
+#: Fallback for ``anomaly_detection.levels.critical_score``.
+DEFAULT_CRITICAL_SCORE = 0.8
 
 
 def classify_anomaly_level(
@@ -58,13 +61,15 @@ def classify_anomaly_level(
     breach_count: int = 0,
     persistent_breach_count: int = DEFAULT_PERSISTENT_BREACH_COUNT,
     critical_security_finding: bool = False,
+    critical_score: float = DEFAULT_CRITICAL_SCORE,
 ) -> int:
     """Map a scan score plus persistence signals onto a 0-3 anomaly level.
 
     * 0 — normal (no breach).
     * 1 — transient (a single low-impact breach).
     * 2 — persistent (repeated breaches, consecutive failures, or flapping).
-    * 3 — critical (score >= 0.8, or a critical security finding).
+    * 3 — critical (score >= ``critical_score``, default 0.8, or a critical
+      security finding).
 
     Active threats and agent file-integrity mismatches pass
     ``critical_security_finding=True``. They force Level 3 regardless of the
@@ -74,7 +79,7 @@ def classify_anomaly_level(
         return 3
     if score <= 0:
         return 0
-    if score >= 0.8:
+    if score >= critical_score:
         return 3
     if consecutive_failures >= consecutive_failure_threshold:
         return 2
@@ -252,10 +257,14 @@ async def _count_prior_breaches(
     return int(count)
 
 
-def _sync_status(device: Any, metrics: Dict[str, Any]) -> None:
+def _sync_status(
+    device: Any,
+    metrics: Dict[str, Any],
+    offline_after_failures: int = _STATUS_SYNC_FAILURE_THRESHOLD,
+) -> None:
     """Sync online/offline status from consecutive health-check failures."""
     consecutive = metrics.get("consecutive_failures", 0.0)
-    if consecutive >= _STATUS_SYNC_FAILURE_THRESHOLD:
+    if consecutive >= offline_after_failures:
         if device.status != "offline":
             device.status = "offline"  # type: ignore[assignment]
     elif consecutive == 0 and device.status == "offline":
@@ -269,7 +278,7 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
     ``AnomalyScan`` row (including clean Level 0 rows, so de-escalation can be
     computed later) and syncs device online/offline status.
     """
-    from ai.anomaly_detection import AnomalyDetector
+    from ai.anomaly_detection import DEFAULT_LEVELS, AnomalyDetector
     from ai.config import load_ai_config
 
     detector = AnomalyDetector()
@@ -282,6 +291,11 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
     )
     flapping_window = int(section.get("window_size", DEFAULT_FLAPPING_WINDOW_CHECKS))
     ignore_graceful_offline = bool(section.get("ignore_graceful_offline", True))
+    levels = {**DEFAULT_LEVELS, **(section.get("levels") or {})}
+    critical_score = float(levels["critical_score"])
+    offline_after_failures = int(levels["offline_after_failures"])
+    critical_on_threats = bool(levels["critical_on_active_threats"])
+    critical_on_integrity = bool(levels["critical_on_integrity_mismatch"])
 
     summaries: List[Dict[str, Any]] = []
     async with db.get_session() as session:
@@ -306,14 +320,19 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                     score, reasons = 0.0, []
                 else:
                     score, reasons = detector.check_anomaly(metrics)
-                    _sync_status(device, metrics)
+                    _sync_status(device, metrics, offline_after_failures)
                 prior = await _count_prior_breaches(
                     session, device.device_id, window_start
                 )
                 breach_count = prior + (1 if score > 0 else 0)
+                integrity = metrics.get("agent_file_integrity")
                 critical_security_finding = (
-                    _is_positive_number(metrics.get("active_threat_count"))
-                    or metrics.get("agent_file_integrity") == "mismatch"
+                    critical_on_threats
+                    and _is_positive_number(metrics.get("active_threat_count"))
+                ) or (
+                    critical_on_integrity
+                    and isinstance(integrity, str)
+                    and integrity.lower() == "mismatch"
                 )
                 level = classify_anomaly_level(
                     score,
@@ -328,6 +347,7 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                     breach_count=breach_count,
                     persistent_breach_count=persistent_breach_count,
                     critical_security_finding=critical_security_finding,
+                    critical_score=critical_score,
                 )
                 from homepot.models import derive_provenance
 
@@ -452,6 +472,22 @@ async def device_monitoring_active(session: Any, device: Any) -> bool:
     return (int(row.level) if row else 0) >= 2
 
 
+def _scan_interval_seconds() -> float:
+    """Return the scan cadence from ``anomaly_detection.scan_interval_minutes``."""
+    from ai.config import load_ai_config
+
+    section = load_ai_config().get("anomaly_detection", {}) or {}
+    try:
+        minutes = float(
+            section.get("scan_interval_minutes", DEFAULT_SCAN_INTERVAL_MINUTES)
+        )
+    except (TypeError, ValueError):
+        minutes = DEFAULT_SCAN_INTERVAL_MINUTES
+    if minutes <= 0:
+        minutes = DEFAULT_SCAN_INTERVAL_MINUTES
+    return minutes * 60
+
+
 async def run_anomaly_scan_loop() -> None:
     """Run the scheduled anomaly scan forever.
 
@@ -469,4 +505,4 @@ async def run_anomaly_scan_loop() -> None:
             raise
         except Exception:
             logger.warning("Anomaly scan loop failed", exc_info=True)
-        await asyncio.sleep(ANOMALY_SCAN_INTERVAL_SECONDS)
+        await asyncio.sleep(_scan_interval_seconds())
