@@ -13,14 +13,15 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_manage
 from homepot.app.auth_utils import get_current_device
+from homepot.config import get_settings
 from homepot.database import get_database_service
 from homepot.models import Device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_LIMIT = 50
-MAX_LIMIT = 200
+DEFAULT_LIMIT = get_settings().api.default_page_size
+MAX_LIMIT = get_settings().api.max_page_size
 
 
 def _iso(value: Any) -> Any:

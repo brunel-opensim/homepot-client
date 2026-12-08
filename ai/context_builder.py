@@ -48,11 +48,23 @@ logger = logging.getLogger(__name__)
 _RESULT_FIELD_MAX = 500
 _RESULT_TAIL_MAX = 500
 
+
 # Command results older than this are historical evidence, not a live reading.
 # They stay in the database for audit, but are labelled and stripped of their
 # result payload before reaching the model, so a previous run cannot masquerade
 # as a fresh answer.
-COMMAND_HISTORY_FRESH_WINDOW_MINUTES = 30
+def _configured_fresh_window_minutes(default: int = 30) -> int:
+    """Return ``context.command_history_fresh_minutes`` from ai/config.yaml."""
+    try:
+        from ai.config import load_ai_config
+
+        section = load_ai_config().get("context", {}) or {}
+        return int(section.get("command_history_fresh_minutes", default))
+    except (TypeError, ValueError, ImportError):
+        return default
+
+
+COMMAND_HISTORY_FRESH_WINDOW_MINUTES = _configured_fresh_window_minutes()
 
 
 def command_age_seconds(

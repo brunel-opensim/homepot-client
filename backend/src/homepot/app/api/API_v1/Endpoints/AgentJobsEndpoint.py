@@ -14,6 +14,7 @@ from sqlalchemy import desc, select
 from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monitor
 from homepot.app.auth_utils import get_current_device
 from homepot.app.schemas.agent import AgentJobRequest, AgentJobUpdateRequest
+from homepot.config import get_settings
 from homepot.database import get_database_service
 from homepot.models import Device, Job, JobStatus
 
@@ -23,8 +24,8 @@ router = APIRouter()
 # System user used for device-generated jobs (seed admin, id=1)
 SYSTEM_USER_ID = 1
 
-DEFAULT_JOB_LIMIT = 50
-MAX_JOB_LIMIT = 200
+DEFAULT_JOB_LIMIT = get_settings().api.default_page_size
+MAX_JOB_LIMIT = get_settings().api.max_page_size
 
 
 def _envelope(data: List[Dict[str, Any]]) -> Dict[str, Any]:

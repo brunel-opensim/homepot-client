@@ -84,7 +84,13 @@ async def _make_mobivisor_request(
 
     upstream_url = f"{base_url}{endpoint}"
     headers = {"Authorization": f"Bearer {auth_token}"}
-    timeout = httpx.Timeout(DEFAULT_TIMEOUT_TOTAL, connect=DEFAULT_TIMEOUT_CONNECT)
+    settings = config_module.get_settings()
+    timeout = httpx.Timeout(
+        getattr(settings, "mobivisor_timeout_seconds", DEFAULT_TIMEOUT_TOTAL),
+        connect=getattr(
+            settings, "mobivisor_connect_timeout_seconds", DEFAULT_TIMEOUT_CONNECT
+        ),
+    )
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
