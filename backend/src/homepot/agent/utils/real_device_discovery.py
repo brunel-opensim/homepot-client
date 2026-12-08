@@ -11,6 +11,8 @@ import platform
 import subprocess  # noqa: S404
 from typing import Any, Dict, List, Tuple
 
+from homepot.agent.utils.timeouts import agent_timeout
+
 # A flag we can set during simulated runs to bypass actual OS checks
 # and instead generate massive randomized loads for testing API/DB throughput.
 USE_HARDWARE_EMULATOR = os.getenv("USE_HARDWARE_EMULATOR", "False").lower() == "true"
@@ -77,7 +79,7 @@ def _get_windows_printers() -> List[Dict[str, Any]]:
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=agent_timeout("command_seconds"),
         )
         if result.returncode != 0 or not result.stdout.strip():
             return []
@@ -138,7 +140,7 @@ def _get_windows_pnp_devices(
             ["powershell", "-Command", script],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=agent_timeout("command_seconds"),
         )
         if result.returncode != 0 or not result.stdout.strip():
             return []
@@ -179,7 +181,7 @@ def _get_cups_printers() -> List[Dict[str, Any]]:
             ["lpstat", "-p"],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=agent_timeout("command_seconds"),
         )
         if result.returncode != 0 or not result.stdout.strip():
             return []

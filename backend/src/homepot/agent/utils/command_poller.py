@@ -27,6 +27,7 @@ import psutil
 from homepot.agent.utils import elevation as elevation_util
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
+from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -281,7 +282,9 @@ async def fetch_device_permissions(
     device_id = config.get("device_id", "")
     url = f"{config['backend_url'].rstrip('/')}/api/v1/devices/device/{device_id}/permissions"
     try:
-        resp = await client.get(url, headers=headers, timeout=5.0)
+        resp = await client.get(
+            url, headers=headers, timeout=agent_timeout("http_quick_seconds")
+        )
         resp.raise_for_status()
         body = resp.json()
         data = body.get("data") or {}
@@ -567,7 +570,7 @@ def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
     try:
         timeout = max(1, min(int(timeout_value), MAX_COMMAND_TIMEOUT))
     except (TypeError, ValueError):
-        timeout = 30
+        timeout = agent_timeout("command_medium_seconds")
 
     # No elevation: run through the target shell in the agent's own context.
     if _is_windows_platform():
@@ -882,7 +885,7 @@ def _tail_windows_event_log(lines: int) -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=agent_timeout("command_very_long_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -918,7 +921,7 @@ def _tail_linux_log(lines: int) -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=agent_timeout("command_long_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -974,7 +977,7 @@ def _tail_macos_log(lines: int) -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=agent_timeout("command_long_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -1027,7 +1030,7 @@ def _windows_system_info() -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=agent_timeout("command_long_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -1140,7 +1143,7 @@ def _run_get_battery_status(data: Dict[str, Any]) -> Dict[str, Any]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             if val.isdigit():
@@ -1258,7 +1261,7 @@ def _run_set_app_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                 ["powershell", "-NoProfile", "-Command", script],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             windows_method = "process_block"
         except Exception:  # noqa: BLE001
@@ -1356,7 +1359,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                 ["netsh", "wlan", "show", "interfaces"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             current_ssid = None
             for line in (out.stdout or "").splitlines():
@@ -1373,7 +1376,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                         ["netsh", "wlan", "disconnect"],
                         capture_output=True,
                         text=True,
-                        timeout=10,
+                        timeout=agent_timeout("command_seconds"),
                     )
                     disconnected_from = current_ssid
                 elif mode == "blocklist" and current_ssid in ssids:
@@ -1381,7 +1384,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                         ["netsh", "wlan", "disconnect"],
                         capture_output=True,
                         text=True,
-                        timeout=10,
+                        timeout=agent_timeout("command_seconds"),
                     )
                     disconnected_from = current_ssid
         except Exception:  # noqa: BLE001
@@ -1393,7 +1396,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                 ["netsh", "wlan", "show", "profiles"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             all_profiles = []
             for line in (out.stdout or "").splitlines():
@@ -1415,7 +1418,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                             ["netsh", "wlan", "delete", "profile", f"name={profile}"],
                             capture_output=True,
                             text=True,
-                            timeout=10,
+                            timeout=agent_timeout("command_seconds"),
                         )
                         profiles_removed += 1
                     except Exception:  # noqa: BLE001
@@ -1460,7 +1463,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                         ["netsh", "wlan", "add", "profile", f"filename={profile_path}"],
                         capture_output=True,
                         text=True,
-                        timeout=10,
+                        timeout=agent_timeout("command_seconds"),
                     )
                     # Set the password via netsh (stored encrypted by Windows).
                     subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
@@ -1474,7 +1477,7 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                         ],
                         capture_output=True,
                         text=True,
-                        timeout=10,
+                        timeout=agent_timeout("command_seconds"),
                     )
                     profiles_added += 1
                     try:
@@ -1583,7 +1586,7 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=agent_timeout("command_seconds"),
                 )
                 applied["timeout_minutes"] = timeout_minutes
             except Exception as exc:  # noqa: BLE001
@@ -1607,7 +1610,7 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=agent_timeout("command_seconds"),
                 )
                 applied["require_password"] = require_password
             except Exception as exc:  # noqa: BLE001
@@ -1625,7 +1628,7 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=agent_timeout("command_seconds"),
                 )
                 subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
                     [
@@ -1636,7 +1639,7 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=agent_timeout("command_seconds"),
                 )
             except Exception:  # noqa: BLE001
                 pass
@@ -2035,7 +2038,7 @@ def _run_lock_screen(data: Dict[str, Any]) -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=agent_timeout("command_medium_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -2269,7 +2272,7 @@ def _run_network_test(data: Dict[str, Any]) -> Dict[str, Any]:
     try:
         timeout = max(1, min(int(data.get("timeout_seconds", 10)), 60))
     except (TypeError, ValueError):
-        timeout = 10
+        timeout = agent_timeout("command_seconds")
 
     results: Dict[str, Any] = {}
     results["dns"] = _network_test_dns(host)
@@ -3111,7 +3114,7 @@ def _run_winget_program(command_type: str, data: Dict[str, Any]) -> Dict[str, An
             1, min(int(data.get("timeout_seconds", 300)), MAX_COMMAND_TIMEOUT)
         )
     except (TypeError, ValueError):
-        timeout = 300
+        timeout = agent_timeout("install_seconds")
 
     outcome = elevation_util.run_elevated("exec", script, timeout)
     if not outcome.get("ok"):
@@ -3262,7 +3265,7 @@ def _run_bootstrap_winget(data: Dict[str, Any]) -> Dict[str, Any]:
             1, min(int(data.get("timeout_seconds", 300)), MAX_COMMAND_TIMEOUT)
         )
     except (TypeError, ValueError):
-        timeout = 300
+        timeout = agent_timeout("install_seconds")
 
     outcome = elevation_util.run_elevated("exec", script, timeout)
     if not outcome.get("ok"):
@@ -3330,7 +3333,7 @@ def _run_list_installed_programs() -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=agent_timeout("command_very_long_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -3524,10 +3527,10 @@ def _stop_program(data: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 proc.terminate()
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=agent_timeout("process_exit_seconds"))
             except psutil.TimeoutExpired:
                 proc.kill()
-                proc.wait(timeout=5)
+                proc.wait(timeout=agent_timeout("process_exit_seconds"))
         except (psutil.NoSuchProcess, psutil.AccessDenied) as exc:
             return {
                 "status": "failed",
@@ -3583,7 +3586,7 @@ def _stop_program(data: Dict[str, Any]) -> Dict[str, Any]:
 
     for pid in killed_pids:
         try:
-            psutil.Process(pid).wait(timeout=5)
+            psutil.Process(pid).wait(timeout=agent_timeout("process_exit_seconds"))
         except Exception:  # noqa: BLE001 - best-effort
             pass
 
@@ -3888,7 +3891,7 @@ def get_cpu_speed() -> Optional[float]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             if val.isdigit() and int(val) > 100:
@@ -3901,7 +3904,7 @@ def get_cpu_speed() -> Optional[float]:
                 ["wmic", "cpu", "get", "CurrentClockSpeed", "/value"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 if "CurrentClockSpeed" in line:
@@ -3932,7 +3935,7 @@ def get_cpu_speed() -> Optional[float]:
                 ["sysctl", "-n", "hw.cpufrequency"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             try:
@@ -3976,7 +3979,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             if val.isdigit() and int(val) > 100:
@@ -3988,7 +3991,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
                 ["wmic", "cpu", "get", "MaxClockSpeed", "/value"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 if "MaxClockSpeed" in line:
@@ -4015,7 +4018,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
                 ["lscpu"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 if "CPU max MHz" in line:
@@ -4035,7 +4038,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
                 ["sysctl", "-n", "hw.cpufrequency_max"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             try:
@@ -4109,7 +4112,7 @@ def get_device_temperature() -> Dict[str, Any]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             if val.isdigit():
@@ -4128,7 +4131,7 @@ def get_device_temperature() -> Dict[str, Any]:
                 ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip()
             if val.isdigit():
@@ -4183,7 +4186,7 @@ def get_device_temperature() -> Dict[str, Any]:
                 ["osx-cpu-temp"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             val = (out.stdout or "").strip().replace("°C", "").strip()
             try:
@@ -4232,7 +4235,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ["netsh", "wlan", "show", "interfaces"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             stdout = out.stdout or ""
             if "State" in stdout and "connected" in stdout.lower():
@@ -4267,7 +4270,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             iface = (out.stdout or "").strip()
             if iface:
@@ -4283,7 +4286,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ["networksetup", "-getairportnetwork", "en0"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             stdout = (out.stdout or "").strip()
             if "Current Wi-Fi Network:" in stdout:
@@ -4299,7 +4302,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ["ifconfig", "en1"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             if "inet " in (out.stdout or ""):
                 info["interface"] = "en1"
@@ -4314,7 +4317,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ["iwgetid", "-r"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             ssid = (out.stdout or "").strip()
             if ssid:
@@ -4331,7 +4334,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 parts = line.split(":")
@@ -4417,7 +4420,7 @@ def get_battery_health() -> Dict[str, Any]:
                 ],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             raw = (out.stdout or "").strip()
             if raw:
@@ -4451,7 +4454,7 @@ def get_battery_health() -> Dict[str, Any]:
                 ["ioreg", "-r", "-c", "AppleSmartBattery"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             text = out.stdout or ""
             design = _ioreg_int(text, "DesignCapacity")
@@ -4542,7 +4545,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
                 ["netsh", "wlan", "show", "interfaces"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 stripped = line.strip()
@@ -4572,7 +4575,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
                 [airport, "-I"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             for line in (out.stdout or "").splitlines():
                 if ":" not in line:
@@ -4600,7 +4603,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
                 ["iw", "dev"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
             )
             iface = None
             for line in (out.stdout or "").splitlines():
@@ -4612,7 +4615,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
                     ["iw", "dev", iface, "link"],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=agent_timeout("command_seconds"),
                 )
                 for line in (link.stdout or "").splitlines():
                     stripped = line.strip()
