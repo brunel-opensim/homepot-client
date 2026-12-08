@@ -24,6 +24,7 @@ from homepot.app.auth_utils import (
 from homepot.app.schemas.os_capabilities import os_family
 from homepot.app.utils.limiter import limiter
 from homepot.audit import AuditEventType, get_audit_logger
+from homepot.config import get_settings
 from homepot.database import get_database_service, get_db
 from homepot.models import CommandStatus, Device, LifecycleState, User
 from homepot.push_notifications.wakeup import send_command_wakeup
@@ -60,8 +61,8 @@ class CommandHistoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-HISTORY_DEFAULT_LIMIT = 50
-HISTORY_MAX_LIMIT = 200
+HISTORY_DEFAULT_LIMIT = get_settings().api.default_page_size
+HISTORY_MAX_LIMIT = get_settings().api.max_page_size
 
 # The history list is polled every few seconds, so it must not ship full
 # stdout/stderr for every row. Only the fields the list renders are kept; the

@@ -18,6 +18,7 @@ from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monit
 from homepot.app.auth_utils import get_current_device
 from homepot.app.models.AnalyticsModel import ErrorLog
 from homepot.app.schemas.agent import AgentLogRequest
+from homepot.config import get_settings
 from homepot.database import get_database_service
 from homepot.error_logger import log_error
 from homepot.models import Device
@@ -25,7 +26,7 @@ from homepot.models import Device
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_LIMIT = 50
+DEFAULT_LIMIT = get_settings().api.default_page_size
 
 _SEVERITY_ALIASES = {
     "info": "info",

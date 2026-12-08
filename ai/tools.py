@@ -28,6 +28,17 @@ from ai.device_memory import DeviceMemory, MemoryScope
 logger = logging.getLogger(__name__)
 
 
+def _tool_query_limit() -> int:
+    """Return ``agent.tool_query_limit`` from ai/config.yaml (default 20)."""
+    from ai.config import load_ai_config
+
+    agent_cfg = load_ai_config().get("agent", {}) or {}
+    try:
+        return max(1, int(agent_cfg.get("tool_query_limit", 20)))
+    except (TypeError, ValueError):
+        return 20
+
+
 # ---------------------------------------------------------------------------
 # Per-request tool scope
 # ---------------------------------------------------------------------------
@@ -614,7 +625,7 @@ async def find_device(query: str) -> str:
                     | (Device.name.ilike(term))
                     | (Site.name.ilike(term))
                 )
-                .limit(20)
+                .limit(_tool_query_limit())
             )
             rows = (await session.execute(stmt)).all()
 
@@ -916,7 +927,7 @@ async def get_alerts(severity: Optional[str] = None) -> str:
             stmt = select(Alert).where(Alert.status == "active")
             if severity:
                 stmt = stmt.where(Alert.severity == severity.lower())
-            stmt = stmt.order_by(Alert.timestamp.desc()).limit(20)
+            stmt = stmt.order_by(Alert.timestamp.desc()).limit(_tool_query_limit())
 
             result = await session.execute(stmt)
             alerts = result.scalars().all()

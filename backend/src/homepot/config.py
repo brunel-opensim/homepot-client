@@ -195,6 +195,17 @@ class DeviceSettings(BaseSettings):
     )
 
 
+class ApiSettings(BaseSettings):
+    """Paging limits shared by the list endpoints (logs, jobs, alerts, ...)."""
+
+    default_page_size: int = Field(
+        default=50, description="Rows returned when a list request sets no limit"
+    )
+    max_page_size: int = Field(
+        default=200, description="Largest limit a list request may ask for"
+    )
+
+
 class WebSocketSettings(BaseSettings):
     """WebSocket configuration for real-time communication."""
 
@@ -327,6 +338,7 @@ class Settings(BaseSettings):
     push: PushNotificationSettings = Field(default_factory=PushNotificationSettings)
     devices: DeviceSettings = Field(default_factory=DeviceSettings)
     websocket: WebSocketSettings = Field(default_factory=WebSocketSettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     background_jobs: BackgroundJobsSettings = Field(
         default_factory=BackgroundJobsSettings
@@ -339,6 +351,20 @@ class Settings(BaseSettings):
     )
     mobivisor_api_token: Optional[str] = Field(
         default=None, description="Mobivisor API Bearer token"
+    )
+    mobivisor_timeout_seconds: float = Field(
+        default=10.0, description="Total timeout for Mobivisor API calls"
+    )
+    mobivisor_connect_timeout_seconds: float = Field(
+        default=5.0, description="Connect timeout for Mobivisor API calls"
+    )
+    analytics_snapshot_interval_seconds: int = Field(
+        default=300,
+        description="Smart data filter: store a full metrics snapshot this often",
+    )
+    analytics_change_threshold: float = Field(
+        default=0.05,
+        description="Smart data filter: store a reading when it changes by this fraction",
     )
 
     model_config = SettingsConfigDict(

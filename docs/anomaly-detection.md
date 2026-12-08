@@ -106,7 +106,36 @@ anomaly_detection:
     av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
 ```
 
-`sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is reserved and not currently applied.
+`sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is the number of recent health checks the scheduled scan uses to count flapping, and `scan_interval_minutes` sets how often that scan runs.
+
+### Where sensitivity is configured
+
+All sensitivity checks read their numbers from one place per process:
+
+| Where the check runs | File | Section |
+|---|---|---|
+| Server (anomaly score, levels, security signals) | `ai/config.yaml` | `anomaly_detection` (`thresholds`, `score_weights`, `sensitivity`, `levels`) |
+| Server (fleet analytics, health score) | `ai/config.yaml` | `analytics`, `failure_prediction`, `job_scheduler` |
+| Device agent (alerts, `health_check` command, network quality) | `backend/src/homepot/agent/agent-config.json` | `alert_thresholds` |
+
+The agent runs on the device and cannot read `ai/config.yaml`, which is why it
+has its own block. Inside each block every number is listed once; the code only
+keeps a fallback copy of the same value for when the key is missing.
+
+The `levels` block maps a score onto a level:
+
+```yaml
+anomaly_detection:
+  levels:
+    critical_score: 0.8              # score at/above this -> Level 3
+    anomaly_score_threshold: 0.5     # score above this -> is_anomaly in /analyze
+    offline_after_failures: 3        # failures in a row that mark a device offline
+    critical_on_active_threats: true # active threat forces Level 3
+    critical_on_integrity_mismatch: true
+```
+
+Security signals that used fixed numbers in code are now thresholds too:
+`clock_skew_seconds` (300) and `pending_update_count` (0).
 
 The per-signal score contributions (the `+0.x` values in the table below) are
 also configurable, under `anomaly_detection.score_weights`. Each key maps to

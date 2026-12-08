@@ -17,13 +17,14 @@ from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monit
 from homepot.app.auth_utils import get_current_device
 from homepot.app.models.AnalyticsModel import Alert
 from homepot.app.schemas.agent import AgentAlertRequest
+from homepot.config import get_settings
 from homepot.database import get_database_service
 from homepot.models import Device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_ALERT_LIMIT = 50
+DEFAULT_ALERT_LIMIT = get_settings().api.default_page_size
 
 # Cap the number of alerts of a single category surfaced at once. A flapping
 # condition (e.g. high network latency oscillating around its threshold) would
