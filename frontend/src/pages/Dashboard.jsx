@@ -10,6 +10,7 @@ import AskAIWidget from '@/components/Dashboard/AskAIWidget';
 import ActiveAlertsTicker from '@/components/Dashboard/ActiveAlertsTicker';
 import WorldMapImage from '@/assets/images/world-map.png';
 import { MAX_AUTO_MONITORED_CARDS, buildMonitoredBoard } from '@/utils/dashboardBoard';
+import { DASHBOARD_POLL_MS, PULSE_POLL_MS } from '@/config/polling';
 
 // Collapse an alert reason to a stable "kind" by stripping the numeric metric
 // value and units, e.g. 'High Latency: 825ms' -> 'high latency'. This lets
@@ -219,7 +220,7 @@ export default function Dashboard() {
     };
 
     fetchPulse();
-    const pulseInterval = setInterval(fetchPulse, 1000);
+    const pulseInterval = setInterval(fetchPulse, PULSE_POLL_MS);
 
     return () => {
       clearInterval(pulseInterval);
@@ -447,7 +448,7 @@ export default function Dashboard() {
     };
 
     fetchData();
-    const interval = setInterval(fetchData, 30000); // Poll every 30s
+    const interval = setInterval(fetchData, DASHBOARD_POLL_MS);
     return () => clearInterval(interval);
   }, []);
 

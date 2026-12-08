@@ -17,13 +17,13 @@ import type {
   JobHistoryEntry,
 } from '../services/api'
 import { ApiError } from '../services/api'
+import { DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
 
 type AppLogEntry = Awaited<ReturnType<NonNullable<Window['electronAPI']>['app']['getRecentLogs']>>[number]
 
 // The device emits a status report roughly every 30s, so a larger window is
 // just a wall of near-identical lines. The Logs page only surfaces the latest
 // few entries.
-const DEVICE_LOG_LIMIT = 5
 
 function formatTime(iso: string | null): string {
   if (!iso) return '—'
@@ -226,7 +226,7 @@ export default function Logs() {
 
   useEffect(() => {
     const initialRefresh = setTimeout(refresh, 0)
-    const poll = setInterval(refresh, 15000)
+    const poll = setInterval(refresh, LOGS_POLL_MS)
     return () => {
       clearTimeout(initialRefresh)
       clearInterval(poll)
@@ -243,7 +243,7 @@ export default function Logs() {
 
   useEffect(() => {
     const initialRefresh = setTimeout(devicePoller, 0)
-    const poll = setInterval(devicePoller, 15000)
+    const poll = setInterval(devicePoller, LOGS_POLL_MS)
     return () => {
       clearTimeout(initialRefresh)
       clearInterval(poll)
