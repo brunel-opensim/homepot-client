@@ -9,6 +9,7 @@ import httpx
 import psutil
 
 from homepot.agent.utils.real_device_discovery import get_connected_peripherals
+from homepot.agent.utils.timeouts import agent_timeout
 
 # Public IP lookup is best-effort metadata collection and depends on external services.
 PUBLIC_IP_SERVICES = (
@@ -47,7 +48,7 @@ def get_local_ip() -> Optional[str]:
 def get_wan_ip() -> Optional[str]:
     """Retrieve the public (WAN) IP address using external fallback services."""
     try:
-        with httpx.Client(timeout=5.0) as client:
+        with httpx.Client(timeout=agent_timeout("http_quick_seconds")) as client:
             for service_url in PUBLIC_IP_SERVICES:
                 wan_ip = _fetch_public_ip(client, service_url)
                 if wan_ip:

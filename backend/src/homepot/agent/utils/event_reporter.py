@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from homepot.agent.utils.errors import classify_status
+from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,9 @@ async def emit_log_event(
             "X-Device-ID": str(config["device_id"]),
             "X-API-Key": str(config.get("api_key", "")),
         }
-        response = await client.post(url, json=payload, headers=headers, timeout=10.0)
+        response = await client.post(
+            url, json=payload, headers=headers, timeout=agent_timeout("http_seconds")
+        )
         response.raise_for_status()
     except httpx.HTTPStatusError as e:
         err = classify_status(url, e.response.status_code)
@@ -93,7 +96,9 @@ async def emit_audit_event(
             "X-Device-ID": str(config["device_id"]),
             "X-API-Key": str(config.get("api_key", "")),
         }
-        response = await client.post(url, json=payload, headers=headers, timeout=10.0)
+        response = await client.post(
+            url, json=payload, headers=headers, timeout=agent_timeout("http_seconds")
+        )
         response.raise_for_status()
     except httpx.HTTPStatusError as e:
         err = classify_status(url, e.response.status_code)

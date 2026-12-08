@@ -23,6 +23,19 @@
     "network_errors_poor": 10,
     "packet_loss_poor_percent": 5
   },
+  "timeouts": {
+    "command_seconds": 10,
+    "powershell_seconds": 15,
+    "command_medium_seconds": 30,
+    "command_long_seconds": 60,
+    "command_very_long_seconds": 120,
+    "install_seconds": 300,
+    "process_exit_seconds": 5,
+    "http_quick_seconds": 5,
+    "http_seconds": 10,
+    "http_long_seconds": 30,
+    "http_upload_seconds": 120
+  },
   "live_log_interval_seconds": 30,
   "retry_flush_interval_seconds": 60,
   "command_poll_interval_seconds": 60,

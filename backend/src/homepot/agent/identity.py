@@ -30,6 +30,8 @@ import uuid
 
 from platformdirs import user_data_dir
 
+from homepot.agent.utils.timeouts import agent_timeout
+
 logger = logging.getLogger(__name__)
 
 _IDENTITY_FILENAME = "identity"
@@ -144,7 +146,7 @@ def _windows_machine_id_identity() -> Optional[str]:
             ],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=agent_timeout("command_seconds"),
         )
         raw = result.stdout.strip() if result.stdout else ""
         if result.returncode != 0 or not raw:
