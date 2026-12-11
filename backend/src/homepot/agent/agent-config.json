@@ -30,6 +30,7 @@
     "command_long_seconds": 60,
     "command_very_long_seconds": 120,
     "install_seconds": 300,
+        "max_command_seconds": 300,
     "process_exit_seconds": 5,
     "http_quick_seconds": 5,
     "http_seconds": 10,
