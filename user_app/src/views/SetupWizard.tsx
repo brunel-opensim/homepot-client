@@ -3,8 +3,9 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
-import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials } from '../services/api'
-import { formatDeviceType, nativeOSDetails, normalizeOS } from '../utils/deviceIdentity'
+import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
+import { formatDeviceType, nativeOSDetails, normalizeOS, osFamilyFromDetails } from '../utils/deviceIdentity'
+import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [
   { value: 'linux_pos', label: 'Linux POS', deviceType: 'pos_terminal', os: 'Linux 6.8.0 (Debian 12)', mockMac: '02:42:ac:11:00:02', description: 'Simulates a Linux-based POS terminal' },
@@ -45,7 +46,7 @@ async function detectOS(): Promise<string> {
 // terminal; iOS to a tablet.
 function defaultDeviceTypeFor(os: string): string {
   const lower = os.toLowerCase()
-  if (lower.includes('android')) return 'pos_terminal'
+  if (lower.includes('android')) return 'pos'
   if (lower.includes('ios')) return 'tablet'
   return 'desktop'
 }
@@ -105,9 +106,25 @@ function Step1() {
   const [deviceName, setDeviceName] = useState(setupState.deviceName)
   const [deviceType, setDeviceType] = useState(setupState.deviceType)
   const [deviceOs, setDeviceOs] = useState(setupState.deviceOs)
+  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
   const [bootstrapKey, setBootstrapKey] = useState(setupState.bootstrapKey)
   const [credentialStatus, setCredentialStatus] = useState<'idle' | 'checking' | 'verified' | 'invalid' | 'unavailable'>('idle')
   const [nameStatus, setNameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle')
+
+  useEffect(() => {
+    let cancelled = false
+    fetchDeviceCatalog()
+      .then((data) => {
+        if (!cancelled) setCatalog(data)
+      })
+      .catch(() => {
+        // The role list falls back to the legacy options on failure.
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const family = deviceOs === 'auto' || deviceOs === 'web' ? null : osFamilyFromDetails(deviceOs)
+  const roles = rolesForFamily(catalog, family)
 
   useEffect(() => {
     if (!siteId.trim() || !bootstrapKey.trim()) return
@@ -259,13 +276,11 @@ function Step1() {
           className="w-full px-3 py-2.5 rounded-lg bg-slate-700 border border-slate-600 text-slate-100 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
         >
           <option value="">-</option>
-          <option value="desktop">Desktop</option>
-          <option value="laptop">Laptop</option>
-          <option value="pos_terminal">POS Terminal</option>
-          <option value="virtual_terminal">Virtual Terminal</option>
-          <option value="kiosk">Kiosk</option>
-          <option value="tablet">Tablet</option>
-          <option value="mobile_scanner">Mobile Scanner</option>
+          {roles.map(role => (
+            <option key={role.key} value={role.key}>
+              {role.label}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -308,9 +323,24 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   const { siteId, deviceName, deviceType, deviceOs, bootstrapKey } = setupState
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
   const isDev = import.meta.env.DEV
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchDeviceCatalog()
+      .then((data) => {
+        if (!cancelled) setCatalog(data)
+      })
+      .catch(() => {
+        // Fall back to the raw role key as the device_type.
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const legacyType = roleToLegacyType(deviceType, catalog)
 
   async function handleComplete() {
     setLoading(true)
@@ -326,7 +356,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           siteId,
           bootstrapKey,
           deviceName: deviceName || 'Emulated Device',
-          deviceType,
+          deviceType: legacyType,
         }
         const result = await window.electronAPI.emulator.start(config)
         await credentialStorage.save({
@@ -365,7 +395,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         site_id: siteId,
         bootstrap_key: bootstrapKey,
         device_name: deviceName || 'My Device',
-        device_type: deviceType,
+        device_type: legacyType,
         os_details: deviceOs,
       }
       const d = await bootstrapProvision(reqBody)

@@ -2,20 +2,22 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { credentialStorage } from '../services/credentialStorage';
-import { claimDevice } from '../services/api';
+import { claimDevice, fetchDeviceCatalog, type DeviceCatalog } from '../services/api';
 import { backendBaseUrl } from '../config/api';
-import { nativeOSDetails } from '../utils/deviceIdentity';
+import { nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity';
+import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy';
 
 export default function ClaimDevice() {
   const navigate = useNavigate();
   const { setDeviceInfo, setIsProvisioned } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null);
   const [form, setForm] = useState({
     intentId: '',
     claimToken: '',
     deviceName: '',
-    deviceType: 'pos_terminal',
+    deviceType: '',
     deviceOs: '',
   });
 
@@ -37,16 +39,19 @@ export default function ClaimDevice() {
     return () => { cancelled = true }
   }, []);
 
-  const deviceTypes = [
-    'pos_terminal',
-    'virtual_terminal',
-    'kiosk',
-    'tablet',
-    'mobile_scanner',
-    'printer',
-    'scanner',
-    'signage',
-  ];
+  useEffect(() => {
+    let cancelled = false
+    fetchDeviceCatalog()
+      .then((data) => {
+        if (!cancelled) setCatalog(data)
+      })
+      .catch(() => {
+        // The role list falls back to a small legacy set on failure.
+      })
+    return () => { cancelled = true }
+  }, []);
+
+  const roles = rolesForFamily(catalog, osFamilyFromDetails(form.deviceOs));
 
   const osOptions = [
     'Android',
@@ -77,12 +82,14 @@ export default function ClaimDevice() {
     try {
       const deviceOs = form.deviceOs || navigator.platform || 'Unknown';
       const deviceName = form.deviceName || `Device-${Math.random().toString(36).slice(2, 8)}`;
+      const legacyType = roleToLegacyType(form.deviceType, catalog);
 
       const result = await claimDevice({
         intent_id: form.intentId,
         claim_token: form.claimToken,
         device_name: deviceName,
-        device_type: form.deviceType,
+        device_type: legacyType,
+        device_role: form.deviceType,
         os_details: deviceOs,
       });
 
@@ -182,19 +189,23 @@ export default function ClaimDevice() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Device Type *
+            <label htmlFor="device_role" className="block text-sm font-medium text-gray-300 mb-1">
+              Device Role *
             </label>
             <select
+              id="device_role"
               value={form.deviceType}
               onChange={(e) => handleChange('deviceType', e.target.value)}
               required
               disabled={loading}
               className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              {deviceTypes.map((dt) => (
-                <option key={dt} value={dt}>
-                  {dt.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+              <option value="" disabled>
+                Select a role
+              </option>
+              {roles.map((role) => (
+                <option key={role.key} value={role.key}>
+                  {role.label}
                 </option>
               ))}
             </select>
