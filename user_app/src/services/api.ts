@@ -1,5 +1,22 @@
 import { apiBaseUrl } from '../config/api'
 
+export interface DeviceCatalogRole {
+  key: string
+  label: string
+  kind: string
+  platforms: Record<string, { mode: string; provisional?: boolean }>
+  capabilities: Record<string, boolean>
+}
+
+export interface DeviceCatalog {
+  version: string
+  os_families: string[]
+  management_modes: string[]
+  roles: DeviceCatalogRole[]
+  family_capabilities: Record<string, Record<string, boolean>>
+  legacy_device_types: Record<string, string>
+}
+
 export interface DeviceRecord {
   site_id: string
   site_name: string
@@ -311,6 +328,7 @@ export async function claimDevice(body: {
   claim_token: string
   device_name: string
   device_type: string
+  device_role?: string
   os_details: string
 }): Promise<{ device_id: string; api_key: string; site_id: string }> {
   const res = await fetch(`${apiBaseUrl}/enrolment-intents/${body.intent_id}/claim`, {
@@ -328,6 +346,24 @@ export async function claimDevice(body: {
     api_key: json.api_key,
     site_id: json.site_id,
   }
+}
+
+let cachedCatalog: DeviceCatalog | null = null
+let catalogPromise: Promise<DeviceCatalog> | null = null
+
+export async function fetchDeviceCatalog(): Promise<DeviceCatalog> {
+  if (cachedCatalog) return cachedCatalog
+  if (!catalogPromise) {
+    catalogPromise = (async () => {
+      const res = await fetch(`${apiBaseUrl}/device-catalog`)
+      if (!res.ok) {
+        throw asApiError(`Device catalog fetch failed (${res.status})`, res.status)
+      }
+      cachedCatalog = (await res.json()) as DeviceCatalog
+      return cachedCatalog
+    })()
+  }
+  return catalogPromise
 }
 
 export async function unpairDevice(

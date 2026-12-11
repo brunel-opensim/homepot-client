@@ -21,6 +21,36 @@ vi.mock('../services/credentialStorage', () => ({
   },
 }))
 
+vi.mock('../services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/api')>()
+  return {
+    ...actual,
+    fetchDeviceCatalog: vi.fn().mockResolvedValue({
+      version: 'test',
+      os_families: ['windows', 'macos', 'linux', 'android', 'ios'],
+      management_modes: ['agent', 'inventory', 'network'],
+      roles: [
+        {
+          key: 'pos',
+          label: 'POS Terminal',
+          kind: 'function',
+          platforms: { windows: { mode: 'agent' }, linux: { mode: 'agent' } },
+          capabilities: {},
+        },
+        {
+          key: 'printer',
+          label: 'Printer',
+          kind: 'function',
+          platforms: {},
+          capabilities: {},
+        },
+      ],
+      family_capabilities: {},
+      legacy_device_types: { pos_terminal: 'pos', printer: 'printer' },
+    }),
+  }
+})
+
 globalThis.fetch = mocks.fetchImpl
 
 function renderClaim() {
@@ -48,9 +78,11 @@ function renderClaim() {
   )
 }
 
-function fillForm() {
+async function fillForm() {
   fireEvent.change(screen.getByPlaceholderText('Intent ID from administrator'), { target: { value: 'intent-1' } })
   fireEvent.change(screen.getByPlaceholderText('Claim token from administrator'), { target: { value: 'tok-abc' } })
+  await screen.findByRole('option', { name: 'POS Terminal' })
+  fireEvent.change(screen.getByLabelText(/device role/i), { target: { value: 'pos' } })
 }
 
 beforeEach(() => {
@@ -86,7 +118,7 @@ describe('ClaimDevice', () => {
       ),
     )
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
     expect(screen.getByText('Claiming...')).toBeInTheDocument()
 
@@ -110,7 +142,7 @@ describe('ClaimDevice', () => {
       ),
     )
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
 
     await waitFor(() => {
@@ -124,7 +156,7 @@ describe('ClaimDevice', () => {
       new Response(JSON.stringify({ detail: 'Claim token invalid' }), { status: 400 }),
     )
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
 
     await waitFor(() => {
@@ -137,7 +169,7 @@ describe('ClaimDevice', () => {
   it('displays a generic error for non-authoritative failures', async () => {
     mocks.fetchImpl.mockResolvedValue(new Response('boom', { status: 500 }))
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
 
     await waitFor(() => {
@@ -160,7 +192,7 @@ describe('ClaimDevice', () => {
       ),
     )
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
 
     await waitFor(() => {
@@ -180,7 +212,7 @@ describe('ClaimDevice', () => {
       ),
     )
     renderClaim()
-    fillForm()
+    await fillForm()
     fireEvent.click(screen.getByRole('button', { name: /claim device/i }))
 
     await waitFor(() => {
