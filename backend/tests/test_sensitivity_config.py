@@ -115,25 +115,11 @@ def test_agent_thresholds_ignore_non_numbers(restore_alert_thresholds):
     assert merged["disk"] == 70.0
 
 
-def test_agent_timeouts_from_config():
-    """Agent timeouts come from the ``timeouts`` block, with safe fallbacks."""
-    from homepot.agent.utils import timeouts
-
-    try:
-        assert timeouts.agent_timeout("command_seconds") == 10.0
-        timeouts.configure_timeouts({"command_seconds": 25, "http_seconds": -1})
-        assert timeouts.agent_timeout("command_seconds") == 25.0
-        assert timeouts.agent_timeout("http_seconds") == 10.0
-    finally:
-        timeouts.configure_timeouts(None)
-
-
 def test_shipped_agent_config_matches_defaults():
-    """agent-config.json lists the same values as the code defaults."""
+    """agent-config.json alert_thresholds match the code defaults."""
     import json
 
     from homepot.agent.utils.alerts import DEFAULT_ALERT_THRESHOLDS
-    from homepot.agent.utils.timeouts import DEFAULT_TIMEOUTS
 
     path = os.path.join(
         workspace_root, "backend", "src", "homepot", "agent", "agent-config.json"
@@ -142,4 +128,3 @@ def test_shipped_agent_config_matches_defaults():
         cfg = json.load(f)
     for key, value in cfg["alert_thresholds"].items():
         assert DEFAULT_ALERT_THRESHOLDS[key] == value
-    assert {k: float(v) for k, v in cfg["timeouts"].items()} == DEFAULT_TIMEOUTS

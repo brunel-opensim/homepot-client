@@ -157,7 +157,12 @@ REQUIRED_PERMISSION: Dict[str, str] = {
 }
 
 MAX_COMMAND_OUTPUT = 64 * 1024
-MAX_COMMAND_TIMEOUT = 300
+
+
+def _max_command_timeout() -> int:
+    """Return the cap for a request's ``timeout_seconds`` (from agent config)."""
+    return int(agent_timeout("max_command_seconds"))
+
 
 # Shared winget flags so the command that is described (audit trail) and the
 # command that is executed never drift apart.
@@ -383,9 +388,9 @@ def _execute_local(command: Dict[str, Any], script: bool) -> Dict[str, Any]:
             "result": {"error": f"A non-empty '{source_key}' value is required"},
         }
 
-    timeout_value = data.get("timeout_seconds", 30)
+    timeout_value = data.get("timeout_seconds", agent_timeout("command_medium_seconds"))
     try:
-        timeout = max(1, min(int(timeout_value), MAX_COMMAND_TIMEOUT))
+        timeout = max(1, min(int(timeout_value), _max_command_timeout()))
     except (TypeError, ValueError):
         return {
             "status": "failed",
@@ -540,11 +545,11 @@ def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
             "status": "failed",
             "result": {"error": "A non-empty 'command' value is required"},
         }
-    timeout_value = data.get("timeout_seconds", 30)
+    timeout_value = data.get("timeout_seconds", agent_timeout("command_medium_seconds"))
     try:
-        timeout = max(1, min(int(timeout_value), MAX_COMMAND_TIMEOUT))
+        timeout = max(1, min(int(timeout_value), _max_command_timeout()))
     except (TypeError, ValueError):
-        timeout = agent_timeout("command_medium_seconds")
+        timeout = int(agent_timeout("command_medium_seconds"))
 
     # No elevation: run through the target shell in the agent's own context.
     if _is_windows_platform():
@@ -584,7 +589,7 @@ def _run_argv(argv: List[str]) -> Dict[str, Any]:
             argv,
             capture_output=True,
             text=True,
-            timeout=MAX_COMMAND_TIMEOUT,
+            timeout=_max_command_timeout(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -2107,7 +2112,7 @@ def _connections_via_lsof(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             [lsof, "-nP", "-i"],
             capture_output=True,
             text=True,
-            timeout=MAX_COMMAND_TIMEOUT,
+            timeout=_max_command_timeout(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -2244,9 +2249,12 @@ def _run_network_test(data: Dict[str, Any]) -> Dict[str, Any]:
     host = host.strip()
 
     try:
-        timeout = max(1, min(int(data.get("timeout_seconds", 10)), 60))
+        timeout = max(
+            1,
+            min(int(data.get("timeout_seconds", agent_timeout("command_seconds"))), 60),
+        )
     except (TypeError, ValueError):
-        timeout = agent_timeout("command_seconds")
+        timeout = int(agent_timeout("command_seconds"))
 
     results: Dict[str, Any] = {}
     results["dns"] = _network_test_dns(host)
@@ -3085,10 +3093,14 @@ def _run_winget_program(command_type: str, data: Dict[str, Any]) -> Dict[str, An
 
     try:
         timeout = max(
-            1, min(int(data.get("timeout_seconds", 300)), MAX_COMMAND_TIMEOUT)
+            1,
+            min(
+                int(data.get("timeout_seconds", agent_timeout("install_seconds"))),
+                _max_command_timeout(),
+            ),
         )
     except (TypeError, ValueError):
-        timeout = agent_timeout("install_seconds")
+        timeout = int(agent_timeout("install_seconds"))
 
     outcome = elevation_util.run_elevated("exec", script, timeout)
     if not outcome.get("ok"):
@@ -3236,10 +3248,14 @@ def _run_bootstrap_winget(data: Dict[str, Any]) -> Dict[str, Any]:
 
     try:
         timeout = max(
-            1, min(int(data.get("timeout_seconds", 300)), MAX_COMMAND_TIMEOUT)
+            1,
+            min(
+                int(data.get("timeout_seconds", agent_timeout("install_seconds"))),
+                _max_command_timeout(),
+            ),
         )
     except (TypeError, ValueError):
-        timeout = agent_timeout("install_seconds")
+        timeout = int(agent_timeout("install_seconds"))
 
     outcome = elevation_util.run_elevated("exec", script, timeout)
     if not outcome.get("ok"):
@@ -3382,7 +3398,7 @@ def _start_program(data: Dict[str, Any]) -> Dict[str, Any]:
     timeout = None
     if timeout_value is not None:
         try:
-            timeout = max(1, min(int(timeout_value), MAX_COMMAND_TIMEOUT))
+            timeout = max(1, min(int(timeout_value), _max_command_timeout()))
         except (TypeError, ValueError):
             return {
                 "status": "failed",
@@ -3415,7 +3431,7 @@ def _start_program(data: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     try:
-        proc.wait(timeout=timeout if timeout is not None else MAX_COMMAND_TIMEOUT)
+        proc.wait(timeout=timeout if timeout is not None else _max_command_timeout())
     except subprocess.TimeoutExpired:
         return {
             "status": "completed",
@@ -4631,7 +4647,7 @@ def get_active_connections() -> Optional[int]:
                 [lsof, "-nP", "-i"],
                 capture_output=True,
                 text=True,
-                timeout=MAX_COMMAND_TIMEOUT,
+                timeout=_max_command_timeout(),
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):

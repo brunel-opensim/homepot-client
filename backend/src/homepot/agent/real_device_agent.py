@@ -78,7 +78,7 @@ from homepot.agent.utils.telemetry import (
     collect_pos_signals,
     measure_network_latency_ms,
 )
-from homepot.agent.utils.timeouts import agent_timeout
+from homepot.agent.utils.timeouts import agent_timeout, configure_timeouts
 
 logger = logging.getLogger(__name__)
 
@@ -485,8 +485,6 @@ def load_agent_config() -> Dict[str, Any]:
     configure_alert_thresholds(data.get("alert_thresholds"))
 
     # Agent timeouts (OS commands and HTTP), see utils/timeouts.py.
-    from homepot.agent.utils.timeouts import configure_timeouts
-
     configure_timeouts(data.get("timeouts"))
 
     # On Windows, default the rotating log file and submission log to the
