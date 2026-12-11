@@ -32,11 +32,16 @@ def _tool_query_limit() -> int:
     """Return ``agent.tool_query_limit`` from ai/config.yaml (default 20)."""
     from ai.config import load_ai_config
 
-    agent_cfg = load_ai_config().get("agent", {}) or {}
     try:
+        agent_cfg = load_ai_config().get("agent", {}) or {}
         return max(1, int(agent_cfg.get("tool_query_limit", 20)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, ImportError):
         return 20
+
+
+# Max rows find_device / get_alerts return. Read once at import, like the
+# other ai/config.yaml values (load_ai_config() is not cached).
+TOOL_QUERY_LIMIT = _tool_query_limit()
 
 
 # ---------------------------------------------------------------------------
@@ -625,7 +630,7 @@ async def find_device(query: str) -> str:
                     | (Device.name.ilike(term))
                     | (Site.name.ilike(term))
                 )
-                .limit(_tool_query_limit())
+                .limit(TOOL_QUERY_LIMIT)
             )
             rows = (await session.execute(stmt)).all()
 
@@ -744,7 +749,7 @@ def _device_online_gate(device_id: str) -> Optional[str]:
 async def list_devices(
     site_id: str = "all",
     status_filter: str = "active",
-    limit: int = 50,
+    limit: Optional[int] = None,
 ) -> str:
     """List devices at a site (or across the fleet) in a compact form.
 
@@ -759,7 +764,8 @@ async def list_devices(
             "suspended", "unpaired", or "all" (every paired device). "active"
             excludes suspended/unpaired; "all" includes suspended.
             status_filter values are case-insensitive.
-        limit: Maximum rows to return (default 50, max 200).
+        limit: Maximum rows to return (default 50, max 200; set by the
+            backend API paging settings).
 
     Returns:
         A compact list of devices, or "No devices found" if none match.
@@ -802,8 +808,10 @@ async def list_devices(
                     "'active', 'suspended', 'unpaired', 'all'."
                 )
 
+            from homepot.config import resolve_page_limit
+
             stmt = stmt.order_by(Device.name, Device.device_id).limit(
-                min(max(int(limit or 50), 1), 200)
+                resolve_page_limit(limit or None)
             )
 
             rows = (await session.execute(stmt)).all()
@@ -927,7 +935,7 @@ async def get_alerts(severity: Optional[str] = None) -> str:
             stmt = select(Alert).where(Alert.status == "active")
             if severity:
                 stmt = stmt.where(Alert.severity == severity.lower())
-            stmt = stmt.order_by(Alert.timestamp.desc()).limit(_tool_query_limit())
+            stmt = stmt.order_by(Alert.timestamp.desc()).limit(TOOL_QUERY_LIMIT)
 
             result = await session.execute(stmt)
             alerts = result.scalars().all()

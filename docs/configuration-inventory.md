@@ -191,18 +191,3 @@ One focused PR per step, smallest and highest-value first:
 | 6. Backend operational constants | Done (retention intervals, background-loop cadences, offline tiers into `config.py`) |
 | 7. Emulator/OS/notification dedup | Partial (OS detection + device-type formatting deduped; emulator profiles and notification defaults need cross-process/build approaches) |
 | 8. Dead VITE flags | Done (removed `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`, `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS`) |
-| 9. Sensitivity checks in one place | Done (server: `anomaly_detection` in `ai/config.yaml` incl. new `levels` block, `analytics` section; device: `alert_thresholds` now also drives the `health_check` command and network quality) |
-| 10. Ignored or dead settings | Done (`scan_interval_minutes` now read; 19 `backend/.env.example` names the backend never read fixed or marked; DB URL no longer copied into `ai/config.yaml`; uvicorn host/port from settings) |
-| 11. Agent timeouts | Done (about 60 inline OS-command and HTTP timeouts into `timeouts` in `agent-config.json`) |
-| 12. Frontend/user app polling | Done (`frontend/src/config/polling.js`, `user_app/src/config/polling.ts`, `VITE_*` overrides) |
-
-### Still open
-
-- AI query timeout: `VITE_AI_QUERY_TIMEOUT` is 180000 in `.env.example` and
-  `.env.production`, but the code fallback in `aiTimeouts.js` is 600000 and
-  `.env.development` does not set it. Needs a decision on the intended value.
-- Session lifetime: tokens last 10 years (`ACCESS_TOKEN_EXPIRE_HOURS`,
-  `REFRESH_TOKEN_EXPIRE_DAYS`, now env-configurable); `AuthSettings
-  .access_token_expire_minutes` (30) is not used by the login flow.
-- Simulated-agent sleeps (`agents.py`), push connector limits, and Electron
-  git/update timeouts in `user_app/electron/main.ts` are still inline.

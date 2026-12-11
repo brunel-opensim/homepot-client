@@ -14,7 +14,7 @@ from sqlalchemy import desc, select
 from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monitor
 from homepot.app.auth_utils import get_current_device
 from homepot.app.schemas.agent import AgentJobRequest, AgentJobUpdateRequest
-from homepot.config import get_settings
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service
 from homepot.models import Device, Job, JobStatus
 
@@ -23,9 +23,6 @@ router = APIRouter()
 
 # System user used for device-generated jobs (seed admin, id=1)
 SYSTEM_USER_ID = 1
-
-DEFAULT_JOB_LIMIT = get_settings().api.default_page_size
-MAX_JOB_LIMIT = get_settings().api.max_page_size
 
 
 def _envelope(data: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -134,7 +131,7 @@ async def update_job(
 @router.get("/{device_id}/jobs", tags=["Agent"])
 async def get_device_jobs(
     device_id: str,
-    limit: int = DEFAULT_JOB_LIMIT,
+    limit: Optional[int] = None,
     current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Return the latest jobs for the authenticated device.
@@ -150,7 +147,7 @@ async def get_device_jobs(
         )
     require_monitor(current_device)
 
-    capped_limit = max(1, min(int(limit), MAX_JOB_LIMIT))
+    capped_limit = resolve_page_limit(limit)
     try:
         db_service = await get_database_service()
         async with db_service.get_session() as session:
