@@ -60,7 +60,12 @@ class EventStore:
             from homepot.config import get_settings
 
             url = get_settings().database.url
-        except Exception:  # noqa: BLE001 - AI service may run without backend
+        except Exception as exc:  # noqa: BLE001 - AI service may run without backend
+            logger.warning(
+                "Event store: backend database settings unavailable (%s); "
+                "running cache-only without persistence",
+                exc,
+            )
             return None
         # This store uses a synchronous engine; drop async driver suffixes.
         for async_driver in ("+aiosqlite", "+asyncpg"):

@@ -25,9 +25,13 @@ backend alert rows.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-# Default thresholds for real-device alerts.  ``cpu``/``memory``/``disk`` are
-# the same 90% marks the health-check diagnostics (``command_poller.py``)
-# already treat as unhealthy; ``latency_warning`` aligns with the AI anomaly
+# FALLBACK ONLY. The live values come from ``alert_thresholds`` in
+# ``agent-config.json`` (the single device-side home for sensitivity numbers;
+# the agent cannot read the server's ai/config.yaml). These defaults are used
+# only for keys that file leaves out, and must match it.
+#
+# ``cpu``/``memory``/``disk`` are the 90% marks the alert loop and the
+# ``health_check`` command treat as unhealthy; ``latency_warning`` aligns with the AI anomaly
 # feed's 200ms flag and ``latency_critical`` with the emulator's 500ms
 # critical escalation.  Each warning threshold has a companion ``*_clear``
 # threshold (roughly 80% of the warning value) that the measurement must drop
@@ -302,4 +306,6 @@ __all__ = [
     "AlertEvaluator",
     "DEFAULT_ALERT_THRESHOLDS",
     "_METRIC_ALERT_KEYS",
+    "configure_alert_thresholds",
+    "get_alert_thresholds",
 ]

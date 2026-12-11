@@ -51,8 +51,26 @@ SECRET_KEY: str = _SECRET_KEY
 ALGORITHM = "HS256"
 # Session lifetimes. Defaults keep the current behaviour (10 years, i.e. the
 # session lasts until explicit sign-out); override in backend/.env.
-ACCESS_TOKEN_EXPIRE_HOURS = int(os.getenv("ACCESS_TOKEN_EXPIRE_HOURS", "87600"))
-REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "3650"))
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    """Read a positive int from env; empty or invalid values fall back to default."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("%s=%r is not a whole number; using %s", name, raw, default)
+        return default
+    if value <= 0:
+        logger.warning("%s=%r must be positive; using %s", name, raw, default)
+        return default
+    return value
+
+
+ACCESS_TOKEN_EXPIRE_HOURS = _env_positive_int("ACCESS_TOKEN_EXPIRE_HOURS", 87600)
+REFRESH_TOKEN_EXPIRE_DAYS = _env_positive_int("REFRESH_TOKEN_EXPIRE_DAYS", 3650)
 
 COOKIE_NAME = "access_token"
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -66,7 +84,7 @@ GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI")
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"  # nosec # noqa: S105
-GOOGLE_TOKEN_TIMEOUT_SECONDS = float(os.getenv("GOOGLE_TOKEN_TIMEOUT_SECONDS", "10"))
+GOOGLE_TOKEN_TIMEOUT_SECONDS = _env_positive_int("GOOGLE_TOKEN_TIMEOUT_SECONDS", 10)
 
 # Cookie and Frontend Settings
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"

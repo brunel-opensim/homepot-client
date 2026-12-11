@@ -263,13 +263,20 @@ anomaly_detection:
 
   # How a (sensitivity-scaled) score becomes a level. Used by the scheduled
   # scan (app/ai_ops/anomaly_scan.py) and the /analyze endpoint (ai/api.py).
+  #
+  # NOTE: the final score is capped at `sensitivity` (score * sensitivity,
+  # max 1.0), so with sensitivity 0.8 no device can score above 0.8. A
+  # `critical_score` above `sensitivity`, or an `anomaly_score_threshold` at or
+  # above it, can never fire and switches the score-based path off. The
+  # detector logs a warning at startup when that happens.
+  #
+  # Active threats and agent file-integrity mismatches always force Level 3,
+  # whatever the score (PR #1142). That rule is fixed in code on purpose and
+  # cannot be turned off here.
   levels:
     critical_score: 0.8              # score at/above this -> Level 3 (critical)
     anomaly_score_threshold: 0.5     # score above this -> is_anomaly=true in /analyze
     offline_after_failures: 3        # consecutive health-check failures that mark a device offline
-    # Findings that force Level 3 whatever the score (see PR #1142).
-    critical_on_active_threats: true
-    critical_on_integrity_mismatch: true
 
   # Per-signal contribution added to the raw anomaly score (0.0-1.0) when the
   # matching threshold above fires. The raw score is summed, capped at 1.0,
