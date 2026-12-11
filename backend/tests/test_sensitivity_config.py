@@ -293,6 +293,24 @@ def test_event_store_falls_back_to_cache_only_with_warning(monkeypatch, caplog):
     assert "cache-only" in caplog.text
 
 
+def test_event_store_does_not_create_tables_in_backend_db(tmp_path, monkeypatch):
+    """The backend owns its schema; the event store must not create tables."""
+    from sqlalchemy import inspect
+
+    from ai.event_store import EventStore
+    import homepot.config as config_module
+
+    db_file = tmp_path / "backend.db"
+    url = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+    fake = SimpleNamespace(database=SimpleNamespace(url=url))
+    monkeypatch.setattr(config_module, "get_settings", lambda: fake)
+
+    store = EventStore()
+    assert store.engine is not None
+    assert "device_metrics" not in inspect(store.engine).get_table_names()
+    store.engine.dispose()
+
+
 # ---------------------------------------------------------------------------
 # Device side: agent-config.json alert_thresholds
 # ---------------------------------------------------------------------------
