@@ -8,7 +8,10 @@
  * is surfaced instead of unbounded cards.
  */
 
-export const MAX_AUTO_MONITORED_CARDS = 20;
+import { MAX_AUTO_MONITORED_CARDS } from '@/config/polling';
+
+// Re-exported so existing imports from this module keep working.
+export { MAX_AUTO_MONITORED_CARDS };
 
 const SEVERITY_RANK = { critical: 0, high: 0, warning: 1, medium: 2, low: 3, info: 4 };
 

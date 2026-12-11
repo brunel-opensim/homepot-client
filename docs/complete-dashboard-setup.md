@@ -299,6 +299,12 @@ VITE_API_BASE_URL=http://localhost:8000
 VITE_API_TIMEOUT=30000
 ```
 
+Polling intervals and client-side limits (for example `VITE_DASHBOARD_POLL_MS`,
+`VITE_DEVICE_POLL_MS`, `VITE_ANALYTICS_TIMEOUT_MS`,
+`VITE_DEVICE_HISTORY_MAX_LIMIT`) are listed with their defaults in
+`frontend/.env.example` and read in `frontend/src/config/polling.js`. They are
+build-time values, so rebuild the frontend after changing them.
+
 ## Troubleshooting
 
 ### Backend Issues

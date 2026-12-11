@@ -100,9 +100,6 @@ class AuthSettings(BaseSettings):
         description="Secret key for JWT token generation",
     )
     algorithm: str = Field(default="HS256", description="JWT algorithm")
-    access_token_expire_minutes: int = Field(
-        default=30, description="Access token expiration time in minutes"
-    )
     api_key_header: str = Field(
         default="X-API-Key", description="Header name for API key authentication"
     )
@@ -172,6 +169,21 @@ class DeviceSettings(BaseSettings):
     )
     max_concurrent_jobs: int = Field(
         default=10, description="Maximum concurrent jobs per device"
+    )
+    crash_restart_window_seconds: int = Field(
+        default=300,
+        description=(
+            "When an agent comes back after a restart, an outage shorter than "
+            "this is recorded as an agent crash, longer as a power loss"
+        ),
+    )
+    pulse_busy_above: int = Field(
+        default=80,
+        description="System pulse load score (0-100) above this is shown as busy",
+    )
+    pulse_working_above: int = Field(
+        default=20,
+        description="System pulse load score (0-100) above this is shown as working",
     )
 
 

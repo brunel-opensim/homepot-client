@@ -478,6 +478,11 @@ def load_agent_config() -> Dict[str, Any]:
     )
     data.setdefault("submission_log_path", None)
 
+    # One device-side home for sensitivity thresholds (see utils/alerts.py).
+    from homepot.agent.utils.alerts import configure_alert_thresholds
+
+    configure_alert_thresholds(data.get("alert_thresholds"))
+
     # On Windows, default the rotating log file and submission log to the
     # centralized ProgramData\\Homepot directory so logs are not scattered
     # across the app installation directory.

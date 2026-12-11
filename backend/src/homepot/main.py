@@ -1664,4 +1664,7 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")  # nosec B104
+    from homepot.config import get_settings
+
+    _settings = get_settings()
+    uvicorn.run(app, host=_settings.host, port=_settings.port, log_level="info")

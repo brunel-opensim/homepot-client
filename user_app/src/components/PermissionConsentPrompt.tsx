@@ -9,6 +9,7 @@ import {
 } from '../services/api'
 import type { PendingCommand } from '../services/api'
 import { emitPermissionsChanged, MANAGE_KEY, MONITOR_KEYS } from '../services/permissionsEvents'
+import { CONSENT_PROMPT_POLL_MS } from '../config/polling'
 
 const PERMISSION_LABELS: Record<string, string> = {
   root_access: 'Manage device (root/sudo access)',
@@ -105,7 +106,7 @@ export default function PermissionConsentPrompt() {
     }
 
     run()
-    const interval = setInterval(run, 10000)
+    const interval = setInterval(run, CONSENT_PROMPT_POLL_MS)
     return () => {
       cancelled = true
       clearInterval(interval)

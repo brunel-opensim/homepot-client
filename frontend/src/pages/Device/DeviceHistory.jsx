@@ -40,6 +40,7 @@ import {
   resultMessage,
   getStatusMeta,
 } from '@/utils/commandLifecycle';
+import { DEVICE_HISTORY_MAX_LIMIT, DEVICE_POLL_MS } from '@/config/polling';
 
 // Map a command_type back to the Push Review template key. Deriving the
 // template from command_type (instead of payload.data.command) matters for
@@ -47,7 +48,7 @@ import {
 // template key — using it as the key made reuse fall back to Apply
 // Configuration and dropped the actual command.
 const HISTORY_PAGE_SIZE = 50;
-const HISTORY_MAX_LIMIT = 200;
+const HISTORY_MAX_LIMIT = DEVICE_HISTORY_MAX_LIMIT;
 
 const NESTED_PASS_STATUSES = ['applied', 'pass', 'ok', 'completed', 'verified'];
 const NESTED_FAIL_STATUSES = ['failed', 'fail', 'error'];
@@ -362,7 +363,7 @@ export default function DeviceHistory() {
   const [selectedCommand, setSelectedCommand] = useState(null);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
+  const [historyLimit, setHistoryLimit] = useState(Math.min(HISTORY_PAGE_SIZE, HISTORY_MAX_LIMIT));
   const [toast, setToast] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -408,7 +409,7 @@ export default function DeviceHistory() {
 
   useEffect(() => {
     fetchData();
-    const interval = setInterval(fetchData, 5000);
+    const interval = setInterval(fetchData, DEVICE_POLL_MS);
     return () => clearInterval(interval);
   }, [fetchData]);
 
