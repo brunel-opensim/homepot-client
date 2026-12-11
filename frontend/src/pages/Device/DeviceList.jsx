@@ -13,6 +13,8 @@ import {
 import { Button } from '@/components/ui/button';
 import api from '@/services/api';
 import { trackActivity, trackSearch } from '@/utils/analytics';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { roleLabelFor } from '@/utils/deviceTaxonomy';
 
 const LIFECYCLE_COLORS = {
   pending: 'bg-yellow-500/10 text-yellow-400',
@@ -30,6 +32,7 @@ const CONNECTIVITY_COLORS = {
 
 export default function DeviceList() {
   const navigate = useNavigate();
+  const catalog = useDeviceCatalog();
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -210,10 +213,10 @@ export default function DeviceList() {
                 <div className="flex items-center justify-between text-sm text-gray-400">
                   <span className="flex items-center gap-2">
                     <Activity size={14} />
-                    Type
+                    Role
                   </span>
                   <span className="text-gray-300 capitalize">
-                    {device.device_type?.replace(/_/g, ' ') || 'Generic'}
+                    {roleLabelFor(device, catalog) || 'Generic'}
                   </span>
                 </div>
               </div>

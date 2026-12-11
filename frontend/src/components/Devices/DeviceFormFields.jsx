@@ -1,4 +1,6 @@
 import React from 'react';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { rolesForFamily } from '@/utils/deviceTaxonomy';
 
 const labelClass = 'text-sm font-medium leading-none text-gray-300';
 const inputClass =
@@ -7,6 +9,8 @@ const readOnlyInputClass =
   'flex h-10 w-full rounded-md border border-border bg-background/50 px-3 py-2 text-sm text-gray-500 shadow-sm transition-colors focus-visible:outline-none disabled:cursor-not-allowed';
 
 export default function DeviceFormFields({ formData, handleChange, sites, readOnly = false }) {
+  const catalog = useDeviceCatalog();
+  const roles = rolesForFamily(catalog, formData.os_details || '');
   return (
     <>
       {/* Site Selection */}
@@ -75,22 +79,47 @@ export default function DeviceFormFields({ formData, handleChange, sites, readOn
       </div>
 
       <div className="space-y-2">
-        <label htmlFor="device_type" className={labelClass}>
-          Device Type <span className="text-red-400">*</span>
+        <label htmlFor="os_details" className={labelClass}>
+          Operating System
         </label>
         <select
-          id="device_type"
-          name="device_type"
-          required
-          className={inputClass}
-          value={formData.device_type}
+          id="os_details"
+          name="os_details"
+          disabled={readOnly}
+          className={readOnly ? readOnlyInputClass : inputClass}
+          value={formData.os_details || ''}
           onChange={handleChange}
         >
-          <option value="pos_terminal">POS Terminal</option>
-          <option value="iot_sensor">IoT Sensor</option>
-          <option value="industrial_controller">Industrial Controller</option>
-          <option value="gateway">Gateway</option>
-          <option value="unknown">Other</option>
+          <option value="">Any</option>
+          <option value="windows">Windows</option>
+          <option value="macos">macOS</option>
+          <option value="linux">Linux</option>
+          <option value="android">Android</option>
+          <option value="ios">iOS</option>
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor="device_role" className={labelClass}>
+          Device Role <span className="text-red-400">*</span>
+        </label>
+        <select
+          id="device_role"
+          name="device_role"
+          required={!readOnly}
+          disabled={readOnly}
+          className={readOnly ? readOnlyInputClass : inputClass}
+          value={formData.device_role || ''}
+          onChange={handleChange}
+        >
+          <option value="" disabled>
+            Select a role
+          </option>
+          {roles.map((role) => (
+            <option key={role.key} value={role.key}>
+              {role.label}
+            </option>
+          ))}
         </select>
       </div>
 

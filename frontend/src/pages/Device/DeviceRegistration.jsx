@@ -6,15 +6,19 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
 import useFormData from '@/hooks/useFormData';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { buildDevicePayload } from '@/utils/deviceTaxonomy';
 
 export default function DeviceRegistration() {
   const navigate = useNavigate();
   const location = useLocation();
+  const catalog = useDeviceCatalog();
 
   const [formData, setFormData, handleChange] = useFormData({
     name: '',
     device_id: '',
-    device_type: 'pos_terminal',
+    device_role: '',
+    os_details: '',
     site_id: '',
     ip_address: '',
     mac_address: '',
@@ -77,7 +81,7 @@ export default function DeviceRegistration() {
 
     try {
       // api.devices.create(siteId, deviceData)
-      await api.devices.create(formData.site_id, formData);
+      await api.devices.create(formData.site_id, buildDevicePayload(formData, catalog));
 
       // Always redirect to the site page where the device was registered
       if (formData.site_id) {

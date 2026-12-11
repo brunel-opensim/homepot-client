@@ -7,16 +7,20 @@ import { Card } from '@/components/ui/card';
 import { Toast } from '@/components/ui/Toast';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
 import useFormData from '@/hooks/useFormData';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { buildDevicePayload, resolveRoleKey } from '@/utils/deviceTaxonomy';
 
 export default function DeviceSettings() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const catalog = useDeviceCatalog();
 
   const [formData, setFormData, handleChange] = useFormData({
     name: '',
     device_id: '',
-    device_type: '',
+    device_role: '',
+    os_details: '',
     site_id: '',
     ip_address: '',
     mac_address: '',
@@ -28,24 +32,27 @@ export default function DeviceSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
+  const [deviceData, setDeviceData] = useState(null);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
         // Fetch device details and sites list in parallel
-        const [deviceData, sitesResponse] = await Promise.all([
+        const [fetchedDevice, sitesResponse] = await Promise.all([
           api.devices.getDeviceById(id),
           api.sites.list(),
         ]);
 
+        setDeviceData(fetchedDevice);
         setFormData({
-          name: deviceData.name || '',
-          device_id: deviceData.device_id || '',
-          device_type: deviceData.device_type || 'pos_terminal',
-          site_id: deviceData.site_id || '',
-          ip_address: deviceData.ip_address || '',
-          mac_address: deviceData.mac_address || '',
-          firmware_version: deviceData.firmware_version || '',
+          name: fetchedDevice.name || '',
+          device_id: fetchedDevice.device_id || '',
+          device_role: resolveRoleKey(fetchedDevice, catalog),
+          os_details: fetchedDevice.os_details || '',
+          site_id: fetchedDevice.site_id || '',
+          ip_address: fetchedDevice.ip_address || '',
+          mac_address: fetchedDevice.mac_address || '',
+          firmware_version: fetchedDevice.firmware_version || '',
         });
 
         setSites(sitesResponse.sites || []);
@@ -58,7 +65,19 @@ export default function DeviceSettings() {
     };
 
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, setFormData]);
+
+  // Once the catalog loads, re-resolve a legacy device_type into its role key
+  // so the role selector shows the correct option for pre-taxonomy rows.
+  useEffect(() => {
+    if (catalog && deviceData) {
+      setFormData((prev) => ({
+        ...prev,
+        device_role: resolveRoleKey(deviceData, catalog),
+      }));
+    }
+  }, [catalog, deviceData, setFormData]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -66,7 +85,7 @@ export default function DeviceSettings() {
     setError(null);
 
     try {
-      await api.devices.update(id, formData);
+      await api.devices.update(id, buildDevicePayload(formData, catalog));
       setToast({
         title: 'Success',
         message: 'Device updated successfully',

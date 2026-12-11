@@ -12,9 +12,12 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { roleLabelFor } from '@/utils/deviceTaxonomy';
 
 export default function AgentList() {
   const navigate = useNavigate();
+  const catalog = useDeviceCatalog();
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -336,7 +339,7 @@ export default function AgentList() {
                           {(agent.os_details || '—').replace(/\b\w/g, (c) => c.toUpperCase())}
                         </div>
                         <div className="text-slate-500 text-[10px] uppercase">
-                          {agent.device_type?.replace(/_/g, ' ') || '—'}
+                          {roleLabelFor(agent, catalog) || '—'}
                         </div>
                       </td>
                       <td className="px-6 py-4 text-slate-400 font-mono text-xs">

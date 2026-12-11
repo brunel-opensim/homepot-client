@@ -18,8 +18,11 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import OsIcon from '@/components/common/OsIcon';
+import RoleIcon from '@/components/common/RoleIcon';
 import api from '@/services/api';
 import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
+import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { roleLabelFor, resolveRoleKey } from '@/utils/deviceTaxonomy';
 import { formatCommandType, getStatusMeta } from '@/utils/commandLifecycle';
 
 /* === Reusable UI Components === */
@@ -496,201 +499,211 @@ export const MonitoringWidget = () => (
   </Card>
 );
 
-export const DeviceInfoWidget = ({ device }) => (
-  <Card>
-    <h3 className="text-sm text-slate-300 font-medium mb-3">DEVICE INFO</h3>
-    <div className="border-t border-[#1f2735] mb-3"></div>
-    <div className="space-y-3 text-sm">
-      <div className="flex justify-between items-center">
-        <span className="text-slate-400">Connectivity</span>
-        <span
-          className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-            device?.connectivity_state === 'online'
-              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              : device?.connectivity_state === 'connecting'
-                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                : device?.connectivity_state === 'offline'
-                  ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                  : 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
-          }`}
-        >
-          {device?.connectivity_state || 'UNKNOWN'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Status</span>
-        <span
-          className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-            device?.lifecycle_state === 'active'
-              ? 'bg-green-500/10 text-green-500 border border-green-500/20'
-              : device?.lifecycle_state === 'suspended'
-                ? 'bg-orange-500/10 text-orange-500 border border-orange-500/20'
-                : device?.lifecycle_state === 'unpaired'
-                  ? 'bg-gray-500/10 text-gray-500 border border-gray-500/20'
-                  : 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20'
-          }`}
-        >
-          {device?.lifecycle_state || 'N/A'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Health</span>
-        <span
-          className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-            device?.health_state === 'healthy'
-              ? 'bg-green-500/10 text-green-400 border border-green-500/20'
-              : device?.health_state === 'warning'
-                ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
-                : device?.health_state === 'error'
-                  ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                  : device?.health_state === 'maintenance'
-                    ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
-                    : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
-          }`}
-        >
-          {device?.health_state || 'UNKNOWN'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Source</span>
-        {device?.enrollment_method === 'emulated' || device?.device_source === 'emulator' ? (
-          <span className="px-2 py-0.5 rounded text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-            EMU
+export const DeviceInfoWidget = ({ device }) => {
+  const catalog = useDeviceCatalog();
+  return (
+    <Card>
+      <h3 className="text-sm text-slate-300 font-medium mb-3">DEVICE INFO</h3>
+      <div className="border-t border-[#1f2735] mb-3"></div>
+      <div className="space-y-3 text-sm">
+        <div className="flex justify-between items-center">
+          <span className="text-slate-400">Connectivity</span>
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+              device?.connectivity_state === 'online'
+                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                : device?.connectivity_state === 'connecting'
+                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                  : device?.connectivity_state === 'offline'
+                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                    : 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
+            }`}
+          >
+            {device?.connectivity_state || 'UNKNOWN'}
           </span>
-        ) : device?.is_simulated ? (
-          <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
-            SIM
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Status</span>
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+              device?.lifecycle_state === 'active'
+                ? 'bg-green-500/10 text-green-500 border border-green-500/20'
+                : device?.lifecycle_state === 'suspended'
+                  ? 'bg-orange-500/10 text-orange-500 border border-orange-500/20'
+                  : device?.lifecycle_state === 'unpaired'
+                    ? 'bg-gray-500/10 text-gray-500 border border-gray-500/20'
+                    : 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20'
+            }`}
+          >
+            {device?.lifecycle_state || 'N/A'}
           </span>
-        ) : (
-          <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
-            REAL{device?.agent_version ? ` v${device.agent_version}` : ''}
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Health</span>
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+              device?.health_state === 'healthy'
+                ? 'bg-green-500/10 text-green-400 border border-green-500/20'
+                : device?.health_state === 'warning'
+                  ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
+                  : device?.health_state === 'error'
+                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                    : device?.health_state === 'maintenance'
+                      ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
+                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
+            }`}
+          >
+            {device?.health_state || 'UNKNOWN'}
           </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Source</span>
+          {device?.enrollment_method === 'emulated' || device?.device_source === 'emulator' ? (
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+              EMU
+            </span>
+          ) : device?.is_simulated ? (
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
+              SIM
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
+              REAL{device?.agent_version ? ` v${device.agent_version}` : ''}
+            </span>
+          )}
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Credential</span>
+          <span
+            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+              device?.credential_status === 'active'
+                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                : 'bg-red-500/10 text-red-400 border border-red-500/20'
+            }`}
+          >
+            {device?.credential_status || 'N/A'}
+          </span>
+        </div>
+        {device?.credential_expires_at && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Credential expires</span>
+            <span className="text-slate-200 text-xs mt-0.5">
+              {new Date(device.credential_expires_at).toLocaleDateString()}
+            </span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-slate-400">IP Address</span>
+          <span className="text-slate-200 font-mono">
+            {device?.local_ip || device?.ip_address || 'N/A'}
+          </span>
+        </div>
+        {device?.wifi_band && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Wi-Fi band</span>
+            <span className="text-slate-200 text-xs mt-0.5">
+              {device.wifi_band}
+              {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
+            </span>
+          </div>
+        )}
+        {typeof device?.network_interface_errors === 'number' && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Interface errors</span>
+            <span className="text-slate-200 text-xs mt-0.5">{device.network_interface_errors}</span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-slate-400">Hostname</span>
+          <span className="text-slate-200 font-mono">{device?.hostname || 'N/A'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">MAC Address</span>
+          <span className="text-slate-200 font-mono">{device?.mac_address || 'N/A'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Firmware</span>
+          <span className="text-slate-200">{device?.firmware_version || 'N/A'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Role</span>
+          <span className="flex items-center gap-1.5 text-slate-200">
+            <RoleIcon
+              role={resolveRoleKey(device, catalog)}
+              size="w-3.5 h-3.5"
+              className="text-slate-400"
+            />
+            <span>{roleLabelFor(device, catalog) || 'N/A'}</span>
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Operating System</span>
+          <span className="flex items-center gap-1.5 text-slate-200">
+            {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
+            <span>
+              {(device?.os_details || device?.os_family || 'N/A').replace(/\b\w/g, (c) =>
+                c.toUpperCase()
+              )}
+            </span>
+          </span>
+        </div>
+        {device?.hardware && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Hardware</span>
+            <span className="text-slate-200 text-xs text-right">
+              {[
+                device.hardware.cpu_count && `${device.hardware.cpu_count} cores`,
+                device.hardware.total_memory_gb && `${device.hardware.total_memory_gb} GB RAM`,
+                device.hardware.processor,
+                device.hardware.arch,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-slate-400">Site</span>
+          <span className="text-teal-400">{device?.site_name || device?.site_id || 'N/A'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Heartbeat</span>
+          <span className="text-slate-200 text-xs mt-0.5">
+            {device?.last_heartbeat_at
+              ? new Date(device.last_heartbeat_at).toLocaleString()
+              : 'N/A'}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Agent Uptime</span>
+          <span className="text-slate-200 text-xs mt-0.5">
+            {device?.agent_uptime_seconds != null
+              ? device.agent_uptime_seconds >= 3600
+                ? `${Math.floor(device.agent_uptime_seconds / 3600)}h ${Math.floor((device.agent_uptime_seconds % 3600) / 60)}m`
+                : device.agent_uptime_seconds >= 60
+                  ? `${Math.floor(device.agent_uptime_seconds / 60)}m ${device.agent_uptime_seconds % 60}s`
+                  : `${device.agent_uptime_seconds}s`
+              : 'N/A'}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Agent Restarts</span>
+          <span className="text-slate-200 text-xs mt-0.5">
+            {device?.agent_restart_count != null ? device.agent_restart_count : 'N/A'}
+          </span>
+        </div>
+        {device?.last_offline_reason && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Last Offline Reason</span>
+            <span className="text-slate-200 text-xs mt-0.5">
+              {device.last_offline_reason.replace(/_/g, ' ')}
+            </span>
+          </div>
         )}
       </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Credential</span>
-        <span
-          className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-            device?.credential_status === 'active'
-              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-              : 'bg-red-500/10 text-red-400 border border-red-500/20'
-          }`}
-        >
-          {device?.credential_status || 'N/A'}
-        </span>
-      </div>
-      {device?.credential_expires_at && (
-        <div className="flex justify-between">
-          <span className="text-slate-400">Credential expires</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {new Date(device.credential_expires_at).toLocaleDateString()}
-          </span>
-        </div>
-      )}
-      <div className="flex justify-between">
-        <span className="text-slate-400">IP Address</span>
-        <span className="text-slate-200 font-mono">
-          {device?.local_ip || device?.ip_address || 'N/A'}
-        </span>
-      </div>
-      {device?.wifi_band && (
-        <div className="flex justify-between">
-          <span className="text-slate-400">Wi-Fi band</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {device.wifi_band}
-            {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
-          </span>
-        </div>
-      )}
-      {typeof device?.network_interface_errors === 'number' && (
-        <div className="flex justify-between">
-          <span className="text-slate-400">Interface errors</span>
-          <span className="text-slate-200 text-xs mt-0.5">{device.network_interface_errors}</span>
-        </div>
-      )}
-      <div className="flex justify-between">
-        <span className="text-slate-400">Hostname</span>
-        <span className="text-slate-200 font-mono">{device?.hostname || 'N/A'}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">MAC Address</span>
-        <span className="text-slate-200 font-mono">{device?.mac_address || 'N/A'}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Firmware</span>
-        <span className="text-slate-200">{device?.firmware_version || 'N/A'}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Type</span>
-        <span className="text-slate-200 uppercase">
-          {device?.device_type?.replace(/_/g, ' ') || 'N/A'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Operating System</span>
-        <span className="flex items-center gap-1.5 text-slate-200">
-          {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
-          <span>
-            {(device?.os_details || device?.os_family || 'N/A').replace(/\b\w/g, (c) =>
-              c.toUpperCase()
-            )}
-          </span>
-        </span>
-      </div>
-      {device?.hardware && (
-        <div className="flex justify-between">
-          <span className="text-slate-400">Hardware</span>
-          <span className="text-slate-200 text-xs text-right">
-            {[
-              device.hardware.cpu_count && `${device.hardware.cpu_count} cores`,
-              device.hardware.total_memory_gb && `${device.hardware.total_memory_gb} GB RAM`,
-              device.hardware.processor,
-              device.hardware.arch,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-        </div>
-      )}
-      <div className="flex justify-between">
-        <span className="text-slate-400">Site</span>
-        <span className="text-teal-400">{device?.site_name || device?.site_id || 'N/A'}</span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Heartbeat</span>
-        <span className="text-slate-200 text-xs mt-0.5">
-          {device?.last_heartbeat_at ? new Date(device.last_heartbeat_at).toLocaleString() : 'N/A'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Agent Uptime</span>
-        <span className="text-slate-200 text-xs mt-0.5">
-          {device?.agent_uptime_seconds != null
-            ? device.agent_uptime_seconds >= 3600
-              ? `${Math.floor(device.agent_uptime_seconds / 3600)}h ${Math.floor((device.agent_uptime_seconds % 3600) / 60)}m`
-              : device.agent_uptime_seconds >= 60
-                ? `${Math.floor(device.agent_uptime_seconds / 60)}m ${device.agent_uptime_seconds % 60}s`
-                : `${device.agent_uptime_seconds}s`
-            : 'N/A'}
-        </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Agent Restarts</span>
-        <span className="text-slate-200 text-xs mt-0.5">
-          {device?.agent_restart_count != null ? device.agent_restart_count : 'N/A'}
-        </span>
-      </div>
-      {device?.last_offline_reason && (
-        <div className="flex justify-between">
-          <span className="text-slate-400">Last Offline Reason</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {device.last_offline_reason.replace(/_/g, ' ')}
-          </span>
-        </div>
-      )}
-    </div>
-  </Card>
-);
+    </Card>
+  );
+};
 
 const PERIPHERAL_CATEGORY_META = {
   printers: { label: 'Printers', color: 'text-cyan-400' },
