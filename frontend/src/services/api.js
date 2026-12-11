@@ -76,6 +76,15 @@ const api = {
   // Expose raw axios instance for interceptor access
   raw: apiClient,
 
+  /**
+   * Device taxonomy catalog (roles, OS families, capabilities).
+   * Public and pre-authentication, cached by ETag on the backend.
+   */
+  getDeviceCatalog: async () => {
+    const response = await apiClient.get('/device-catalog');
+    return response.data;
+  },
+
   // ==================== Authentication ====================
 
   auth: {
