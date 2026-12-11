@@ -100,14 +100,6 @@ class AuthSettings(BaseSettings):
         description="Secret key for JWT token generation",
     )
     algorithm: str = Field(default="HS256", description="JWT algorithm")
-    access_token_expire_minutes: int = Field(
-        default=30,
-        description=(
-            "Not used by the login flow. Session lifetime is set by "
-            "ACCESS_TOKEN_EXPIRE_HOURS / REFRESH_TOKEN_EXPIRE_DAYS "
-            "(see app/auth_utils.py)."
-        ),
-    )
     api_key_header: str = Field(
         default="X-API-Key", description="Header name for API key authentication"
     )

@@ -291,11 +291,11 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
     )
     flapping_window = int(section.get("window_size", DEFAULT_FLAPPING_WINDOW_CHECKS))
     ignore_graceful_offline = bool(section.get("ignore_graceful_offline", True))
-    levels = {**DEFAULT_LEVELS, **(section.get("levels") or {})}
+    # The detector already merged ``anomaly_detection.levels`` over the
+    # defaults; fall back to the defaults only for stand-in detectors.
+    levels = getattr(detector, "levels", None) or DEFAULT_LEVELS
     critical_score = float(levels["critical_score"])
     offline_after_failures = int(levels["offline_after_failures"])
-    critical_on_threats = bool(levels["critical_on_active_threats"])
-    critical_on_integrity = bool(levels["critical_on_integrity_mismatch"])
 
     summaries: List[Dict[str, Any]] = []
     async with db.get_session() as session:
@@ -325,15 +325,12 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                     session, device.device_id, window_start
                 )
                 breach_count = prior + (1 if score > 0 else 0)
+                # Always on (PR #1142): not configurable on purpose, so a
+                # sensitivity-scaled score can never down-rank these.
                 integrity = metrics.get("agent_file_integrity")
-                critical_security_finding = (
-                    critical_on_threats
-                    and _is_positive_number(metrics.get("active_threat_count"))
-                ) or (
-                    critical_on_integrity
-                    and isinstance(integrity, str)
-                    and integrity.lower() == "mismatch"
-                )
+                critical_security_finding = _is_positive_number(
+                    metrics.get("active_threat_count")
+                ) or (isinstance(integrity, str) and integrity.lower() == "mismatch")
                 level = classify_anomaly_level(
                     score,
                     consecutive_failures=float(

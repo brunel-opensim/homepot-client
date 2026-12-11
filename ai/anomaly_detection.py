@@ -33,8 +33,6 @@ DEFAULT_LEVELS: Dict[str, Any] = {
     "critical_score": 0.8,
     "anomaly_score_threshold": 0.5,
     "offline_after_failures": 3,
-    "critical_on_active_threats": True,
-    "critical_on_integrity_mismatch": True,
 }
 
 # Per-signal score contributions used when ``anomaly_detection.score_weights``
@@ -155,6 +153,36 @@ class AnomalyDetector:
         # Score -> level mapping, configurable via ``anomaly_detection.levels``.
         levels_cfg = section.get("levels", {}) or {}
         self.levels: Dict[str, Any] = {**DEFAULT_LEVELS, **levels_cfg}
+        self._warn_unreachable_levels()
+
+    def _warn_unreachable_levels(self) -> None:
+        """Warn when a level cut-off is above the highest possible score.
+
+        The final score is ``min(raw * sensitivity, 1.0)`` with ``raw <= 1.0``,
+        so it can never exceed ``min(sensitivity, 1.0)``. A cut-off above that
+        silently switches the score-based path off.
+        """
+        try:
+            max_score = min(float(self.sensitivity), 1.0)
+            critical = float(self.levels["critical_score"])
+            cutoff = float(self.levels["anomaly_score_threshold"])
+        except (TypeError, ValueError, KeyError):
+            return
+        if critical > max_score:
+            logger.warning(
+                "anomaly_detection.levels.critical_score=%s is above the maximum "
+                "possible score %s (sensitivity); score-based Level 3 can never fire",
+                critical,
+                max_score,
+            )
+        if cutoff >= max_score:
+            logger.warning(
+                "anomaly_detection.levels.anomaly_score_threshold=%s is at or above "
+                "the maximum possible score %s (sensitivity); is_anomaly can never "
+                "be true",
+                cutoff,
+                max_score,
+            )
 
     @staticmethod
     def _load_config(config_path: str) -> Dict[str, Any]:

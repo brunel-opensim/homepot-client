@@ -19,10 +19,17 @@ from homepot.client import HomepotClient
 from homepot.config import get_settings
 from homepot.database import get_database_service
 
+
 # Configure Log Rotation
 # This ensures backend.log doesn't grow infinitely
 # The log dir is resolved relative to this package so it is independent of the
 # process CWD: <repo-root>/logs
+def _log_level_name() -> str:
+    """Return the configured log level name (``LOGGING__LEVEL``), default INFO."""
+    level = str(get_settings().logging.level or "INFO").upper()
+    return level if level in logging.getLevelNamesMapping() else "INFO"
+
+
 try:
     log_dir = os.path.abspath(
         os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "logs")
@@ -40,7 +47,8 @@ try:
 
     # Configure root logger to capture all logs (including uvicorn)
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
+    # LOGGING__LEVEL in backend/.env (config.py LoggingSettings).
+    root_logger.setLevel(_log_level_name())
     root_logger.addHandler(handler)
 
     # Remove default handlers to avoid duplication if needed,
@@ -421,4 +429,9 @@ if __name__ == "__main__":
     from homepot.config import get_settings
 
     _settings = get_settings()
-    uvicorn.run(app, host=_settings.host, port=_settings.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=_settings.host,
+        port=_settings.port,
+        log_level=_log_level_name().lower(),
+    )

@@ -36,6 +36,10 @@ class EventStore:
         # in backend/.env). ``database.url`` in a config file still wins when
         # present, e.g. for tests or a standalone AI service.
         self.db_url = (self.config.get("database", {}) or {}).get("url")
+        # The backend owns its own schema (Alembic). Only create the table when
+        # this store has its own database; never create a reduced
+        # ``device_metrics`` table in the backend database.
+        self._owns_schema = bool(self.db_url)
         if not self.db_url and use_default_config:
             self.db_url = self._backend_database_url()
         self.engine: Engine | None = None
@@ -60,7 +64,12 @@ class EventStore:
             from homepot.config import get_settings
 
             url = get_settings().database.url
-        except Exception:  # noqa: BLE001 - AI service may run without backend
+        except Exception as exc:  # noqa: BLE001 - AI service may run without backend
+            logger.warning(
+                "Event store: backend database settings unavailable (%s); "
+                "running cache-only without persistence",
+                exc,
+            )
             return None
         # This store uses a synchronous engine; drop async driver suffixes.
         for async_driver in ("+aiosqlite", "+asyncpg"):
@@ -69,7 +78,7 @@ class EventStore:
 
     def _init_db(self) -> None:
         """Initialize database tables if they don't exist."""
-        if not self.engine:
+        if not self.engine or not self._owns_schema:
             return
 
         metadata = MetaData()
