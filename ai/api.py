@@ -16,7 +16,7 @@ from homepot.database import get_database_service
 from homepot.models import Device
 
 from .analysis_modes import ModeManager
-from .anomaly_detection import AnomalyDetector
+from .anomaly_detection import DEFAULT_LEVELS, AnomalyDetector
 from .context_builder import ContextBuilder
 from .device_memory import DeviceMemory
 from .device_resolver import DeviceResolver
@@ -378,6 +378,11 @@ async def analyze_device(request: AnalysisRequest) -> Dict[str, Any]:
 
         # 1. Rule-Based Analysis (Fast & Deterministic)
         anomaly_score, anomaly_reasons = anomaly_detector.check_anomaly(request.metrics)
+        # Cut-off from ``anomaly_detection.levels`` in ai/config.yaml.
+        detector_levels = getattr(anomaly_detector, "levels", None)
+        if not isinstance(detector_levels, dict):
+            detector_levels = DEFAULT_LEVELS
+        anomaly_cutoff = float(detector_levels["anomaly_score_threshold"])
 
         # 1.1 Persist Low-Level Alerts Immediately
         if anomaly_reasons:
@@ -461,17 +466,17 @@ async def analyze_device(request: AnalysisRequest) -> Dict[str, Any]:
             metadata={
                 "device_id": request.device_id,
                 "anomaly_score": anomaly_score,
-                "is_anomaly": anomaly_score > 0.5,
+                "is_anomaly": anomaly_score > anomaly_cutoff,
             },
             memory_id=str(uuid.uuid4()),
         )
 
-        status = "anomaly_detected" if anomaly_score > 0.5 else "normal"
+        status = "anomaly_detected" if anomaly_score > anomaly_cutoff else "normal"
 
         return {
             "device_id": request.device_id,
             "anomaly_score": anomaly_score,
-            "is_anomaly": anomaly_score > 0.5,
+            "is_anomaly": anomaly_score > anomaly_cutoff,
             "analysis": analysis,
             "status": status,
         }

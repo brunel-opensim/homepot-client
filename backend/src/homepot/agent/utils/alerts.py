@@ -25,9 +25,13 @@ backend alert rows.
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-# Default thresholds for real-device alerts.  ``cpu``/``memory``/``disk`` are
-# the same 90% marks the health-check diagnostics (``command_poller.py``)
-# already treat as unhealthy; ``latency_warning`` aligns with the AI anomaly
+# FALLBACK ONLY. The live values come from ``alert_thresholds`` in
+# ``agent-config.json`` (the single device-side home for sensitivity numbers;
+# the agent cannot read the server's ai/config.yaml). These defaults are used
+# only for keys that file leaves out, and must match it.
+#
+# ``cpu``/``memory``/``disk`` are the 90% marks the alert loop and the
+# ``health_check`` command treat as unhealthy; ``latency_warning`` aligns with the AI anomaly
 # feed's 200ms flag and ``latency_critical`` with the emulator's 500ms
 # critical escalation.  Each warning threshold has a companion ``*_clear``
 # threshold (roughly 80% of the warning value) that the measurement must drop
@@ -42,7 +46,38 @@ DEFAULT_ALERT_THRESHOLDS: Dict[str, float] = {
     "latency_warning": 200.0,
     "latency_critical": 500.0,
     "latency_clear": 160.0,
+    # Network quality (security_checks.py): more interface errors or packet
+    # loss than these marks the network "poor"; any non-zero value is "fair".
+    "network_errors_poor": 10.0,
+    "packet_loss_poor_percent": 5.0,
 }
+
+# The thresholds the running agent uses. ``alert_thresholds`` in
+# ``agent-config.json`` is the single device-side home for sensitivity
+# numbers; ``configure_alert_thresholds`` is called once when the config is
+# loaded so the alert loop, the ``health_check`` command and the security
+# posture collector all read the same values.
+_active_thresholds: Dict[str, float] = dict(DEFAULT_ALERT_THRESHOLDS)
+
+
+def configure_alert_thresholds(
+    overrides: Optional[Dict[str, Any]] = None,
+) -> Dict[str, float]:
+    """Merge ``overrides`` over the defaults and make them the active set."""
+    global _active_thresholds  # noqa: PLW0603
+    merged = dict(DEFAULT_ALERT_THRESHOLDS)
+    if isinstance(overrides, dict):
+        for key, value in overrides.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                merged[key] = float(value)
+    _active_thresholds = merged
+    return dict(merged)
+
+
+def get_alert_thresholds() -> Dict[str, float]:
+    """Return a copy of the active device-side thresholds."""
+    return dict(_active_thresholds)
+
 
 # Condition keys the evaluator can raise for metric-derived conditions.
 _METRIC_ALERT_KEYS = {
@@ -271,4 +306,6 @@ __all__ = [
     "AlertEvaluator",
     "DEFAULT_ALERT_THRESHOLDS",
     "_METRIC_ALERT_KEYS",
+    "configure_alert_thresholds",
+    "get_alert_thresholds",
 ]

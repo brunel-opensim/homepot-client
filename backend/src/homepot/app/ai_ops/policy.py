@@ -27,6 +27,19 @@ from homepot.app.models.AnalyticsModel import SiteOperatingSchedule
 from homepot.models import Device, LifecycleState
 
 MAX_DEVICES_PER_PLAN = 5
+
+
+def _configured_max_devices() -> int:
+    """Return ``agent.max_devices_per_plan`` from ``ai/config.yaml``."""
+    try:
+        from ai.config import load_ai_config
+
+        agent_cfg = load_ai_config().get("agent", {}) or {}
+        return int(agent_cfg.get("max_devices_per_plan", MAX_DEVICES_PER_PLAN))
+    except Exception:  # noqa: BLE001 - ai package optional in some contexts
+        return MAX_DEVICES_PER_PLAN
+
+
 ALLOWED_RISK_TIERS: Tuple[str, ...] = ("T1", "T2", "T3")
 
 # Sentinel so a missing device (``None``) is cached and not re-queried.
@@ -83,9 +96,15 @@ def evaluate_plan(
     plan: Any,
     *,
     allowed_tiers: Tuple[str, ...] = ALLOWED_RISK_TIERS,
-    max_devices: int = MAX_DEVICES_PER_PLAN,
+    max_devices: Optional[int] = None,
 ) -> PolicyResult:
-    """Evaluate whether ``plan`` may be executed against the live system."""
+    """Evaluate whether ``plan`` may be executed against the live system.
+
+    ``max_devices`` defaults to ``agent.max_devices_per_plan`` in
+    ``ai/config.yaml`` (fallback ``MAX_DEVICES_PER_PLAN``).
+    """
+    if max_devices is None:
+        max_devices = _configured_max_devices()
     reasons: List[str] = []
     steps = list(plan.steps or [])
     if not steps:

@@ -38,6 +38,13 @@ class PredictiveJobScheduler:
         device_health = sp.get("device_health", {}) or {}
         self.device_health_base = float(device_health.get("base", 0.6))
         self.device_health_scale = float(device_health.get("scale", 0.4))
+        self.device_health_positive_above = float(
+            device_health.get("positive_above", 0.8)
+        )
+        self.device_health_neutral_above = float(
+            device_health.get("neutral_above", 0.6)
+        )
+        self.device_health_default_score = float(device_health.get("default_score", 70))
         historical = sp.get("historical_success", {}) or {}
         self.historical_base = float(historical.get("base", 0.7))
         self.historical_scale = float(historical.get("scale", 0.3))
@@ -224,7 +231,10 @@ class PredictiveJobScheduler:
             )
 
             if device_perf.get("status") != "error":
-                health_score = device_perf.get("health_score", 70) / 100
+                health_score = (
+                    device_perf.get("health_score", self.device_health_default_score)
+                    / 100
+                )
                 probability *= (
                     self.device_health_base + self.device_health_scale * health_score
                 )
@@ -235,8 +245,12 @@ class PredictiveJobScheduler:
                         "score": health_score,
                         "impact": (
                             "positive"
-                            if health_score > 0.8
-                            else "neutral" if health_score > 0.6 else "negative"
+                            if health_score > self.device_health_positive_above
+                            else (
+                                "neutral"
+                                if health_score > self.device_health_neutral_above
+                                else "negative"
+                            )
                         ),
                     }
                 )
