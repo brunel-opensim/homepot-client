@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import TabBar from "../components/TabBar";
 import Icon from "../components/Icon";
 import { credentialStorage } from "../services/credentialStorage";
+import { PERMISSIONS_PAGE_POLL_MS } from "../config/polling";
 import {
   onPermissionsChanged,
   MANAGE_KEY,
@@ -190,7 +191,7 @@ export default function Permissions() {
     const refresh = setInterval(() => {
       fetchPermissions(true);
       fetchLifecycle();
-    }, 15000);
+    }, PERMISSIONS_PAGE_POLL_MS);
     // Re-fetch immediately when a permission decision is made elsewhere (e.g.
     // the consent prompt accepts/denies a request) instead of waiting for the
     // next poll.

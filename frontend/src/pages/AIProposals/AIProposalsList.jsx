@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import api, { apiHelpers } from '@/services/api';
 import { apiUrl } from '@/config/api';
+import {
+  AI_PROPOSALS_NO_STREAM_POLL_MS,
+  AI_PROPOSALS_POLL_MS,
+  AI_PROPOSALS_STREAM_FALLBACK_MS,
+} from '@/config/polling';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Toast } from '@/components/ui/Toast';
@@ -143,13 +148,14 @@ export default function AIProposalsList() {
   }, [highlightPlanId, plans]);
 
   // Single auto-refresh timer for the whole page: refreshes both the plan
-  // list and the reliability panel together every 15s while visible.
+  // list and the reliability panel together every AI_PROPOSALS_POLL_MS
+  // (60 s by default) while visible.
   useEffect(() => {
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && !busyPlan) {
         fetchPlans();
       }
-    }, 60000);
+    }, AI_PROPOSALS_POLL_MS);
     const onFocus = () => {
       if (!busyPlan) {
         fetchPlans();
@@ -279,7 +285,7 @@ export default function AIProposalsList() {
         if (document.visibilityState === 'visible' && !busyPlan) {
           fetchPlans();
         }
-      }, 2000);
+      }, AI_PROPOSALS_NO_STREAM_POLL_MS);
       return () => clearInterval(interval);
     }
     const es = new EventSource(apiUrl('/ai/action-plans/stream'));
@@ -341,7 +347,7 @@ export default function AIProposalsList() {
       if (document.visibilityState === 'visible' && !busyPlan) {
         fetchPlans();
       }
-    }, 120000);
+    }, AI_PROPOSALS_STREAM_FALLBACK_MS);
     return () => {
       es.close();
       clearInterval(fallback);

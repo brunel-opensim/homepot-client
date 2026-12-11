@@ -147,8 +147,8 @@ math) and should remain in code. The actionable set is listed below.
 | Area | Candidates | Notes |
 |---|---|---|
 | API base / origin / build | ~18 | `/api/v1` hardcoded in 5 places; `VITE_APP_VERSION` |
-| Polling / refresh cadence | ~20 | 12+ components; comment/code drift |
-| Timeouts / retries / delays | ~16 | AI timeout mismatch; analytics ignores `VITE_API_TIMEOUT` |
+| Polling / refresh cadence | ~20 | Partial: `src/config/polling.js` (`VITE_*_MS`); left: PushReview lifecycle check, DeviceDetail 5 min command wait |
+| Timeouts / retries / delays | ~16 | analytics uses its own `VITE_ANALYTICS_TIMEOUT_MS` (2 s), not `VITE_API_TIMEOUT` |
 | Pagination / limits | ~14 | 50/100 defaults scattered, overridden ad hoc |
 | Status / severity / label maps | ~18 | command, lifecycle, AI-status enums duplicated |
 | Date/time/format | ~10 | `toLocaleString()` ~20 call sites; two `formatBytes` |
@@ -160,7 +160,7 @@ math) and should remain in code. The actionable set is listed below.
 | Area | Candidates | Notes |
 |---|---|---|
 | Backend URLs / hosts / ports | 8 | three localhost copies, two shapes |
-| Renderer polling cadence | 13 | four views, no shared module |
+| Renderer polling cadence | 13 | Partial: `src/config/polling.ts` (`VITE_*_MS`); left: HomeDashboard start-up back-off (status/metrics/history) |
 | Agent & emulator intervals | 12 | command-poll 15 vs 60 drift |
 | Timeouts / retries / backoff | 15 | fetch 15s vs web 30s |
 | Heartbeat / stale / crash-loop | 4 | 90s vs 300s offline drift |
@@ -190,6 +190,11 @@ One focused PR per step, smallest and highest-value first:
 6. **Move backend operational constants** into `config.py`.
 7. **Deduplicate emulator profiles, OS detection, and notification defaults.**
 8. **Remove dead `VITE_*` flags** or wire them up.
+9. **Sensitivity checks in one place** (server and device side).
+10. **Wire or remove ignored settings.**
+11. **One polling module per app** (`frontend/src/config/polling.js`,
+    `user_app/src/config/polling.ts`), set through `VITE_*` build-time
+    variables.
 
 ## Status
 
@@ -205,3 +210,4 @@ One focused PR per step, smallest and highest-value first:
 | 8. Dead VITE flags | Done (removed `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`, `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS`) |
 | 9. Sensitivity checks in one place | Done (server: `anomaly_detection` in `ai/config.yaml` incl. a `levels` block, plus `analytics`, `job_scheduler` bands and `agent.autonomy`; device: `alert_thresholds` drives alerts, `health_check` and network quality) |
 | 10. Ignored or dead settings | Done (`scan_interval_minutes` now read; `LOGGING__LEVEL` applied to the backend and uvicorn; DB URL no longer copied into `ai/config.yaml`; uvicorn host/port from settings; `backend/.env.example` names fixed, unapplied ones marked; dead `auth.access_token_expire_minutes` removed) |
+| 11. Polling in one module per app | Partial (`frontend/src/config/polling.js` and `user_app/src/config/polling.ts`; see the Web frontend and User app rows for what is left) |

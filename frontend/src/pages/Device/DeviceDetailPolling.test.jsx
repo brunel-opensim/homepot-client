@@ -33,11 +33,14 @@ vi.mock('@/hooks/useAuth', () => ({
 
 import api from '@/services/api';
 
+import { DEVICE_POLL_MS } from '@/config/polling';
+
 import DeviceDetail, {
-  DEVICE_POLL_INTERVAL_MS,
   POSTURE_HISTORY_LIMIT,
   POSTURE_POLL_INTERVAL_MS,
 } from './DeviceDetail';
+
+const DEVICE_POLL_INTERVAL_MS = DEVICE_POLL_MS;
 
 /** Let the mount-time promise chain settle inside act(). */
 async function settle() {

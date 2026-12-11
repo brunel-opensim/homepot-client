@@ -18,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { ALERT_ROTATE_MS, ALERT_SNOOZE_CHECK_MS } from '@/config/polling';
 
 const ActiveAlertsTicker = ({ alerts: rawAlerts = [], compact = false }) => {
   const [snoozedAlerts, setSnoozedAlerts] = useState(() => {
@@ -49,7 +50,7 @@ const ActiveAlertsTicker = ({ alerts: rawAlerts = [], compact = false }) => {
         setSnoozedAlerts(newSnoozed);
         localStorage.setItem('snoozedAlerts', JSON.stringify(newSnoozed));
       }
-    }, 5000); // Check every 5s
+    }, ALERT_SNOOZE_CHECK_MS);
 
     return () => clearInterval(interval);
   }, [snoozedAlerts]);
@@ -86,7 +87,7 @@ const ActiveAlertsTicker = ({ alerts: rawAlerts = [], compact = false }) => {
 
     const interval = setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % alerts.length);
-    }, 4000); // Rotate every 4 seconds
+    }, ALERT_ROTATE_MS);
 
     return () => clearInterval(interval);
   }, [alerts.length, isPaused, isDialogOpen]);
