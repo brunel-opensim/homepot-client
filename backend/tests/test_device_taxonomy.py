@@ -12,6 +12,7 @@ from homepot.app.schemas.device_taxonomy import (
     SUPPORT_MATRIX,
     catalog_payload,
     effective_capabilities,
+    resolve_device_taxonomy,
     role_kind,
     validate_role_os,
 )
@@ -138,3 +139,38 @@ def test_device_catalog_endpoint_honours_if_none_match() -> None:
 
     second = client.get("/api/v1/device-catalog", headers={"If-None-Match": etag})
     assert second.status_code == 304
+
+
+def test_catalog_payload_includes_legacy_map() -> None:
+    """The catalog exposes the legacy device_type mapping for label lookups."""
+    payload = catalog_payload()
+    assert payload["legacy_device_types"] == LEGACY_DEVICE_TYPE_MAP
+    assert payload["legacy_device_types"]["pos_terminal"] == "pos"
+
+
+def test_resolve_device_taxonomy_derives_from_legacy_type() -> None:
+    """A legacy type and OS resolve to role, family and management mode."""
+    assert resolve_device_taxonomy("pos_terminal", "Windows 11") == (
+        "pos",
+        "windows",
+        "agent",
+    )
+    assert resolve_device_taxonomy("kiosk", "Windows 11") == (
+        "self_service_kiosk",
+        "windows",
+        "agent",
+    )
+
+
+def test_resolve_device_taxonomy_defaults_fixed_function_to_inventory() -> None:
+    """A printer with no OS is inventory, never agent-managed."""
+    assert resolve_device_taxonomy("printer", None) == ("printer", None, "inventory")
+
+
+def test_resolve_device_taxonomy_prefers_explicit_role() -> None:
+    """An explicit role wins over the legacy type mapping."""
+    assert resolve_device_taxonomy("pos_terminal", "Windows 11", "kitchen_display") == (
+        "kitchen_display",
+        "windows",
+        "agent",
+    )

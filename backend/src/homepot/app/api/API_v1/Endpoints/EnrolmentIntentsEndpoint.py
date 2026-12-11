@@ -320,6 +320,7 @@ async def claim_enrolment_intent(
             device_type=payload.device_type,
             os_details=payload.os_details,
             expected_device_identity=payload.expected_device_identity,
+            device_role=payload.device_role,
         )
         return {
             "status": "success",

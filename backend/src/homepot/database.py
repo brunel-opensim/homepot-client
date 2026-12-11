@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 import datetime
 import logging
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Tuple, cast
 import uuid
 
 from fastapi import HTTPException
@@ -622,13 +622,23 @@ class DatabaseService:
         enrollment_method: Optional[str] = "pre-provisioned",
         enrollment_token: Optional[str] = None,
         os_details: Optional[str] = None,
+        device_role: Optional[str] = None,
     ) -> Device:
         """Create a new device."""
+        from homepot.app.schemas.device_taxonomy import resolve_device_taxonomy
+
+        effective_os = os_details or (config or {}).get("os_details")
+        role, family, mode = resolve_device_taxonomy(
+            device_type, effective_os, device_role
+        )
         async with self.get_session() as session:
             device = Device(
                 device_id=device_id,
                 name=name,
                 device_type=device_type,
+                device_role=role,
+                os_family=family,
+                management_mode=mode,
                 site_id=site_id,
                 ip_address=ip_address,
                 config=config,
@@ -653,6 +663,7 @@ class DatabaseService:
         device_type: Optional[str] = None,
         ip_address: Optional[str] = None,
         config: Optional[dict] = None,
+        device_role: Optional[str] = None,
     ) -> Optional[Device]:
         """Update an existing device."""
         async with self.get_session() as session:
@@ -676,6 +687,20 @@ class DatabaseService:
                 current_config = dict(device.config) if device.config else {}
                 current_config.update(config)
                 device.config = current_config  # type: ignore
+
+            # Re-derive the taxonomy when the type or role changes, so the
+            # stored columns never drift from the displayed classification.
+            if device_type is not None or device_role is not None:
+                from homepot.app.schemas.device_taxonomy import resolve_device_taxonomy
+
+                role, family, mode = resolve_device_taxonomy(
+                    str(device.device_type),
+                    cast(Optional[str], device.os_details),
+                    device_role,
+                )
+                device.device_role = role  # type: ignore
+                device.os_family = family  # type: ignore
+                device.management_mode = mode  # type: ignore
 
             await session.commit()
             await session.refresh(device)
@@ -1705,6 +1730,7 @@ class DatabaseService:
         device_type: str,
         os_details: Optional[str],
         expected_device_identity: Optional[str] = None,
+        device_role: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Atomically claim an enrolment intent and create the device.
 
@@ -1773,10 +1799,19 @@ class DatabaseService:
             api_key = _secrets.token_urlsafe(32)
             api_key_hash = _pwd.hash(api_key)
 
+            from homepot.app.schemas.device_taxonomy import resolve_device_taxonomy
+
+            role, family, mode = resolve_device_taxonomy(
+                device_type, os_details, device_role
+            )
+
             device = Device(
                 device_id=new_device_id,
                 name=device_name or new_device_id,
                 device_type=device_type,
+                device_role=role,
+                os_family=family,
+                management_mode=mode,
                 site_id=intent.site_id,
                 api_key_hash=api_key_hash,
                 os_details=os_details,

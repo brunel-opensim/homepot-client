@@ -468,6 +468,9 @@ class Device(Base):
     device_id = Column(String(100), unique=True, index=True, nullable=False)
     name = Column(String(100), nullable=False)
     device_type = Column(String(50), nullable=False)  # DeviceType enum
+    device_role = Column(String(50), nullable=True)  # device_taxonomy role key
+    os_family = Column(String(20), nullable=True)  # canonical OS family
+    management_mode = Column(String(20), nullable=True)  # agent | inventory | network
     status = Column(
         String(20), default=DeviceStatus.UNKNOWN
     )  # DEPRECATED: use lifecycle_state, connectivity_state, health_state
