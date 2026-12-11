@@ -26,6 +26,7 @@ from typing import Dict, List, Optional
 from homepot.app.schemas.os_capabilities import (
     ALL_PERMISSION_KEYS,
     derive_capabilities,
+    os_family,
 )
 
 # Bump when the taxonomy changes so clients can cache by ETag.
@@ -274,6 +275,43 @@ def legacy_role(device_type: str) -> str:
     return LEGACY_DEVICE_TYPE_MAP.get(device_type, "other")
 
 
+def resolve_role(device_type: str, device_role: Optional[str] = None) -> str:
+    """Return the effective role from an explicit role or a legacy type."""
+    if device_role:
+        return device_role
+    return legacy_role(device_type or "other")
+
+
+def resolve_management_mode(role: str, family: Optional[str]) -> str:
+    """Return the management mode for ``role``/``family``.
+
+    Defaults to ``inventory`` when the family is unknown or the pair is not in
+    the support matrix, so fixed-function assets without an OS are never
+    treated as agent-managed.
+    """
+    if family in OS_FAMILIES:
+        mode = management_mode_for(role, family)
+        if mode:
+            return mode
+    return MANAGEMENT_MODE_INVENTORY
+
+
+def resolve_device_taxonomy(
+    device_type: str,
+    os_details: Optional[str],
+    device_role: Optional[str] = None,
+) -> tuple:
+    """Return ``(role, family, management_mode)`` for a device's type and OS.
+
+    Falls back to the legacy mapping when no explicit role is provided and
+    derives the OS family from ``os_details`` via ``os_capabilities``.
+    """
+    role = resolve_role(device_type, device_role)
+    family = os_family(os_details)
+    mode = resolve_management_mode(role, family)
+    return role, family, mode
+
+
 def management_mode_for(role: str, family: str) -> Optional[str]:
     """Return the management mode for ``role`` on ``family``, or ``None``.
 
@@ -388,8 +426,14 @@ def catalog_payload() -> Dict[str, object]:
     return {
         "version": CATALOG_VERSION,
         "os_families": list(OS_FAMILIES),
+        "management_modes": [
+            MANAGEMENT_MODE_AGENT,
+            MANAGEMENT_MODE_INVENTORY,
+            MANAGEMENT_MODE_NETWORK,
+        ],
         "roles": roles,
         "family_capabilities": {
             family: family_capabilities(family) for family in OS_FAMILIES
         },
+        "legacy_device_types": dict(LEGACY_DEVICE_TYPE_MAP),
     }

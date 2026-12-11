@@ -53,6 +53,9 @@ class EnrolmentIntentClaim(BaseModel):
     claim_token: str = Field(..., min_length=1, description="One-time claim token")
     device_name: Optional[str] = Field(None, description="Optional display name")
     device_type: str = Field(default="pos_terminal", description="Device type")
+    device_role: Optional[str] = Field(
+        None, description="Optional taxonomy role (pos, self_service_kiosk, ...)"
+    )
     os_details: Optional[str] = Field(
         None, description="Operating system info reported by the device"
     )

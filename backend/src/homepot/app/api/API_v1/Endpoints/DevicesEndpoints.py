@@ -132,6 +132,30 @@ def _compute_connectivity(device: Device) -> str:
     return ConnectivityState.OFFLINE.value
 
 
+def _device_role_view(device: Device) -> str:
+    """Return the device role with a legacy fallback for pre-taxonomy rows."""
+    from homepot.app.schemas.device_taxonomy import legacy_role
+
+    role = str(device.device_role or "")
+    if role:
+        return role
+    return legacy_role(str(device.device_type or "other"))
+
+
+def _device_management_mode_view(device: Device) -> str:
+    """Return the management mode with a legacy fallback for pre-taxonomy rows."""
+    from homepot.app.schemas.device_taxonomy import resolve_management_mode
+
+    mode = str(device.management_mode or "")
+    if mode:
+        return mode
+    family = cast(
+        Optional[str],
+        os_family(cast(Optional[str], device.os_details)) or device.os_family,
+    )
+    return resolve_management_mode(_device_role_view(device), family)
+
+
 router = APIRouter()
 
 
@@ -142,6 +166,7 @@ class CreateDeviceRequest(BaseModel):
     device_id: str
     name: str
     device_type: str
+    device_role: Optional[str] = None
     ip_address: Optional[str] = None
     mac_address: Optional[str] = None
     os_details: Optional[str] = None
@@ -156,6 +181,7 @@ class CreateDeviceRequest(BaseModel):
                 "device_id": "pos-001",
                 "name": "Main POS Terminal",
                 "device_type": "pos_terminal",
+                "device_role": "pos",
                 "ip_address": "192.168.1.100",
                 "mac_address": "00:11:22:33:44:55",
                 "firmware_version": "1.0.0",
@@ -171,6 +197,7 @@ class UpdateDeviceRequest(BaseModel):
 
     name: Optional[str] = None
     device_type: Optional[str] = None
+    device_role: Optional[str] = None
     ip_address: Optional[str] = None
     mac_address: Optional[str] = None
     firmware_version: Optional[str] = None
@@ -180,6 +207,7 @@ class UpdateDeviceRequest(BaseModel):
             "example": {
                 "name": "Updated POS Terminal",
                 "device_type": "pos_terminal",
+                "device_role": "pos",
                 "ip_address": "192.168.1.101",
                 "mac_address": "00:11:22:33:44:55",
                 "firmware_version": "1.0.1",
@@ -226,6 +254,7 @@ async def create_device(
             device_id=device_id,
             name=device_request.name,
             device_type=device_request.device_type,
+            device_role=device_request.device_role,
             site_id=int(site.id),
             ip_address=device_request.ip_address,
             config={
@@ -341,6 +370,7 @@ async def register_device_to_site(
             device_id=device_request.device_id,
             name=device_request.name,
             device_type=device_request.device_type,
+            device_role=device_request.device_role,
             site_id=int(site.id),  # type: ignore
             ip_address=device_request.ip_address,
         )
@@ -357,6 +387,18 @@ async def register_device_to_site(
         device.enrollment_method = device_request.enrollment_method  # type: ignore
         device.enrollment_token = device_request.enrollment_token  # type: ignore
         device.status = "online"  # type: ignore
+
+        # Re-derive the taxonomy now that os_details is finalised.
+        from homepot.app.schemas.device_taxonomy import resolve_device_taxonomy
+
+        role, family, mode = resolve_device_taxonomy(
+            str(device.device_type),
+            cast(Optional[str], device.os_details),
+            device_request.device_role,
+        )
+        device.device_role = role  # type: ignore
+        device.os_family = family  # type: ignore
+        device.management_mode = mode  # type: ignore
 
         async with db_service.get_session() as session:
             session.add(device)
@@ -595,6 +637,8 @@ async def get_device(
                     else None
                 )
                 or os_family(cast(Optional[str], device.os_details)),
+                "device_role": _device_role_view(device),
+                "management_mode": _device_management_mode_view(device),
                 "firmware_version": device.firmware_version
                 or (device.config.get("firmware_version") if device.config else "N/A"),
                 "peripherals": device.peripherals,
@@ -780,6 +824,7 @@ async def update_device(
             device_id=device_id,
             name=device_request.name,
             device_type=device_request.device_type,
+            device_role=device_request.device_role,
             ip_address=device_request.ip_address,
             config=config_update if config_update else None,
         )
@@ -2192,6 +2237,8 @@ async def get_devices_by_site(
                     else None
                 )
                 or os_family(cast(Optional[str], d.os_details)),
+                "device_role": _device_role_view(d),
+                "management_mode": _device_management_mode_view(d),
                 "lifecycle_state": d.lifecycle_state,
                 "is_active": d.is_active,
                 "connectivity_state": _compute_connectivity(d),
