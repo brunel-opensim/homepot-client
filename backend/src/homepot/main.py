@@ -32,7 +32,7 @@ from homepot.app.api.API_v1.Api import api_v1_router
 from homepot.app.api.API_v1.Endpoints.SitesEndpoint import generate_site_id
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.client import HomepotClient
-from homepot.config import get_settings
+from homepot.config import get_settings, resolve_page_limit
 from homepot.database import close_database_service, get_database_service
 from homepot.models import JobPriority
 from homepot.orchestrator import get_job_orchestrator, stop_job_orchestrator
@@ -1166,7 +1166,9 @@ async def restart_device(device_id: str) -> Dict[str, Any]:
 @app.get("/audit/events", tags=["Audit"])
 @app.get("/api/v1/audit/events", tags=["Audit"])
 async def get_audit_events(
-    limit: int = 50, event_type: Optional[str] = None, hours: Optional[int] = None
+    limit: Optional[int] = None,
+    event_type: Optional[str] = None,
+    hours: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Get recent audit events with optional filtering."""
     try:
@@ -1183,7 +1185,7 @@ async def get_audit_events(
                 )
 
         events = await audit_logger.get_recent_events(
-            limit=min(limit, 200),  # Cap at 200 for performance
+            limit=resolve_page_limit(limit),  # API paging settings (50 / 200)
             event_types=event_types,
         )
 

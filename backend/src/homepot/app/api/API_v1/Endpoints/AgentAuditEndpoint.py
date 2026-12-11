@@ -5,7 +5,7 @@ Devices (or emulators mimicking them) push audit events here so the Dashboard's
 """
 
 import logging
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import desc, select
@@ -13,14 +13,12 @@ from sqlalchemy import desc, select
 from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monitor
 from homepot.app.auth_utils import get_current_device
 from homepot.app.schemas.agent import AgentAuditRequest
-from homepot.config import get_settings
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service
 from homepot.models import AuditLog, Device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-DEFAULT_AUDIT_LIMIT = get_settings().api.default_page_size
 
 
 def _iso(value: Any) -> Any:
@@ -64,7 +62,7 @@ def _envelope(data: List[Dict[str, Any]]) -> Dict[str, Any]:
 @router.get("/{device_id}/audit", tags=["Agent"])
 async def get_device_audit_events(
     device_id: str,
-    limit: int = DEFAULT_AUDIT_LIMIT,
+    limit: Optional[int] = None,
     current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Return the latest audit events for the authenticated device.
@@ -79,6 +77,7 @@ async def get_device_audit_events(
             detail="Authenticated device can only read its own audit events",
         )
     require_monitor(current_device)
+    capped_limit = resolve_page_limit(limit)
     try:
         db_service = await get_database_service()
         async with db_service.get_session() as session:
@@ -86,7 +85,7 @@ async def get_device_audit_events(
                 select(AuditLog)
                 .where(AuditLog.device_id == int(current_device.id))
                 .order_by(desc(AuditLog.created_at))
-                .limit(int(limit))
+                .limit(capped_limit)
             )
             events = result.scalars().all()
 

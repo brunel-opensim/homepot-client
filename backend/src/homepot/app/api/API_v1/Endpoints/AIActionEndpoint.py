@@ -34,6 +34,7 @@ from homepot.app.models.AnalyticsModel import AIActionPlan
 from homepot.app.repositories.ai_action_repository import AIActionRepository
 from homepot.app.schemas.schemas import UserDict
 from homepot.audit import AuditEventType, get_audit_logger
+from homepot.config import get_settings, resolve_page_limit
 from homepot.database import get_db
 from homepot.models import Device, User
 
@@ -321,7 +322,9 @@ async def list_action_plans(
         None, description="Filter by investigation session id"
     ),
     run_id: Optional[str] = Query(None, description="Filter by investigation run id"),
-    limit: int = Query(50, ge=1, le=200),
+    limit: Optional[int] = Query(
+        None, ge=1, description="Rows to return (default and cap: API paging settings)"
+    ),
     offset: int = Query(0, ge=0),
     current_user: UserDict = Depends(require_user()),
     db: SASession = Depends(get_db),
@@ -334,7 +337,7 @@ async def list_action_plans(
         accessible_device_ids=_accessible_device_ids(db, db_user),
         session_id=session_id,
         run_id=run_id,
-        limit=limit,
+        limit=resolve_page_limit(limit),
         offset=offset,
     )
     return {
@@ -387,7 +390,7 @@ async def stream_action_plans(
                     plans = _repo.list_plans(
                         statuses={plan_status} if plan_status else None,
                         accessible_device_ids=accessible,
-                        limit=200,
+                        limit=get_settings().api.max_page_size,
                         offset=0,
                     )
                 except Exception:
