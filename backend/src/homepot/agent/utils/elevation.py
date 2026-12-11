@@ -41,6 +41,8 @@ import time
 from typing import Any, Dict, Optional
 import uuid
 
+from homepot.agent.utils.timeouts import agent_timeout
+
 logger = logging.getLogger(__name__)
 
 CTL_PATH_ENV = "HOMEPOT_CTL_PATH"
@@ -129,7 +131,7 @@ def is_provisioned() -> bool:
                 ["schtasks", "/query", "/tn", WINDOWS_TASK_NAME],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
                 check=False,
             )
             if result.returncode == 0:
@@ -174,7 +176,7 @@ def _run_ctl(argv: list[str]) -> Dict[str, Any]:
                 ps_args,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=agent_timeout("command_medium_seconds"),
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -192,7 +194,7 @@ def _run_ctl(argv: list[str]) -> Dict[str, Any]:
             cmd,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=agent_timeout("command_medium_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -262,7 +264,7 @@ def deprovision_elevation() -> bool:
                 ["schtasks", "/delete", "/tn", WINDOWS_TASK_NAME, "/f"],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -430,7 +432,7 @@ def _windows_task_arguments() -> Optional[str]:
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=agent_timeout("powershell_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -468,7 +470,7 @@ def windows_task_state() -> Dict[str, Any]:
             ["schtasks", "/query", "/tn", WINDOWS_TASK_NAME, "/fo", "LIST"],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=agent_timeout("command_seconds"),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -581,7 +583,7 @@ def run_elevated(
                 ["schtasks", "/run", "/tn", WINDOWS_TASK_NAME],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=agent_timeout("command_seconds"),
                 check=False,
             )
         )

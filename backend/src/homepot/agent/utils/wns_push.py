@@ -10,6 +10,7 @@ import sys
 from typing import Optional
 
 from homepot.agent.credential_storage import CredentialStorage
+from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def _get_channel_uri_powershell() -> Optional[str]:
             ["powershell", "-NoProfile", "-Command", ps_script],  # noqa: S607
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=agent_timeout("powershell_seconds"),
         )
         if result.returncode == 0:
             uri = result.stdout.strip()

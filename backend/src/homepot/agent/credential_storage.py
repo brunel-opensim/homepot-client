@@ -27,6 +27,8 @@ import subprocess  # noqa: S404 - used only for a fixed icacls ACL command
 import sys
 from typing import Dict, Optional
 
+from homepot.agent.utils.timeouts import agent_timeout
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -504,7 +506,7 @@ class WindowsFileStorage(CredentialStorage):
                 shell=True,  # noqa: S602 - fixed icacls invocation with quoted path
                 capture_output=True,
                 text=True,
-                timeout=15,
+                timeout=agent_timeout("powershell_seconds"),
             )
             if completed.returncode != 0:
                 logger.warning(

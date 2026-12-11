@@ -113,3 +113,18 @@ def test_agent_thresholds_ignore_non_numbers(restore_alert_thresholds):
     merged = alerts.configure_alert_thresholds({"cpu": "high", "disk": 70})
     assert merged["cpu"] == 90.0
     assert merged["disk"] == 70.0
+
+
+def test_shipped_agent_config_matches_defaults():
+    """agent-config.json alert_thresholds match the code defaults."""
+    import json
+
+    from homepot.agent.utils.alerts import DEFAULT_ALERT_THRESHOLDS
+
+    path = os.path.join(
+        workspace_root, "backend", "src", "homepot", "agent", "agent-config.json"
+    )
+    with open(path) as f:
+        cfg = json.load(f)
+    for key, value in cfg["alert_thresholds"].items():
+        assert DEFAULT_ALERT_THRESHOLDS[key] == value

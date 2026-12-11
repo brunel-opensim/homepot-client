@@ -55,6 +55,39 @@ The telemetry loop sends:
 - A `pos` block is included only when `pos_signals_source` is configured; it is
   gated so unverified POS signals cannot be presented as pilot evidence.
 
+## Agent timeouts
+
+The agent's OS-command and HTTP timeouts are set in the `timeouts` block of
+`agent-config.json` (`backend/src/homepot/agent/agent-config.json`, or the file
+named by `HOMEPOT_AGENT_CONFIG`). The code defaults live in
+`backend/src/homepot/agent/utils/timeouts.py` and match the shipped file, so
+nothing changes unless the file is edited. All values are in seconds.
+
+| Key | Default | What it covers |
+| --- | --- | --- |
+| `command_seconds` | 10 | Quick OS queries (netsh, systemctl, reg, ...) and the default for `network_test` |
+| `powershell_seconds` | 15 | PowerShell scripts that load modules |
+| `command_medium_seconds` | 30 | Default for `run_command` / `run_script` / unprivileged commands when the request sets no `timeout_seconds` |
+| `command_long_seconds` | 60 | Package queries, service restarts |
+| `command_very_long_seconds` | 120 | App updates, winget installs |
+| `install_seconds` | 300 | Default for winget install/upgrade and `bootstrap_winget` when the request sets no `timeout_seconds` |
+| `max_command_seconds` | 300 | Upper cap on any `timeout_seconds` sent in a command request |
+| `process_exit_seconds` | 5 | Wait for a stopped process to exit |
+| `http_quick_seconds` | 5 | Permissions poll, public IP lookup |
+| `http_seconds` | 10 | Heartbeat-style calls and event reports |
+| `http_long_seconds` | 30 | Claim and device DNA upload |
+| `http_upload_seconds` | 120 | Support bundle upload |
+
+Rules:
+
+- Unknown keys, non-numbers, values of 0 or less, and values above 3600 are
+  ignored with a warning in the agent log; the key keeps its default.
+- A `timeout_seconds` sent with a command still wins over the default, but is
+  capped by `max_command_seconds` (and by 60 for `network_test`).
+- The block is applied when the agent loads its config
+  (`load_agent_config()`). Code that runs outside the agent process, such as
+  the elevation helper, always uses the code defaults.
+
 ## External WAN IP dependency
 
 `device_dna.py` currently uses public IP discovery services to determine WAN IP
