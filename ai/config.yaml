@@ -11,6 +11,7 @@ agent:
   planning_timeout_seconds: 30  # planning phase timeout (plan-and-execute mode)
   execution_timeout_seconds: 60 # execution phase timeout (plan-and-execute mode)
   tool_result_max_chars: 1500   # max chars per tool result fed back to the LLM
+  tool_query_limit: 20          # max rows a device/alert lookup tool returns
 
   # Background auto-execution of approved plans (Phase 3). Disabled by default;
   # enable only after autonomy levels are earned and reviewed.
@@ -109,6 +110,10 @@ llm:
   # collect a 503 (see docs/ai-concurrency.md, "Cancelling a query").
   max_concurrent: 1
   queue_timeout_seconds: 120
+
+# Context builder (ai/context_builder.py).
+context:
+  command_history_fresh_minutes: 30  # command results older than this are not shown to the AI
 
 # Long-term AI memory (ChromaDB vector store) -- see docs/ai-memory.md.
 #

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from homepot.app.auth_utils import TokenData, get_current_device, get_current_user
 from homepot.app.models import AnalyticsModel as models
 from homepot.app.utils.smart_filter import SmartDataFilter
+from homepot.config import get_settings
 from homepot.database import get_db
 from homepot.models import Device, derive_provenance
 
@@ -21,7 +22,10 @@ router = APIRouter()
 
 # Initialize Smart Filter
 # In a real production app with multiple workers, this should be a Redis-backed service
-smart_filter = SmartDataFilter(snapshot_interval=300, change_threshold=0.05)
+smart_filter = SmartDataFilter(
+    snapshot_interval=get_settings().analytics_snapshot_interval_seconds,
+    change_threshold=get_settings().analytics_change_threshold,
+)
 
 
 # ==================== Data Collection Endpoints ====================

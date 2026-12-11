@@ -8,7 +8,7 @@ them, gated behind the Monitor tier (read-only diagnostics).
 
 from datetime import datetime, timezone
 import logging
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import desc, select
@@ -17,13 +17,13 @@ from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monit
 from homepot.app.auth_utils import get_current_device
 from homepot.app.models.AnalyticsModel import Alert
 from homepot.app.schemas.agent import AgentAlertRequest
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service
 from homepot.models import Device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_ALERT_LIMIT = 50
 
 # Cap the number of alerts of a single category surfaced at once. A flapping
 # condition (e.g. high network latency oscillating around its threshold) would
@@ -139,7 +139,7 @@ def _envelope(data: List[Dict[str, Any]]) -> Dict[str, Any]:
 @router.get("/{device_id}/alerts", tags=["Agent"])
 async def get_device_alerts(
     device_id: str,
-    limit: int = DEFAULT_ALERT_LIMIT,
+    limit: Optional[int] = None,
     current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Return the latest alerts for the authenticated device.
@@ -154,7 +154,7 @@ async def get_device_alerts(
         )
     require_monitor(current_device)
 
-    capped_limit = max(1, min(int(limit), 200))
+    capped_limit = resolve_page_limit(limit)
     try:
         db_service = await get_database_service()
         async with db_service.get_session() as session:

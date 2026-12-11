@@ -24,6 +24,7 @@ from homepot.app.auth_utils import (
 from homepot.app.schemas.os_capabilities import os_family
 from homepot.app.utils.limiter import limiter
 from homepot.audit import AuditEventType, get_audit_logger
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service, get_db
 from homepot.models import CommandStatus, Device, LifecycleState, User
 from homepot.push_notifications.wakeup import send_command_wakeup
@@ -59,9 +60,6 @@ class CommandHistoryResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-
-HISTORY_DEFAULT_LIMIT = 50
-HISTORY_MAX_LIMIT = 200
 
 # The history list is polled every few seconds, so it must not ship full
 # stdout/stderr for every row. Only the fields the list renders are kept; the
@@ -502,14 +500,15 @@ def _command_history_entry(cmd: Any, *, compact_result: bool) -> CommandHistoryR
 )
 async def get_device_command_history(
     device_id: str,
-    limit: int = HISTORY_DEFAULT_LIMIT,
+    limit: Optional[int] = None,
     offset: int = 0,
     sync_db: SASession = Depends(get_db),
     current_user: UserDict = Depends(require_user()),
 ) -> List[CommandHistoryResponse]:
     """Get the latest commands for a device, newest first.
 
-    Supports ``limit`` (1-200, default 50) and ``offset`` pagination. Each row
+    Supports ``limit`` (default ``API__DEFAULT_PAGE_SIZE``, capped at
+    ``API__MAX_PAGE_SIZE``; 50 and 200 out of the box) and ``offset`` pagination. Each row
     carries only a compact result summary so the polled list stays small; fetch
     ``GET .../commands/{command_id}`` for full stdout/stderr.
 
@@ -527,7 +526,7 @@ async def get_device_command_history(
         db_user, device, sync_db, minimum_role="viewer", unified_fleet_access=True
     )
 
-    capped_limit = max(1, min(int(limit), HISTORY_MAX_LIMIT))
+    capped_limit = resolve_page_limit(limit)
     safe_offset = max(0, int(offset))
     commands = await db.get_commands_for_device(
         cast(int, device.id), limit=capped_limit, offset=safe_offset

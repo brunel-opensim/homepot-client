@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session as SASession
 from homepot.app.api.API_v1.Endpoints.AIActionEndpoint import _get_db_user
 from homepot.app.auth_utils import get_accessible_site_ids, require_user
 from homepot.app.schemas.schemas import UserDict
+from homepot.config import resolve_page_limit
 from homepot.database import get_db
 from homepot.models import (
     InvestigationMessage,
@@ -167,7 +168,9 @@ async def create_session(
 @router.get("", tags=["Investigations"])
 async def list_sessions(
     include_archived: bool = Query(False),
-    limit: int = Query(50, ge=1, le=200),
+    limit: Optional[int] = Query(
+        None, ge=1, description="Rows to return (default and cap: API paging settings)"
+    ),
     offset: int = Query(0, ge=0),
     db: SASession = Depends(get_db),
     current_user: UserDict = Depends(require_user()),
@@ -179,7 +182,11 @@ async def list_sessions(
         q = q.filter(InvestigationSession.owner_user_id == db_user.id)
     if not include_archived:
         q = q.filter(InvestigationSession.status == "active")
-    q = q.order_by(InvestigationSession.updated_at.desc()).offset(offset).limit(limit)
+    q = (
+        q.order_by(InvestigationSession.updated_at.desc())
+        .offset(offset)
+        .limit(resolve_page_limit(limit))
+    )
     sessions = q.all()
     return {
         "status": "success",

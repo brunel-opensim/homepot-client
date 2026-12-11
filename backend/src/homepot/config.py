@@ -6,7 +6,7 @@ and settings files using Pydantic Settings.
 
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from homepot import __version__
@@ -195,6 +195,33 @@ class DeviceSettings(BaseSettings):
     )
 
 
+class ApiSettings(BaseSettings):
+    """Paging limits shared by the list endpoints (logs, jobs, alerts, ...)."""
+
+    default_page_size: int = Field(
+        default=50,
+        ge=1,
+        description="Rows returned when a list request sets no limit",
+    )
+    max_page_size: int = Field(
+        default=200,
+        ge=1,
+        description=(
+            "Largest limit a list request may ask for. Keep the frontend's "
+            "VITE_DEVICE_HISTORY_MAX_LIMIT at or below this value."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _default_within_max(self) -> "ApiSettings":
+        """Reject a default page size larger than the maximum."""
+        if self.default_page_size > self.max_page_size:
+            raise ValueError(
+                "API__DEFAULT_PAGE_SIZE must not be larger than API__MAX_PAGE_SIZE"
+            )
+        return self
+
+
 class WebSocketSettings(BaseSettings):
     """WebSocket configuration for real-time communication."""
 
@@ -327,6 +354,7 @@ class Settings(BaseSettings):
     push: PushNotificationSettings = Field(default_factory=PushNotificationSettings)
     devices: DeviceSettings = Field(default_factory=DeviceSettings)
     websocket: WebSocketSettings = Field(default_factory=WebSocketSettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     background_jobs: BackgroundJobsSettings = Field(
         default_factory=BackgroundJobsSettings
@@ -339,6 +367,17 @@ class Settings(BaseSettings):
     )
     mobivisor_api_token: Optional[str] = Field(
         default=None, description="Mobivisor API Bearer token"
+    )
+    analytics_snapshot_interval_seconds: int = Field(
+        default=300,
+        ge=1,
+        description="Smart data filter: store a full metrics snapshot this often",
+    )
+    analytics_change_threshold: float = Field(
+        default=0.05,
+        ge=0.0,
+        le=1.0,
+        description="Smart data filter: store a reading when it changes by this fraction",
     )
 
     model_config = SettingsConfigDict(
@@ -363,6 +402,23 @@ def get_settings() -> Settings:
     if _settings is None:
         _settings = Settings()
     return _settings
+
+
+def resolve_page_limit(limit: Optional[int] = None) -> int:
+    """Return a list-endpoint row limit from the ``api`` paging settings.
+
+    ``None`` (no limit in the request) gives ``API__DEFAULT_PAGE_SIZE``; any
+    other value is clamped to ``1..API__MAX_PAGE_SIZE``. Read at call time so
+    ``reload_settings()`` and env overrides in tests take effect.
+    """
+    api = get_settings().api
+    if limit is None:
+        return api.default_page_size
+    try:
+        value = int(limit)
+    except (TypeError, ValueError):
+        return api.default_page_size
+    return max(1, min(value, api.max_page_size))
 
 
 def reload_settings() -> Settings:
