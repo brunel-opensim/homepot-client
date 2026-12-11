@@ -112,9 +112,9 @@ math) and should remain in code. The actionable set is listed below.
 
 10. **AI timeout disagrees three ways** — env `VITE_AI_QUERY_TIMEOUT=180000`,
     `aiTimeouts.js` fallback `600000`, and docs split between the two.
-    Decided: 180 s (`.env.production`, Apache `ProxyTimeout 180`);
-    `docs/ai-concurrency.md` updated. The 600000 fallback applies only when
-    the env var is unset.
+    Decided: 600 s (client `600000`, Apache `ProxyTimeout 600`), matched on
+    purpose because a cold query can take over 5 minutes. The 180 in
+    `docs/server-deployment.md` was the stale value and is corrected.
 
 ## Detailed candidate tables
 

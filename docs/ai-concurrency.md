@@ -107,16 +107,18 @@ two independent ceilings:
 
 | Bound | Value | Where |
 |---|---|---|
-| Client request timeout | `VITE_AI_QUERY_TIMEOUT=180000` ms (3 min) | `frontend/.env.production`, read by `frontend/src/utils/aiTimeouts.js` |
-| Reverse-proxy timeout | Apache `ProxyTimeout 180` | server vhost |
+| Client request timeout | `VITE_AI_QUERY_TIMEOUT=600000` ms (10 min) | `frontend/.env.production`, read by `frontend/src/utils/aiTimeouts.js` |
+| Reverse-proxy timeout | Apache `ProxyTimeout 600` | server vhost |
 | Queue budget before the 503 | `queue_timeout_seconds: 120` | `ai/config.yaml` |
 
-The client and proxy ceilings are matched on purpose, so a time-out is reported
-the same way whichever is reached first. Both are 180 s. A cold start can
-exceed that (a cold knowledge query once measured **324 s** on the deployment
-host), so keep the model warm (`llm.keep_alive`): a resident model answers in
-40-120 s. The 600000 ms value in `aiTimeouts.js` is only the fallback used
-when `VITE_AI_QUERY_TIMEOUT` is not set, for example in local development.
+The client and proxy ceilings are matched on purpose at **600 s**, so a
+time-out is reported the same way whichever is reached first. 180 s was too
+short: local CPU inference on a cold start can take longer (a cold knowledge
+query once measured **324 s** on the deployment host), and a client that gives
+up first cancels the request in the browser while the backend keeps working.
+Keeping the model warm (`llm.keep_alive`) still matters: a resident model
+answers in 40-120 s. The 600000 ms fallback in `aiTimeouts.js` is the same
+value, used when `VITE_AI_QUERY_TIMEOUT` is not set.
 
 Because "the assistant didn't answer" has several such causes,
 `frontend/src/utils/aiErrorMessage.js` maps them to distinct, actionable

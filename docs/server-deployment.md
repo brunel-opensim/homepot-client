@@ -294,8 +294,8 @@ is 60 s, so it will cut the response off with a **504** before the backend
 finishes. In the API vhost, raise both to match the app:
 
 ```apache
-ProxyTimeout 180
-Timeout 180
+ProxyTimeout 600
+Timeout 600
 ```
 
 Then reload Apache:
@@ -986,9 +986,9 @@ tunings below bring a warm answer down to roughly **40-60 s**.
   run in the background and neither blocks startup or holds a generation slot;
   a restart logs `Docs index warm-up: rebuilt|already current (…s)`.
 - **Frontend**: `/api/v1/ai/query` uses `VITE_AI_QUERY_TIMEOUT` ms (default
-  `180000`) — see `frontend/src/services/api.js`.
-- **Proxy**: Apache must allow at least as long (`ProxyTimeout 180` /
-  `Timeout 180`; see Pre-Deployment → Reverse Proxy Timeout).
+  `600000`) — see `frontend/src/services/api.js`.
+- **Proxy**: Apache must allow at least as long (`ProxyTimeout 600` /
+  `Timeout 600`; see Pre-Deployment → Reverse Proxy Timeout).
 - The LLM call runs in a worker thread (`asyncio.to_thread`), so a slow answer
   no longer blocks other API requests.
 - Per-request timings (`prompt_eval_ms`, `eval_ms`, `num_predict`) are logged
