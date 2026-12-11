@@ -363,7 +363,7 @@ export default function DeviceHistory() {
   const [selectedCommand, setSelectedCommand] = useState(null);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
+  const [historyLimit, setHistoryLimit] = useState(Math.min(HISTORY_PAGE_SIZE, HISTORY_MAX_LIMIT));
   const [toast, setToast] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);

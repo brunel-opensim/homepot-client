@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
+import { DATA_COLLECTION_POLL_MS } from '@/config/polling';
 
 export default function DataCollection() {
   const navigate = useNavigate();
@@ -74,7 +75,7 @@ export default function DataCollection() {
       fetchAgents();
       // Optionally poll status too, but might be overkill
       fetchStatus();
-    }, 2000);
+    }, DATA_COLLECTION_POLL_MS);
     return () => clearInterval(interval);
   }, []);
 

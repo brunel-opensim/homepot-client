@@ -3,6 +3,7 @@ import { Toast } from '@/components/ui/Toast';
 import api from '@/services/api';
 import { apiUrl } from '@/config/api';
 import { trackActivity } from '@/utils/analytics';
+import { DEVICE_POLL_MS, DEVICE_STATUS_POLL_MS } from '@/config/polling';
 import { buildStatsFromMetrics } from './deviceStats';
 import {
   ArrowLeft,
@@ -312,7 +313,7 @@ export default function Device() {
 
     fetchDevice();
 
-    // Poll for live metrics every 2 seconds matching the agent loop
+    // Poll for live metrics every DEVICE_POLL_MS (5 s by default)
     const pollInterval = setInterval(() => {
       // 0. Re-fetch device record (agent version may change after an update)
       api.devices
@@ -381,7 +382,7 @@ export default function Device() {
           setAlerts(mergeDeviceAlerts(alertsData, anomalyData, id));
         })
         .catch((err) => console.debug('Alerts poll skipped', err));
-    }, 5000);
+    }, DEVICE_POLL_MS);
 
     // Refresh the device status fields (connectivity / lifecycle / health /
     // credential) periodically so the DEVICE INFO panel stays in sync when the
@@ -395,7 +396,7 @@ export default function Device() {
       } catch (err) {
         console.debug('Device status poll skipped', err);
       }
-    }, 10000);
+    }, DEVICE_STATUS_POLL_MS);
 
     return () => {
       clearInterval(pollInterval);
