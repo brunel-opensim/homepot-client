@@ -22,6 +22,7 @@ from .Endpoints import (
     ClientEndpoint,
     DashboardEndpoint,
     DeviceBootstrapProvisionEndpoint,
+    DeviceCatalogEndpoint,
     DeviceCommandsEndpoint,
     DeviceCredentialEndpoint,
     DevicePermissionsEndpoint,
@@ -55,6 +56,9 @@ api_v1_router.include_router(
     HealthEndpoint.device_metrics_router, tags=["Health", "Device Metrics"]
 )
 api_v1_router.include_router(UIEndpoint.router, prefix="/ui", tags=["UI"])
+api_v1_router.include_router(
+    DeviceCatalogEndpoint.router, prefix="/device-catalog", tags=["Device Catalog"]
+)
 api_v1_router.include_router(ClientEndpoint.router, prefix="/client", tags=["Client"])
 api_v1_router.include_router(SitesEndpoint.router, prefix="/sites", tags=["Sites"])
 api_v1_router.include_router(
