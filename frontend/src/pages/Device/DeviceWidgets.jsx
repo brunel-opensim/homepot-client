@@ -1104,8 +1104,81 @@ export const ComplianceWidget = ({ posture, device }) => {
     return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
   };
 
+  // Tones for the collected-but-previously-hidden security signals. "None"
+  // (no AV installed) and "no" are both compliance failures for antivirus.
+  const securityTone = (value, good = ['yes'], bad = ['no', 'none']) => {
+    const v = (value || 'unknown').toLowerCase();
+    if (bad.includes(v)) {
+      return 'bg-red-500/10 text-red-400 border border-red-500/20';
+    }
+    if (good.includes(v)) {
+      return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+    }
+    return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
+  };
+
+  // Staleness thresholds for age-in-days signals, matched to the anomaly
+  // detector's "Stale Virus Definitions" budget (30 days).
+  const ageTone = (days) => {
+    if (typeof days !== 'number') {
+      return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
+    }
+    return days > 30
+      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+      : 'bg-slate-500/10 text-slate-200 border border-[#1f2735] font-mono';
+  };
+
   const items = [];
   if (posture) {
+    items.push({
+      label: 'Antivirus',
+      value: posture.av_status || 'unknown',
+      tone: securityTone(posture.av_status, ['yes'], ['no', 'none']),
+    });
+    if (posture.av_real_time_protection) {
+      items.push({
+        label: 'Real-time protection',
+        value: posture.av_real_time_protection,
+        tone: securityTone(posture.av_real_time_protection),
+      });
+    }
+    if (typeof posture.active_threat_count === 'number') {
+      items.push({
+        label: 'Active threats',
+        value: posture.active_threat_count,
+        tone:
+          posture.active_threat_count > 0
+            ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+            : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+      });
+    }
+    if (typeof posture.av_definitions_age_days === 'number') {
+      items.push({
+        label: 'Definitions age',
+        value: `${posture.av_definitions_age_days}d`,
+        tone: ageTone(posture.av_definitions_age_days),
+      });
+    }
+    items.push({
+      label: 'Firewall',
+      value: posture.firewall_status || 'unknown',
+      tone: securityTone(posture.firewall_status),
+    });
+    if (typeof posture.os_security_update_age_days === 'number') {
+      items.push({
+        label: 'OS update age',
+        value: `${posture.os_security_update_age_days}d`,
+        tone: ageTone(posture.os_security_update_age_days),
+      });
+    }
+    const integrityScope = posture.agent_file_integrity_scope;
+    const integrityCount = posture.agent_file_integrity_file_count;
+    if ((integrityScope && integrityScope !== 'unknown') || typeof integrityCount === 'number') {
+      const scopeLabel = integrityScope && integrityScope !== 'unknown' ? integrityScope : 'agent';
+      const value =
+        typeof integrityCount === 'number' ? `${scopeLabel} (${integrityCount} files)` : scopeLabel;
+      items.push({ label: 'Agent integrity', value });
+    }
     items.push({ label: 'Disk encryption', value: posture.disk_encryption_status || 'unknown' });
     items.push({ label: 'Secure Boot', value: posture.secure_boot_status || 'unknown' });
     items.push({ label: 'Pending reboot', value: posture.pending_reboot || 'unknown' });
