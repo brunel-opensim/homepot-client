@@ -191,6 +191,7 @@ nav:
           - Site & Device Lifecycle Matrix: site-device-lifecycle-matrix.md
           - Enrolment Intents: enrolment-intents.md
           - Registration: device-registration.md
+          - Device Taxonomy: device-taxonomy.md
           - Metrics Collection: device-metrics-collection.md
           - Command Results & Validation: device-command-results.md
           - Collect Support Bundle: collect-support-bundle.md
