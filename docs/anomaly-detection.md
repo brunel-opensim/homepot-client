@@ -200,11 +200,11 @@ Clock skew collector: compares the agent clock to the backend's `Date`
 header (HTTP) and reports the difference in seconds. Degrades to `None`
 when the backend is unreachable.
 
-SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and
-returns unknown for throttling (not reliably detectable non-elevated);
-macOS uses `diskutil info /` and `pmset -g therm`; Linux uses `smartctl`
-and `/sys/.../thermal_throttle/*`. All degrade to `unknown` when the
-tooling is missing.
+SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and the
+elevated posture query for thermal throttling (the passive-cooling limit is
+only readable elevated); macOS uses `diskutil info /` and `pmset -g therm`;
+Linux uses `smartctl` and `/sys/.../thermal_throttle/*`. All degrade to
+`unknown` when the tooling is missing.
 
 Network quality collector: Wi-Fi band/channel via netsh/system_profiler/iw,
 interface errors via psutil, and packet loss via a short ping to the backend.

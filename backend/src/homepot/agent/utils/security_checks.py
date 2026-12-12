@@ -766,18 +766,13 @@ def _collect_windows_disk_encryption() -> str:
     try:
         from homepot.agent.utils.elevation import collect_posture
 
-        stdout = collect_posture()
+        posture = collect_posture()
     except Exception as exc:  # noqa: BLE001 - never break posture collection
         logger.debug("Elevated posture collection failed: %s", exc)
-        stdout = ""
-    if not stdout:
+        posture = None
+    if not posture:
         return "unknown"
-    try:
-        data = json.loads(stdout.strip())
-    except (TypeError, ValueError):
-        logger.debug("Unparseable elevated disk-encryption status: %s", stdout)
-        return "unknown"
-    return _disk_encryption_from_counts(data)
+    return _disk_encryption_from_counts(posture.get("disk_encryption"))
 
 
 def _collect_macos_disk_encryption() -> str:
@@ -1426,7 +1421,23 @@ def _collect_smart_disk(system: str) -> str:
 
 
 def _collect_windows_thermal_throttling() -> str:
-    """Windows thermal throttling is not reliably detectable non-elevated."""
+    """Return whether Windows is thermally throttling via the elevated op.
+
+    The passive cooling limit is only readable through the elevated posture
+    query; without it the signal degrades to ``unknown``.
+    """
+    try:
+        from homepot.agent.utils.elevation import collect_posture
+
+        posture = collect_posture()
+    except Exception as exc:  # noqa: BLE001 - never break posture collection
+        logger.debug("Elevated posture collection failed: %s", exc)
+        posture = None
+    if not posture:
+        return "unknown"
+    value = posture.get("thermal_throttling")
+    if value in ("yes", "no"):
+        return str(value)
     return "unknown"
 
 

@@ -254,13 +254,14 @@ function Invoke-ExecuteRequest {
                 shutdown /s /t 5
             }
             "posture" {
-                # Fixed read-only posture query (BitLocker status). Deliberately
+                # Fixed read-only posture query (BitLocker + thermal). Deliberately
                 # NOT allowlist-gated: it cannot change device state or run
                 # arbitrary code, and it ignores $req.script, so a caller cannot
                 # smuggle a command through this op.
                 try {
                     $postureScript = @'
 $ErrorActionPreference = 'SilentlyContinue'
+# BitLocker
 $vols = @(Get-BitLockerVolume -ErrorAction SilentlyContinue)
 $on = 0; $off = 0; $unknown = 0
 foreach ($v in $vols) {
@@ -268,7 +269,23 @@ foreach ($v in $vols) {
     elseif ($v.ProtectionStatus -eq 'Off') { $off++ }
     else { $unknown++ }
 }
-[pscustomobject]@{ on = $on; off = $off; unknown = $unknown } | ConvertTo-Json -Compress
+# Thermal throttling: the passive cooling limit reported by the thermal zone
+# performance counter. A non-zero value means the CPU is being throttled.
+$thermal = "unknown"
+try {
+    $zone = Get-CimInstance -Namespace root\cimv2 -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction SilentlyContinue
+    if ($zone) {
+        $limit = 0.0
+        foreach ($z in $zone) {
+            if ($z.PercentPassiveLimit -gt $limit) { $limit = $z.PercentPassiveLimit }
+        }
+        $thermal = if ($limit -gt 0) { "yes" } else { "no" }
+    }
+} catch { $thermal = "unknown" }
+[pscustomobject]@{
+    disk_encryption = [pscustomobject]@{ on = $on; off = $off; unknown = $unknown }
+    thermal_throttling = $thermal
+} | ConvertTo-Json -Compress
 '@
                     $stdout = (& ([scriptblock]::Create($postureScript)) 2>&1 | Out-String)
                     $exitCode = 0

@@ -308,7 +308,10 @@ def test_windows_disk_encryption_falls_back_to_elevation(monkeypatch):
     monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
     monkeypatch.setattr(
         "homepot.agent.utils.elevation.collect_posture",
-        lambda: json.dumps({"on": 2, "off": 0, "unknown": 0}),
+        lambda: {
+            "disk_encryption": {"on": 2, "off": 0, "unknown": 0},
+            "thermal_throttling": "no",
+        },
     )
     assert security_checks._collect_disk_encryption("windows") == "yes"
 
@@ -316,8 +319,23 @@ def test_windows_disk_encryption_falls_back_to_elevation(monkeypatch):
 def test_windows_disk_encryption_elevation_unavailable_is_unknown(monkeypatch):
     """An unavailable elevation helper still degrades to unknown."""
     monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
-    monkeypatch.setattr("homepot.agent.utils.elevation.collect_posture", lambda: "")
+    monkeypatch.setattr("homepot.agent.utils.elevation.collect_posture", lambda: None)
     assert security_checks._collect_disk_encryption("windows") == "unknown"
+
+
+def test_windows_thermal_throttling_uses_elevation(monkeypatch):
+    """Windows thermal throttling reads the elevated posture result."""
+    monkeypatch.setattr(
+        "homepot.agent.utils.elevation.collect_posture",
+        lambda: {"thermal_throttling": "yes"},
+    )
+    assert security_checks._collect_thermal_throttling("windows") == "yes"
+
+
+def test_windows_thermal_throttling_elevation_unavailable_is_unknown(monkeypatch):
+    """No elevated result degrades thermal throttling to unknown."""
+    monkeypatch.setattr("homepot.agent.utils.elevation.collect_posture", lambda: None)
+    assert security_checks._collect_thermal_throttling("windows") == "unknown"
 
 
 def test_windows_secure_boot_enabled(monkeypatch):
@@ -875,11 +893,6 @@ def test_macos_smart_disk_healthy(monkeypatch):
 
 
 # --- thermal throttling -----------------------------------------------------
-
-
-def test_windows_thermal_throttling_is_unknown():
-    """Windows thermal throttling is not detectable non-elevated."""
-    assert security_checks._collect_thermal_throttling("windows") == "unknown"
 
 
 def test_macos_thermal_throttling_yes(monkeypatch):
