@@ -278,32 +278,48 @@ restart-on-failure); the User App model does not.
    machine-wide and migrates the legacy file. (Done.)
 2. **Service wrapper + registration** — frozen `homepot-agent-service.exe`
    (PyInstaller + pywin32) and the `install-agent-service` /
-   `uninstall-agent-service` elevation ops. (Open.)
+   `uninstall-agent-service` elevation ops. (Done; SCM dispatch fixed and the
+   binary now built/shipped.)
 3. **Command routing in service mode** — `command_consumer: "app"` plus the
    `pending_commands_loop` routing so only `update_app`/`rollback_app`/
-   `notify_user` go to the app. (This PR.)
+   `notify_user` go to the app. (Done.)
 4. **App detection + command executor** — the app detects the running service
    (`sc query HomepotAgent`), skips its own child spawn, writes the service-mode
    config (`ipc_enabled: true`, `command_consumer: "app"`, stable `ipc_token`)
    and drains `GET /ipc/commands/pending`, executing `update_app` /
-   `rollback_app` / `notify_user` and posting results back. (This PR.)
-5. **Packaging + service installation** — build `homepot-agent-service.exe` in
-   the Windows release job and register it through the elevation helper, so the
-   service is installed (and picks up the service-mode config) on devices.
-6. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
+   `rollback_app` / `notify_user` and posting results back. (Done.)
+5. **Packaging + service installation** — `homepot-agent-service.exe` is built
+   by the Windows CI job, shipped in `resources/bin`, and installed by
+   `ensureAgentService()` through the SYSTEM elevation helper at launch, removed
+   on unpair and on "Manage device" revoked. (This PR.)
+6. **MacOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
 
-Known gaps until step 5 lands:
+### Service installation: pros and cons
 
-- The service is not installed by the app yet; on a device without it the
-  child-process model keeps working exactly as before.
-- The agent reads the token from its config at **startup**. If a device is
-  upgraded while the service is already running with an older config (no
-  `ipc_token`, or `ipc_enabled: false`), the app logs a 401 / connection-refused
-  event and the service needs a restart to pick up the new config. Step 5 must
-  write the service-mode config *before* starting/restarting the service.
-- A remote unpair stops the service (agent exits 43), but the machine-wide
-  credentials are not removed by the app, because the app no longer supervises
-  the agent. On the next launch the app falls back to the child model, the
-  agent hits the revoked credentials, and the existing unpair cleanup runs —
-  which converges to the right state one agent start later. Step 5 should have
-  the service tear the credentials down on the unpair exit code.
+The app now installs a **SYSTEM service with `start= auto`** on a packaged
+Windows device, without a per-install UAC prompt, once the owner has granted
+**Manage device** (which is what provisions the SYSTEM elevation task).
+
+- Pros: the agent is online at the lock screen after any reboot, crash recovery
+  is SCM-driven, and the device does not depend on a user logging in.
+- Cons: the agent process runs as SYSTEM rather than as the logged-in user. The
+  owner's toggles still gate every command (`device_permissions` +
+  `_check_permission`), and `homepot-ctl` remains the only elevation surface, but
+  a device-local admin sees a privileged service they did not install by hand.
+- Guardrails: installation requires a packaged build, an enrolled device and a
+  **provisioned managed elevation**; removal happens before the elevation task is
+  unregistered (Manage revoked) and before agent files are deleted (unpair); the
+  service name and the app's constant are pinned by a test.
+- Rollback: revoke "Manage device" (removes the service, keeps the device
+  managed), or unpair. If the service cannot be installed, the app logs the
+  reason and keeps the child-process model.
+
+### Upgrade note (IPC token)
+
+The agent reads `ipc_token` / `ipc_enabled` / `command_consumer` **once, at
+startup**. `ensureAgentService()` writes the service-mode config before starting
+the service, so a fresh install is consistent. A service that is already running
+with an older config (e.g. installed by a previous version without the token)
+cannot pick up a rewritten config until it restarts: the app then logs a single
+401 event with that instruction. On the next reboot the service starts with the
+current config and the IPC queue works.

@@ -39,3 +39,16 @@ fi
 
 "${emulator}" --help >/dev/null
 echo "frozen homepot-emulator smoke OK"
+
+if [ "${os}" = "windows-latest" ]; then
+  # The service host is windowed (no console) and only runs meaningfully under
+  # the SCM, so this checks the build artefact rather than booting it. The PyInstaller
+  # build above already fails if pywin32's hidden imports cannot be resolved, and
+  # the real SCM start is covered by the Windows device test plan.
+  service="pyinstaller-dist/homepot-agent-service/homepot-agent-service.exe"
+  if [ ! -f "${service}" ]; then
+    echo "frozen homepot-agent-service is missing (boot-time agent host)" >&2
+    exit 1
+  fi
+  echo "frozen homepot-agent-service present"
+fi

@@ -114,28 +114,62 @@ Files: `backend/utils/homepot_agent_service_frozen.py` (service class),
 `packaging/agent-service.spec` (PyInstaller), and the
 `homepot-ctl.ps1` `install-agent-service` / `uninstall-agent-service` ops.
 
+Two details that the SCM start path depends on:
+
+- **With no arguments the binary hosts the service.** `win32serviceutil`
+  `HandleCommandLine` only prints usage when it receives no command, so the
+  wrapper calls `servicemanager.Initialize()` / `PrepareToHostSingle()` /
+  `StartServiceCtrlDispatcher()` itself for the SCM case and reserves
+  `HandleCommandLine` for `install` / `remove` / `start` / `stop`.
+- **A remote unpair cleans the identity.** When the agent exits with the unpair
+  code (43) the service removes `credentials`, `identity`,
+  `agent\agent-config.json` and `agent\ipc-token` under
+  `%PROGRAMDATA%\Homepot` before exiting cleanly, so the next app launch starts
+  unpaired. Only those known files are deleted, never a directory tree.
+
+The binary is built in CI on the Windows runner only
+(`.github/workflows/user-app-build.yml`) and shipped as
+`resources/bin/homepot-agent-service/homepot-agent-service.exe`; the package job
+fails if it is missing.
+
 ### 2. Service registration via elevation
 
-Add two ops to `user_app/electron/privileged/homepot-ctl.ps1`
-(`execute-request` dispatch), **not** allowlist-gated, since they only install/
-remove the service and take no free-form input:
+The installed `homepot-ctl.ps1` provides two ops in its `execute-request`
+dispatch, **not** allowlist-gated, since they only install/remove the service and
+take no free-form input:
 
-- `install-agent-service` — record the frozen binary path + config path, register
-  the service (`win32serviceutil` or `sc.exe create`), set `start= auto`, set
-  `sc failure` recovery, start it.
+- `install-agent-service` — write `%PROGRAMDATA%\Homepot\agent-service.json`
+  (`agent_binary`), register the service, set `start= auto`, set `sc failure`
+  recovery, start it.
 - `uninstall-agent-service` — stop and remove the service.
 
-The app triggers these through the existing elevation path during enrolment with
-"Manage device", and on uninstall/unpair.
+The app calls them the same way the agent calls the helper: write
+`elevation-request.json`, trigger the `HOMEPOT-Elevation` task with
+`schtasks /run`, poll the per-request result file
+(`main.ts: runWindowsElevationOp`). When it runs:
+
+- **At launch**, `startDeviceAgentIfProvisioned()` calls `ensureAgentService()`
+  before choosing a mode, so the app never spawns a child while a service is
+  being installed. It requires a packaged build (the binaries), an enrolled
+  device, and the owner's **Manage** grant (managed elevation provisioned), and
+  it writes the service-mode config *before* starting the service so the agent
+  reads the right IPC token at boot.
+- **On "Manage device" revoked** (`elevation:deprovision`) the service is
+  removed first — otherwise unregistering the elevation task would leave a
+  SYSTEM service nobody can stop.
+- **On unpair** (`agent:cleanup`) the service is removed before the agent files
+  are deleted, so it cannot restart an agent for a device that was just removed.
 
 ### 3. App detection + skip-child-spawn
 
 In `main.ts`:
 
-- `isAgentServiceRunning(): boolean` — `Get-Service HomepotAgent` status
-  `Running` (Windows only).
+- `agentServiceRunning()` — `sc query HomepotAgent`, cached for 15 s, treating
+  `RUNNING` and `START_PENDING` as "the service owns the agent". Fail-closed:
+  any error keeps the child-process model rather than leaving no agent.
 - `startDeviceAgentIfProvisioned()` — if the service is running, **skip**
-  `startAgentProcess()` and instead connect the renderer to the agent over IPC.
+  `startAgentProcess()`, write the service-mode config and start the IPC
+  executor instead.
 - If the service is absent, fall back to the current child-process model (where
   the #1213 supervisor and hang-watcher keep applying).
 

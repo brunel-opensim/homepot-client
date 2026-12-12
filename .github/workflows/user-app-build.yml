@@ -116,6 +116,10 @@ jobs:
         run: |
           pip install pyinstaller fastapi uvicorn httpx==0.27.0 psutil platformdirs
 
+      - name: Install pywin32 (Windows service binary)
+        if: matrix.os == 'windows-latest'
+        run: pip install pywin32
+
       - name: Build frozen agent + emulator (PyInstaller)
         shell: bash
         run: |
@@ -123,6 +127,16 @@ jobs:
             --distpath pyinstaller-dist --workpath /tmp/pyinstaller-agent
           python -m PyInstaller ../packaging/emulator.spec \
             --distpath pyinstaller-dist --workpath /tmp/pyinstaller-emulator
+
+      - name: Build frozen agent service (PyInstaller, Windows only)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          # Boot-time agent host: a pywin32 service that spawns the frozen
+          # homepot-agent binary. Windows-only (SCM), so it is not built on the
+          # other runners.
+          python -m PyInstaller ../packaging/agent-service.spec \
+            --distpath pyinstaller-dist --workpath /tmp/pyinstaller-agent-service
 
       - name: Smoke-test frozen binaries (must boot on the build OS)
         shell: bash
@@ -192,6 +206,10 @@ jobs:
         run: |
           pip install pyinstaller fastapi uvicorn httpx==0.27.0 psutil platformdirs
 
+      - name: Install pywin32 (Windows service binary)
+        if: matrix.os == 'windows-latest'
+        run: pip install pywin32
+
       - name: Build frozen agent + emulator (PyInstaller)
         shell: bash
         run: |
@@ -199,6 +217,16 @@ jobs:
             --distpath pyinstaller-dist --workpath /tmp/pyinstaller-agent
           python -m PyInstaller ../packaging/emulator.spec \
             --distpath pyinstaller-dist --workpath /tmp/pyinstaller-emulator
+
+      - name: Build frozen agent service (PyInstaller, Windows only)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          # Boot-time agent host: a pywin32 service that spawns the frozen
+          # homepot-agent binary. Windows-only (SCM), so it is not built on the
+          # other runners.
+          python -m PyInstaller ../packaging/agent-service.spec \
+            --distpath pyinstaller-dist --workpath /tmp/pyinstaller-agent-service
 
       - name: Smoke-test frozen binaries (must boot on the build OS)
         shell: bash
@@ -255,6 +283,14 @@ jobs:
           esac
           test -d "$res_dir/homepot-agent" -a -d "$res_dir/homepot-emulator"
           find "$res_dir" -maxdepth 2 -type f \( -name 'homepot-agent*' -o -name 'homepot-emulator*' \)
+          # The boot-time service binary only exists on Windows. Without it the
+          # app silently keeps the child-process model, so fail the Windows
+          # build rather than shipping an installer that cannot start at boot.
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            test -d "$res_dir/homepot-agent-service"
+            test -f "$res_dir/homepot-agent-service/homepot-agent-service.exe"
+            echo "packaged homepot-agent-service OK"
+          fi
 
       - name: Assert packaged app ships the elevation helper
         shell: bash
