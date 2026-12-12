@@ -46,6 +46,29 @@ def test_load_agent_config_electron_shape(monkeypatch) -> None:
         assert config["command_poll_interval_seconds"] == 15
 
 
+def test_load_agent_config_prefers_machine_config_without_env(monkeypatch) -> None:
+    """When HOMEPOT_AGENT_CONFIG is unset, the machine-wide config is preferred."""
+    import homepot.agent.real_device_agent as rda
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cfg = Path(tmpdir) / "agent-config.json"
+        cfg.write_text(
+            json.dumps(
+                {
+                    "backend_url": "http://localhost:8000/api/v1",
+                    "device_id": "machine-device-001",
+                    "api_key": "machine-key",
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(rda, "_windows_machine_config_path", lambda: cfg)
+        monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+        config = rda.load_agent_config()
+        assert config["device_id"] == "machine-device-001"
+        assert config["api_key"] == "machine-key"
+
+
 @pytest.fixture
 def mock_identity(monkeypatch):
     """Return a fixed device identity without touching the filesystem."""
