@@ -63,10 +63,13 @@ _WINDOWS_THREAT_SCRIPT = (
 )
 
 # v1 surfaces the Public profile only; Domain and Private are not reported.
+# ``Enabled`` is a GpoBoolean: coerce via ``.ToString() -eq 'True'`` so
+# ConvertTo-Json emits a real JSON boolean rather than a "True" string.
 _WINDOWS_FIREWALL_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
     "$p=Get-NetFirewallProfile -Profile Public -ErrorAction SilentlyContinue;"
-    "if ($p) { [pscustomobject]@{enabled=$p.Enabled}|ConvertTo-Json -Compress }"
+    "if ($p) { [pscustomobject]@{enabled=($p.Enabled.ToString() -eq 'True')}"
+    "|ConvertTo-Json -Compress }"
 )
 
 # Linux firewall backends we recognise. The first installed backend whose unit
@@ -163,10 +166,19 @@ def _as_int(value: Any) -> Optional[int]:
 
 
 def _yes_no(value: Any) -> str:
-    """Map a boolean-like value to ``yes``/``no``/``unknown``."""
-    if value is True:
+    """Map a boolean-like value to ``yes``/``no``/``unknown``.
+
+    Accepts Python booleans and the common string forms, so a PowerShell
+    ``ConvertTo-Json`` that emits a string (the ``GpoBoolean`` quirk in
+    Windows PowerShell 5.1) still maps correctly.
+    """
+    if value is True or (
+        isinstance(value, str) and value.strip().lower() in ("true", "yes", "1", "on")
+    ):
         return "yes"
-    if value is False:
+    if value is False or (
+        isinstance(value, str) and value.strip().lower() in ("false", "no", "0", "off")
+    ):
         return "no"
     return "unknown"
 
@@ -364,6 +376,7 @@ def _collect_windows_firewall() -> str:
         ]
     )
     if not raw:
+        logger.debug("Windows firewall query returned no output")
         return "unknown"
     try:
         data = json.loads(raw)
@@ -652,22 +665,55 @@ def _collect_agent_integrity() -> Dict[str, Any]:
     return _integrity_result(aggregate, "source", len(files))
 
 
-# Windows BitLocker volumes and Secure Boot state. ``Get-BitLockerVolume`` and
-# ``Confirm-SecureBootUEFI`` are best-effort and may require elevation; a
-# failure degrades the affected signal to ``unknown`` instead of raising.
+# Windows BitLocker volumes and Secure Boot state. ``Get-BitLockerVolume`` is
+# best-effort and may require elevation; a failure degrades the affected signal
+# to ``unknown`` instead of raising. Secure Boot reads the firmware-enable
+# registry value rather than Confirm-SecureBootUEFI (which can throw).
 _WINDOWS_DISK_ENCRYPTION_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
     "$vols=@(Get-BitLockerVolume -ErrorAction SilentlyContinue);"
-    "$encrypted=0; $total=0;"
-    "foreach ($v in $vols) { $total++; "
-    "if ($v.ProtectionStatus -eq 'On') { $encrypted++ } }"
-    "[pscustomobject]@{encrypted=$encrypted;total=$total}"
-    "|ConvertTo-Json -Compress"
+    "$on=0; $off=0; $unknown=0;"
+    "foreach ($v in $vols) {"
+    "if ($v.ProtectionStatus -eq 'On') { $on++ }"
+    "elseif ($v.ProtectionStatus -eq 'Off') { $off++ }"
+    "else { $unknown++ } }"
+    "[pscustomobject]@{on=$on;off=$off;unknown=$unknown}|ConvertTo-Json -Compress"
 )
+# Secure Boot state is read from the firmware-enable registry value, which is
+# reliable non-elevated; Confirm-SecureBootUEFI can throw (e.g. "not supported")
+# and produced empty output on some hosts.
 _WINDOWS_SECURE_BOOT_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
-    "try { Confirm-SecureBootUEFI } catch { $null }"
+    "$v=(Get-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control"
+    "\\SecureBoot\\State' -Name UEFISecureBootEnabled"
+    " -ErrorAction SilentlyContinue).UEFISecureBootEnabled;"
+    "if ($null -ne $v) { [pscustomobject]@{enabled=([int]$v -eq 1)}"
+    "|ConvertTo-Json -Compress }"
 )
+
+
+def _collect_windows_secure_boot() -> str:
+    """Return the Windows Secure Boot state: yes, no, or unknown."""
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_SECURE_BOOT_SCRIPT,
+        ]
+    )
+    if not raw:
+        logger.debug("Windows Secure Boot query returned no output")
+        return "unknown"
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        logger.debug("Unparseable Windows Secure Boot status: %s", raw)
+        return "unknown"
+    if not isinstance(data, dict):
+        return "unknown"
+    return _yes_no(data.get("enabled"))
 
 
 def _collect_windows_disk_encryption() -> str:
@@ -682,6 +728,7 @@ def _collect_windows_disk_encryption() -> str:
         ]
     )
     if not raw:
+        logger.debug("Windows disk-encryption query returned no output")
         return "unknown"
     try:
         data = json.loads(raw)
@@ -690,36 +737,21 @@ def _collect_windows_disk_encryption() -> str:
         return "unknown"
     if not isinstance(data, dict):
         return "unknown"
-    total = _as_int(data.get("total")) or 0
-    encrypted = _as_int(data.get("encrypted")) or 0
-    if total is None or total == 0:
+    on = _as_int(data.get("on")) or 0
+    off = _as_int(data.get("off")) or 0
+    unknown = _as_int(data.get("unknown")) or 0
+    total = on + off + unknown
+    if total == 0:
         return "unknown"
-    if encrypted == total:
+    # Any unreadable volume means we cannot assert the host is fully encrypted,
+    # so degrade to unknown rather than mislabelling a protected host "no".
+    if unknown > 0:
+        return "unknown"
+    if on == total:
         return "yes"
-    if encrypted == 0:
+    if off == total:
         return "no"
     return "partial"
-
-
-def _collect_windows_secure_boot() -> str:
-    """Return the Windows Secure Boot state: yes, no, or unknown."""
-    raw = _run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            _WINDOWS_SECURE_BOOT_SCRIPT,
-        ]
-    )
-    if raw is None:
-        return "unknown"
-    normalized = raw.strip().lower()
-    if normalized == "true":
-        return "yes"
-    if normalized == "false":
-        return "no"
-    return "unknown"
 
 
 def _collect_macos_disk_encryption() -> str:
