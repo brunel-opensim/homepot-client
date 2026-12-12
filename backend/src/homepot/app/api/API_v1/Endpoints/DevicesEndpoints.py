@@ -2470,15 +2470,18 @@ async def get_device_error_logs(
                     db_user, dev, db, unified_fleet_access=True
                 )
 
-            # Query using the context JSON column since device_id column was removed
+            # Query using the context JSON column since device_id column was removed.
+            # Security-posture lines now live in device_posture_events, so they
+            # are excluded here to keep Live Logs operational only.
             errors_result = await session.execute(
                 select(analytics_models.ErrorLog)
                 .where(
+                    analytics_models.ErrorLog.category != "security",
                     sa_cast(
                         analytics_models.ErrorLog.context["original_device_id"],
                         SA_String,
                     )
-                    == f'"{device_id}"'
+                    == f'"{device_id}"',
                 )
                 .order_by(desc(analytics_models.ErrorLog.timestamp))
                 .limit(limit)
@@ -2489,11 +2492,12 @@ async def get_device_error_logs(
                 errors_result = await session.execute(
                     select(analytics_models.ErrorLog)
                     .where(
+                        analytics_models.ErrorLog.category != "security",
                         sa_cast(
                             analytics_models.ErrorLog.context["original_device_id"],
                             SA_String,
                         )
-                        == device_id
+                        == device_id,
                     )
                     .order_by(desc(analytics_models.ErrorLog.timestamp))
                     .limit(limit)
@@ -2514,6 +2518,65 @@ async def get_device_error_logs(
             ]
     except Exception as e:
         logger.error(f"Failed to get error logs for {device_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+@router.get("/device/{device_id}/posture-events", tags=["Devices"])
+async def get_device_posture_events(
+    device_id: str,
+    limit: int = 50,
+    db: SASession = Depends(get_db),
+    current_user: UserDict = Depends(require_user()),
+) -> List[Dict[str, Any]]:
+    """Get the security-posture snapshot history for a device."""
+    try:
+        db_user_opt = cast(
+            "User", db.query(User).filter(User.email == current_user["email"]).first()
+        )
+        if not db_user_opt:
+            raise HTTPException(status_code=403, detail="User not found")
+        db_user: User = db_user_opt  # type: ignore[assignment]
+        db_service = await get_database_service()
+        async with db_service.get_session() as session:
+            dev_result = await session.execute(
+                select(Device).where(Device.device_id == device_id)
+            )
+            dev = dev_result.scalars().first()
+            if not dev:
+                raise HTTPException(status_code=404, detail="Device not found")
+            verify_device_belongs_to_user(db_user, dev, db, unified_fleet_access=True)
+
+            events_result = await session.execute(
+                select(analytics_models.DevicePostureEvent)
+                .where(analytics_models.DevicePostureEvent.device_id == dev.id)
+                .order_by(desc(analytics_models.DevicePostureEvent.timestamp))
+                .limit(limit)
+            )
+            events = events_result.scalars().all()
+
+            return [
+                {
+                    "timestamp": e.timestamp.isoformat(),
+                    "level": e.level,
+                    "summary": e.summary,
+                    "av_status": e.av_status,
+                    "firewall_status": e.firewall_status,
+                    "active_threat_count": e.active_threat_count,
+                    "av_definitions_age_days": e.av_definitions_age_days,
+                    "disk_encryption_status": e.disk_encryption_status,
+                    "secure_boot_status": e.secure_boot_status,
+                    "pending_reboot": e.pending_reboot,
+                    "os_security_update_age_days": e.os_security_update_age_days,
+                    "network_quality_status": e.network_quality_status,
+                }
+                for e in events
+            ]
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(
+            f"Failed to get posture events for {device_id}: {e}", exc_info=True
+        )
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 

@@ -12,6 +12,7 @@ from .Endpoints import (
     AgentHeartbeatEndpoint,
     AgentJobsEndpoint,
     AgentLogsEndpoint,
+    AgentPostureEndpoint,
     AgentRegisterEndpoint,
     AgentsEndpoints,
     AgentStatusEndpoint,
@@ -133,6 +134,9 @@ api_v1_router.include_router(
     AgentHeartbeatEndpoint.router, prefix="/agent", tags=["Agent"]
 )
 api_v1_router.include_router(AgentLogsEndpoint.router, prefix="/agent", tags=["Agent"])
+api_v1_router.include_router(
+    AgentPostureEndpoint.router, prefix="/agent", tags=["Agent"]
+)
 api_v1_router.include_router(AgentAuditEndpoint.router, prefix="/agent", tags=["Agent"])
 api_v1_router.include_router(
     AgentCommandHistoryEndpoint.router, prefix="/agent", tags=["Agent"]

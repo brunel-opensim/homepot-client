@@ -355,6 +355,31 @@ class AgentLogRequest(BaseModel):
     )
 
 
+class AgentPostureRequest(BaseModel):
+    """Request schema for device security-posture reporting."""
+
+    device_id: str = Field(..., min_length=1, description="Unique device identifier")
+    level: str = Field(default="info", description="Posture level: info or warning")
+    message: Optional[str] = Field(
+        default=None, description="Human-readable posture summary"
+    )
+    timestamp: datetime = Field(
+        default_factory=utc_now, description="Report timestamp in UTC"
+    )
+    context: Optional[dict] = Field(default=None, description="Full posture dictionary")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "device_id": "physical-pos-001",
+                "level": "info",
+                "message": "Security check: antivirus enabled ...",
+                "context": {"av_status": "yes", "active_threat_count": 0},
+            }
+        }
+    )
+
+
 class AgentAuditRequest(BaseModel):
     """Request schema for device audit event reporting."""
 
