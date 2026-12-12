@@ -168,8 +168,21 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 self._terminate_child()
                 return
             if self._proc.poll() is not None:
+                code = self._proc.returncode
+                # A remote unpair exits with a reserved code; that is a clean
+                # stop, not a crash, so exit 0 and let the SCM leave it stopped.
+                # (Keep in sync with UNPAIRED_EXIT_CODE in command_poller.py.)
+                if code == 43 or code == 0:
+                    servicemanager.LogMsg(
+                        servicemanager.EVENTLOG_INFORMATION_TYPE,
+                        servicemanager.PYS_SERVICE_STOPPED,
+                        (self._svc_name_, f"agent exited cleanly (code {code})"),
+                    )
+                    return
+                # Crash, or a `restart_agent` (code 42): exit non-zero so the
+                # SCM's restart-on-failure brings the agent back.
                 servicemanager.LogErrorMsg(
-                    f"{self._svc_name_}: agent process exited unexpectedly"
+                    f"{self._svc_name_}: agent process exited unexpectedly (code {code})"
                 )
                 os._exit(1)  # noqa: S607 - trigger SCM restart-on-failure
 
