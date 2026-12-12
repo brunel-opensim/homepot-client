@@ -63,25 +63,27 @@ the app falls back to the existing child-process model.
 
 ### 1. Service wrapper (launch the frozen binary)
 
-A new or adapted service entrypoint that:
+Decision: a **second frozen binary** (`homepot-agent-service.exe`) that embeds
+pywin32 + the service class and spawns the frozen `homepot-agent` binary. This
+avoids a Python runtime on the device (no pip) and a third-party service wrapper
+(NSSM/WinSW). The wrapper:
 
-1. Locates the frozen binary from a path recorded at install time
-   (`<resourcesPath>/bin/homepot-agent/homepot-agent.exe` — the value
-   `packagedBinary('homepot-agent')` returns).
-2. Spawns it as a subprocess with:
-   - `HOMEPOT_AGENT_CONFIG=%PROGRAMDATA%\Homepot\agent\agent-config.json`
-   - `run` (the agent CLI command).
+1. Reads `%PROGRAMDATA%\Homepot\agent-service.json` (written by the installer)
+   for the absolute path to the frozen `homepot-agent` binary.
+2. Spawns it as a subprocess — no arguments (the frozen entry runs
+   `asyncio.run(run_agent())`), reading its identity from the machine-wide
+   config via the `load_agent_config` fallback.
 3. Maps SCM controls:
-   - **Stop / Shutdown / Preshutdown** → graceful SIGTERM, wait up to the agent's
-     `shutdown_timeout_seconds` (30 s) so the final OFFLINE heartbeat lands, then
-     SIGKILL.
+   - **Stop / Shutdown / Preshutdown** → terminate the child (hard stop; the
+     server's 5-minute staleness detector is the offline backstop, since a
+     console child has no reliable graceful-signal path under a service).
    - **Start** → spawn.
-4. Leaves recovery to SCM (`sc failure HomepotAgent reset=86400
-   actions=restart/60000/restart/60000/restart/60000`) — this is the service-mode
-   equivalent of the Electron crash-loop supervisor.
+   - **Unexpected child exit** → the service exits non-zero so `sc failure`
+     restarts it.
 
-The frozen binary already runs `run_agent()` when invoked; it does not need a new
-command. It must not be a child of the app.
+Files: `backend/utils/homepot_agent_service_frozen.py` (service class),
+`packaging/agent-service.spec` (PyInstaller), and the
+`homepot-ctl.ps1` `install-agent-service` / `uninstall-agent-service` ops.
 
 ### 2. Service registration via elevation
 
