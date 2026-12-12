@@ -303,6 +303,23 @@ def test_windows_disk_encryption_no_volumes_is_unknown(monkeypatch):
     assert security_checks._collect_disk_encryption("windows") == "unknown"
 
 
+def test_windows_disk_encryption_falls_back_to_elevation(monkeypatch):
+    """A non-elevated unknown retries through the elevated posture op."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
+    monkeypatch.setattr(
+        "homepot.agent.utils.elevation.collect_posture",
+        lambda: json.dumps({"on": 2, "off": 0, "unknown": 0}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "yes"
+
+
+def test_windows_disk_encryption_elevation_unavailable_is_unknown(monkeypatch):
+    """An unavailable elevation helper still degrades to unknown."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
+    monkeypatch.setattr("homepot.agent.utils.elevation.collect_posture", lambda: "")
+    assert security_checks._collect_disk_encryption("windows") == "unknown"
+
+
 def test_windows_secure_boot_enabled(monkeypatch):
     """A registry value of 1 maps to yes."""
     monkeypatch.setattr(

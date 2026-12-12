@@ -716,25 +716,8 @@ def _collect_windows_secure_boot() -> str:
     return _yes_no(data.get("enabled"))
 
 
-def _collect_windows_disk_encryption() -> str:
-    """Return the Windows BitLocker state: yes, no, partial, or unknown."""
-    raw = _run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            _WINDOWS_DISK_ENCRYPTION_SCRIPT,
-        ]
-    )
-    if not raw:
-        logger.debug("Windows disk-encryption query returned no output")
-        return "unknown"
-    try:
-        data = json.loads(raw)
-    except (TypeError, ValueError):
-        logger.debug("Unparseable Windows disk-encryption status: %s", raw)
-        return "unknown"
+def _disk_encryption_from_counts(data: Any) -> str:
+    """Map BitLocker on/off/unknown counts to yes/no/partial/unknown."""
     if not isinstance(data, dict):
         return "unknown"
     on = _as_int(data.get("on")) or 0
@@ -752,6 +735,49 @@ def _collect_windows_disk_encryption() -> str:
     if off == total:
         return "no"
     return "partial"
+
+
+def _collect_windows_disk_encryption() -> str:
+    """Return the Windows BitLocker state, falling back to elevation.
+
+    ``Get-BitLockerVolume`` requires elevation, so a non-elevated run usually
+    returns nothing; retry through the fixed elevated ``posture`` op so a real
+    value is returned when the elevation task is set up.
+    """
+    raw = _run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_DISK_ENCRYPTION_SCRIPT,
+        ]
+    )
+    if raw:
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            logger.debug("Unparseable Windows disk-encryption status: %s", raw)
+            data = None
+        result = _disk_encryption_from_counts(data)
+        if result != "unknown":
+            return result
+
+    try:
+        from homepot.agent.utils.elevation import collect_posture
+
+        stdout = collect_posture()
+    except Exception as exc:  # noqa: BLE001 - never break posture collection
+        logger.debug("Elevated posture collection failed: %s", exc)
+        stdout = ""
+    if not stdout:
+        return "unknown"
+    try:
+        data = json.loads(stdout.strip())
+    except (TypeError, ValueError):
+        logger.debug("Unparseable elevated disk-encryption status: %s", stdout)
+        return "unknown"
+    return _disk_encryption_from_counts(data)
 
 
 def _collect_macos_disk_encryption() -> str:

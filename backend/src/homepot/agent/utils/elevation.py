@@ -660,6 +660,21 @@ def run_elevated(
     }
 
 
+def collect_posture() -> str:
+    """Run the fixed, read-only elevated posture query and return its stdout.
+
+    The elevated helper runs a hardcoded, safe BitLocker query for this op
+    (it ignores any script in the request), so it does not go through the
+    owner-granted free-form ``exec`` allowlist. Returns ``""`` when elevation
+    is unavailable, not installed, or the query fails, so callers can degrade
+    the affected posture signal to ``unknown``.
+    """
+    outcome = run_elevated("posture", timeout=30)
+    if not outcome.get("ok"):
+        return ""
+    return outcome.get("stdout") or ""
+
+
 def parse_ctl_status(output: str) -> Dict[str, Any]:
     """Parse ``homepot-ctl status`` JSON output into a dict."""
     try:

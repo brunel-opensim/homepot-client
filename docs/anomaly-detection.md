@@ -188,7 +188,7 @@ derives it. This detects tampering after enrolment without shipping a
 build-time manifest, but the first observation is trusted, and an attacker who
 can also change the reported agent version could force a reseed.
 
-Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` and `Confirm-SecureBootUEFI`; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
+Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` (which requires elevation; the agent retries through the fixed elevated `posture` op when the task is provisioned, otherwise reports `unknown`) and reads the `UEFISecureBootEnabled` registry value; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
 
 Pending reboot and update count collectors: Windows checks the WindowsUpdate/Component Based Servicing reboot keys and `PendingFileRenameOperations`, and uses the Windows Update COM searcher for the pending count; macOS parses `softwareupdate --list`; Linux checks `/var/run/reboot-required`, `needs-restarting`, and the apt, pacman, or dnf package managers. All degrade to `unknown`/`None` when the tooling is unavailable.
 
