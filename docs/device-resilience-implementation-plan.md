@@ -96,17 +96,14 @@ highest-value change and the natural first PR.
   - Unit test coverage for each permanent code (`401/403/404/409`) and a
     transient case (`500`, timeout).
 
-### W2 — Electron agent supervisor (gap 1, ADR-0002)
+### W2 — Electron agent supervisor (gap 1, ADR-0002) — Done
 
 - **Change:** Electron restarts the agent on *unexpected* exit with crash-loop
-  backoff (e.g. 3 restarts / 5 min, then surface an error), and skips the
-  restart when the stop was intentional (unpair / re-enrol / quit). Requires an
-  intentional-stop signal from the renderer to `main.ts`.
-- **Files:** `user_app/electron/main.ts` (`startAgentProcess`, `killAgent`),
-  `user_app/src/views/DeviceInfo.tsx` and `SetupWizard`/`ClaimDevice` (signal the
-  intentional stop), `user_app` IPC/preload if a new channel is added.
-- **Acceptance criteria:** a killed/crashed agent comes back automatically; an
-  unpair/quitting app does *not* resurrect the agent; crash-loop cap is honoured.
+  backoff (3 restarts / 5 min, then a 10-minute cooldown retry), skips the
+  restart when the stop was intentional (unpair / re-enrol / quit), and
+  SIGKILLs a *hung* agent that stops emitting its
+  `__HOMEPOT_AGENT_ALIVE__` heartbeat for 60 s. Implemented in
+  `user_app/electron/main.ts` and `user_app/electron/agentSupervisor.ts`.
 
 ### W3 — Command delivery semantics (gap 2, ADR-0001)
 
@@ -208,3 +205,70 @@ Suggested shape:
 Dependencies and note for sequencing: W2 (supervisor) and W3 (delivery
 semantics) are the next largest items and are independent of W1; W4/W5 are small
 and pair naturally with W2/W3 respectively.
+
+---
+
+## Boot-time agent as a Windows service (pre-login resilience)
+
+The Electron model only comes back after a user logs in, because its
+Start-at-Login setting is a **login item**, not a boot-time service. For the
+Food Tech Windows fleet (POS/SSK/KDS, PIN-protected) the agent must be online at
+the lock screen. The standalone agent already has this (`homepot_agent_service.py`
+pywin32 service + `scripts/install-agent.ps1`, Automatic start + `sc failure`
+restart-on-failure); the User App model does not.
+
+### Design
+
+- **D1 — Identity in ProgramData.** The agent identity (config with
+  `device_id`/`api_key`/`backend_url`) moves to `%PROGRAMDATA%\Homepot\agent`
+  on Windows so a service running as SYSTEM can read it. The agent's own
+  `WindowsFileStorage` already defaults to `%PROGRAMDATA%\Homepot\credentials`
+  (ACL-locked), so the machine-wide location already exists; the User App had
+  been writing to `~/.homepot` instead. Stage 1 relocates the config and migrates
+  the legacy file.
+- **D2 — Service registration.** Register `HomepotAgent` via
+  `homepot_agent_service.py` during the app's elevation step (the app already
+  grants `homepot-ctl`), with `start= auto` and `sc failure` recovery. The
+  service runs the agent with
+  `HOMEPOT_AGENT_CONFIG=%PROGRAMDATA%\Homepot\agent\agent-config.json` and
+  `ipc_enabled: true` (local IPC on `127.0.0.1:8765`).
+- **D3 — No double agent.** The service is the single agent runtime. On start the
+  app checks `Get-Service HomepotAgent`; if running it does **not** spawn its own
+  child and instead talks to the agent over IPC. If the service is absent
+  (source/dev checkout) the app falls back to the current child-process model,
+  where the #1213 supervisor/hang-watcher still apply.
+- **D4 — Orchestration over IPC.** The stdout markers only work because Electron
+  supervises the child. Under a service they move to the local IPC socket:
+
+  | Today (child stdout) | Under a service (IPC) |
+  |---|---|
+  | `UPDATE_APP_MARKER` / `ROLLBACK_APP_MARKER` → app runs one-shot update | agent notifies app over IPC; app runs the update if running, otherwise the update waits for the next app launch |
+  | `NOTIFY_USER_MARKER` → app shows a toast | same via IPC, only when the app is running |
+  | `UNPAIRED_MARKER` → app cleans up | service cleans ProgramData credentials and stops; app (if running) clears its UI state over IPC |
+  | `restart_agent` (exit 42) → app respawns | agent exits non-zero 42 → SCM restart-on-failure respawns |
+  | `unpair` (exit 43) → app cleans up, no restart | agent exits cleanly 0 → SCM does not restart |
+
+- **D5 — macOS / Linux.** Same boot-time concern: macOS needs a
+  `/Library/LaunchDaemons` plist (root-at-boot, not a login `LaunchAgent`);
+  Linux already has the systemd unit. Stage Windows first.
+
+### Risks (documented pros/cons)
+
+- `notify_user` toasts and self-update become "only when the app is running" for
+  a headless/kiosk device — a real semantic change.
+- Identity moves to machine-wide `%PROGRAMDATA%` (broader visibility); mitigated
+  by the existing `icacls` ACL lockdown and `0o600` file mode.
+- Double-agent is a failure mode if app/service detection is wrong — must be
+  fail-closed.
+- The app's crash-loop supervisor is bypassed under the service; SCM recovery is
+  the equivalent and must be verified.
+
+### Staging
+
+1. **Identity relocation + migration** — Electron writes the agent config
+   machine-wide and migrates the legacy file. (This PR.)
+2. **Service registration + app detection** — install the service via elevation;
+   app skips child spawn when the service is running.
+3. **Orchestration over IPC** — update/rollback/notify/unpair/restart via the
+   local IPC socket.
+4. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
