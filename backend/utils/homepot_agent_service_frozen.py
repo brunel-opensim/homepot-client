@@ -48,6 +48,33 @@ _SERVICE_CONFIG_PATH = (
 # Poll cadence while waiting for either a stop request or the child to exit.
 _WAIT_POLL_MS = 1000
 
+# Machine-wide identity files written by the User App and the agent. A remote
+# unpair revokes the device credentials, so the service removes these itself:
+# the app is no longer the agent's supervisor and may not even be running.
+_IDENTITY_FILES = (
+    ("credentials",),
+    ("identity",),
+    ("agent", "agent-config.json"),
+    ("agent", "ipc-token"),
+)
+
+
+def _clear_identity_files() -> None:
+    r"""Remove the machine-wide agent identity files after a remote unpair.
+
+    Only the known identity files are removed (never whole directories), so a
+    remote unpair cannot delete anything else under ``%PROGRAMDATA%\\Homepot``.
+    Failures are logged and ignored: a leftover file is retried by the app's
+    own unpair cleanup.
+    """
+    base = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Homepot"
+    for parts in _IDENTITY_FILES:
+        target = base.joinpath(*parts)
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("unpair cleanup: could not remove %s: %s", target, exc)
+
 
 def _load_agent_binary() -> Optional[str]:
     """Return the absolute path to the frozen agent binary, or ``None``."""
@@ -172,7 +199,18 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 # A remote unpair exits with a reserved code; that is a clean
                 # stop, not a crash, so exit 0 and let the SCM leave it stopped.
                 # (Keep in sync with UNPAIRED_EXIT_CODE in command_poller.py.)
-                if code == 43 or code == 0:
+                if code == 43:
+                    # The owner revoked the device: remove the machine-wide
+                    # identity so the next app launch starts unpaired instead of
+                    # retrying with dead credentials.
+                    _clear_identity_files()
+                    servicemanager.LogMsg(
+                        servicemanager.EVENTLOG_INFORMATION_TYPE,
+                        servicemanager.PYS_SERVICE_STOPPED,
+                        (self._svc_name_, "agent unpaired; identity files removed"),
+                    )
+                    return
+                if code == 0:
                     servicemanager.LogMsg(
                         servicemanager.EVENTLOG_INFORMATION_TYPE,
                         servicemanager.PYS_SERVICE_STOPPED,
@@ -203,13 +241,22 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
 
 
 def main() -> None:
-    """Entry point for the frozen service binary."""
-    if len(sys.argv) == 1:
-        print(__doc__)
-        return
+    """Entry point for the frozen service binary.
+
+    With no arguments the Service Control Manager started this process, so it
+    must host the service in-process: ``win32serviceutil.HandleCommandLine``
+    only prints usage when it is given no command, so the SCM dispatch has to be
+    explicit. Any argument (``install``, ``remove``, ``start``, ...) is a
+    management command and is delegated to pywin32.
+    """
     logging.basicConfig(level=logging.INFO)
     if getattr(sys, "frozen", False):
         sys.argv[0] = sys.executable
+    if len(sys.argv) <= 1:
+        servicemanager.Initialize()
+        servicemanager.PrepareToHostSingle(HomepotAgentService)
+        servicemanager.StartServiceCtrlDispatcher()
+        return
     win32serviceutil.HandleCommandLine(HomepotAgentService)
 
 

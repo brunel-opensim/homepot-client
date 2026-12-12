@@ -41,6 +41,9 @@ const AGENT_IPC_TOKEN_FILE = path.join(AGENT_DIR, 'ipc-token')
 // `_svc_name_` in backend/utils/homepot_agent_service_frozen.py and the port
 // with the agent's `ipc_port` default.
 const AGENT_SERVICE_NAME = 'HomepotAgent'
+// The SYSTEM scheduled task that runs `homepot-ctl.ps1 execute-request`
+// (shared with the agent's elevation path).
+const ELEVATION_TASK_NAME = 'HOMEPOT-Elevation'
 const AGENT_IPC_HOST = '127.0.0.1'
 const AGENT_IPC_PORT = 8765
 // How often the app drains the agent's IPC command queue in service mode.
@@ -1483,6 +1486,11 @@ function registerIpcHandlers() {
     // credentials on the next agent start (writeAgentConfig), so removing it is
     // safe. Also drop that device's stdout/stderr log files.
     let removed = 0
+    // The boot-time service must go first: it is a SYSTEM service that would
+    // otherwise keep starting an agent for a device that was just unpaired.
+    if (agentServiceInstalled()) {
+      if (await removeAgentService()) removed += 1
+    }
     if (fs.existsSync(AGENT_DIR)) {
       try {
         // ~/.homepot/agent holds only agent-config.json; remove the whole dir.
@@ -1508,6 +1516,10 @@ function registerIpcHandlers() {
   })
 
   ipcMain.handle('elevation:deprovision', async () => {
+    // Remove the boot-time service first: unregistering the elevation task
+    // would leave no way to stop a SYSTEM service once "Manage device" is
+    // revoked, which is exactly what the owner asked to undo.
+    await removeAgentService()
     return deprovisionManagedElevation()
   })
 }
@@ -1560,6 +1572,27 @@ function migrateAgentConfigToMachineRoot(): void {
 // the child-process model remains the fallback.
 
 /**
+ * Query the service control manager for the HomepotAgent service.
+ *
+ * Returns `absent` when the query fails (Windows always answers `sc query` for
+ * an existing service, even when it is stopped), so callers can distinguish
+ * "not installed" from "installed but stopped".
+ */
+function queryAgentService(): 'running' | 'stopped' | 'absent' {
+  if (process.platform !== 'win32') return 'absent'
+  try {
+    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
+  } catch {
+    return 'absent'
+  }
+}
+
+/**
  * Whether the HomepotAgent Windows service is running (or starting).
  *
  * Fail-closed by design: only a positive `RUNNING`/`START_PENDING` answer from
@@ -1573,19 +1606,14 @@ function agentServiceRunning(force = false): boolean {
   if (!force && agentServiceState && now - agentServiceState.checkedAt < AGENT_SERVICE_STATE_TTL_MS) {
     return agentServiceState.running
   }
-  let running = false
-  try {
-    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
-      encoding: 'utf8',
-      stdio: 'pipe',
-      timeout: 5000,
-    })
-    running = /\b(RUNNING|START_PENDING)\b/.test(output)
-  } catch {
-    running = false
-  }
+  const running = queryAgentService() === 'running'
   agentServiceState = { checkedAt: now, running }
   return running
+}
+
+/** Whether the HomepotAgent Windows service is registered, running or not. */
+function agentServiceInstalled(): boolean {
+  return queryAgentService() !== 'absent'
 }
 
 /**
@@ -1749,6 +1777,150 @@ function startServiceCommandExecutor(): void {
   setInterval(() => {
     void pollServiceCommands()
   }, AGENT_IPC_POLL_INTERVAL_MS)
+}
+
+// --- Agent service installation (Windows, through the elevation helper) -----
+//
+// The boot-time service is installed by the SYSTEM `homepot-ctl.ps1` helper, the
+// same one that already provides managed elevation, using the agent's existing
+// request/result protocol: write a request JSON, trigger the scheduled task,
+// poll for the result file.
+
+/** Install root of the elevation helper (`%PROGRAMDATA%\Homepot`). */
+function elevationRootPath(): string {
+  if (process.env.HOMEPOT_ELEVATION_ROOT) return process.env.HOMEPOT_ELEVATION_ROOT
+  if (process.platform === 'win32') {
+    return path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'Homepot')
+  }
+  return '/usr/local/homepot'
+}
+
+/**
+ * Run one privileged operation through the SYSTEM scheduled task and return its
+ * result. Windows only; every caller already checks the platform.
+ */
+async function runWindowsElevationOp(
+  op: string,
+  script: string | null,
+  timeoutMs = 120_000,
+): Promise<{ ok: boolean; stdout: string; stderr: string; error?: string }> {
+  const requestId = randomBytes(16).toString('hex')
+  const requestPath = path.join(elevationRootPath(), 'elevation-request.json')
+  const resultPath = path.join(elevationRootPath(), `elevation-result-${requestId}.json`)
+  for (const stale of [requestPath, resultPath]) {
+    try {
+      fs.rmSync(stale, { force: true })
+    } catch {
+      // A leftover request is overwritten below; a leftover result is ignored.
+    }
+  }
+  try {
+    fs.writeFileSync(requestPath, JSON.stringify({ request_id: requestId, op, script }))
+  } catch (error) {
+    return { ok: false, stdout: '', stderr: '', error: `could not write the elevation request: ${String(error)}` }
+  }
+  try {
+    await execFileAsync('schtasks', ['/run', '/tn', ELEVATION_TASK_NAME], { timeout: 10000 })
+  } catch (error) {
+    try {
+      fs.rmSync(requestPath, { force: true })
+    } catch {
+      // Best effort: the helper deletes the request when it runs.
+    }
+    return { ok: false, stdout: '', stderr: '', error: `could not trigger the elevation task: ${String(error)}` }
+  }
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    if (!fs.existsSync(resultPath)) continue
+    let parsed: Record<string, unknown> = {}
+    try {
+      // Windows PowerShell writes UTF-8 with a BOM, which JSON.parse rejects.
+      parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>
+    } catch {
+      parsed = {}
+    }
+    try {
+      fs.rmSync(resultPath, { force: true })
+    } catch {
+      // The next request id has its own result file.
+    }
+    const exitCode = typeof parsed.exit_code === 'number' ? parsed.exit_code : 1
+    return {
+      ok: exitCode === 0,
+      stdout: typeof parsed.stdout === 'string' ? parsed.stdout : '',
+      stderr: typeof parsed.stderr === 'string' ? parsed.stderr : '',
+    }
+  }
+  try {
+    fs.rmSync(requestPath, { force: true })
+  } catch {
+    // Best effort: never leave a request the task would replay out of band.
+  }
+  return { ok: false, stdout: '', stderr: '', error: 'the elevation request timed out' }
+}
+
+/** Paths the packaged app ships for the service wrapper and the agent binary. */
+function agentServiceBinaries(): { agent_binary: string; service_binary: string } | null {
+  if (process.platform !== 'win32') return null
+  const agentBinary = packagedBinary('homepot-agent')
+  const serviceBinary = packagedBinary('homepot-agent-service')
+  if (!agentBinary || !serviceBinary) return null
+  return { agent_binary: agentBinary, service_binary: serviceBinary }
+}
+
+/**
+ * Install and start the boot-time agent service when it is missing.
+ *
+ * Requires the owner's "Manage device" grant: the service is registered by the
+ * SYSTEM elevation helper, so without managed elevation there is nothing to
+ * call. Failures are reported and the caller keeps the child-process model, so
+ * a device without the service still comes online at login.
+ */
+async function ensureAgentService(): Promise<{ installed: boolean; reason: string | null }> {
+  if (process.platform !== 'win32') return { installed: false, reason: 'only available on Windows' }
+  if (agentServiceRunning(true)) return { installed: true, reason: null }
+  if (!app.isPackaged) return { installed: false, reason: 'only packaged builds ship the service binary' }
+  const binaries = agentServiceBinaries()
+  if (!binaries) return { installed: false, reason: 'the agent service binaries are missing from this build' }
+  if (!managedElevationStatus().provisioned) {
+    return { installed: false, reason: 'managed elevation is not provisioned (Manage device)' }
+  }
+  // The service reads its config once, at start, so the service-mode config
+  // (IPC enabled, stable token, command_consumer "app") must be on disk first.
+  if (!writeAgentConfig({ serviceMode: true })) {
+    return { installed: false, reason: 'the agent config could not be written' }
+  }
+  const result = await runWindowsElevationOp('install-agent-service', JSON.stringify(binaries))
+  agentServiceState = null
+  if (!result.ok) {
+    const detail = result.error || result.stderr || result.stdout || 'unknown error'
+    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
+    return { installed: false, reason: detail }
+  }
+  recordAppEvent('info', 'agent', 'Installed the HomepotAgent service; the agent now starts at boot, before login')
+  return { installed: true, reason: null }
+}
+
+/**
+ * Remove the boot-time agent service (unpair, or "Manage device" revoked).
+ *
+ * Must run while managed elevation is still provisioned: the request is
+ * executed by the same SYSTEM task that installs the service.
+ */
+async function removeAgentService(): Promise<boolean> {
+  if (process.platform !== 'win32' || !agentServiceInstalled()) return false
+  const binaries = agentServiceBinaries()
+  const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
+  const result = await runWindowsElevationOp('uninstall-agent-service', script)
+  agentServiceState = null
+  if (!result.ok) {
+    const detail = result.error || result.stderr || result.stdout || 'unknown error'
+    recordAppEvent('warning', 'agent', `Agent service removal failed: ${detail}`)
+    return false
+  }
+  recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
+  return true
 }
 
 function writeAgentConfig(options: { serviceMode?: boolean } = {}): string | null {
@@ -2081,7 +2253,7 @@ function windowsElevationTaskStatus(): 'current' | 'stale' | 'missing' | 'unknow
   if (process.platform !== 'win32') return 'current'
   try {
     const script =
-      "$t = Get-ScheduledTask -TaskName 'HOMEPOT-Elevation' -ErrorAction SilentlyContinue; " +
+      `$t = Get-ScheduledTask -TaskName '${ELEVATION_TASK_NAME}' -ErrorAction SilentlyContinue; ` +
       "if (-not $t) { 'missing' } " +
       "elseif ((($t.Actions | ForEach-Object { $_.Arguments }) -join ' ') -match 'execute-request') { 'current' } " +
       "else { 'stale' }"
@@ -2213,8 +2385,8 @@ async function installManagedElevation(): Promise<{ installed: boolean; reason: 
   // hasn't flushed yet.
   if (!provisioned && installStatus === 'ok') {
     try {
-      const taskCheck = execFileSync('schtasks', ['/query', '/tn', 'HOMEPOT-Elevation'], { encoding: 'utf8', stdio: 'pipe' })
-      if (taskCheck.includes('HOMEPOT-Elevation')) {
+      const taskCheck = execFileSync('schtasks', ['/query', '/tn', ELEVATION_TASK_NAME], { encoding: 'utf8', stdio: 'pipe' })
+      if (taskCheck.includes(ELEVATION_TASK_NAME)) {
         provisioned = true
         // Re-create the marker file since it's missing
         try {
@@ -2298,7 +2470,7 @@ async function deprovisionManagedElevation(): Promise<{ deprovisioned: boolean; 
     if (process.platform === 'win32') {
       // Windows: remove the scheduled task and marker file
       const removeScript = `
-        Unregister-ScheduledTask -TaskName 'HOMEPOT-Elevation' -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName '${ELEVATION_TASK_NAME}' -Confirm:$false -ErrorAction SilentlyContinue
         Remove-Item -Path '${elevationDropinPath()}' -Force -ErrorAction SilentlyContinue
       `
       await execFileAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', removeScript])
@@ -2313,11 +2485,17 @@ async function deprovisionManagedElevation(): Promise<{ deprovisioned: boolean; 
   }
 }
 
-function startDeviceAgentIfProvisioned(): void {
+async function startDeviceAgentIfProvisioned(): Promise<void> {
   const credentials = readCredentialsFile()
   if (!credentials.device_id || !credentials.api_key) return
   // Emulated devices keep using the emulator process instead.
   if (credentials.enrollment_method === 'emulated') return
+  // Windows: make sure the boot-time service exists before deciding how to run
+  // the agent. Installing it only after spawning a child would leave two agents
+  // heartbeating until the next launch.
+  if (!agentServiceRunning()) {
+    await ensureAgentService()
+  }
   // Boot-time service model: the service-owned agent is already running, so the
   // app only writes the service-mode config and drains its command queue.
   if (agentServiceRunning()) {
@@ -2702,7 +2880,9 @@ app.whenReady().then(() => {
   adoptExistingEmulatorDevice()
   resumePersistedEmulator()
   migrateAgentConfigToMachineRoot()
-  startDeviceAgentIfProvisioned()
+  // Async because the service install (Windows) must finish before the app
+  // decides between the service and the child-process model.
+  void startDeviceAgentIfProvisioned()
   startAgentHangWatcher()
   createWindow()
   createTray()
