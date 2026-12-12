@@ -3,12 +3,17 @@
 import secrets
 import threading
 from typing import Any, Dict, List, Optional, cast
+from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 AUTH_HEADER = "X-Agent-Token"
+
+# The currently-running IPC app, set by ``create_local_ipc_app`` so the marker
+# sites (which have no ``app`` in scope) can queue app actions for the local UI.
+_current_app: Optional[FastAPI] = None
 
 
 class LocalAgentState(BaseModel):
@@ -33,6 +38,12 @@ class CommandResultSubmission(BaseModel):
 
     status: str
     result: Optional[Dict[str, Any]] = None
+
+
+class AppActionAck(BaseModel):
+    """Acknowledgement that a queued app action has been handled by the UI."""
+
+    pass
 
 
 def _authenticate(token: Optional[str], expected_token: Optional[str]) -> None:
@@ -63,7 +74,10 @@ def create_local_ipc_app(
     app.state.state_lock = threading.Lock()
     app.state.pending_commands = []  # type: ignore[assignment]
     app.state.command_results = {}  # type: ignore[assignment]
+    app.state.app_actions = []  # type: ignore[assignment]
     app.state.auth_token = token
+    global _current_app
+    _current_app = app
 
     # The IPC server is localhost-only. CORS is applied for the Electron
     # renderer, but when auth is enabled the token protects the endpoints
@@ -193,6 +207,35 @@ def create_local_ipc_app(
             app.state.command_results.pop(command_id, None)
         return {"status": "cleared"}
 
+    # ------------------------------------------------------------------
+    # App-action endpoints — actions the local UI (Electron) must handle that
+    # used to be signalled through stdout markers (update_app, rollback_app,
+    # notify_user, unpaired). The UI polls and ACKs each action.
+    # ------------------------------------------------------------------
+
+    @app.get("/ipc/app-actions")
+    def get_app_actions(
+        x_agent_token: Optional[str] = Header(default=None),
+    ) -> List[Dict[str, Any]]:
+        """Return the queued app actions awaiting the local UI."""
+        _authenticate(x_agent_token, app.state.auth_token)
+        with app.state.state_lock:
+            return list(app.state.app_actions)
+
+    @app.post("/ipc/app-actions/{action_id}/ack")
+    def ack_app_action(
+        action_id: str,
+        body: AppActionAck,
+        x_agent_token: Optional[str] = Header(default=None),
+    ) -> Dict[str, str]:
+        """Mark a queued app action as handled by the local UI."""
+        _authenticate(x_agent_token, app.state.auth_token)
+        with app.state.state_lock:
+            app.state.app_actions = [
+                a for a in app.state.app_actions if a.get("action_id") != action_id
+            ]
+        return {"status": "acknowledged"}
+
     return app
 
 
@@ -227,3 +270,27 @@ def pop_command_result(app: FastAPI, command_id: str) -> Optional[Dict[str, Any]
             Optional[Dict[str, Any]], app.state.command_results.pop(command_id, None)
         )
     return result
+
+
+def push_app_action(
+    app: FastAPI, action_type: str, payload: Optional[Dict[str, Any]] = None
+) -> str:
+    """Queue an app action for the local UI and return its id."""
+    action_id = uuid4().hex
+    with app.state.state_lock:
+        app.state.app_actions.append(
+            {"action_id": action_id, "action_type": action_type, "payload": payload}
+        )
+    return action_id
+
+
+def emit_app_action(action_type: str, payload: Optional[Dict[str, Any]] = None) -> None:
+    """Queue an app action on the current IPC app, no-op when IPC is not running.
+
+    This is the service-mode equivalent of the stdout markers: the child-process
+    model has no IPC server (``_current_app`` is ``None``), so this no-ops and the
+    marker still drives the Electron supervisor.
+    """
+    app = _current_app
+    if app is not None:
+        push_app_action(app, action_type, payload)

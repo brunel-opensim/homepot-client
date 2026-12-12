@@ -1793,6 +1793,11 @@ def _emit_notify_marker(title: str, message: str) -> None:
         json.dumps({"title": title, "message": message}).encode("utf-8")
     ).decode("ascii")
     print(f"{NOTIFY_USER_MARKER} {payload}", flush=True)
+    # Service-mode channel: when the agent runs under the Windows service (IPC
+    # enabled) the local UI polls /ipc/app-actions instead of reading stdout.
+    from homepot.agent.utils.local_ipc import emit_app_action
+
+    emit_app_action("notify_user", {"title": title, "message": message})
 
 
 def _run_notify_user(data: Dict[str, Any]) -> Dict[str, Any]:

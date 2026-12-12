@@ -60,6 +60,7 @@ from homepot.agent.utils.hostname_encoding import idna_encode_url
 from homepot.agent.utils.local_ipc import (
     LocalAgentState,
     create_local_ipc_app,
+    emit_app_action,
     push_pending_command,
     update_local_agent_state,
 )
@@ -1134,6 +1135,10 @@ async def pending_commands_loop(
                             f"{UPDATE_APP_MARKER} {command.get('command_id')}",
                             flush=True,
                         )
+                        emit_app_action(
+                            "update_app",
+                            {"command_id": command.get("command_id")},
+                        )
                     if command.get("command_type") == "rollback_app":
                         # Same channel as update_app, but the supervisor switches
                         # to the `previous` update channel and allows a downgrade.
@@ -1143,6 +1148,10 @@ async def pending_commands_loop(
                         print(
                             f"{ROLLBACK_APP_MARKER} {command.get('command_id')}",
                             flush=True,
+                        )
+                        emit_app_action(
+                            "rollback_app",
+                            {"command_id": command.get("command_id")},
                         )
         except DeviceSuspendedError as e:
             logger.info("Pending commands paused: device suspended (%s)", e)
@@ -2331,6 +2340,7 @@ async def run_agent(
     # supervisor can react early (before the process exit lands).
     if _consume_unpaired_stop():
         print(UNPAIRED_MARKER, flush=True)
+        emit_app_action("unpaired")
         logger.info("Exiting with unpaired code %d", UNPAIRED_EXIT_CODE)
         sys.exit(UNPAIRED_EXIT_CODE)
 
