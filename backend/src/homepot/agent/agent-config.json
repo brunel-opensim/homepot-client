@@ -29,6 +29,7 @@
   "security_slow_every_cycles": 4,
 
   "ipc_enabled": true,
+  "command_consumer": "ipc",
   "ipc_host": "127.0.0.1",
   "ipc_port": 8765,
   "mqtt_broker_host": null,

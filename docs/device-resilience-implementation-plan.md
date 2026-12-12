@@ -237,16 +237,25 @@ restart-on-failure); the User App model does not.
   child and instead talks to the agent over IPC. If the service is absent
   (source/dev checkout) the app falls back to the current child-process model,
   where the #1213 supervisor/hang-watcher still apply.
-- **D4 — Orchestration over IPC.** The stdout markers only work because Electron
-  supervises the child. Under a service they move to the local IPC socket:
+- **D4 — Command routing over IPC.** The stdout markers only work because
+  Electron supervises the child. Under the service the agent runs as **SYSTEM**,
+  so it executes OS commands itself; only the three app-dependent commands go to
+  the app over the existing command IPC pending queue:
 
-  | Today (child stdout) | Under a service (IPC) |
+  | Command | Service mode (SYSTEM agent) |
   |---|---|
-  | `UPDATE_APP_MARKER` / `ROLLBACK_APP_MARKER` → app runs one-shot update | agent notifies app over IPC; app runs the update if running, otherwise the update waits for the next app launch |
-  | `NOTIFY_USER_MARKER` → app shows a toast | same via IPC, only when the app is running |
-  | `UNPAIRED_MARKER` → app cleans up | service cleans ProgramData credentials and stops; app (if running) clears its UI state over IPC |
-  | `restart_agent` (exit 42) → app respawns | agent exits non-zero 42 → SCM restart-on-failure respawns |
-  | `unpair` (exit 43) → app cleans up, no restart | agent exits cleanly 0 → SCM does not restart |
+  | `run_command`, `run_script`, `health_check`, `restart`, `set_app_policy`, `collect_support_bundle`, ... | executed locally by the agent |
+  | `update_app` / `rollback_app` | routed to the app (it self-updates and posts the result) |
+  | `notify_user` | routed to the app (native toast) |
+  | `restart_agent` | local: agent exits 42 → service exits non-zero → SCM restarts |
+  | `unpair` | local: agent exits 43 → service exits cleanly → SCM does not restart |
+
+  The mode is selected by `command_consumer` in the agent config: `"ipc"`
+  (default, standalone non-root agent) keeps the existing routing, `"app"`
+  (Windows service) routes only `update_app`/`rollback_app`/`notify_user` to IPC.
+  The permission gate is unchanged: `_check_permission` runs against
+  `device_permissions` **before** routing, so the app only receives owner-granted
+  commands.
 
 - **D5 — macOS / Linux.** Same boot-time concern: macOS needs a
   `/Library/LaunchDaemons` plist (root-at-boot, not a login `LaunchAgent`);
@@ -266,9 +275,14 @@ restart-on-failure); the User App model does not.
 ### Staging
 
 1. **Identity relocation + migration** — Electron writes the agent config
-   machine-wide and migrates the legacy file. (This PR.)
-2. **Service registration + app detection** — install the service via elevation;
-   app skips child spawn when the service is running.
-3. **Orchestration over IPC** — update/rollback/notify/unpair/restart via the
-   local IPC socket.
-4. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
+   machine-wide and migrates the legacy file. (Done.)
+2. **Service wrapper + registration** — frozen `homepot-agent-service.exe`
+   (PyInstaller + pywin32) and the `install-agent-service` /
+   `uninstall-agent-service` elevation ops. (Open.)
+3. **Command routing in service mode** — `command_consumer: "app"` plus the
+   `pending_commands_loop` routing so only `update_app`/`rollback_app`/
+   `notify_user` go to the app. (This PR.)
+4. **App detection + command executor** — app skips child spawn when the service
+   runs, polls `GET /ipc/commands/pending`, executes the three app commands and
+   posts results. (Next.)
+5. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.

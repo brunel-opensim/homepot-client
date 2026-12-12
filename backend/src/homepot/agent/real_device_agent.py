@@ -46,6 +46,7 @@ from homepot.agent.utils.command_poller import (
     get_wifi_signal_info,
     parse_pending_commands,
     process_command,
+    should_route_command_to_ipc,
 )
 from homepot.agent.utils.device_dna import get_local_ip, get_mac_address, get_wan_ip
 from homepot.agent.utils.errors import (
@@ -486,6 +487,11 @@ def load_agent_config() -> Dict[str, Any]:
     data.setdefault("security_interval_seconds", 900)
     data.setdefault("security_slow_every_cycles", 4)
     data.setdefault("ipc_enabled", True)
+    # Which consumer executes routed commands: "ipc" (standalone non-root agent
+    # hands everything to the IPC/privileged consumer) or "app" (Windows service:
+    # the SYSTEM agent runs OS commands itself and only hands update_app /
+    # rollback_app / notify_user to the Electron app).
+    data.setdefault("command_consumer", "ipc")
     data.setdefault("ipc_host", "127.0.0.1")
     data.setdefault("ipc_port", 8765)
     data.setdefault("log_level", "INFO")
@@ -870,6 +876,7 @@ async def pending_commands_loop(
     interval = int(config["command_poll_interval_seconds"])
     device_id = str(config["device_id"])
     ipc_available = ipc_server is not None
+    command_consumer = str(config.get("command_consumer", "ipc"))
     cached_permissions: Optional[Dict[str, bool]] = None
     while True:
         try:
@@ -968,12 +975,9 @@ async def pending_commands_loop(
                     )
                     continue
                 # 3. Route to IPC or process locally
-                if ipc_available and command.get("command_type") not in {
-                    "run_command",
-                    "run_script",
-                    "status_request",
-                    "restart_agent",
-                }:
+                if ipc_available and should_route_command_to_ipc(
+                    str(command.get("command_type") or ""), command_consumer
+                ):
                     app = cast("FastAPI", ipc_server.config.app)  # type: ignore[union-attr]
                     push_pending_command(app, command)
                 else:

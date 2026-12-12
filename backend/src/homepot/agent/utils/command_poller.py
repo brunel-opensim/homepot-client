@@ -158,6 +158,32 @@ REQUIRED_PERMISSION: Dict[str, str] = {
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_COMMAND_TIMEOUT = 300
 
+# Command types the Electron app executes in service mode. The SYSTEM agent can
+# execute every OS command itself, but it cannot update the Electron app or show
+# a native toast — those are handed to the app over the local IPC pending queue.
+APP_EXECUTED_COMMAND_TYPES = frozenset({"update_app", "rollback_app", "notify_user"})
+
+# Command types always executed locally by the agent, even when IPC is available.
+LOCALLY_EXECUTED_COMMAND_TYPES = frozenset(
+    {"run_command", "run_script", "status_request", "restart_agent"}
+)
+
+
+def should_route_command_to_ipc(command_type: str, command_consumer: str) -> bool:
+    """Return whether ``command_type`` should be routed to the local IPC consumer.
+
+    ``command_consumer`` is the agent config's routing mode:
+
+    - ``"app"`` (Windows service): only the app-dependent commands are routed
+      (self-update, rollback, notify); the SYSTEM agent executes the rest.
+    - ``"ipc"`` (default, standalone non-root agent): everything except the
+      locally-executed types is routed to a privileged consumer.
+    """
+    if command_consumer == "app":
+        return command_type in APP_EXECUTED_COMMAND_TYPES
+    return command_type not in LOCALLY_EXECUTED_COMMAND_TYPES
+
+
 # Shared winget flags so the command that is described (audit trail) and the
 # command that is executed never drift apart.
 _WINGET_FLAGS = "--silent --accept-package-agreements --accept-source-agreements"

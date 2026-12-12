@@ -11,6 +11,7 @@ import psutil
 import pytest
 
 from homepot.agent.utils.command_poller import (
+    APP_EXECUTED_COMMAND_TYPES,
     COMMAND_TYPES,
     _download_firmware,
     _parse_firmware_checksum,
@@ -26,6 +27,7 @@ from homepot.agent.utils.command_poller import (
     parse_pending_commands,
     process_command,
     required_permissions_for_command,
+    should_route_command_to_ipc,
 )
 from homepot.agent.utils.push_listener import PushWakeupListener
 
@@ -2102,6 +2104,54 @@ class TestStatusRequest:
         assert len(calls) == 2
         # Clean up so other tests start fresh.
         _sensor_cache.pop(key, None)
+
+
+class TestCommandRouting:
+    """Tests for the agent's IPC/app command routing (service mode)."""
+
+    def test_app_mode_routes_only_app_commands(self):
+        """Service mode hands update/rollback/notify to the app, runs the rest."""
+        app_types = {"update_app", "rollback_app", "notify_user"}
+        for command_type in COMMAND_TYPES:
+            routed = should_route_command_to_ipc(command_type, "app")
+            assert routed is (command_type in app_types), command_type
+
+    def test_app_mode_executes_os_commands_locally(self):
+        """OS commands are not routed to the app under the SYSTEM service."""
+        for command_type in (
+            "run_command",
+            "run_script",
+            "health_check",
+            "restart",
+            "set_app_policy",
+            "collect_support_bundle",
+            "list_drives",
+            "install_program",
+        ):
+            assert not should_route_command_to_ipc(command_type, "app"), command_type
+
+    def test_ipc_mode_routes_everything_but_local_types(self):
+        """Default mode keeps the existing non-root routing behaviour."""
+        local_types = {"run_command", "run_script", "status_request", "restart_agent"}
+        for command_type in COMMAND_TYPES:
+            routed = should_route_command_to_ipc(command_type, "ipc")
+            assert routed is (command_type not in local_types), command_type
+
+    def test_ipc_mode_routes_app_commands(self):
+        """App-dependent commands also go through IPC in default mode."""
+        for command_type in ("update_app", "rollback_app", "notify_user"):
+            assert should_route_command_to_ipc(command_type, "ipc"), command_type
+
+    def test_unknown_consumer_falls_back_to_ipc(self):
+        """An unrecognised mode behaves like the existing default."""
+        for mode in ("", "bogus"):
+            assert should_route_command_to_ipc("update_app", mode)
+            assert not should_route_command_to_ipc("run_command", mode)
+
+    def test_app_executed_types_remain_permission_gated(self):
+        """Routing never bypasses the permission gate: every type needs a grant."""
+        for command_type in APP_EXECUTED_COMMAND_TYPES:
+            assert required_permissions_for_command(command_type), command_type
 
 
 class TestPushWakeupListener:
