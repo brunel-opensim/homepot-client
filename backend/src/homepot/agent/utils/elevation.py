@@ -660,6 +660,49 @@ def run_elevated(
     }
 
 
+# Cache for the elevated posture query so the slow collectors that need it
+# (BitLocker, thermal throttling) share a single elevated round-trip per cycle.
+_POSTURE_CACHE_TTL_SECONDS = 300.0
+_posture_cache: Optional[Dict[str, Any]] = None
+_posture_cache_at: float = 0.0
+
+
+def collect_posture() -> Optional[Dict[str, Any]]:
+    """Run the fixed, read-only elevated posture query and return its parsed dict.
+
+    The elevated helper runs a hardcoded, safe query for this op (it ignores any
+    script in the request), so it does not go through the owner-granted
+    free-form ``exec`` allowlist. The result is cached briefly so the several
+    slow collectors that need elevation (BitLocker, thermal throttling) share a
+    single elevated round-trip per security cycle. Returns ``None`` when
+    elevation is unavailable, not installed, or the query fails, so callers can
+    degrade the affected posture signal to ``unknown``.
+    """
+    global _posture_cache, _posture_cache_at  # noqa: PLW0603
+
+    now = time.monotonic()
+    if (
+        _posture_cache is not None
+        and now - _posture_cache_at < _POSTURE_CACHE_TTL_SECONDS
+    ):
+        return _posture_cache
+
+    data: Optional[Dict[str, Any]] = None
+    outcome = run_elevated("posture", timeout=30)
+    if outcome.get("ok"):
+        raw = outcome.get("stdout") or ""
+        try:
+            parsed = json.loads(raw.strip())
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            data = parsed
+
+    _posture_cache = data
+    _posture_cache_at = now
+    return data
+
+
 def parse_ctl_status(output: str) -> Dict[str, Any]:
     """Parse ``homepot-ctl status`` JSON output into a dict."""
     try:

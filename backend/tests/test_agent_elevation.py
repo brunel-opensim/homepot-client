@@ -358,6 +358,34 @@ def test_parse_ctl_status():
     assert elevation.parse_ctl_status("not json") == {}
 
 
+def test_collect_posture_returns_dict(monkeypatch):
+    """collect_posture returns the parsed helper JSON on success."""
+    monkeypatch.setattr(elevation, "_posture_cache", None)
+    monkeypatch.setattr(elevation, "_posture_cache_at", 0.0)
+    monkeypatch.setattr(
+        elevation,
+        "run_elevated",
+        lambda *a, **k: {
+            "ok": True,
+            "stdout": '{"disk_encryption":{"on":1,"off":0,"unknown":0},"thermal_throttling":"yes"}',
+        },
+    )
+    assert elevation.collect_posture() == {
+        "disk_encryption": {"on": 1, "off": 0, "unknown": 0},
+        "thermal_throttling": "yes",
+    }
+
+
+def test_collect_posture_returns_none_on_failure(monkeypatch):
+    """collect_posture returns None when elevation fails."""
+    monkeypatch.setattr(elevation, "_posture_cache", None)
+    monkeypatch.setattr(elevation, "_posture_cache_at", 0.0)
+    monkeypatch.setattr(
+        elevation, "run_elevated", lambda *a, **k: {"ok": False, "error": "nope"}
+    )
+    assert elevation.collect_posture() is None
+
+
 def _windows_env(monkeypatch, tmp_path):
     """Point the elevation layer at a fake installed Windows helper."""
     root = tmp_path / "elevation"

@@ -188,7 +188,7 @@ derives it. This detects tampering after enrolment without shipping a
 build-time manifest, but the first observation is trusted, and an attacker who
 can also change the reported agent version could force a reseed.
 
-Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` (which requires elevation, so a non-elevated agent reports `unknown`) and reads the `UEFISecureBootEnabled` registry value; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
+Disk encryption and Secure Boot collectors: Windows uses `Get-BitLockerVolume` (which requires elevation; the agent retries through the fixed elevated `posture` op when the task is provisioned, otherwise reports `unknown`) and reads the `UEFISecureBootEnabled` registry value; macOS uses `fdesetup status` and the iBridge `SPiBridgeDataType` profile; Linux uses `lsblk` and `mokutil --sb-state` (with an EFI-variable fallback). All degrade to `unknown` when the tool is missing or unreadable, including on hosts without UEFI.
 
 Pending reboot and update count collectors: Windows checks the WindowsUpdate/Component Based Servicing reboot keys and `PendingFileRenameOperations`, and uses the Windows Update COM searcher for the pending count; macOS parses `softwareupdate --list`; Linux checks `/var/run/reboot-required`, `needs-restarting`, and the apt, pacman, or dnf package managers. All degrade to `unknown`/`None` when the tooling is unavailable.
 
@@ -200,11 +200,11 @@ Clock skew collector: compares the agent clock to the backend's `Date`
 header (HTTP) and reports the difference in seconds. Degrades to `None`
 when the backend is unreachable.
 
-SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and
-returns unknown for throttling (not reliably detectable non-elevated);
-macOS uses `diskutil info /` and `pmset -g therm`; Linux uses `smartctl`
-and `/sys/.../thermal_throttle/*`. All degrade to `unknown` when the
-tooling is missing.
+SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and the
+elevated posture query for thermal throttling (the passive-cooling limit is
+only readable elevated); macOS uses `diskutil info /` and `pmset -g therm`;
+Linux uses `smartctl` and `/sys/.../thermal_throttle/*`. All degrade to
+`unknown` when the tooling is missing.
 
 Network quality collector: Wi-Fi band/channel via netsh/system_profiler/iw,
 interface errors via psutil, and packet loss via a short ping to the backend.
