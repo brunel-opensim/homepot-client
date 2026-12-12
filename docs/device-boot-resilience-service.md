@@ -43,8 +43,10 @@ Existing pieces to reuse or replace:
   which ships a **frozen binary**. It is the reference for SCM start/stop and
   `sc failure` recovery, but the launch path must change.
 - `backend/src/homepot/agent/utils/local_ipc.py` — token-authenticated FastAPI on
-  `127.0.0.1:8765`, today used for command routing + status, **not** for app
-  orchestration.
+  `127.0.0.1:8765`. Its command-routing endpoints (`GET /ipc/commands/pending`,
+  `POST /ipc/commands/{id}/result`) are exactly the channel the service model uses
+  to hand `update_app`/`rollback_app`/`notify_user` to the app; only the routing
+  set and the app-side consumer are new.
 
 ## Architecture
 
@@ -113,44 +115,63 @@ In `main.ts`:
 This flip **must** land together with component 4, otherwise the app loses
 self-update/toasts/unpair.
 
-### 4. Orchestration over IPC
+### 4. Command routing and the app-side executor
 
-The four stdout markers only work while Electron supervises the child. Under a
-service they move to the local IPC socket.
+Key realization: under the Windows service the agent runs as **SYSTEM**, so it is
+already privileged and can execute OS commands locally — `run_command`,
+`run_script`, `health_check`, `set_app_policy`, `collect_support_bundle`,
+`restart`, `shutdown`, and so on. It does not need the app for those, and the
+existing `schtasks` elevation is unnecessary when the agent is SYSTEM.
 
-Add a small **app-action queue** to the agent:
+The app is only required for the actions the agent itself cannot perform:
 
-- The agent enqueues an app action when it handles `update_app`,
-  `rollback_app`, `notify_user`, or detects an unpair (403).
-- New IPC endpoints on the existing server:
-  - `GET /ipc/app-actions` — the app polls and drains pending actions
-    (`update_app`, `rollback_app`, `notify_user`, `unpaired`).
-  - `POST /ipc/app-actions/{id}/ack` — mark handled.
-- `restart_agent` stays an exit-code signal: the agent exits non-zero (42), SCM
-  restarts it (restart-on-failure). No IPC needed.
-- `unpair` stays an exit-code signal: the agent exits cleanly (0), SCM does not
-  restart it; the service cleans `%PROGRAMDATA%` credentials, and the app (if
-  running) clears its UI state when it polls the app-action queue or on next
-  launch.
+- `update_app` / `rollback_app` — the app self-updates (the agent cannot update
+  the Electron app).
+- `notify_user` — a native toast (GUI only).
 
-| Today (child stdout marker) | Under a service (IPC) |
+So the service model routes **only** `update_app`, `rollback_app` and
+`notify_user` to the app, and executes every other command locally in the SYSTEM
+agent.
+
+Concretely:
+
+1. Add an explicit service-mode signal in the agent config (e.g.
+   `command_consumer: "app"` set by the service registration) so the Windows
+   service is distinguished from the standalone non-root agent (which routes all
+   non-local commands to a privileged consumer over IPC).
+2. `pending_commands_loop` routes only `update_app` / `rollback_app` /
+   `notify_user` to the IPC pending queue in service mode; everything else is
+   processed locally.
+3. The app polls `GET /ipc/commands/pending`, executes those three command types
+   (self-update, rollback, toast) and posts results via
+   `POST /ipc/commands/{id}/result`.
+4. `restart_agent` stays local: the agent exits 42, the service exits non-zero,
+   and SCM restarts it.
+5. Unpair stays local: the agent exits 43, the service exits cleanly, and the app
+   detects the stopped service and clears its UI.
+
+| Today (child stdout marker) | Under a service (SYSTEM agent + IPC) |
 |---|---|
-| `UPDATE_APP_MARKER` / `ROLLBACK_APP_MARKER` → app runs one-shot update | agent enqueues `update_app`/`rollback_app`; app drains and runs the update if running, otherwise the update waits for the next app launch |
-| `NOTIFY_USER_MARKER` → app shows a toast | agent enqueues `notify_user`; app shows the toast if running |
-| `UNPAIRED_MARKER` → app cleans up | service cleans ProgramData credentials and stops; app (if running) clears UI state |
-| `restart_agent` (exit 42) → app respawns | agent exits 42 → SCM restarts |
-| `unpair` (exit 43) → app cleans up, no restart | agent exits 0 → SCM does not restart |
+| `UPDATE_APP_MARKER` / `ROLLBACK_APP_MARKER` → app runs one-shot update | agent routes `update_app`/`rollback_app` to the app via IPC; the app runs the update and posts the result |
+| `NOTIFY_USER_MARKER` → app shows a toast | agent routes `notify_user` to the app via IPC; the app shows the toast |
+| `UNPAIRED_MARKER` → app cleans up | agent exits 43 → service stops → app detects the stopped service and clears UI |
+| `restart_agent` (exit 42) → app respawns | agent exits 42 → service exits non-zero → SCM restarts |
+| `unpair` (exit 43) → app cleans up | agent exits 43 → service exits cleanly → SCM does not restart |
 
-The app-action queue uses the same token auth as the existing IPC (`X-Agent-Token`),
-so only the paired app can drain it.
+This supersedes the earlier "app-action queue" idea: `update_app`/`rollback_app`/
+`notify_user` already flow through the existing command IPC pending queue, so no
+new queue is needed.
 
 ## Build order
 
-1. **Service wrapper + registration** — component 1 and 2 (build on Windows,
+1. **Service wrapper + registration** — components 1 and 2 (build on Windows,
    validate the service starts and the agent heartbeats).
-2. **App-action IPC** — component 4 agent-side (queue + endpoints + tests).
-3. **App detection + flip** — component 3 + the app-side drainer (land together
-   with 2's app-side consumer).
+2. **Command routing in service mode** — the config flag plus the
+   `pending_commands_loop` change so only `update_app`/`rollback_app`/`notify_user`
+   go to IPC (agent-side, testable).
+3. **App detection + command executor** — component 3 plus the app-side poller
+   that executes the three app commands via IPC and posts results. Land together,
+   otherwise the app loses self-update/toasts.
 
 Each step is independently reviewable; 1 can be tested on a Windows device before
 2 and 3 are attempted.
