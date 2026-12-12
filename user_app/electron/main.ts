@@ -15,7 +15,16 @@ const CREDENTIALS_DIR = path.join(os.homedir(), '.homepot')
 const CREDENTIALS_FILE = path.join(CREDENTIALS_DIR, 'credentials')
 const IDENTITY_FILE = path.join(CREDENTIALS_DIR, 'identity')
 const EMULATOR_DIR = path.join(CREDENTIALS_DIR, 'emulators')
-const AGENT_DIR = path.join(CREDENTIALS_DIR, 'agent')
+
+// The agent identity (config with device_id/api_key/backend_url) must be
+// machine-readable so a Windows service running as SYSTEM can read it at boot,
+// before any user logs in. On Windows it lives in %PROGRAMDATA%\Homepot;
+// elsewhere it stays in the user's home directory.
+const AGENT_ROOT =
+  process.platform === 'win32' && process.env.PROGRAMDATA
+    ? path.join(process.env.PROGRAMDATA, 'Homepot')
+    : CREDENTIALS_DIR
+const AGENT_DIR = path.join(AGENT_ROOT, 'agent')
 const AGENT_CONFIG_FILE = path.join(AGENT_DIR, 'agent-config.json')
 const MAX_APP_LOG_ENTRIES = 15
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
@@ -1472,6 +1481,26 @@ function resolveBackendUrl(credentials: Record<string, string>): string {
   return 'http://localhost:8000'
 }
 
+// One-time migration: move a legacy per-user agent identity
+// (~/.homepot/agent/agent-config.json) into the machine-wide location on
+// Windows so a boot-time service can read it. `writeAgentConfig` regenerates
+// the file from credentials on the next start anyway, so this only covers the
+// edge where the credentials file was removed but the config survived.
+function migrateAgentConfigToMachineRoot(): void {
+  if (AGENT_ROOT === CREDENTIALS_DIR) return // non-Windows: nothing to move
+  if (fs.existsSync(AGENT_CONFIG_FILE)) return // already migrated
+  const legacyFile = path.join(CREDENTIALS_DIR, 'agent', 'agent-config.json')
+  if (!fs.existsSync(legacyFile)) return // nothing to migrate
+  try {
+    fs.mkdirSync(AGENT_DIR, { recursive: true, mode: 0o700 })
+    fs.copyFileSync(legacyFile, AGENT_CONFIG_FILE)
+    fs.chmodSync(AGENT_CONFIG_FILE, 0o600)
+    recordAppEvent('info', 'settings', 'Migrated agent identity to the machine-wide location')
+  } catch (error) {
+    recordAppEvent('error', 'settings', `Failed to migrate agent identity: ${String(error)}`)
+  }
+}
+
 function writeAgentConfig(): string | null {
   const credentials = readCredentialsFile()
   const deviceId = credentials.device_id
@@ -2391,6 +2420,7 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   adoptExistingEmulatorDevice()
   resumePersistedEmulator()
+  migrateAgentConfigToMachineRoot()
   startDeviceAgentIfProvisioned()
   startAgentHangWatcher()
   createWindow()
