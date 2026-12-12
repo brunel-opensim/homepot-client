@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  DEFAULT_NOTIFY_TITLE,
+  SERVICE_APP_COMMAND_TYPES,
+  extractPendingCommands,
+  isServiceAppCommandType,
+  pendingCommandId,
+  planServiceCommand,
+} from '../../electron/serviceCommands'
+
+describe('SERVICE_APP_COMMAND_TYPES', () => {
+  it('contains exactly the three app-executed commands', () => {
+    expect([...SERVICE_APP_COMMAND_TYPES]).toEqual(['update_app', 'rollback_app', 'notify_user'])
+  })
+
+  it('recognises only the app-executed commands', () => {
+    for (const commandType of SERVICE_APP_COMMAND_TYPES) {
+      expect(isServiceAppCommandType(commandType)).toBe(true)
+    }
+    for (const commandType of ['run_command', 'health_check', 'status_request', 42, null, undefined]) {
+      expect(isServiceAppCommandType(commandType)).toBe(false)
+    }
+  })
+})
+
+describe('extractPendingCommands', () => {
+  it('returns the commands from an array payload', () => {
+    const body = [
+      { command_id: 'a', command_type: 'update_app' },
+      { command_id: 'b', command_type: 'notify_user', payload: { message: 'hi' } },
+    ]
+    expect(extractPendingCommands(body)).toHaveLength(2)
+  })
+
+  it('treats a non-array payload as nothing to do', () => {
+    expect(extractPendingCommands(null)).toEqual([])
+    expect(extractPendingCommands({ detail: 'Unauthorized' })).toEqual([])
+    expect(extractPendingCommands('[]')).toEqual([])
+  })
+
+  it('drops entries that are not objects', () => {
+    expect(extractPendingCommands([{ command_id: 'a' }, 'junk', 7, null])).toEqual([
+      { command_id: 'a' },
+    ])
+  })
+})
+
+describe('pendingCommandId', () => {
+  it('returns a trimmed string id', () => {
+    expect(pendingCommandId({ command_id: '  abc  ' })).toBe('abc')
+  })
+
+  it('stringifies non-string ids', () => {
+    expect(pendingCommandId({ command_id: 17 })).toBe('17')
+  })
+
+  it('returns an empty string when there is no id', () => {
+    expect(pendingCommandId({})).toBe('')
+    expect(pendingCommandId({ command_id: null })).toBe('')
+    expect(pendingCommandId({ command_id: '   ' })).toBe('')
+  })
+})
+
+describe('planServiceCommand', () => {
+  it('plans an update', () => {
+    expect(planServiceCommand('update_app', {})).toEqual({ kind: 'update' })
+  })
+
+  it('plans a rollback', () => {
+    expect(planServiceCommand('rollback_app', undefined)).toEqual({ kind: 'rollback' })
+  })
+
+  it('plans a notification from the command payload', () => {
+    expect(planServiceCommand('notify_user', { title: ' Kitchen ', message: ' Order ready ' })).toEqual({
+      kind: 'notify',
+      title: 'Kitchen',
+      message: 'Order ready',
+    })
+  })
+
+  it('falls back to the default title when none is given', () => {
+    const plan = planServiceCommand('notify_user', { message: 'hello' })
+    expect(plan).toEqual({ kind: 'notify', title: DEFAULT_NOTIFY_TITLE, message: 'hello' })
+  })
+
+  it('fails a notification without a message, like the agent does', () => {
+    expect(planServiceCommand('notify_user', {})).toEqual({
+      kind: 'failed',
+      error: "A 'message' value is required",
+    })
+    expect(planServiceCommand('notify_user', { message: '   ' })).toEqual({
+      kind: 'failed',
+      error: "A 'message' value is required",
+    })
+    expect(planServiceCommand('notify_user', { message: 42 })).toEqual({
+      kind: 'failed',
+      error: "A 'message' value is required",
+    })
+    expect(planServiceCommand('notify_user', null)).toEqual({
+      kind: 'failed',
+      error: "A 'message' value is required",
+    })
+  })
+
+  it('ignores command types the app does not execute', () => {
+    const plan = planServiceCommand('run_command', { command: 'whoami' })
+    expect(plan.kind).toBe('ignore')
+  })
+})

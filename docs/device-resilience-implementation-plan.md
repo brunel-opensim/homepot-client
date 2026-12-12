@@ -282,7 +282,28 @@ restart-on-failure); the User App model does not.
 3. **Command routing in service mode** — `command_consumer: "app"` plus the
    `pending_commands_loop` routing so only `update_app`/`rollback_app`/
    `notify_user` go to the app. (This PR.)
-4. **App detection + command executor** — app skips child spawn when the service
-   runs, polls `GET /ipc/commands/pending`, executes the three app commands and
-   posts results. (Next.)
-5. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
+4. **App detection + command executor** — the app detects the running service
+   (`sc query HomepotAgent`), skips its own child spawn, writes the service-mode
+   config (`ipc_enabled: true`, `command_consumer: "app"`, stable `ipc_token`)
+   and drains `GET /ipc/commands/pending`, executing `update_app` /
+   `rollback_app` / `notify_user` and posting results back. (This PR.)
+5. **Packaging + service installation** — build `homepot-agent-service.exe` in
+   the Windows release job and register it through the elevation helper, so the
+   service is installed (and picks up the service-mode config) on devices.
+6. **macOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
+
+Known gaps until step 5 lands:
+
+- The service is not installed by the app yet; on a device without it the
+  child-process model keeps working exactly as before.
+- The agent reads the token from its config at **startup**. If a device is
+  upgraded while the service is already running with an older config (no
+  `ipc_token`, or `ipc_enabled: false`), the app logs a 401 / connection-refused
+  event and the service needs a restart to pick up the new config. Step 5 must
+  write the service-mode config *before* starting/restarting the service.
+- A remote unpair stops the service (agent exits 43), but the machine-wide
+  credentials are not removed by the app, because the app no longer supervises
+  the agent. On the next launch the app falls back to the child model, the
+  agent hits the revoked credentials, and the existing unpair cleanup runs —
+  which converges to the right state one agent start later. Step 5 should have
+  the service tear the credentials down on the unpair exit code.

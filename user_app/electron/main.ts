@@ -4,10 +4,17 @@ import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import { spawn, execFile, execFileSync, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { AgentSupervisor, AGENT_SHUTDOWN_GRACE_MS } from './agentSupervisor'
 import { NOTIFY_USER_MARKER, decodeNotifyMarker } from './notifyMarker'
+import {
+  extractPendingCommands,
+  pendingCommandId,
+  planServiceCommand,
+  type PendingServiceCommand,
+} from './serviceCommands'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -26,6 +33,21 @@ const AGENT_ROOT =
     : CREDENTIALS_DIR
 const AGENT_DIR = path.join(AGENT_ROOT, 'agent')
 const AGENT_CONFIG_FILE = path.join(AGENT_DIR, 'agent-config.json')
+// Stable bearer token for the agent's localhost IPC. It is written into the
+// agent config so the service-owned agent (started at boot) and this app share
+// one value; a per-run token would be unknowable to the app.
+const AGENT_IPC_TOKEN_FILE = path.join(AGENT_DIR, 'ipc-token')
+// Boot-time service identity. Keep the service name in sync with
+// `_svc_name_` in backend/utils/homepot_agent_service_frozen.py and the port
+// with the agent's `ipc_port` default.
+const AGENT_SERVICE_NAME = 'HomepotAgent'
+const AGENT_IPC_HOST = '127.0.0.1'
+const AGENT_IPC_PORT = 8765
+// How often the app drains the agent's IPC command queue in service mode.
+const AGENT_IPC_POLL_INTERVAL_MS = 5000
+// How long a service state query is reused, so the executor's frequent checks
+// do not spawn a process every cycle.
+const AGENT_SERVICE_STATE_TTL_MS = 15000
 const MAX_APP_LOG_ENTRIES = 15
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 
@@ -176,6 +198,20 @@ const AGENT_HANG_TIMEOUT_MS = 60_000
 const CRASH_LOOP_COOLDOWN_MS = 10 * 60 * 1000
 
 let lastAgentHeartbeat = 0
+
+// Cached result of the Windows service query so the frequent service-mode
+// checks do not spawn a process each time.
+let agentServiceState: { checkedAt: number; running: boolean } | null = null
+
+// Command ids the app is currently executing in service mode. The agent keeps a
+// routed command queued until a result is posted, so without this a 5s poll
+// would start the same update several times.
+const serviceCommandsInFlight = new Set<string>()
+// Command ids already logged as "not an app command", so a stale entry the
+// agent will never remove is not logged on every poll.
+const serviceCommandsIgnored = new Set<string>()
+let serviceCommandExecutorStarted = false
+let serviceIpcAuthFailureLogged = false
 
 // True while a rollback to the `previous` channel is in flight, so the update
 // lifecycle handlers can restore the default channel once it settles.
@@ -1416,13 +1452,27 @@ function registerIpcHandlers() {
   })
 
   ipcMain.handle('agent:status', async () => {
+    const serviceMode = agentServiceRunning(true)
     return {
-      running: agentProcess !== null,
+      // A service-owned agent has no child pid, so `running` must reflect the
+      // service too or the UI would report a healthy device as stopped.
+      running: serviceMode || agentProcess !== null,
       pid: agentProcess?.pid ?? null,
+      mode: serviceMode ? 'service' : 'child',
     }
   })
 
   ipcMain.handle('agent:stop', async () => {
+    // A service-owned agent cannot be stopped from the app: it is not our
+    // child. Stopping it means stopping the Windows service from the OS.
+    if (agentServiceRunning(true)) {
+      recordAppEvent(
+        'warning',
+        'agent',
+        'The agent is run by the HomepotAgent service; stop the service to stop the agent',
+      )
+      return false
+    }
     killAgent()
     return true
   })
@@ -1501,7 +1551,207 @@ function migrateAgentConfigToMachineRoot(): void {
   }
 }
 
-function writeAgentConfig(): string | null {
+// --- Boot-time agent service (Windows) ---------------------------------------
+//
+// When the HomepotAgent Windows service runs, it owns the agent's lifetime: the
+// agent starts at boot as SYSTEM, before any user logs in. The app must then
+// talk to that agent over the local IPC socket and never spawn a second one.
+// Everything below is inert on macOS/Linux and when the service is absent, so
+// the child-process model remains the fallback.
+
+/**
+ * Whether the HomepotAgent Windows service is running (or starting).
+ *
+ * Fail-closed by design: only a positive `RUNNING`/`START_PENDING` answer from
+ * the service control manager suppresses the child spawn. Any failure (no
+ * service, `sc` missing, unexpected output) returns `false` so the app keeps
+ * the child-process model instead of ending up with no agent at all.
+ */
+function agentServiceRunning(force = false): boolean {
+  if (process.platform !== 'win32') return false
+  const now = Date.now()
+  if (!force && agentServiceState && now - agentServiceState.checkedAt < AGENT_SERVICE_STATE_TTL_MS) {
+    return agentServiceState.running
+  }
+  let running = false
+  try {
+    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    running = /\b(RUNNING|START_PENDING)\b/.test(output)
+  } catch {
+    running = false
+  }
+  agentServiceState = { checkedAt: now, running }
+  return running
+}
+
+/**
+ * Read the agent's local IPC bearer token, creating it on first use.
+ *
+ * The same file backs both the config written for the service and the app's own
+ * IPC requests, so the service-owned agent (which reads its token from the
+ * config at boot) and the app always agree on one value.
+ */
+function readOrCreateAgentIpcToken(): string {
+  try {
+    const existing = fs.readFileSync(AGENT_IPC_TOKEN_FILE, 'utf8').trim()
+    if (existing) return existing
+  } catch {
+    // Missing or unreadable: mint a new token below.
+  }
+  const token = randomBytes(32).toString('base64url')
+  try {
+    if (!fs.existsSync(AGENT_DIR)) {
+      fs.mkdirSync(AGENT_DIR, { recursive: true, mode: 0o700 })
+    }
+    fs.writeFileSync(AGENT_IPC_TOKEN_FILE, token, { mode: 0o600 })
+    fs.chmodSync(AGENT_IPC_TOKEN_FILE, 0o600)
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not persist the agent IPC token: ${String(error)}`)
+  }
+  return token
+}
+
+/** Call the agent's localhost IPC with the shared token and a hard timeout. */
+async function agentIpcFetch(pathname: string, init: RequestInit = {}): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string> | undefined),
+    'X-Agent-Token': readOrCreateAgentIpcToken(),
+  }
+  return fetch(`http://${AGENT_IPC_HOST}:${AGENT_IPC_PORT}${pathname}`, {
+    ...init,
+    headers,
+    signal: AbortSignal.timeout(5000),
+  })
+}
+
+/** Report one command result to the agent, which forwards it to the backend. */
+async function submitServiceCommandResult(
+  commandId: string,
+  status: 'completed' | 'failed',
+  result: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await agentIpcFetch(`/ipc/commands/${encodeURIComponent(commandId)}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, result }),
+    })
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not deliver command ${commandId} result to the agent: ${String(error)}`)
+  }
+}
+
+/** Execute one routed command and post its acknowledgement back to the agent. */
+async function executeServiceCommand(command: PendingServiceCommand, commandId: string): Promise<void> {
+  const plan = planServiceCommand(command.command_type, command.payload)
+  if (plan.kind === 'ignore') {
+    // Never routed by this version of the agent; log once and leave it queued
+    // for whichever component owns it.
+    if (!serviceCommandsIgnored.has(commandId)) {
+      serviceCommandsIgnored.add(commandId)
+      recordAppEvent('warning', 'agent', `Ignoring command ${commandId}: ${plan.reason}`)
+    }
+    return
+  }
+  if (plan.kind === 'failed') {
+    recordAppEvent('error', 'agent', `Command ${commandId} rejected: ${plan.error}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: plan.error })
+    return
+  }
+  if (plan.kind === 'notify') {
+    try {
+      // Operator-to-user message: keep it on screen until dismissed, like the
+      // stdout-marker path above.
+      new Notification({ title: plan.title, body: plan.message, timeoutType: 'never' }).show()
+    } catch {
+      // Notifications may be unavailable on some platforms; the command still
+      // succeeded as far as the agent is concerned.
+    }
+    await submitServiceCommandResult(commandId, 'completed', { message: 'notification sent' })
+    return
+  }
+  if (plan.kind === 'update') {
+    recordAppEvent('info', 'agent', 'Update requested by the backend via service IPC; starting one-shot update')
+    // Acknowledge first (mirrors the agent's local `update_app` result): the
+    // app reports the terminal outcome to the backend itself once the update
+    // is downloaded, and it restarts to install.
+    await submitServiceCommandResult(commandId, 'completed', { message: 'update initiated' })
+    void runOneShotUpdate(commandId)
+    return
+  }
+  recordAppEvent('info', 'agent', 'Rollback requested by the backend via service IPC; starting rollback')
+  await submitServiceCommandResult(commandId, 'completed', { message: 'rollback initiated' })
+  void runRollback(commandId)
+}
+
+/**
+ * Drain the agent's IPC command queue once.
+ *
+ * Only the app-executed types are acted on; the agent already gated every
+ * command on the backend `device_permissions` before routing it here. Transport
+ * failures are silent (the service may still be starting) except for an auth
+ * failure, which is logged once because it means the agent started with a
+ * different token than the config now holds.
+ */
+async function pollServiceCommands(): Promise<void> {
+  let body: unknown
+  try {
+    const response = await agentIpcFetch('/ipc/commands/pending')
+    if (response.status === 401) {
+      if (!serviceIpcAuthFailureLogged) {
+        serviceIpcAuthFailureLogged = true
+        recordAppEvent(
+          'error',
+          'agent',
+          'Agent IPC rejected the app token (401); restart the HomepotAgent service so it picks up the current agent config',
+        )
+      }
+      return
+    }
+    if (!response.ok) return
+    body = await response.json()
+  } catch {
+    // Agent or IPC not reachable yet: it starts at boot, so try again next cycle.
+    return
+  }
+  serviceIpcAuthFailureLogged = false
+  for (const command of extractPendingCommands(body)) {
+    const commandId = pendingCommandId(command)
+    if (!commandId) continue
+    if (serviceCommandsInFlight.has(commandId)) continue
+    serviceCommandsInFlight.add(commandId)
+    try {
+      await executeServiceCommand(command, commandId)
+    } catch (error) {
+      recordAppEvent('error', 'agent', `Service command ${commandId} failed: ${String(error)}`)
+    } finally {
+      serviceCommandsInFlight.delete(commandId)
+    }
+  }
+}
+
+/**
+ * Start the service-mode command executor once.
+ *
+ * The executor is what replaces the stdout-marker path when the agent is owned
+ * by the Windows service: `update_app`, `rollback_app` and `notify_user` arrive
+ * on the IPC queue instead of on the child's stdout.
+ */
+function startServiceCommandExecutor(): void {
+  if (serviceCommandExecutorStarted) return
+  serviceCommandExecutorStarted = true
+  recordAppEvent('info', 'agent', 'Agent service detected; polling the agent IPC queue for app commands')
+  void pollServiceCommands()
+  setInterval(() => {
+    void pollServiceCommands()
+  }, AGENT_IPC_POLL_INTERVAL_MS)
+}
+
+function writeAgentConfig(options: { serviceMode?: boolean } = {}): string | null {
   const credentials = readCredentialsFile()
   const deviceId = credentials.device_id
   const apiKey = credentials.api_key
@@ -1512,9 +1762,14 @@ function writeAgentConfig(): string | null {
   // log rotation, watchdog) and applies them via setdefault in
   // real_device_agent.load_agent_config(), so they are deliberately omitted
   // here to keep one source of truth and avoid drift (e.g. a stale
-  // command_poll_interval_seconds of 15 vs the agent's 60). ipc_enabled is the
-  // one deliberate override: the Electron-spawned agent drives commands
-  // through this app rather than the local IPC server.
+  // command_poll_interval_seconds of 15 vs the agent's 60).
+  //
+  // `ipc_enabled` / `command_consumer` are the deliberate overrides:
+  // - child model (this app spawns the agent): no IPC server, the agent routes
+  //   commands to itself and signals the app over stdout markers;
+  // - service model (SYSTEM agent at boot): the agent serves IPC, and only
+  //   update_app / rollback_app / notify_user are handed to this app.
+  const serviceMode = options.serviceMode ?? agentServiceRunning()
   const config = {
     backend_url: resolveBackendUrl(credentials),
     device_id: deviceId,
@@ -1524,7 +1779,11 @@ function writeAgentConfig(): string | null {
     device_type: credentials.device_type ?? 'pos_terminal',
     os_details: credentials.device_os ?? os.platform(),
     app_version: app.getVersion(),
-    ipc_enabled: false,
+    ipc_enabled: serviceMode,
+    ipc_host: AGENT_IPC_HOST,
+    ipc_port: AGENT_IPC_PORT,
+    ipc_token: readOrCreateAgentIpcToken(),
+    command_consumer: serviceMode ? 'app' : 'ipc',
   }
 
   ensureCredentialsDir()
@@ -1536,6 +1795,14 @@ function writeAgentConfig(): string | null {
 }
 
 function startAgentProcess(): boolean {
+  // Under the Windows service the agent is already running at boot and owns its
+  // own lifetime; spawning a second one would double the heartbeat stream. The
+  // IPC executor is the app's only job in that mode.
+  if (agentServiceRunning()) {
+    writeAgentConfig({ serviceMode: true })
+    startServiceCommandExecutor()
+    return true
+  }
   const configPath = writeAgentConfig()
   if (!configPath) return false
   if (agentProcess) return true
@@ -2051,6 +2318,20 @@ function startDeviceAgentIfProvisioned(): void {
   if (!credentials.device_id || !credentials.api_key) return
   // Emulated devices keep using the emulator process instead.
   if (credentials.enrollment_method === 'emulated') return
+  // Boot-time service model: the service-owned agent is already running, so the
+  // app only writes the service-mode config and drains its command queue.
+  if (agentServiceRunning()) {
+    const configPath = writeAgentConfig({ serviceMode: true })
+    recordAppEvent(
+      'info',
+      'agent',
+      configPath
+        ? 'HomepotAgent service is running; using the service-owned agent over IPC'
+        : 'HomepotAgent service is running but the agent config could not be written',
+    )
+    startServiceCommandExecutor()
+    return
+  }
   // App-launch start is a fresh start, not an automatic crash-restart.
   agentSupervisor.resetCrashLoop()
   startAgentProcess()

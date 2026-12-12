@@ -1,0 +1,86 @@
+/**
+ * Service-mode command handling for the local agent IPC queue.
+ *
+ * When the Windows service owns the agent (see
+ * `docs/device-boot-resilience-service.md`), the agent runs as SYSTEM and
+ * executes OS commands itself. Only the commands it cannot perform are routed
+ * to this app over `GET /ipc/commands/pending`:
+ *
+ * - `update_app`  - the app self-updates (`runOneShotUpdate`).
+ * - `rollback_app` - the app rolls back to the previous release.
+ * - `notify_user` - the app renders a native toast.
+ *
+ * The permission gate already ran in the agent (`_check_permission` against the
+ * backend `device_permissions`) before the command was routed, so anything that
+ * reaches this module was granted by the device owner. Keeping the planning
+ * logic here - free of Electron imports - makes it unit-testable.
+ */
+
+/** Command types the app executes in service mode. Keep in sync with
+ * `APP_EXECUTED_COMMAND_TYPES` in
+ * `backend/src/homepot/agent/utils/command_poller.py`. */
+export const SERVICE_APP_COMMAND_TYPES = ['update_app', 'rollback_app', 'notify_user'] as const
+
+export type ServiceAppCommandType = (typeof SERVICE_APP_COMMAND_TYPES)[number]
+
+/** Fallback toast title. Keep in sync with `DEFAULT_NOTIFY_TITLE` in
+ * `backend/src/homepot/agent/utils/command_poller.py`. */
+export const DEFAULT_NOTIFY_TITLE = 'Notification from HOMEPOT'
+
+export interface PendingServiceCommand {
+  command_id?: unknown
+  command_type?: unknown
+  payload?: unknown
+}
+
+export type ServiceCommandPlan =
+  | { kind: 'update' }
+  | { kind: 'rollback' }
+  | { kind: 'notify'; title: string; message: string }
+  | { kind: 'ignore'; reason: string }
+  | { kind: 'failed'; error: string }
+
+/** Whether `value` is a command type this app executes in service mode. */
+export function isServiceAppCommandType(value: unknown): value is ServiceAppCommandType {
+  return typeof value === 'string' && (SERVICE_APP_COMMAND_TYPES as readonly string[]).includes(value)
+}
+
+/**
+ * Validate the body of `GET /ipc/commands/pending` into a list of commands.
+ *
+ * The endpoint returns a JSON array; anything else (an error payload, a partial
+ * response, `null`) is treated as "nothing to do" rather than crashing the
+ * poller.
+ */
+export function extractPendingCommands(body: unknown): PendingServiceCommand[] {
+  if (!Array.isArray(body)) return []
+  return body.filter((entry): entry is PendingServiceCommand => typeof entry === 'object' && entry !== null)
+}
+
+/** Return a usable command id, or an empty string when the command has none. */
+export function pendingCommandId(command: PendingServiceCommand): string {
+  const id = command.command_id
+  return typeof id === 'string' ? id.trim() : id === undefined || id === null ? '' : String(id)
+}
+
+/**
+ * Decide what the app should do with a routed command.
+ *
+ * `notify_user` mirrors the agent's local validation (`_run_notify_user`): a
+ * non-empty `message` is required and `title` is optional. Unsupported command
+ * types are ignored rather than executed - the agent should never route them,
+ * so this is defence in depth, not a routing decision.
+ */
+export function planServiceCommand(commandType: unknown, payload: unknown): ServiceCommandPlan {
+  if (commandType === 'update_app') return { kind: 'update' }
+  if (commandType === 'rollback_app') return { kind: 'rollback' }
+  if (commandType === 'notify_user') {
+    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
+    const rawMessage = data.message
+    const message = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+    if (!message) return { kind: 'failed', error: "A 'message' value is required" }
+    const rawTitle = typeof data.title === 'string' ? data.title.trim() : ''
+    return { kind: 'notify', title: rawTitle || DEFAULT_NOTIFY_TITLE, message }
+  }
+  return { kind: 'ignore', reason: `not an app command: ${String(commandType)}` }
+}
