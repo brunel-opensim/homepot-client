@@ -1233,6 +1233,12 @@ async def _watchdog_loop(
         except Exception as exc:
             logger.warning("systemd watchdog notification failed: %s", exc)
 
+        # Liveness heartbeat for the Electron supervisor: when the app spawns us
+        # with HOMEPOT_AGENT_HEARTBEAT set, emit a reserved line each cycle so
+        # the supervisor can detect a hung (not exited) agent and restart it.
+        if os.environ.get("HOMEPOT_AGENT_HEARTBEAT"):
+            print("__HOMEPOT_AGENT_ALIVE__", flush=True)
+
         # Check task health and emit audit events for stale tasks
         stale = _get_stale_tasks()
         for task_name in stale:

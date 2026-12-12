@@ -150,6 +150,24 @@ const UNPAIRED_EXIT_CODE = 43
 // backend/src/homepot/agent/utils/command_poller.py.
 const RESTART_AGENT_EXIT_CODE = 42
 
+// The agent prints this reserved line once per watchdog cycle when spawned with
+// HOMEPOT_AGENT_HEARTBEAT=1, so the supervisor can tell a live-but-hung agent
+// (no output, no exit) from a healthy one and force-restart it. Keep in sync
+// with the marker in real_device_agent.py.
+const AGENT_ALIVE_MARKER = '__HOMEPOT_AGENT_ALIVE__'
+
+// How long without an ALIVE marker (and without the process exiting) before the
+// supervisor considers the agent hung and SIGKILLs it for a restart. The agent
+// emits every watchdog_interval_seconds (default 10s), so 60s is six misses.
+const AGENT_HANG_TIMEOUT_MS = 60_000
+
+// After the crash-loop limit is hit, wait this long before resetting the budget
+// and trying once more, so a genuinely broken agent still gets periodic retries
+// instead of staying down forever.
+const CRASH_LOOP_COOLDOWN_MS = 10 * 60 * 1000
+
+let lastAgentHeartbeat = 0
+
 // True while a rollback to the `previous` channel is in flight, so the update
 // lifecycle handlers can restore the default channel once it settles.
 let rollingBack = false
@@ -1508,6 +1526,7 @@ function startAgentProcess(): boolean {
         env: {
           ...process.env,
           HOMEPOT_AGENT_CONFIG: configPath,
+          HOMEPOT_AGENT_HEARTBEAT: '1',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -1517,10 +1536,12 @@ function startAgentProcess(): boolean {
           ...process.env,
           PYTHONPATH: path.join(projectRoot, 'backend', 'src'),
           HOMEPOT_AGENT_CONFIG: configPath,
+          HOMEPOT_AGENT_HEARTBEAT: '1',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
   agentProcess = child
+  lastAgentHeartbeat = Date.now()
 
   // A freshly-spawned agent is expected to keep running; if it exits without
   // an explicit stop, treat that as a crash and restart it.
@@ -1529,6 +1550,12 @@ function startAgentProcess(): boolean {
   child.stdout?.on('data', (data: Buffer) => {
     for (const line of data.toString().split('\n').filter(Boolean)) {
       const markerParts = line.trim().split(/\s+/)
+      if (markerParts[0] === AGENT_ALIVE_MARKER) {
+        // Periodic liveness heartbeat; never logged, only used to reset the
+        // hang timer below.
+        lastAgentHeartbeat = Date.now()
+        continue
+      }
       if (markerParts[0] === UPDATE_APP_MARKER) {
         // The agent acknowledged an `update_app` command; run the one-shot
         // update. The agent keeps running through the download, then the app
@@ -1637,7 +1664,15 @@ function startAgentProcess(): boolean {
       recordAppEvent('error', 'agent', 'Device agent exited unexpectedly; restarting')
       startAgentProcess()
     } else if (decision.kind === 'crash-loop-limit') {
-      recordAppEvent('error', 'agent', 'Device agent crash loop detected; not restarting')
+      recordAppEvent('error', 'agent', 'Device agent crash loop detected; retrying after cooldown')
+      // A broken agent should not stay down forever: reset the budget after a
+      // cooldown and try once more, so a transient outage self-recovers.
+      setTimeout(() => {
+        if (agentProcess) return // already running again
+        recordAppEvent('info', 'agent', 'Crash-loop cooldown elapsed; retrying agent')
+        agentSupervisor.resetCrashLoop()
+        startAgentProcess()
+      }, CRASH_LOOP_COOLDOWN_MS)
     }
   })
 
@@ -1992,6 +2027,24 @@ function startDeviceAgentIfProvisioned(): void {
   startAgentProcess()
 }
 
+// Watchdog for the agent child process: a crashed agent is caught by the exit
+// handler, but a hung agent never exits. This timer SIGKILLs it after the
+// heartbeat has been silent for AGENT_HANG_TIMEOUT_MS, and the exit handler
+// then restarts it through the crash-loop supervisor.
+function startAgentHangWatcher(): void {
+  setInterval(() => {
+    if (!agentProcess) return
+    if (Date.now() - lastAgentHeartbeat <= AGENT_HANG_TIMEOUT_MS) return
+    recordAppEvent('error', 'agent', 'Device agent appears hung (no heartbeat); force-restarting')
+    const hung = agentProcess
+    try {
+      hung.kill('SIGKILL') // a stuck event loop cannot ignore this
+    } catch {
+      /* already gone; the exit handler will deal with it */
+    }
+  }, 10_000)
+}
+
 function killEmulator(): void {
   if (!emulatorProcess) return
   recordAppEvent('info', 'emulator', 'Stopping device emulator')
@@ -2339,6 +2392,7 @@ app.whenReady().then(() => {
   adoptExistingEmulatorDevice()
   resumePersistedEmulator()
   startDeviceAgentIfProvisioned()
+  startAgentHangWatcher()
   createWindow()
   createTray()
   // Repair a stale elevation task in the background so a UAC prompt never
