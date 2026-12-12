@@ -1,0 +1,76 @@
+"""Guards for the frozen Windows service entry point.
+
+``backend/utils/homepot_agent_service_frozen.py`` cannot be imported on
+non-Windows runners (it requires ``win32serviceutil``/``servicemanager`` at
+import time), and the SCM start path can only be exercised on a real Windows
+device. These tests therefore pin the *source* contracts that the device test
+depends on, so a regression fails a cheap CI run instead of only showing up as
+"the service never starts".
+"""
+
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[2]
+SERVICE_WRAPPER = ROOT / "backend" / "utils" / "homepot_agent_service_frozen.py"
+APP_MAIN = ROOT / "user_app" / "electron" / "main.ts"
+
+
+def _wrapper_source() -> str:
+    return SERVICE_WRAPPER.read_text(encoding="utf-8")
+
+
+def test_scm_controlled_start_hosts_the_dispatcher():
+    """With no arguments the SCM started us: host the service, do not print usage.
+
+    ``win32serviceutil.HandleCommandLine`` only prints usage when it receives no
+    command, so the no-argument path must call the dispatcher explicitly or the
+    service exits immediately and never runs the agent at boot.
+    """
+    source = _wrapper_source()
+    main_body = source[source.index("def main()") :]
+
+    assert "servicemanager.Initialize()" in main_body
+    assert "servicemanager.PrepareToHostSingle(HomepotAgentService)" in main_body
+    assert "servicemanager.StartServiceCtrlDispatcher()" in main_body
+    assert "win32serviceutil.HandleCommandLine(HomepotAgentService)" in main_body
+    # The dispatcher must be reached before any management command handling.
+    assert main_body.rindex("StartServiceCtrlDispatcher") < main_body.rindex(
+        "HandleCommandLine"
+    )
+
+
+def test_no_argument_path_does_not_short_circuit(tmp_path: Path):
+    """The old "print the docstring and return" guard must stay gone."""
+    source = _wrapper_source()
+    main_body = source[source.index("def main()") :]
+    assert not re.search(r"len\(sys\.argv\)\s*==\s*1:\s*\n\s*print\(", main_body)
+
+
+def test_service_name_matches_the_user_app():
+    """The service name is a cross-process contract between SCM and the app."""
+    source = _wrapper_source()
+    match = re.search(r'_svc_name_\s*=\s*"([^"]+)"', source)
+    assert match, "service name not found in the frozen wrapper"
+
+    app_source = APP_MAIN.read_text(encoding="utf-8")
+    app_match = re.search(r"const AGENT_SERVICE_NAME = '([^']+)'", app_source)
+    assert app_match, "AGENT_SERVICE_NAME not found in user_app/electron/main.ts"
+
+    assert match.group(1) == app_match.group(1)
+
+
+def test_unpair_removes_the_machine_wide_identity():
+    """A remote unpair must clear the identity the service itself created use of.
+
+    Under the service the app is not the supervisor, so nothing else removes the
+    machine-wide credentials after the agent exits with the unpair code.
+    """
+    source = _wrapper_source()
+    assert "def _clear_identity_files" in source
+    assert '"agent", "agent-config.json"' in source
+    assert '"agent", "ipc-token"' in source
+    # Only the known files are removed, never a directory tree.
+    assert "_clear_identity_files()" in source
+    assert "shutil.rmtree" not in source
+    assert "rmtree" not in source
