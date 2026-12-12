@@ -1,0 +1,204 @@
+r"""Windows service wrapper for the frozen device agent binary.
+
+The Electron User App ships a self-contained frozen ``homepot-agent`` binary and
+no Python runtime, so the pip-based ``homepot_agent_service`` wrapper cannot host
+it (that wrapper imports the ``homepot`` package in-process). This module is the
+service entrypoint for the frozen model instead: it is itself frozen (PyInstaller,
+``console=False``) into ``homepot-agent-service.exe``, registered as the
+``HomepotAgent`` Windows service, and it spawns the frozen agent binary as a child
+process.
+
+The service reads ``%PROGRAMDATA%\Homepot\agent-service.json`` (written by the
+installer) for the absolute path to the frozen ``homepot-agent`` binary. It holds
+no other state and imports nothing from the ``homepot`` package, so the frozen
+service binary stays small (pywin32 + stdlib only).
+
+Crash recovery is delegated to the SCM: when the child exits unexpectedly the
+service exits non-zero so ``sc failure`` restarts it. A graceful stop (unpair,
+service stop) terminates the child and exits cleanly so it is not restarted.
+"""
+
+import json
+import logging
+import os
+from pathlib import Path
+import subprocess  # noqa: S404 - fixed argv, no shell
+import sys
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+try:
+    import servicemanager
+    import win32event
+    import win32service
+    import win32serviceutil
+except ImportError as exc:  # pragma: no cover - Windows-only
+    raise SystemExit(f"pywin32 is required: {exc}") from exc
+
+_SERVICE_ACCEPT_PRESHUTDOWN = 0x00000100
+_SERVICE_CONTROL_PRESHUTDOWN = 0x0000000F
+
+_SERVICE_CONFIG_PATH = (
+    Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    / "Homepot"
+    / "agent-service.json"
+)
+
+# Poll cadence while waiting for either a stop request or the child to exit.
+_WAIT_POLL_MS = 1000
+
+
+def _load_agent_binary() -> Optional[str]:
+    """Return the absolute path to the frozen agent binary, or ``None``."""
+    try:
+        data = json.loads(_SERVICE_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    binary = data.get("agent_binary") if isinstance(data, dict) else None
+    if isinstance(binary, str) and binary and Path(binary).exists():
+        return binary
+    return None
+
+
+class HomepotAgentService(win32serviceutil.ServiceFramework):
+    """Windows service that supervises the frozen device agent."""
+
+    _svc_name_ = "HomepotAgent"
+    _svc_display_name_ = "HOMEPOT Device Agent"
+    _svc_description_ = (
+        "Managed endpoint runtime for HOMEPOT device management. "
+        "Handles enrolment, heartbeat, telemetry, and command execution."
+    )
+
+    def __init__(self, args: list[str]) -> None:
+        """Create the service and its stop event."""
+        win32serviceutil.ServiceFramework.__init__(self, args)
+        self._stop_event = win32event.CreateEvent(None, 0, 0, None)
+        self._proc: Optional[subprocess.Popen] = None
+
+    def SvcDoRun(self) -> None:
+        """Start the agent child when the SCM starts the service."""
+        servicemanager.LogMsg(
+            servicemanager.EVENTLOG_INFORMATION_TYPE,
+            servicemanager.PYS_SERVICE_STARTED,
+            (self._svc_name_, ""),
+        )
+        self._report_status(win32service.SERVICE_RUNNING)
+        self._run_agent()
+
+    def SvcStop(self) -> None:
+        """Stop the agent child when the SCM stops the service."""
+        self._report_status(win32service.SERVICE_STOP_PENDING)
+        servicemanager.LogMsg(
+            servicemanager.EVENTLOG_INFORMATION_TYPE,
+            servicemanager.PYS_SERVICE_STOPPED,
+            (self._svc_name_, ""),
+        )
+        self._signal_shutdown()
+
+    def SvcShutdown(self) -> None:
+        """Stop the agent child on system shutdown."""
+        servicemanager.LogMsg(
+            servicemanager.EVENTLOG_INFORMATION_TYPE,
+            servicemanager.PYS_SERVICE_STOPPED,
+            (self._svc_name_, "System shutdown"),
+        )
+        self._signal_shutdown()
+
+    def SvcOther(self, control: int) -> None:
+        """Handle preshutdown and delegate any other control to the base class."""
+        if control == _SERVICE_CONTROL_PRESHUTDOWN:
+            self._handle_preshutdown()
+        else:
+            super().SvcOther(control)
+
+    def _handle_preshutdown(self) -> None:
+        servicemanager.LogMsg(
+            servicemanager.EVENTLOG_INFORMATION_TYPE,
+            servicemanager.PYS_SERVICE_STOPPED,
+            (self._svc_name_, "Preshutdown phase starting"),
+        )
+        self._signal_shutdown()
+
+    def _signal_shutdown(self) -> None:
+        win32event.SetEvent(self._stop_event)
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    def _report_status(self, state: int) -> None:
+        accepted = (
+            win32service.SERVICE_ACCEPT_STOP
+            | win32service.SERVICE_ACCEPT_SHUTDOWN
+            | _SERVICE_ACCEPT_PRESHUTDOWN
+        )
+        self.ReportServiceStatus(
+            win32service.SERVICE_WIN32_OWN_PROCESS,
+            state,
+            accepted,
+            win32service.NO_ERROR,
+        )
+
+    def _run_agent(self) -> None:
+        binary = _load_agent_binary()
+        if binary is None:
+            servicemanager.LogErrorMsg(f"{self._svc_name_}: no agent binary configured")
+            return
+
+        # The frozen agent runs `run_agent()` with no arguments and reads its
+        # identity from the machine-wide config (see load_agent_config).
+        self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [binary],
+            env={**os.environ},
+        )
+
+        # Wait until a stop is requested (graceful) or the child exits on its
+        # own (crash). The child is the liveness source of truth: if it dies the
+        # service exits non-zero so the SCM's restart-on-failure brings it back.
+        while True:
+            stopped = (
+                win32event.WaitForSingleObject(self._stop_event, _WAIT_POLL_MS)
+                == win32event.WAIT_OBJECT_0
+            )
+            if stopped:
+                self._terminate_child()
+                return
+            if self._proc.poll() is not None:
+                servicemanager.LogErrorMsg(
+                    f"{self._svc_name_}: agent process exited unexpectedly"
+                )
+                os._exit(1)  # noqa: S607 - trigger SCM restart-on-failure
+
+    def _terminate_child(self) -> None:
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+
+
+def main() -> None:
+    """Entry point for the frozen service binary."""
+    if len(sys.argv) == 1:
+        print(__doc__)
+        return
+    logging.basicConfig(level=logging.INFO)
+    if getattr(sys, "frozen", False):
+        sys.argv[0] = sys.executable
+    win32serviceutil.HandleCommandLine(HomepotAgentService)
+
+
+if __name__ == "__main__":
+    main()
