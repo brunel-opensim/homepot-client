@@ -1598,7 +1598,7 @@ async def telemetry_loop(
             # Surface security findings; CPU/memory/disk stay in the graphs.
             if ok:
                 try:
-                    from homepot.agent.utils.event_reporter import emit_log_event
+                    from homepot.agent.utils.event_reporter import emit_posture_event
 
                     # Critical security finding: surface active threats once per
                     # detection episode rather than on every telemetry cycle.
@@ -1610,11 +1610,10 @@ async def telemetry_loop(
                             else None
                         )
                         if threats != last_warned:
-                            await emit_log_event(
+                            await emit_posture_event(
                                 client,
                                 config,
                                 level="warning",
-                                category="security",
                                 message=f"Active threats detected: {threats}",
                                 context={"active_threat_count": threats},
                             )
@@ -1622,8 +1621,8 @@ async def telemetry_loop(
                                 agent_state["security_warned_threats"] = threats
                     elif agent_state is not None:
                         agent_state["security_warned_threats"] = None
-                    # Post a Live Logs summary once per security_loop cycle so
-                    # every interval security check is visible to technicians.
+                    # Post a posture snapshot once per security_loop cycle so
+                    # every interval security check is visible on the Posture tab.
                     if agent_state is not None:
                         security = agent_state.get("security")
                         generation = agent_state.get("security_generation")
@@ -1633,11 +1632,10 @@ async def telemetry_loop(
                             and generation
                             != agent_state.get("security_logged_generation")
                         ):
-                            await emit_log_event(
+                            await emit_posture_event(
                                 client,
                                 config,
                                 level=_security_status_level(security),
-                                category="security",
                                 message=_format_security_status(security),
                                 context=dict(security),
                             )
