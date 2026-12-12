@@ -719,3 +719,191 @@ def test_security_status_level_info_when_healthy():
     assert (
         _security_status_level({"av_status": "yes", "firewall_status": "yes"}) == "info"
     )
+
+
+# --- pending reboot ---------------------------------------------------------
+
+
+def test_windows_pending_reboot_yes(monkeypatch):
+    """A true pending flag maps to yes."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"pending": True})
+    )
+    assert security_checks._collect_pending_reboot("windows") == "yes"
+
+
+def test_windows_pending_reboot_no(monkeypatch):
+    """A false pending flag maps to no."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"pending": False})
+    )
+    assert security_checks._collect_pending_reboot("windows") == "no"
+
+
+def test_macos_pending_reboot_yes(monkeypatch):
+    """A softwareupdate listing mentioning restart maps to yes."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv, **kw: "Restart required")
+    assert security_checks._collect_pending_reboot("darwin") == "yes"
+
+
+def test_macos_pending_reboot_no(monkeypatch):
+    """A softwareupdate listing without restart maps to no."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv, **kw: "No new software available"
+    )
+    assert security_checks._collect_pending_reboot("darwin") == "no"
+
+
+def test_linux_pending_reboot_no_without_indicator(monkeypatch):
+    """Absence of the reboot-required file and helper maps to no."""
+
+    class _NoPath:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def is_file(self):
+            return False
+
+        def exists(self):
+            return False
+
+    monkeypatch.setattr(security_checks, "Path", _NoPath)
+    monkeypatch.setattr(security_checks.shutil, "which", lambda _name: None)
+    assert security_checks._collect_pending_reboot("linux") == "no"
+
+
+def test_linux_pending_reboot_yes_with_indicator(monkeypatch):
+    """Presence of the reboot-required file maps to yes."""
+
+    class _YesPath:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def is_file(self):
+            return True
+
+        def exists(self):
+            return True
+
+    monkeypatch.setattr(security_checks, "Path", _YesPath)
+    assert security_checks._collect_pending_reboot("linux") == "yes"
+
+
+# --- pending update count ---------------------------------------------------
+
+
+def test_windows_pending_update_count(monkeypatch):
+    """A numeric Windows update count is parsed to an int."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "5")
+    assert security_checks._collect_pending_update_count("windows") == 5
+
+
+def test_windows_pending_update_count_none_on_failure(monkeypatch):
+    """A failed Windows update search degrades to None."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: None)
+    assert security_checks._collect_pending_update_count("windows") is None
+
+
+# --- app service ------------------------------------------------------------
+
+
+def test_windows_app_service_running(monkeypatch):
+    """A Windows Running status maps to running."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "Running")
+    assert security_checks._collect_app_service_status("windows", "srv") == "running"
+
+
+def test_windows_app_service_stopped(monkeypatch):
+    """A Windows Stopped status maps to stopped."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "Stopped")
+    assert security_checks._collect_app_service_status("windows", "srv") == "stopped"
+
+
+def test_app_service_unknown_without_configured_name():
+    """No monitored service name means unknown, not stopped."""
+    assert security_checks._collect_app_service_status("windows", None) == "unknown"
+
+
+def test_macos_app_service_running(monkeypatch):
+    """A non-empty pgrep result maps to running."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv, **kw: "1234")
+    assert security_checks._collect_app_service_status("darwin", "srv") == "running"
+
+
+def test_macos_app_service_stopped(monkeypatch):
+    """An empty pgrep result maps to stopped."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv, **kw: "")
+    assert security_checks._collect_app_service_status("darwin", "srv") == "stopped"
+
+
+# --- SMART disk -------------------------------------------------------------
+
+
+def test_windows_smart_disk_healthy(monkeypatch):
+    """A Healthy physical disk maps to healthy."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "Healthy")
+    assert security_checks._collect_smart_disk("windows") == "healthy"
+
+
+def test_windows_smart_disk_failing(monkeypatch):
+    """An Unhealthy physical disk maps to failing."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "Unhealthy")
+    assert security_checks._collect_smart_disk("windows") == "failing"
+
+
+def test_macos_smart_disk_healthy(monkeypatch):
+    """A Verified SMART status maps to healthy."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "SMART Status: Verified")
+    assert security_checks._collect_smart_disk("darwin") == "healthy"
+
+
+# --- thermal throttling -----------------------------------------------------
+
+
+def test_windows_thermal_throttling_is_unknown():
+    """Windows thermal throttling is not detectable non-elevated."""
+    assert security_checks._collect_thermal_throttling("windows") == "unknown"
+
+
+def test_macos_thermal_throttling_yes(monkeypatch):
+    """A reduced CPU speed limit maps to yes."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "cpu_speed_limit: 50")
+    assert security_checks._collect_thermal_throttling("darwin") == "yes"
+
+
+def test_macos_thermal_throttling_no(monkeypatch):
+    """A full CPU speed limit maps to no."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "cpu_speed_limit: 100")
+    assert security_checks._collect_thermal_throttling("darwin") == "no"
+
+
+# --- network quality --------------------------------------------------------
+
+
+def test_network_quality_status_good():
+    """No errors or loss maps to good."""
+    assert security_checks._network_quality_status(0, 0.0) == "good"
+
+
+def test_network_quality_status_fair():
+    """Low errors map to fair."""
+    assert security_checks._network_quality_status(5, None) == "fair"
+
+
+def test_network_quality_status_poor():
+    """High errors map to poor."""
+    assert security_checks._network_quality_status(50, None) == "poor"
+
+
+def test_network_quality_status_unknown():
+    """No measurements map to unknown."""
+    assert security_checks._network_quality_status(None, None) == "unknown"
+
+
+# --- clock skew -------------------------------------------------------------
+
+
+def test_clock_skew_unknown_without_backend_url():
+    """Without a backend URL, clock skew degrades to None."""
+    assert security_checks._collect_clock_skew({}) is None
+    assert security_checks._collect_clock_skew(None) is None
