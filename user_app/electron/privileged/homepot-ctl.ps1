@@ -294,6 +294,60 @@ try {
                     $exitCode = 1
                 }
             }
+            "install-agent-service" {
+                # Register the frozen agent service. The request's script field is
+                # JSON with agent_binary (spawned by the service at startup) and
+                # service_binary (the frozen pywin32 service, used to register).
+                try {
+                    $spec = $req.script | ConvertFrom-Json
+                    $agentBinary = [string]$spec.agent_binary
+                    $serviceBinary = [string]$spec.service_binary
+                    if (-not $agentBinary -or -not $serviceBinary) {
+                        $stderr = "install-agent-service: agent_binary and service_binary are required"
+                        $exitCode = 2
+                        break
+                    }
+                    if (-not (Test-Path $serviceBinary)) {
+                        $stderr = "install-agent-service: service binary not found: $serviceBinary"
+                        $exitCode = 2
+                        break
+                    }
+                    # Persist the path the service reads at startup.
+                    Write-JsonFile -Path (Join-Path $Base "agent-service.json") -Data @{ agent_binary = $agentBinary }
+                    # Register the frozen service; boot-time start + crash recovery.
+                    & $serviceBinary install
+                    if ($LASTEXITCODE -ne 0) {
+                        $stderr = "install-agent-service: register failed (exit $LASTEXITCODE)"
+                        $exitCode = 2
+                        break
+                    }
+                    & sc.exe config HomepotAgent start= auto | Out-Null
+                    & sc.exe failure HomepotAgent reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
+                    Start-Service -Name "HomepotAgent"
+                    $stdout = "agent service installed and started"
+                    $exitCode = 0
+                } catch {
+                    $stderr = $_.Exception.Message
+                    $exitCode = 1
+                }
+            }
+            "uninstall-agent-service" {
+                try {
+                    Stop-Service -Name "HomepotAgent" -Force -ErrorAction SilentlyContinue
+                    $spec = $req.script | ConvertFrom-Json
+                    $serviceBinary = [string]$spec.service_binary
+                    if ($serviceBinary -and (Test-Path $serviceBinary)) {
+                        & $serviceBinary remove
+                    }
+                    & sc.exe delete HomepotAgent 2>$null | Out-Null
+                    Remove-Item (Join-Path $Base "agent-service.json") -Force -ErrorAction SilentlyContinue
+                    $stdout = "agent service removed"
+                    $exitCode = 0
+                } catch {
+                    $stderr = $_.Exception.Message
+                    $exitCode = 1
+                }
+            }
             default {
                 $stderr = "homepot-ctl: unknown elevation op '$($req.op)'"
                 $exitCode = 2
