@@ -219,6 +219,112 @@ def test_windows_firewall_unparseable_is_unknown(monkeypatch):
     assert security_checks._collect_firewall("windows") == "unknown"
 
 
+def test_windows_firewall_string_true_maps_to_yes(monkeypatch):
+    """A GpoBoolean serialised as a string still maps to yes."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"enabled": "True"})
+    )
+    assert security_checks._collect_firewall("windows") == "yes"
+
+
+def test_windows_firewall_string_false_maps_to_no(monkeypatch):
+    """A GpoBoolean serialised as a string still maps to no."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"enabled": "False"})
+    )
+    assert security_checks._collect_firewall("windows") == "no"
+
+
+def test_windows_firewall_empty_output_is_unknown(monkeypatch):
+    """No PowerShell output (cmdlet missing or $null profile) degrades to unknown."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
+    assert security_checks._collect_firewall("windows") == "unknown"
+
+
+def test_yes_no_accepts_string_booleans():
+    """_yes_no tolerates the string forms PowerShell may emit."""
+    assert security_checks._yes_no(True) == "yes"
+    assert security_checks._yes_no(False) == "no"
+    assert security_checks._yes_no("True") == "yes"
+    assert security_checks._yes_no("False") == "no"
+    assert security_checks._yes_no("true") == "yes"
+    assert security_checks._yes_no("false") == "no"
+    assert security_checks._yes_no("not-a-bool") == "unknown"
+    assert security_checks._yes_no(None) == "unknown"
+
+
+def test_windows_disk_encryption_all_on(monkeypatch):
+    """All volumes BitLocker-protected maps to yes."""
+    monkeypatch.setattr(
+        security_checks,
+        "_run",
+        lambda _argv: json.dumps({"on": 2, "off": 0, "unknown": 0}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "yes"
+
+
+def test_windows_disk_encryption_all_off(monkeypatch):
+    """All volumes explicitly unprotected maps to no."""
+    monkeypatch.setattr(
+        security_checks,
+        "_run",
+        lambda _argv: json.dumps({"on": 0, "off": 1, "unknown": 0}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "no"
+
+
+def test_windows_disk_encryption_partial(monkeypatch):
+    """Some volumes protected and some not maps to partial."""
+    monkeypatch.setattr(
+        security_checks,
+        "_run",
+        lambda _argv: json.dumps({"on": 1, "off": 1, "unknown": 0}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "partial"
+
+
+def test_windows_disk_encryption_unreadable_volume_is_unknown(monkeypatch):
+    """An unreadable ProtectionStatus must not be mislabelled as no."""
+    monkeypatch.setattr(
+        security_checks,
+        "_run",
+        lambda _argv: json.dumps({"on": 1, "off": 0, "unknown": 1}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "unknown"
+
+
+def test_windows_disk_encryption_no_volumes_is_unknown(monkeypatch):
+    """No readable volumes (e.g. elevation required) degrades to unknown."""
+    monkeypatch.setattr(
+        security_checks,
+        "_run",
+        lambda _argv: json.dumps({"on": 0, "off": 0, "unknown": 0}),
+    )
+    assert security_checks._collect_disk_encryption("windows") == "unknown"
+
+
+def test_windows_secure_boot_enabled(monkeypatch):
+    """A registry value of 1 maps to yes."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"enabled": True})
+    )
+    assert security_checks._collect_secure_boot("windows") == "yes"
+
+
+def test_windows_secure_boot_disabled(monkeypatch):
+    """A registry value of 0 maps to no."""
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv: json.dumps({"enabled": False})
+    )
+    assert security_checks._collect_secure_boot("windows") == "no"
+
+
+def test_windows_secure_boot_no_output_is_unknown(monkeypatch):
+    """No registry output (missing key) degrades to unknown."""
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: "")
+    assert security_checks._collect_secure_boot("windows") == "unknown"
+
+
 def test_macos_firewall_enabled(monkeypatch):
     """The socketfilterfw enabled state maps to yes."""
     monkeypatch.setattr(
