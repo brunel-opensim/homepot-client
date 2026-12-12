@@ -65,6 +65,52 @@ async def emit_log_event(
         logger.warning("Log event post failed url=%s error=%s", url, e)
 
 
+async def emit_posture_event(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    *,
+    level: str = "info",
+    message: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Send a security-posture snapshot to ``POST /api/v1/agent/posture``.
+
+    Fire-and-forget: exceptions are caught and logged, never propagated. This
+    separates posture reporting from operational Live Logs.
+    """
+    url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/posture"
+    payload: Dict[str, Any] = {
+        "device_id": config["device_id"],
+        "level": level,
+        "message": message,
+        "timestamp": None,
+    }
+    if context is not None:
+        payload["context"] = context
+    try:
+        from datetime import datetime, timezone
+
+        payload["timestamp"] = datetime.now(timezone.utc).isoformat()
+        headers = {
+            "X-Device-ID": str(config["device_id"]),
+            "X-API-Key": str(config.get("api_key", "")),
+        }
+        response = await client.post(url, json=payload, headers=headers, timeout=10.0)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as e:
+        err = classify_status(url, e.response.status_code)
+        if err is not None:
+            logger.error("Permanent failure reporting posture event: %s", err)
+        else:
+            logger.warning(
+                "Posture event post failed url=%s status=%s",
+                url,
+                e.response.status_code,
+            )
+    except Exception as e:
+        logger.warning("Posture event post failed url=%s error=%s", url, e)
+
+
 async def emit_audit_event(
     client: httpx.AsyncClient,
     config: Dict[str, Any],

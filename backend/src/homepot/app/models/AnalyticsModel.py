@@ -210,6 +210,50 @@ class DeviceMetrics(Base):
     )
 
 
+class DevicePostureEvent(Base):
+    """Security-posture snapshot for a device, one row per security check.
+
+    The device agent runs a security check every ``security_interval_seconds``
+    and previously posted the result as a ``security``-category Live Logs line.
+    That mix is now separated: operational Live Logs stay in ``error_logs``
+    while posture lands here, with the compliance-critical signals promoted to
+    scalar columns so the backend can filter, sort and alert over them. The
+    full posture dictionary is kept in ``context`` for fidelity.
+    """
+
+    __tablename__ = "device_posture_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime, nullable=False, index=True, default=utc_now)
+    device_id = Column(Integer, ForeignKey("devices.id"), nullable=False, index=True)
+
+    # info | warning (the agent's _security_status_level result)
+    level = Column(String(20), nullable=False, default="info", index=True)
+
+    # Compliance-critical signals, promoted to structured columns.
+    av_status = Column(String(20), nullable=True)
+    firewall_status = Column(String(20), nullable=True)
+    active_threat_count = Column(Integer, nullable=True)
+    av_definitions_age_days = Column(Integer, nullable=True)
+    disk_encryption_status = Column(String(20), nullable=True)
+    secure_boot_status = Column(String(20), nullable=True)
+    pending_reboot = Column(String(20), nullable=True)
+    os_security_update_age_days = Column(Integer, nullable=True)
+    network_quality_status = Column(String(20), nullable=True)
+
+    summary = Column(Text, nullable=True)
+    context = Column(JSON, nullable=True)
+
+    # Evidence provenance (snapshotted at write time).
+    provenance = Column(String(20), nullable=True, index=True)
+
+    device = relationship("Device")
+
+    __table_args__ = (
+        Index("idx_device_posture_device_timestamp", "device_id", "timestamp"),
+    )
+
+
 class ConfigurationHistory(Base):
     """Track configuration changes and their impact for AI learning."""
 
