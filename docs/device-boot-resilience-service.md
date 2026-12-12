@@ -61,6 +61,33 @@ The service owns the agent's lifetime. The app, when it runs, talks to the agent
 over IPC and never spawns its own child. When the service is absent (source/dev),
 the app falls back to the existing child-process model.
 
+## Trust model (Monitor / Manage)
+
+The device owner grants access through the User App's **Monitor** and **Manage**
+toggles, which map to `device_permissions` on the backend:
+
+- **Monitor** — `process_monitoring`, `filesystem_access`, `network_monitoring`.
+- **Manage** — `root_access` (plus `command_execution`); Manage depends on
+  Monitor, so revoking Monitor also clears Manage.
+
+This is the single authority and is **unchanged** by the service model:
+
+- `pending_commands_loop` fetches `device_permissions` and runs
+  `_check_permission` (against `REQUIRED_PERMISSION`) **before** any command is
+  ACKed, routed or executed. Whether the agent runs as SYSTEM (service) or as a
+  child (app), an ungranted command is refused the same way.
+- Commands routed to the app over IPC have already passed that gate, so the app
+  only ever receives owner-granted commands.
+- `sync_os_elevation` provisions the `homepot-ctl` allowlist while `root_access`
+  is granted and tears it down when revoked. Under the service the agent is
+  already SYSTEM, so the `homepot-ctl` hop is redundant, but the permission gate
+  and the owner's toggle remain the authority.
+
+Elevated access therefore still requires the owner's **Manage** grant. Running
+the agent as a SYSTEM service widens the *transport* (the agent can run granted
+privileged commands directly) but does not change *who decides* — that stays the
+owner's toggles and the backend `device_permissions`.
+
 ## Components
 
 ### 1. Service wrapper (launch the frozen binary)
