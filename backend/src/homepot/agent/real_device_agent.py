@@ -408,18 +408,40 @@ def _increment_restart_count() -> int:
     return count
 
 
+def _windows_machine_config_path() -> Optional[Path]:
+    r"""Return the machine-wide Windows agent config path, or ``None`` elsewhere.
+
+    The User App writes the agent identity to ``%PROGRAMDATA%\\Homepot\\agent``
+    so a Windows service running as SYSTEM can read it at boot, before any user
+    logs in. This lets ``load_agent_config`` fall back to that location when no
+    ``HOMEPOT_AGENT_CONFIG`` is set.
+    """
+    if sys.platform != "win32":
+        return None
+    program_data = os.environ.get("PROGRAMDATA")
+    if not program_data:
+        return None
+    return Path(program_data) / "Homepot" / "agent" / "agent-config.json"
+
+
 def load_agent_config() -> Dict[str, Any]:
     """Load and validate the agent configuration JSON file.
 
     Reads the default bundled config (or ``$HOMEPOT_AGENT_CONFIG``) and
     overlays values from credential storage (``backend_url``, ``api_key``,
-    ``site_id``) so that provisioned settings always win.
+    ``site_id``) so that provisioned settings always win. On Windows, when no
+    env var is set, the machine-wide config under ``%PROGRAMDATA%`` is preferred
+    over the bundled default so a service and the User App share one identity.
     """
     config_path_str = os.environ.get("HOMEPOT_AGENT_CONFIG")
     if config_path_str:
         config_path = Path(config_path_str)
     else:
-        config_path = Path(__file__).parent / "agent-config.json"
+        machine_config = _windows_machine_config_path()
+        if machine_config is not None and machine_config.exists():
+            config_path = machine_config
+        else:
+            config_path = Path(__file__).parent / "agent-config.json"
 
     with config_path.open("r", encoding="utf-8") as f:
         data = cast(Dict[str, Any], json.load(f))
