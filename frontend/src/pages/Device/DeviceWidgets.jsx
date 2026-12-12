@@ -1089,7 +1089,7 @@ export const DirectConnectWidget = ({
   );
 };
 
-export const ComplianceWidget = ({ posture, device }) => {
+export const PostureWidget = ({ posture, postureHistory, device }) => {
   const statusTone = (value) => {
     const v = (value || 'unknown').toLowerCase();
     if (['yes', 'healthy', 'running', 'good', 'supported', 'enabled'].includes(v)) {
@@ -1236,11 +1236,13 @@ export const ComplianceWidget = ({ posture, device }) => {
     });
   }
 
+  const history = postureHistory || [];
+
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm text-slate-300 font-medium">COMPLIANCE & POSTURE</h3>
-        <span className="text-[10px] text-slate-500 font-mono">LATEST {items.length}</span>
+        <h3 className="text-sm text-slate-300 font-medium">POSTURE</h3>
+        <span className="text-[10px] text-slate-500 font-mono">CURRENT {items.length}</span>
       </div>
       <div className="border-t border-[#1f2735] mb-2"></div>
       {items.length === 0 ? (
@@ -1264,6 +1266,46 @@ export const ComplianceWidget = ({ posture, device }) => {
               </span>
             </div>
           ))}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between mt-4 mb-2 pt-2 border-t border-[#1f2735]">
+        <h4 className="text-xs text-slate-400 font-medium">HISTORY</h4>
+        <span className="text-[10px] text-slate-500 font-mono">{history.length} CHECKS</span>
+      </div>
+      {history.length === 0 ? (
+        <div className="text-slate-500 text-xs italic text-center py-3">
+          No posture checks recorded yet
+        </div>
+      ) : (
+        <div className="space-y-3 max-h-[280px] overflow-y-auto custom-scrollbar pr-2">
+          {history.map((entry, i) => {
+            const isWarning = entry.level === 'warning';
+            return (
+              <div
+                key={`${entry.timestamp}-${i}`}
+                className="flex flex-col gap-1 border-b border-[#1f2735] pb-2 last:border-0"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border ${
+                      isWarning
+                        ? 'bg-orange-500/20 text-orange-400 border-orange-500/30'
+                        : 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+                    }`}
+                  >
+                    {entry.level || 'INFO'}
+                  </span>
+                  <span className="text-xs text-slate-500 font-mono">
+                    {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ''}
+                  </span>
+                </div>
+                <div className="text-slate-300 font-mono text-xs break-all">
+                  {entry.summary || 'Security check'}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </Card>

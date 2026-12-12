@@ -32,7 +32,7 @@ import {
   LogsWidget,
   PeripheralsWidget,
   StatBlock,
-  ComplianceWidget,
+  PostureWidget,
 } from './DeviceWidgets';
 
 // Device Capability Definitions
@@ -223,6 +223,7 @@ export default function Device() {
   // metrics: raw data not currently used for display (we use stats)
   const [errorLogs, setErrorLogs] = useState([]);
   const [metricsData, setMetricsData] = useState([]);
+  const [postureEvents, setPostureEvents] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [jobHistory, setJobHistory] = useState([]);
   const [pushHistory, setPushHistory] = useState([]);
@@ -268,19 +269,22 @@ export default function Device() {
 
           // Fetch related data in parallel
           try {
-            const [metricsData, auditData, jobsData, errorData, historyData] = await Promise.all([
-              api.devices.getMetrics(id, 20),
-              api.devices.getAuditLogs(id, 10),
-              api.devices.getJobs(id, 10),
-              api.devices.getErrorLogs(id, 10),
-              api.devices.getCommands(id, 10),
-            ]);
+            const [metricsData, auditData, jobsData, errorData, historyData, postureData] =
+              await Promise.all([
+                api.devices.getMetrics(id, 20),
+                api.devices.getAuditLogs(id, 10),
+                api.devices.getJobs(id, 10),
+                api.devices.getErrorLogs(id, 10),
+                api.devices.getCommands(id, 10),
+                api.devices.getPostureEvents(id, 50),
+              ]);
 
             setAuditLogs(auditData);
             setJobHistory(jobsData);
             setErrorLogs(errorData);
             setPushHistory(historyData || []);
             setMetricsData(metricsData || []);
+            setPostureEvents(postureData || []);
 
             // Process Stats
             const stats = buildStatsFromMetrics(metricsData);
@@ -1142,14 +1146,14 @@ export default function Device() {
                     )}
                   </button>
                   <button
-                    onClick={() => setActiveTab('compliance')}
+                    onClick={() => setActiveTab('posture')}
                     className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'compliance'
+                      activeTab === 'posture'
                         ? 'border-teal-500 text-teal-400 bg-teal-500/5'
                         : 'border-transparent text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    <ShieldCheck className="w-4 h-4" /> Compliance
+                    <ShieldCheck className="w-4 h-4" /> Posture
                   </button>
                   <button
                     onClick={() => setActiveTab('commands')}
@@ -1170,8 +1174,12 @@ export default function Device() {
                   {activeTab === 'audit' && <AuditWidget audit={auditLogs} />}
                   {activeTab === 'jobs' && <JobHistoryWidget jobs={jobHistory} />}
                   {activeTab === 'alerts' && <AlertsWidget alerts={alerts} />}
-                  {activeTab === 'compliance' && (
-                    <ComplianceWidget posture={metricsData?.[0]?.extra_metrics} device={device} />
+                  {activeTab === 'posture' && (
+                    <PostureWidget
+                      posture={metricsData?.[0]?.extra_metrics}
+                      postureHistory={postureEvents}
+                      device={device}
+                    />
                   )}
                   {activeTab === 'commands' && (
                     <CommandHistoryWidget
