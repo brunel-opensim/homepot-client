@@ -564,13 +564,36 @@ DRY_RUN=1 ~/bin/mirror-downloads.sh
 # Override the destination (default: the live dist/downloads):
 TARGET_DIR=/var/www/homepot.cabera.com/frontend/dist/downloads \
   ~/bin/mirror-downloads.sh
+
+# Keep only the newest backup set (default: 2). Each `downloads.old.<timestamp>`
+# is a whole previous release set, so the default is intentionally small.
+KEEP_BACKUPS=1 ~/bin/mirror-downloads.sh
+
+# Prune the existing sets without mirroring anything (no download):
+KEEP_BACKUPS=1 ~/bin/mirror-downloads.sh --prune-backups
 ```
 
 For each asset it checks the bytes against **GitHub's own per-asset `sha256`
 digest** from the release API, then cross-checks the release's `checksums.json`
 against those same bytes. Files are staged next to the target and swapped in by
 rename, so the live directory is never empty and a partial download changes
-nothing. The previous set is kept as `downloads.old.<timestamp>` for rollback.
+nothing.
+
+The previous set is kept as `downloads.old.<timestamp>` for rollback, and older
+sets are pruned to `KEEP_BACKUPS` (default **2**), oldest first. Timestamps sort
+chronologically as plain names, so pruning never depends on directory mtimes,
+which a restore or a copy would rewrite. Two guarantees matter operationally:
+
+- The set created by the current run is never pruned, so a mirror can always be
+  rolled back even if `KEEP_BACKUPS=0`. Only `--prune-backups` honors `0` as
+  "remove every set".
+- Only siblings matching `<target>.old.*` are considered. Nothing else in the
+  directory — the live set included — is a pruning candidate.
+
+Without this, every mirror leaves another ~1 GB behind: by 2026-12-12 the server
+held 25 GiB of superseded frontend rollbacks plus a stale `downloads.old` set,
+with the filesystem at 92%. After a mirror, `df -h /var/www` and
+`ls -d .../dist/downloads.old.*` should agree with `KEEP_BACKUPS`.
 
 It **refuses** to mirror a release that has no `checksums.json`, because doing so
 would silently strip the digests from the Downloads page — worse than not
