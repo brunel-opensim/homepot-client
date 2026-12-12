@@ -337,6 +337,13 @@ const api = {
       return response.data;
     },
 
+    getPostureEvents: async (deviceId, limit = 50) => {
+      const response = await apiClient.get(
+        `/devices/device/${deviceId}/posture-events?limit=${limit}`
+      );
+      return response.data;
+    },
+
     getPushLogs: async (deviceId, limit = 50) => {
       const response = await apiClient.get(`/devices/device/${deviceId}/push-logs?limit=${limit}`);
       return response.data;
