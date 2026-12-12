@@ -78,21 +78,24 @@ Desired end states:
 
 Ordered roughly by impact.
 
-### 1. No agent supervision / auto-restart
+### 1. Agent supervision, hang detection and cooldown — Done
 
-`child.on('exit')` in `user_app/electron/main.ts` logs the exit and clears the
-handle — it does **not** restart the agent. The agent config is written with
-`watchdog_enabled: true` and `watchdog_interval_seconds: 10`, but
-`_watchdog_loop` only calls `systemd.daemon.notify`, which is a **no-op on
-Windows** (the `systemd` import fails).
+`AgentSupervisor` (`user_app/electron/agentSupervisor.ts`) restarts the agent on
+unexpected exit with crash-loop backoff (3 restarts / 5 min), and after the
+limit is hit it retries once more after a 10-minute cooldown rather than staying
+down forever. Intentional stops (unpair / re-enrol / quit) are never
+resurrected, and a `restart_agent` command exits with a reserved code so it is
+not counted as a crash.
 
-- **Consequence:** any agent crash (unhandled exception, OOM, antivirus kill,
-  `os._exit(1)` from the shutdown backstop) leaves the device offline
-  indefinitely even though the app is still running in the tray.
-- **Recommendation:** Electron supervises the child — restart on unexpected exit
-  with crash-loop backoff (e.g. 3 restarts / 5 min, then surface an error), and
-  only *skip* the restart when the stop was intentional (unpair / re-enrol /
-  quit). See [ADR-0002](adr/0002-agent-supervision-and-lifetime.md).
+A **hung** agent (one that stops producing output but never exits) is handled
+too: the agent prints a `__HOMEPOT_AGENT_ALIVE__` line each watchdog cycle when
+spawned with `HOMEPOT_AGENT_HEARTBEAT=1`, and the app SIGKILLs it after 60 s of
+silence, after which the supervisor restarts it. See
+[ADR-0002](adr/0002-agent-supervision-and-lifetime.md).
+
+The remaining gap is boot-time start: the agent is a child of the User App and
+returns only when the app runs, which today means a login item (see the
+"Reboot / Shut Down resume" section below).
 
 ### 2. ACK-then-execute can strand a command in `SENT`
 
@@ -292,11 +295,10 @@ a user signs in — the app's Start-at-Login setting is a **login item**, so it
 fires *after* login, not at boot. On a PIN/password-protected device this leaves
 the device offline until a human logs in.
 
-For unattended recovery, enable **Windows auto-logon** on the device
-(`netplwiz` → uncheck "Users must enter a user name and password…", or
-Sysinternals `Autologon`). Running the agent as a Windows service (deferred in
-[ADR-0002](adr/0002-agent-supervision-and-lifetime.md)) would remove the login
-dependency entirely.
+The chosen fix (for the Food Tech fleet) is to run the agent as a **Windows
+service** so it starts at boot before any login, removing the login dependency
+entirely rather than relying on auto-logon. See
+[ADR-0002](adr/0002-agent-supervision-and-lifetime.md).
 
 ## Device unresponsiveness detection
 
