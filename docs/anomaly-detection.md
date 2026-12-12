@@ -218,13 +218,14 @@ also contribute their `+0.6` weight to the raw score.
 ### Design decisions (recorded)
 
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
-  score". Every `security_loop` cycle posts a one-line `security` summary to
-  Live Logs (antivirus, real-time protection, definitions age, active threats,
-  firewall, OS update age, disk encryption, Secure Boot, and the integrity digest prefix), so technicians can
-  see the interval check ran and what it found. Active threats additionally
-  emit a warning on their next telemetry cycle. The integrity verdict is
-  derived server-side, so the Live Logs line shows the digest and scope rather
-  than `match`/`mismatch`; the verdict appears in Alerts once scored.
+  score". Every `security_loop` cycle posts a posture snapshot to
+  `POST /agent/posture`, stored as a `device_posture_events` row; the Device
+  Detail **Posture** tab renders the latest snapshot as a checklist and the
+  timed checks as a history. Live Logs is operational only and no longer carries
+  `security` lines. Active threats additionally emit a warning-level posture
+  event on their next telemetry cycle. The integrity verdict is derived
+  server-side, so the posture line shows the digest and scope rather than
+  `match`/`mismatch`; the verdict appears in Alerts once scored.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
   `av_definitions_max_age_days` and `os_security_update_max_age_days`);
@@ -232,7 +233,10 @@ also contribute their `+0.6` weight to the raw score.
   mirrors the existing split between `battery_low_percent` (server) and
   `telemetry_interval_seconds` (agent).
 - **Persistence** — the agent caches collector results and attaches them to the
-  normal telemetry payload; the backend stores them in `extra_metrics`.
+  normal telemetry payload, so the latest snapshot is available in
+  `extra_metrics`. The per-check record is also persisted in the structured
+  `device_posture_events` table (see "Posture tab and storage" below), with the
+  compliance-critical signals promoted to scalar columns.
 - **Integrity registry** — the backend keeps a per-device, per-scope,
   per-agent-version baseline in the device config
   (`agent_integrity_baselines`) and derives `agent_file_integrity` from the
@@ -251,6 +255,36 @@ also contribute their `+0.6` weight to the raw score.
   `sudo ufw status`.
 - **Cadence** — AV/threats/definitions every 15 min; firewall/integrity/updates
   every 60 min (every 4th security-loop cycle).
+
+### Posture tab and storage
+
+The device security check was previously mixed into Live Logs as a
+`security`-category line. It now has its own home: each `security_loop` cycle
+posts a snapshot to `POST /api/v1/agent/posture`, which stores a
+`device_posture_events` row. The table keeps the full posture dictionary in
+`context` and promotes the compliance-critical signals — `av_status`,
+`firewall_status`, `active_threat_count`, `av_definitions_age_days`,
+`disk_encryption_status`, `secure_boot_status`, `pending_reboot`,
+`os_security_update_age_days` and `network_quality_status` — to scalar columns
+so the backend can filter, sort and alert over them without parsing JSON.
+
+The Device Detail **Posture** tab (formerly "Compliance") shows both:
+
+- **Current state** — the latest snapshot (read from telemetry `extra_metrics`),
+  including antivirus, real-time protection, active threats, definitions age,
+  firewall, OS update age, disk encryption, Secure Boot, pending
+  reboot/updates, service health, clock skew, SMART/thermal and network
+  quality, plus the backend-derived OS-support, peripheral and credential-expiry
+  facts.
+- **History** — the timed `device_posture_events` rows (level, timestamp,
+  one-line summary), served by
+  `GET /api/v1/device/{device_id}/posture-events`.
+
+Live Logs (`GET /api/v1/device/{device_id}/error-logs`) excludes
+`category = security`, so operational and telemetry lines stay separate from
+posture. The history only accumulates once a device runs an agent build that
+posts `/agent/posture`; agents on older builds keep reporting to `/agent/logs`
+and their security lines are filtered from Live Logs rather than moved.
 
 ### Backend-derived compliance signals
 
