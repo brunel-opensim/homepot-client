@@ -147,6 +147,17 @@ const DEVICE_ACTIONS = {
 
 /* === Helpers === */
 
+// Poll cadences for the Device Detail page. Telemetry and log tabs move every
+// few seconds; posture does not: the agent posts one snapshot per security
+// cycle (about 15 minutes), so the Posture tab refreshes on a minute cadence
+// rather than on every telemetry tick.
+export const DEVICE_POLL_INTERVAL_MS = 5000;
+export const DEVICE_STATUS_POLL_INTERVAL_MS = 10000;
+export const POSTURE_POLL_INTERVAL_MS = 60000;
+// Endpoint window for posture history. The widget renders the newest 10 rows
+// and names the total, so ask for the wider window.
+export const POSTURE_HISTORY_LIMIT = 50;
+
 function mergeDeviceAlerts(alertsData, anomalyData, deviceId) {
   let combinedAlerts = [];
 
@@ -221,9 +232,7 @@ export default function Device() {
   const [activeTab, setActiveTab] = useState('logs');
 
   // Real Data States
-  // metrics: raw data not currently used for display (we use stats)
   const [errorLogs, setErrorLogs] = useState([]);
-  const [metricsData, setMetricsData] = useState([]);
   const [postureEvents, setPostureEvents] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [jobHistory, setJobHistory] = useState([]);
@@ -277,14 +286,13 @@ export default function Device() {
                 api.devices.getJobs(id, 10),
                 api.devices.getErrorLogs(id, 10),
                 api.devices.getCommands(id, 10),
-                api.devices.getPostureEvents(id, 50),
+                api.devices.getPostureEvents(id, POSTURE_HISTORY_LIMIT),
               ]);
 
             setAuditLogs(auditData);
             setJobHistory(jobsData);
             setErrorLogs(errorData);
             setPushHistory(historyData || []);
-            setMetricsData(metricsData || []);
             setPostureEvents(postureData || []);
 
             // Process Stats
@@ -317,7 +325,9 @@ export default function Device() {
 
     fetchDevice();
 
-    // Poll for live metrics every 2 seconds matching the agent loop
+    // Poll for live telemetry, logs and command history. The agent loop is
+    // seconds-scale, so this stays short; posture has its own slower timer
+    // below.
     const pollInterval = setInterval(() => {
       // 0. Re-fetch device record (agent version may change after an update)
       api.devices
@@ -331,7 +341,6 @@ export default function Device() {
       api.devices
         .getMetrics(id, 20)
         .then((metricsData) => {
-          setMetricsData(metricsData || []);
           const stats = buildStatsFromMetrics(metricsData);
           if (stats) setStats(stats);
         })
@@ -386,7 +395,7 @@ export default function Device() {
           setAlerts(mergeDeviceAlerts(alertsData, anomalyData, id));
         })
         .catch((err) => console.debug('Alerts poll skipped', err));
-    }, 5000);
+    }, DEVICE_POLL_INTERVAL_MS);
 
     // Refresh the device status fields (connectivity / lifecycle / health /
     // credential) periodically so the DEVICE INFO panel stays in sync when the
@@ -400,11 +409,24 @@ export default function Device() {
       } catch (err) {
         console.debug('Device status poll skipped', err);
       }
-    }, 10000);
+    }, DEVICE_STATUS_POLL_INTERVAL_MS);
+
+    // Posture history moves on the agent's security cycle, not on the telemetry
+    // cadence, so it refreshes once a minute: a new check still appears within a
+    // minute of landing, without re-reading 50 rows every few seconds.
+    const posturePoll = setInterval(() => {
+      api.devices
+        .getPostureEvents(id, POSTURE_HISTORY_LIMIT)
+        .then((postureData) => {
+          setPostureEvents(postureData || []);
+        })
+        .catch((err) => console.debug('Posture poll skipped', err));
+    }, POSTURE_POLL_INTERVAL_MS);
 
     return () => {
       clearInterval(pollInterval);
       clearInterval(devicePoll);
+      clearInterval(posturePoll);
     };
   }, [id]);
 
@@ -1185,13 +1207,7 @@ export default function Device() {
                   {activeTab === 'audit' && <AuditWidget audit={auditLogs} />}
                   {activeTab === 'jobs' && <JobHistoryWidget jobs={jobHistory} />}
                   {activeTab === 'alerts' && <AlertsWidget alerts={alerts} />}
-                  {activeTab === 'posture' && (
-                    <PostureWidget
-                      posture={metricsData?.[0]?.extra_metrics}
-                      postureHistory={postureEvents}
-                      device={device}
-                    />
-                  )}
+                  {activeTab === 'posture' && <PostureWidget postureHistory={postureEvents} />}
                   {activeTab === 'commands' && (
                     <CommandHistoryWidget
                       device={device}
