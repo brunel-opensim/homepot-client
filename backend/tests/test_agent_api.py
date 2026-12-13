@@ -398,11 +398,11 @@ def test_telemetry_integrity_reseeds_on_agent_version_change(client: TestClient)
     """A new agent version reseeds the baseline instead of flagging a mismatch."""
     site = _seed_site("site-integrity-2")
     _create_device("agent-integrity-2", int(site.id))
-    _set_agent_version("agent-integrity-2", "0.3.50")
+    _set_agent_version("agent-integrity-2", "0.3.51")
 
     _post_integrity_telemetry(client, "agent-integrity-2", "a" * 64)
     _post_integrity_telemetry(client, "agent-integrity-2", "b" * 64)
-    _set_agent_version("agent-integrity-2", "0.3.51")
+    _set_agent_version("agent-integrity-2", "0.3.52")
     _post_integrity_telemetry(client, "agent-integrity-2", "c" * 64)
 
     assert _integrity_verdicts("agent-integrity-2") == [
