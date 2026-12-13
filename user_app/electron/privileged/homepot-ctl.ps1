@@ -315,9 +315,15 @@ try {
                     # Persist the path the service reads at startup.
                     Write-JsonFile -Path (Join-Path $Base "agent-service.json") -Data @{ agent_binary = $agentBinary }
                     # Register the frozen service; boot-time start + crash recovery.
-                    & $serviceBinary install
-                    if ($LASTEXITCODE -ne 0) {
-                        $stderr = "install-agent-service: register failed (exit $LASTEXITCODE)"
+                    # The frozen binary is a PyInstaller onedir build: it must
+                    # run with its own directory as the working directory or it
+                    # cannot find its _internal folder and fails silently. Use
+                    # Start-Process so the exit code is captured reliably (the
+                    # GUI-subsystem binary does not always set $LASTEXITCODE).
+                    $serviceDir = Split-Path -Parent $serviceBinary
+                    $installProc = Start-Process -FilePath $serviceBinary -ArgumentList 'install' -WorkingDirectory $serviceDir -Wait -PassThru -NoNewWindow
+                    if ($installProc.ExitCode -ne 0) {
+                        $stderr = "install-agent-service: register failed (exit $($installProc.ExitCode))"
                         $exitCode = 2
                         break
                     }
