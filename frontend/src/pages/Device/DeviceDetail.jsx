@@ -4,6 +4,7 @@ import api from '@/services/api';
 import { apiUrl } from '@/config/api';
 import { trackActivity } from '@/utils/analytics';
 import { buildStatsFromMetrics } from './deviceStats';
+import { buildRemoteShellRequest, localTerminalCommand } from './terminalCommand';
 import {
   ArrowLeft,
   Loader2,
@@ -636,8 +637,10 @@ export default function Device() {
     const elevated = device?.device_permissions?.root_access === true;
     const unprivileged = device?.device_permissions?.command_execution === true;
 
-    // Client-side commands handled locally
-    const local = cmd.toLowerCase();
+    // Client-side commands handled locally. Multi-line input is never a
+    // built-in: a script that starts with "help" is still a script for the
+    // device, so localTerminalCommand() returns null for it.
+    const local = localTerminalCommand(cmd);
     if (local === 'exit') {
       setTerminalBusy(false);
       setIsTerminalOpen(false);
@@ -653,7 +656,7 @@ export default function Device() {
         ...prev,
         {
           type: 'output',
-          text: 'Available commands: status, help, clear, exit\nAny other command is sent to the device as a remote shell command.',
+          text: 'Available commands: status, help, clear, exit\nAny other command is sent to the device as a remote shell command.\nMulti-line input runs as a script (Shift+Enter adds a line).',
         },
       ]);
       setTerminalBusy(false);
@@ -682,27 +685,35 @@ export default function Device() {
     }
 
     // Remote shell command via the device command pipeline (elevated or
-    // unprivileged, depending on the owner's grant).
+    // unprivileged, depending on the owner's grant). Multi-line input becomes a
+    // run_script so the newlines reach the shell intact.
     if (!elevated && !unprivileged) {
       setTerminalOutput((prev) => [...prev, { type: 'error', text: 'No shell access granted.' }]);
       setTerminalBusy(false);
       return;
     }
+    const request = buildRemoteShellRequest(cmd, { elevated });
+    if (!request) {
+      setTerminalBusy(false);
+      return;
+    }
     try {
-      const commandType = elevated ? 'run_command' : 'run_command_unprivileged';
       const cmdResp = await api.devices.triggerAction(
         id,
-        commandType,
+        request.commandType,
         {
           title: 'Remote Shell',
-          data: { command: cmd, timeout_seconds: 300 },
+          data: request.data,
         },
         user?.email
       );
       const commandId = cmdResp.command_id;
       setTerminalOutput((prev) => [
         ...prev,
-        { type: 'output', text: `Command queued (${commandId}) — waiting for device response...` },
+        {
+          type: 'output',
+          text: `Command queued (${commandId}) as ${request.commandType} — waiting for device response...`,
+        },
       ]);
 
       // Stream the result via SSE instead of polling command history.

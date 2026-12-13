@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
 
-import { Sparkline } from './DeviceWidgets';
+import { DirectConnectWidget, Sparkline } from './DeviceWidgets';
 
 function pathOf(container) {
   const path = container.querySelector('path[stroke]');
@@ -42,5 +42,67 @@ describe('Sparkline', () => {
   it('renders the empty svg when there are no numeric samples', () => {
     const { container } = render(<Sparkline data={[null, undefined]} height={40} />);
     expect(container.querySelector('path')).toBeNull();
+  });
+});
+
+describe('DirectConnectWidget', () => {
+  const baseProps = {
+    isOpen: true,
+    onClose: () => {},
+    terminalOutput: [],
+    terminalInput: 'sc.exe qc HomepotAgent',
+    setTerminalInput: () => {},
+    terminalEndRef: { current: null },
+    terminalBusy: false,
+    deviceName: 'Brunel Device 001',
+    elevated: true,
+  };
+
+  it('renders a textarea so pasted scripts keep their newlines', () => {
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={vi.fn()} />
+    );
+    const field = container.querySelector('#terminal-input');
+
+    expect(field.tagName).toBe('TEXTAREA');
+  });
+
+  it('submits on Enter', () => {
+    const handleTerminalSubmit = vi.fn((event) => event?.preventDefault?.());
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={handleTerminalSubmit} />
+    );
+
+    fireEvent.keyDown(container.querySelector('#terminal-input'), { key: 'Enter' });
+
+    expect(handleTerminalSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a newline instead of submitting on Shift+Enter', () => {
+    const handleTerminalSubmit = vi.fn();
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={handleTerminalSubmit} />
+    );
+
+    fireEvent.keyDown(container.querySelector('#terminal-input'), {
+      key: 'Enter',
+      shiftKey: true,
+    });
+
+    expect(handleTerminalSubmit).not.toHaveBeenCalled();
+  });
+
+  it('renders multi-line output without collapsing the line breaks', () => {
+    const { container } = render(
+      <DirectConnectWidget
+        {...baseProps}
+        handleTerminalSubmit={vi.fn()}
+        terminalOutput={[{ type: 'input', text: 'device > line one\nline two' }]}
+      />
+    );
+
+    const rendered = container.querySelector('div.whitespace-pre-wrap');
+
+    expect(rendered.textContent).toBe('device > line one\nline two');
   });
 });
