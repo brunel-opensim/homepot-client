@@ -279,7 +279,9 @@ timed checks:
   The tab renders the most recent 10 rows (`MAX_POSTURE_ROWS`) and the header
   names the total (`LATEST 10 OF 27`) so a long-running device cannot push the
   newest check into a deep scroll area; the endpoint still serves up to 50 for
-  callers that need the wider window.
+  callers that need the wider window. It refreshes once a minute
+  (`POSTURE_POLL_INTERVAL_MS`), not on the 5 s telemetry poll, because snapshots
+  arrive on the security cycle.
 
 The tab used to repeat the newest snapshot above that list as a chip grid. Every
 signal in the grid came from the same summary sentence, so the grid was removed:
