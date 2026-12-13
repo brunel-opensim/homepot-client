@@ -3,6 +3,7 @@ import { Toast } from '@/components/ui/Toast';
 import api from '@/services/api';
 import { apiUrl } from '@/config/api';
 import { trackActivity } from '@/utils/analytics';
+import { DEVICE_POLL_MS, DEVICE_STATUS_POLL_MS } from '@/config/polling';
 import { buildStatsFromMetrics } from './deviceStats';
 import { buildRemoteShellRequest, localTerminalCommand } from './terminalCommand';
 import { commandEcho, shellPrompt } from './devicePrompt';
@@ -152,8 +153,9 @@ const DEVICE_ACTIONS = {
 // few seconds; posture does not: the agent posts one snapshot per security
 // cycle (about 15 minutes), so the Posture tab refreshes on a minute cadence
 // rather than on every telemetry tick.
-export const DEVICE_POLL_INTERVAL_MS = 5000;
-export const DEVICE_STATUS_POLL_INTERVAL_MS = 10000;
+// Posture history moves on the agent's security cycle, not on the telemetry
+// cadence, so it refreshes once a minute: a new check still appears within a
+// minute of landing, without re-reading 50 rows every few seconds.
 export const POSTURE_POLL_INTERVAL_MS = 60000;
 // Endpoint window for posture history. The widget renders the newest 10 rows
 // and names the total, so ask for the wider window.
@@ -396,7 +398,7 @@ export default function Device() {
           setAlerts(mergeDeviceAlerts(alertsData, anomalyData, id));
         })
         .catch((err) => console.debug('Alerts poll skipped', err));
-    }, DEVICE_POLL_INTERVAL_MS);
+    }, DEVICE_POLL_MS);
 
     // Refresh the device status fields (connectivity / lifecycle / health /
     // credential) periodically so the DEVICE INFO panel stays in sync when the
@@ -410,7 +412,7 @@ export default function Device() {
       } catch (err) {
         console.debug('Device status poll skipped', err);
       }
-    }, DEVICE_STATUS_POLL_INTERVAL_MS);
+    }, DEVICE_STATUS_POLL_MS);
 
     // Posture history moves on the agent's security cycle, not on the telemetry
     // cadence, so it refreshes once a minute: a new check still appears within a

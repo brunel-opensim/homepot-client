@@ -8,6 +8,7 @@ import { fetchDeviceStatus, fetchDeviceMetrics, fetchDeviceMetricsHistory, fetch
 import { getCachedTelemetry, setCachedTelemetry } from '../services/telemetryCache'
 import { MANAGE_KEY, MONITOR_KEYS, onPermissionsChanged } from '../services/permissionsEvents'
 import type { DeviceStatus, DeviceMetrics } from '../services/api'
+import { PERMISSIONS_POLL_MS } from '../config/polling'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'
@@ -275,7 +276,7 @@ export default function HomeDashboard() {
     const historySlowdown = setTimeout(() => {
       scheduleHistory(30000)
     }, 30000)
-    const permissionsInterval = setInterval(fetchPermissionsData, 30000)
+    const permissionsInterval = setInterval(fetchPermissionsData, PERMISSIONS_POLL_MS)
     const offPermissionsChanged = onPermissionsChanged(() => {
       void fetchPermissionsData()
     })

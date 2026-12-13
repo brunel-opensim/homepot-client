@@ -20,6 +20,7 @@ import {
   Eye,
 } from 'lucide-react';
 import api from '@/services/api';
+import { SITE_POLL_MS } from '@/config/polling';
 import OsIcon from '@/components/common/OsIcon';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -140,7 +141,7 @@ export default function SiteDetail() {
     const timer = setInterval(async () => {
       await refreshStats();
       await refreshDevices();
-    }, 5000);
+    }, SITE_POLL_MS);
     return () => clearInterval(timer);
   }, [id, refreshStats, refreshDevices]);
 
