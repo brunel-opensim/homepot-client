@@ -337,6 +337,23 @@ try {
                     $exitCode = 1
                 }
             }
+            "stop-agent-service" {
+                # Stop the boot-time service so its binary can be replaced during
+                # an app update. Does not uninstall; the service stays registered
+                # and auto-starts again at the next boot (or on app launch).
+                try {
+                    $svc = Get-Service -Name "HomepotAgent" -ErrorAction SilentlyContinue
+                    if ($svc -and $svc.Status -ne 'Stopped') {
+                        Stop-Service -Name "HomepotAgent" -Force -ErrorAction Stop
+                        $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+                    }
+                    $stdout = "agent service stopped"
+                    $exitCode = 0
+                } catch {
+                    $stderr = $_.Exception.Message
+                    $exitCode = 1
+                }
+            }
             "uninstall-agent-service" {
                 try {
                     Stop-Service -Name "HomepotAgent" -Force -ErrorAction SilentlyContinue

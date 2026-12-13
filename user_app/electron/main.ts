@@ -406,11 +406,11 @@ function setupAutoUpdater(): void {
               : 'update downloaded; restarting to install',
           },
         ).then(() => {
-          autoUpdater.quitAndInstall()
+          void prepareAndQuitAndInstall()
         })
         return
       }
-      autoUpdater.quitAndInstall()
+      void prepareAndQuitAndInstall()
       return
     }
     try {
@@ -1921,6 +1921,42 @@ async function removeAgentService(): Promise<boolean> {
   }
   recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
   return true
+}
+
+/**
+ * Stop the boot-time agent service so its binary can be replaced during an
+ * update. Unlike `removeAgentService`, this leaves the service registered and
+ * AUTO_START, so it comes back on the next boot or app launch. Used before
+ * `autoUpdater.quitAndInstall()` so the NSIS installer never hits a locked
+ * `homepot-agent-service.exe` and prompts "HOMEPOT Agent cannot be closed".
+ */
+async function stopAgentServiceForUpdate(): Promise<void> {
+  if (process.platform !== 'win32' || !agentServiceRunning(true)) return
+  try {
+    const result = await runWindowsElevationOp('stop-agent-service', '{}')
+    if (!result.ok) {
+      recordAppEvent(
+        'warning',
+        'agent',
+        `Could not stop the HomepotAgent service before update: ${result.error || result.stderr || result.stdout}`,
+      )
+    } else {
+      recordAppEvent('info', 'agent', 'Stopped the HomepotAgent service for update')
+    }
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not stop the HomepotAgent service before update: ${String(error)}`)
+  }
+  // Give the SCM a moment to release the binary lock.
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+}
+
+async function prepareAndQuitAndInstall(): Promise<void> {
+  // Stop the boot-time service first so its binary is not locked when the
+  // installer runs (otherwise NSIS prompts "HOMEPOT Agent cannot be closed").
+  await stopAgentServiceForUpdate()
+  // In child mode, stop the agent process we own so it releases its files.
+  killAgent()
+  autoUpdater.quitAndInstall()
 }
 
 function writeAgentConfig(options: { serviceMode?: boolean } = {}): string | null {
