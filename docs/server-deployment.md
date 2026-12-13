@@ -543,34 +543,76 @@ verifies each one before anything goes live. The repository is public, so it
 needs **no token and no `gh`** — only `curl` and `python3`:
 
 ```bash
-# On the server. The script is installed durably at ~/bin/mirror-downloads.sh
-# (~/bin is on PATH via .profile), so it survives reboots and does not have to
-# be copied over by hand. Keep it in step with the repo:
-#
-#   # from a workstation, after a change to the script on main:
-#   git show main:scripts/mirror-downloads.sh \
-#     | ssh demouser 'cat > ~/bin/mirror-downloads.sh && chmod +x ~/bin/mirror-downloads.sh'
+# On the server, run the copy that ships with the deployed checkout. There is
+# no second copy to keep in step: `git pull --ff-only origin main` (step 5 of
+# the deploy below) is what updates it.
+cd /var/www/homepot.cabera.com
 
 # Verify without installing: downloads everything, checks every digest,
 # leaves the live directory untouched.
-DRY_RUN=1 ~/bin/mirror-downloads.sh
+DRY_RUN=1 ./scripts/mirror-downloads.sh
 
 # Latest published release:
-~/bin/mirror-downloads.sh
+./scripts/mirror-downloads.sh
 
 # A specific version:
-~/bin/mirror-downloads.sh v0.3.2
+./scripts/mirror-downloads.sh v0.3.2
 
 # Override the destination (default: the live dist/downloads):
 TARGET_DIR=/var/www/homepot.cabera.com/frontend/dist/downloads \
-  ~/bin/mirror-downloads.sh
+  ./scripts/mirror-downloads.sh
+
+# Keep only the newest backup set (default: 2). Each `downloads.old.<timestamp>`
+# is a whole previous release set, so the default is intentionally small.
+KEEP_BACKUPS=1 ./scripts/mirror-downloads.sh
+
+# Prune the existing sets without mirroring anything (no download):
+KEEP_BACKUPS=1 ./scripts/mirror-downloads.sh --prune-backups
 ```
+
+**One copy, kept by deploys.** The script is executed from the deployed
+checkout, `/var/www/homepot.cabera.com/scripts/mirror-downloads.sh`, so a deploy
+is the only thing that changes it. It used to be copied to
+`~/bin/mirror-downloads.sh` and "kept in step" by piping the file over by hand.
+That is the drift this whole section exists to prevent: the copy keeps working
+while silently missing new behaviour (a `KEEP_BACKUPS` that is accepted but not
+honoured looks exactly like one that is), and nothing says so. If a short
+command is wanted, symlink instead of copying:
+
+```bash
+ln -sf /var/www/homepot.cabera.com/scripts/mirror-downloads.sh ~/bin/mirror-downloads.sh
+```
+
+Two things that come with running from the checkout:
+
+- It is only as current as the last deploy. `git -C /var/www/homepot.cabera.com
+  status -sb` shows the commit and whether it is behind `origin/main`; if it is
+  behind, pull first.
+- Do not start a mirror *while* a deploy is running: `git pull` rewrites the
+  script under the shell executing it, and bash reads a script as it goes. A
+  mirror only reads the release, so ordering it after the deploy costs nothing.
 
 For each asset it checks the bytes against **GitHub's own per-asset `sha256`
 digest** from the release API, then cross-checks the release's `checksums.json`
 against those same bytes. Files are staged next to the target and swapped in by
 rename, so the live directory is never empty and a partial download changes
-nothing. The previous set is kept as `downloads.old.<timestamp>` for rollback.
+nothing.
+
+The previous set is kept as `downloads.old.<timestamp>` for rollback, and older
+sets are pruned to `KEEP_BACKUPS` (default **2**), oldest first. Timestamps sort
+chronologically as plain names, so pruning never depends on directory mtimes,
+which a restore or a copy would rewrite. Two guarantees matter operationally:
+
+- The set created by the current run is never pruned, so a mirror can always be
+  rolled back even if `KEEP_BACKUPS=0`. Only `--prune-backups` honors `0` as
+  "remove every set".
+- Only siblings matching `<target>.old.*` are considered. Nothing else in the
+  directory — the live set included — is a pruning candidate.
+
+Without this, every mirror leaves another ~1 GB behind: by 2026-12-12 the server
+held 25 GiB of superseded frontend rollbacks plus a stale `downloads.old` set,
+with the filesystem at 92%. After a mirror, `df -h /var/www` and
+`ls -d .../dist/downloads.old.*` should agree with `KEEP_BACKUPS`.
 
 It **refuses** to mirror a release that has no `checksums.json`, because doing so
 would silently strip the digests from the Downloads page — worse than not
@@ -908,10 +950,11 @@ When new code is merged to `main`, follow this sequence on the server:
    ```
 
    > **Important:** `npm run build` empties the `dist/` directory, which deletes
-   > the `downloads/` folder. After every frontend rebuild, re-run the mirror:
+   > the `downloads/` folder. After every frontend rebuild, re-run the mirror
+   > (from the repository root):
    > ```bash
    > mkdir -p frontend/dist/downloads
-   > ~/bin/mirror-downloads.sh v0.3.24   # use the current release version
+   > ./scripts/mirror-downloads.sh v0.3.24   # use the current release version
    > ```
 
 6. **Restart the backend** (demouser has passwordless sudo for this):

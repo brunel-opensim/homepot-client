@@ -191,10 +191,12 @@ Practical consequence: never hand-copy an installer into the server's
    - **14 assets**, including `checksums.json` and the three blockmaps;
    - every manifest entry matches the release's own digests and sizes;
    - each feed's `sha512` matches the manifest, and its `version:` matches.
-6. Dry-run the mirror on the server, then install it:
+6. Dry-run the mirror on the server, then install it (running the script from
+   the deployed checkout, not from a `~/bin` copy):
    ```bash
-   DRY_RUN=1 ~/bin/mirror-downloads.sh v0.3.X
-   ~/bin/mirror-downloads.sh v0.3.X
+   cd /var/www/homepot.cabera.com
+   DRY_RUN=1 ./scripts/mirror-downloads.sh v0.3.X
+   ./scripts/mirror-downloads.sh v0.3.X
    ```
 7. Confirm the Downloads page shows the new version with digests, and that
    missing paths now 404 rather than returning the SPA page.

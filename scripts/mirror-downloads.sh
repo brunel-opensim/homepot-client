@@ -30,18 +30,94 @@
 #   ./scripts/mirror-downloads.sh v0.3.0           # a specific tag
 #   DRY_RUN=1 ./scripts/mirror-downloads.sh        # verify, do not install
 #   TARGET_DIR=/path ./scripts/mirror-downloads.sh # override destination
+#   KEEP_BACKUPS=1 ./scripts/mirror-downloads.sh   # keep N previous sets
+#   ./scripts/mirror-downloads.sh --prune-backups  # prune only, no download
 #
 set -euo pipefail
 
 REPO="brunel-opensim/homepot-client"
+
+# `--prune-backups` applies the retention rule on its own and exits without
+# touching the network. It exists so the pruning can be run by hand and tested
+# without downloading a gigabyte of installers.
+MODE="mirror"
+if [ "${1:-}" = "--prune-backups" ]; then
+  MODE="prune"
+  shift
+fi
+
 TAG="${1:-}"
 DRY_RUN="${DRY_RUN:-0}"
 TARGET_DIR="${TARGET_DIR:-/var/www/homepot.cabera.com/frontend/dist/downloads}"
+# How many <target>.old.<timestamp> sets to keep. Each one is a whole previous
+# release set, so the default is deliberately small.
+KEEP_BACKUPS="${KEEP_BACKUPS:-2}"
 
 API="https://api.github.com/repos/${REPO}"
 
 log()  { printf '%s\n' "$*" >&2; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+# Validate before any transfer: a typo in KEEP_BACKUPS should not be discovered
+# after the installers have already been downloaded.
+case "$KEEP_BACKUPS" in
+  *[!0-9]*) fail "KEEP_BACKUPS must be a non-negative integer (got '$KEEP_BACKUPS')" ;;
+esac
+
+# --- Pruning old backup sets ------------------------------------------------
+# Every mirror renames the live directory to <target>.old.<timestamp> and swaps
+# the new set in, so the previous release stays available for rollback. Nothing
+# removed those again, and at roughly a gigabyte each they accumulate until the
+# filesystem fills. Keep the newest KEEP_BACKUPS sets and delete the rest,
+# oldest first.
+#
+# Timestamps sort chronologically as plain names (`%Y%m%dT%H%M%SZ`), so the
+# order comes from the name and never from directory mtimes, which a restore or
+# a copy would rewrite.
+#
+# The set the current run just created is never deleted: with the default
+# KEEP_BACKUPS the newest set survives anyway, and the explicit exclusion keeps
+# KEEP_BACKUPS=0 from throwing away the only rollback the mirror just made.
+prune_backups() {
+  target="$1"
+  keep="$2"
+  keep_always="${3:-}"
+  parent="$(cd "$(dirname "$target")" && pwd)" || return 1
+  base="$(basename "$target")"
+
+  sets=()
+  while IFS= read -r found; do
+    [ -n "$found" ] && sets+=("$found")
+  done < <(find "$parent" -mindepth 1 -maxdepth 1 -type d -name "${base}.old.*" | sort)
+
+  total=${#sets[@]}
+  if [ "$total" -le "$keep" ]; then
+    log "Backup sets: $total (keeping $keep); nothing to prune"
+    return 0
+  fi
+
+  excess=$((total - keep))
+  index=0
+  removed=0
+  while [ "$index" -lt "$total" ] && [ "$excess" -gt 0 ]; do
+    candidate="${sets[$index]}"
+    index=$((index + 1))
+    if [ -n "$keep_always" ] && [ "$candidate" = "$keep_always" ]; then
+      continue
+    fi
+    log "Pruning old backup set $candidate"
+    rm -rf -- "$candidate" || return 1
+    removed=$((removed + 1))
+    excess=$((excess - 1))
+  done
+  log "Pruned $removed old backup set(s); keeping $((total - removed))"
+}
+
+if [ "$MODE" = "prune" ]; then
+  [ -d "$TARGET_DIR" ] || fail "target directory does not exist: $TARGET_DIR"
+  prune_backups "$TARGET_DIR" "$KEEP_BACKUPS" || fail "pruning failed"
+  exit 0
+fi
 
 command -v curl    >/dev/null || fail "curl is required"
 command -v python3 >/dev/null || fail "python3 is required"
@@ -338,3 +414,5 @@ mv "$TARGET_DIR" "$BACKUP"
 mv "$STAGE" "$TARGET_DIR"
 log "Installed $(ls -1 "$TARGET_DIR" | wc -l) files into $TARGET_DIR"
 log "Previous set kept for rollback at $BACKUP"
+prune_backups "$TARGET_DIR" "$KEEP_BACKUPS" "$BACKUP" \
+  || fail "could not prune old backup sets (the new set is live; prune by hand)"
