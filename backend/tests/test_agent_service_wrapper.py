@@ -74,3 +74,21 @@ def test_unpair_removes_the_machine_wide_identity():
     assert "_clear_identity_files()" in source
     assert "shutil.rmtree" not in source
     assert "rmtree" not in source
+
+
+def test_report_status_does_not_use_missing_win32service_constant():
+    """``win32service`` has no ``NO_ERROR`` attribute.
+
+    pywin32 does not define it, so passing it raises ``AttributeError``
+    inside ``SvcDoRun`` and the service exits with
+    ``SERVICE_SPECIFIC_ERROR`` before it ever spawns the agent. Use the
+    literal ``0`` for the Win32 exit code on success.
+    """
+    for relative in (
+        "backend/utils/homepot_agent_service.py",
+        "backend/utils/homepot_agent_service_frozen.py",
+    ):
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        assert (
+            "win32service.NO_ERROR" not in source
+        ), f"{relative} still references the undefined win32service.NO_ERROR"
