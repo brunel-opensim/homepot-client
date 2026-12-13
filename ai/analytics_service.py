@@ -24,6 +24,13 @@ from homepot.models import Device
 logger = logging.getLogger(__name__)
 
 
+def _analytics_config() -> Dict[str, Any]:
+    """Return the ``analytics`` section of ``ai/config.yaml`` (``{}`` if absent)."""
+    from .config import load_ai_config
+
+    return load_ai_config().get("analytics", {}) or {}
+
+
 class AIAnalyticsService:
     """Service for aggregating analytics data for AI/ML features."""
 
@@ -125,11 +132,13 @@ class AIAnalyticsService:
                 recent_cpu = [m.cpu_percent or 0 for m in metrics[:100]]
                 cpu_trend = "increasing" if recent_cpu[0] > recent_cpu[-1] else "stable"
 
-                # Calculate health score (0-100)
+                # Calculate health score (0-100); penalty caps come from
+                # ``analytics.health_score_penalty_caps`` in ai/config.yaml.
+                caps = _analytics_config().get("health_score_penalty_caps", {}) or {}
                 health_score = 100.0
-                health_score -= min(avg_cpu, 30)  # Penalize high CPU
-                health_score -= min(avg_memory, 30)  # Penalize high memory
-                health_score -= min(avg_disk / 2, 20)  # Penalize high disk
+                health_score -= min(avg_cpu, float(caps.get("cpu", 30)))
+                health_score -= min(avg_memory, float(caps.get("memory", 30)))
+                health_score -= min(avg_disk / 2, float(caps.get("disk", 20)))
 
                 result: Dict[str, Any] = {
                     "device_id": device_id,
@@ -397,12 +406,17 @@ class AIAnalyticsService:
 
                 # 2. Critical Devices (High CPU or Error Rate)
                 # Find devices with ANY metric > threshold in last window
+                analytics_cfg = _analytics_config()
+                critical_cpu = float(analytics_cfg.get("critical_cpu_percent", 80))
+                critical_error_rate = float(
+                    analytics_cfg.get("critical_error_rate", 0.1)
+                )
                 result = await session.execute(
                     select(func.distinct(DeviceMetrics.device_id)).where(
                         and_(
                             DeviceMetrics.timestamp >= cutoff_time,
-                            (DeviceMetrics.cpu_percent > 80)
-                            | (DeviceMetrics.error_rate > 0.1),
+                            (DeviceMetrics.cpu_percent > critical_cpu)
+                            | (DeviceMetrics.error_rate > critical_error_rate),
                         )
                     )
                 )
@@ -502,12 +516,15 @@ class AIAnalyticsService:
                     if outcome.status == "completed":
                         hourly_success[hour]["success"] += 1
 
-                # Find optimal hours (>90% success rate, minimum 5 jobs)
+                # Find optimal hours (thresholds: ``analytics.optimal_hours``)
+                optimal_cfg = _analytics_config().get("optimal_hours", {}) or {}
+                min_jobs = int(optimal_cfg.get("min_jobs", 5))
+                min_success = float(optimal_cfg.get("min_success_percent", 90))
                 optimal_hours = []
                 for hour, stats in hourly_success.items():
-                    if stats["total"] >= 5:
+                    if stats["total"] >= min_jobs:
                         rate = (stats["success"] / stats["total"]) * 100
-                        if rate >= 90:
+                        if rate >= min_success:
                             optimal_hours.append(
                                 {
                                     "hour": hour,

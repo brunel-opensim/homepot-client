@@ -415,8 +415,20 @@ database_url = "postgresql://homepot_user:homepot_dev_password@localhost:5432/ho
 # JWT Settings
 secret_key = "homepot-dev-secret-change-in-production"
 algorithm = "HS256"
-access_token_expire_minutes = 30
 ```
+
+Session lifetime is set by two environment variables read in
+`homepot/app/auth_utils.py` (see `backend/.env.example`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ACCESS_TOKEN_EXPIRE_HOURS` | `87600` (10 years) | Access token / cookie lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `3650` (10 years) | Refresh token / cookie lifetime |
+
+The long default means a session lasts until the user signs out. There is
+**no server-side token revocation**: a token stays valid until it expires,
+even after sign-out on another device or a password change. Rotate
+`SECRET_KEY` to invalidate every issued token at once.
 
 **Important**: Change the `secret_key` in production!
 

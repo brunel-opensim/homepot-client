@@ -18,6 +18,15 @@ agent:
   auto_execute_min_level: 3       # minimum autonomy level to auto-execute (2 or 3)
   auto_execute_poll_seconds: 30   # how often the runner scans for eligible plans
   auto_execute_max_concurrent: 2  # cap on simultaneous auto-executions
+  auto_execute_batch_size: 50     # approved plans read per poll
+
+  # Safety limits for AI action plans (backend/src/homepot/app/ai_ops/).
+  max_devices_per_plan: 5         # blast radius: a plan may target at most this many devices
+  autonomy:                       # reliability needed before an action type earns more autonomy
+    level_2_min_samples: 50
+    level_2_min_success_rate: 0.98
+    level_3_min_samples: 200
+    level_3_min_success_rate: 0.995  # level 3 also needs a proven rollback
 
 llm:
   # Provider selection: "ollama" (local), "openai", or "anthropic".
@@ -120,6 +129,7 @@ memory:
   retention_days: 90                    # prune memories older than this (null = keep forever)
   answer_digest_chars: 500              # how much of each answer to store
   write_on_query: true                  # persist a compact memory after each AI answer
+  event_cache_limit: 100                # recent events kept in memory per device (ai/event_store.py)
 
 # Documentation retrieval (Tier C grounding; ai/doc_retriever.py).
 #
@@ -195,10 +205,12 @@ code_access:
   max_tool_bytes: 262144                # per-run tool-result byte budget
   max_file_bytes: 2000000               # skip files larger than this
 
-database:
-  # Use PostgreSQL from docker-compose
-  url: "postgresql://homepot_user:homepot_dev_password@localhost:5432/homepot_db"
-  # url: "sqlite:///homepot.db"
+# Database: not set here any more. ai/event_store.py uses the backend's
+# DATABASE__URL (backend/.env, default in backend/src/homepot/config.py) so the
+# URL and its password live in one place. To override for the AI service only,
+# add:
+# database:
+#   url: "sqlite:///homepot.db"
 
 # Anomaly detection for device telemetry (ai/anomaly_detection.py).
 #
@@ -210,11 +222,23 @@ database:
 # `sensitivity` scales the final anomaly score (score * sensitivity, capped at
 # 1.0) -- lower values report a smaller score for the same raw signal. It does
 # not change which thresholds fire, only the reported score.
-# `window_size` is a reserved key and is not currently applied by the detector.
+# `window_size` is the number of recent health checks the scheduled scan uses
+# to count flapping.
+#
+# SINGLE HOME FOR SENSITIVITY CHECKS. Every server-side "is this device
+# unhealthy / insecure?" decision reads its numbers from this section:
+#   * `thresholds`    - when a metric or security signal is flagged
+#   * `score_weights` - how much each flagged signal adds to the score
+#   * `sensitivity`   - scales the final score
+#   * `levels`        - how a score maps onto Level 0-3 and is_anomaly
+# Device-side checks (the agent running on the POS/PC itself) cannot read
+# this file; their numbers live in one block too, `alert_thresholds` in
+# backend/src/homepot/agent/agent-config.json. See docs/anomaly-detection.md
+# ("Where sensitivity is configured").
 anomaly_detection:
   sensitivity: 0.8
   window_size: 50                  # number of health checks used for the flapping/persistence window
-  scan_interval_minutes: 5         # scheduled background scan cadence
+  scan_interval_minutes: 5         # scheduled background scan cadence (read by app/ai_ops/anomaly_scan.py)
   persistence_window_minutes: 60   # look-back for counting repeated breaches
   persistent_breach_count: 3       # breaches within the window that promote to Level 2
   ignore_graceful_offline: true   # a deliberate shutdown (goodbye heartbeat) is not an anomaly
@@ -234,6 +258,25 @@ anomaly_detection:
     wifi_signal_dbm: -80.0          # dBm; below (more negative) this flags "Weak Wi-Fi Signal"
     av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
     os_security_update_max_age_days: 30  # days; older OS updates flag "Stale OS Security Updates"
+    clock_skew_seconds: 300          # seconds; agent clock further than this from the backend flags "Clock Skew"
+    pending_update_count: 0          # updates; more pending OS updates than this flags "Pending OS Updates"
+
+  # How a (sensitivity-scaled) score becomes a level. Used by the scheduled
+  # scan (app/ai_ops/anomaly_scan.py) and the /analyze endpoint (ai/api.py).
+  #
+  # NOTE: the final score is capped at `sensitivity` (score * sensitivity,
+  # max 1.0), so with sensitivity 0.8 no device can score above 0.8. A
+  # `critical_score` above `sensitivity`, or an `anomaly_score_threshold` at or
+  # above it, can never fire and switches the score-based path off. The
+  # detector logs a warning at startup when that happens.
+  #
+  # Active threats and agent file-integrity mismatches always force Level 3,
+  # whatever the score (PR #1142). That rule is fixed in code on purpose and
+  # cannot be turned off here.
+  levels:
+    critical_score: 0.8              # score at/above this -> Level 3 (critical)
+    anomaly_score_threshold: 0.5     # score above this -> is_anomaly=true in /analyze
+    offline_after_failures: 3        # consecutive health-check failures that mark a device offline
 
   # Per-signal contribution added to the raw anomaly score (0.0-1.0) when the
   # matching threshold above fires. The raw score is summed, capped at 1.0,
@@ -275,6 +318,19 @@ anomaly_detection:
     stale_definitions: 0.3          # virus definitions older than max age
     stale_os_updates: 0.2           # OS security updates older than max age
     active_threats: 0.6             # one or more active threats detected
+
+# Fleet analytics (ai/analytics_service.py). Sensitivity numbers used when
+# summarising device health for the dashboard and the AI context.
+analytics:
+  critical_cpu_percent: 80          # avg CPU above this marks a device "critical" in the fleet summary
+  critical_error_rate: 0.1          # error rate above this marks a device "critical"
+  health_score_penalty_caps:        # max points removed from the 0-100 health score
+    cpu: 30
+    memory: 30
+    disk: 20                        # disk penalty is disk_percent / 2, capped here
+  optimal_hours:
+    min_jobs: 5                     # an hour needs at least this many jobs to count
+    min_success_percent: 90         # success rate at/above this makes it an "optimal" hour
 
 # Failure-prediction engine (ai/failure_predictor.py).
 #
@@ -323,6 +379,9 @@ job_scheduler:
     device_health:
       base: 0.6                    # probability *= base + scale * health_score
       scale: 0.4
+      positive_above: 0.8          # health score above this is reported as a positive factor
+      neutral_above: 0.6           # above this neutral, otherwise negative
+      default_score: 70            # health score (0-100) assumed when none is known
     historical_success:
       base: 0.7                    # probability *= base + scale * hour_success
       scale: 0.3

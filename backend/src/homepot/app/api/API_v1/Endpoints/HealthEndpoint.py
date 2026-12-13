@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from homepot.agents import AgentState, get_agent_manager
 from homepot.app.schemas.schemas import HealthCheckRequest, SystemPulseResponse
 from homepot.client import HomepotClient
+from homepot.config import get_settings
 from homepot.database import get_database_service
 from homepot.orchestrator import get_job_orchestrator
 from homepot.request_metrics import get_request_metrics
@@ -231,9 +232,10 @@ async def get_system_pulse() -> SystemPulseResponse:
         load_score = int(max(app_load_score, cpu_percent, memory_percent))
 
         # 6. Determine Status
-        if load_score > 80:
+        device_settings = get_settings().devices
+        if load_score > device_settings.pulse_busy_above:
             status_val = "busy"
-        elif load_score > 20:
+        elif load_score > device_settings.pulse_working_above:
             status_val = "working"
         else:
             status_val = "idle"

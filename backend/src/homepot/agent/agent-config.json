@@ -19,7 +19,9 @@
     "disk_clear": 80,
     "latency_warning": 200,
     "latency_critical": 500,
-    "latency_clear": 160
+    "latency_clear": 160,
+    "network_errors_poor": 10,
+    "packet_loss_poor_percent": 5
   },
   "live_log_interval_seconds": 30,
   "retry_flush_interval_seconds": 60,

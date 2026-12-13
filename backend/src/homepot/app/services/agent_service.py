@@ -317,7 +317,10 @@ class AgentService:
                     else 0
                 )
                 if uptime_reset or restart_increased:
-                    if offline_duration < 300:
+                    if (
+                        offline_duration
+                        < get_settings().devices.crash_restart_window_seconds
+                    ):
                         offline_reason = "agent_crash"
                     else:
                         offline_reason = "power_loss"

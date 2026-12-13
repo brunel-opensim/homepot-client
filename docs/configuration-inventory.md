@@ -72,7 +72,12 @@ math) and should remain in code. The actionable set is listed below.
 3. **Anomaly, failure-predictor, and job-scheduler weights are not in config.**
    `ai/anomaly_detection.py` (score weights), `ai/failure_predictor.py`
    (blend and risk bands), and `ai/job_scheduler.py` (factor weights and
-   confidence thresholds) are all hardcoded.
+   confidence thresholds) are all hardcoded. Resolved: all three read
+   `ai/config.yaml`; the remaining inline sensitivity numbers (clock skew,
+   pending updates, Level 3 / `is_anomaly` cut-offs, analytics "critical
+   device" rule and health-score caps, job-scheduler health bands, autonomy
+   gates, plan blast radius) moved there too. See "Where sensitivity is
+   configured" in `docs/anomaly-detection.md`.
 
 4. **Agent cadence drift.** The user app wrote
    `command_poll_interval_seconds: 15` (`user_app/electron/main.ts`) while the
@@ -90,7 +95,11 @@ math) and should remain in code. The actionable set is listed below.
 
 7. **Alert thresholds duplicated** between
    `backend/src/homepot/agent/utils/alerts.py` and `agent-config.json`
-   (`90/80/200/500/160`).
+   (`90/80/200/500/160`). Resolved: `alert_thresholds` in `agent-config.json`
+   is the device-side source and is applied at config load
+   (`configure_alert_thresholds`); the `health_check` command and the
+   network-quality status read it too. `DEFAULT_ALERT_THRESHOLDS` is a
+   documented fallback, and a test asserts it matches the shipped file.
 
 8. **Dead frontend config.** `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`,
    `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS` were declared in
@@ -103,6 +112,9 @@ math) and should remain in code. The actionable set is listed below.
 
 10. **AI timeout disagrees three ways** — env `VITE_AI_QUERY_TIMEOUT=180000`,
     `aiTimeouts.js` fallback `600000`, and docs split between the two.
+    Decided: 600 s (client `600000`, Apache `ProxyTimeout 600`), matched on
+    purpose because a cold query can take over 5 minutes. The 180 in
+    `docs/server-deployment.md` was the stale value and is corrected.
 
 ## Detailed candidate tables
 
@@ -191,3 +203,5 @@ One focused PR per step, smallest and highest-value first:
 | 6. Backend operational constants | Done (retention intervals, background-loop cadences, offline tiers into `config.py`) |
 | 7. Emulator/OS/notification dedup | Partial (OS detection + device-type formatting deduped; emulator profiles and notification defaults need cross-process/build approaches) |
 | 8. Dead VITE flags | Done (removed `VITE_WS_URL`, `VITE_ENABLE_WEBSOCKET`, `VITE_ENABLE_PUSH_NOTIFICATIONS`, `VITE_ENABLE_DEBUG_LOGS`) |
+| 9. Sensitivity checks in one place | Done (server: `anomaly_detection` in `ai/config.yaml` incl. a `levels` block, plus `analytics`, `job_scheduler` bands and `agent.autonomy`; device: `alert_thresholds` drives alerts, `health_check` and network quality) |
+| 10. Ignored or dead settings | Done (`scan_interval_minutes` now read; `LOGGING__LEVEL` applied to the backend and uvicorn; DB URL no longer copied into `ai/config.yaml`; uvicorn host/port from settings; `backend/.env.example` names fixed, unapplied ones marked; dead `auth.access_token_expire_minutes` removed) |

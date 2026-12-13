@@ -90,11 +90,17 @@ The response is limited to the top 5 anomalies by score.
 
 ## Configuration
 Thresholds are defined in `ai/config.yaml` under the `anomaly_detection` section.
+The excerpt below shows the keys; `ai/config.yaml` is the source of truth for
+the full list and the comments.
 
 ```yaml
 anomaly_detection:
   sensitivity: 0.8
-  window_size: 50
+  window_size: 50                    # recent health checks used to count flapping
+  scan_interval_minutes: 5           # how often the scheduled scan runs
+  persistence_window_minutes: 60
+  persistent_breach_count: 3
+  ignore_graceful_offline: true
   thresholds:
     network_latency_ms: 200          # ms; above this flags "High Latency"
     cpu_percent: 90.0                # %; above this flags "High CPU"
@@ -102,11 +108,41 @@ anomaly_detection:
     disk_percent: 90.0               # %; above this flags "High Disk Usage"
     error_rate: 0.05                 # ratio (5%); above this flags "High Error Rate"
     max_flapping_count: 5            # state changes per hour; above this flags "High Instability"
-    consecutive_failures: 3          # health-check failures in a row; at/above this flags "System Failure"
+    consecutive_failures: 3          # failures in a row; at/above this flags "System Failure"
     av_definitions_max_age_days: 30  # days; older signatures flag "Stale Virus Definitions"
+    os_security_update_max_age_days: 30
+    clock_skew_seconds: 300          # seconds; beyond this flags "Clock Skew"
+    pending_update_count: 0          # more pending OS updates than this flags "Pending OS Updates"
+    # ... battery, temperature, throttle and Wi-Fi thresholds
+  levels:
+    critical_score: 0.8              # score at/above this -> Level 3
+    anomaly_score_threshold: 0.5     # score above this -> is_anomaly in /analyze
+    offline_after_failures: 3        # failures in a row that mark a device offline
+  score_weights:
+    # ... one weight per signal, see the table below
 ```
 
-`sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. `window_size` is reserved and not currently applied.
+`sensitivity` scales the final anomaly score (`score * sensitivity`, capped at `1.0`); it changes the reported score but not which thresholds fire. Because the raw score is at most `1.0`, the final score can never exceed `sensitivity`: with `0.8`, a `critical_score` above `0.8` or an `anomaly_score_threshold` of `0.8` or more can never fire, and the detector logs a warning at startup when that is configured. `window_size` is the number of recent health checks the scheduled scan uses to count flapping, and `scan_interval_minutes` sets how often that scan runs.
+
+Active threats and agent file-integrity mismatches always force Level 3 whatever the score. That rule is fixed in code on purpose (PR #1142) and has no config switch.
+
+### Where sensitivity is configured
+
+All sensitivity checks read their numbers from one place per process:
+
+| Where the check runs | File | Section |
+|---|---|---|
+| Server (anomaly score, levels, security signals) | `ai/config.yaml` | `anomaly_detection` (`thresholds`, `score_weights`, `sensitivity`, `levels`) |
+| Server (fleet analytics, health score) | `ai/config.yaml` | `analytics`, `failure_prediction`, `job_scheduler` |
+| Server (AI action safety) | `ai/config.yaml` | `agent.autonomy`, `agent.max_devices_per_plan` |
+| Device agent (alerts, `health_check` command, network quality) | `backend/src/homepot/agent/agent-config.json` | `alert_thresholds` |
+
+The agent runs on the device and cannot read `ai/config.yaml`, which is why it
+has its own block. `DEFAULT_ALERT_THRESHOLDS` in
+`backend/src/homepot/agent/utils/alerts.py` is a fallback only, used for keys
+`agent-config.json` leaves out. In every block each number is listed once; the
+code keeps a fallback copy of the same value for when a key is missing, and a
+test checks that the fallbacks match the shipped files.
 
 The per-signal score contributions (the `+0.x` values in the table below) are
 also configurable, under `anomaly_detection.score_weights`. Each key maps to

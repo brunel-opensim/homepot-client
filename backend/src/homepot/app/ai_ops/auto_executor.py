@@ -187,6 +187,7 @@ async def run_auto_execution_loop() -> None:
     min_level = int(agent_cfg.get("auto_execute_min_level", 3))
     poll_seconds = int(agent_cfg.get("auto_execute_poll_seconds", 30))
     max_concurrent = int(agent_cfg.get("auto_execute_max_concurrent", 2))
+    batch_size = int(agent_cfg.get("auto_execute_batch_size", 50))
 
     from homepot.app.ai_ops.autonomy import hydrate_autonomy_from_reliability
 
@@ -209,7 +210,7 @@ async def run_auto_execution_loop() -> None:
             db = SessionLocal()
             try:
                 repo = AIActionRepository(db)
-                plans = repo.list_plans(statuses={"approved"}, limit=50)
+                plans = repo.list_plans(statuses={"approved"}, limit=batch_size)
             finally:
                 db.close()
 

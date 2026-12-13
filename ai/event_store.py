@@ -27,11 +27,21 @@ class EventStore:
 
     def __init__(self, config_path: str | None = None) -> None:
         """Initialize the EventStore with configuration."""
+        use_default_config = config_path is None
         if config_path is None:
             config_path = os.path.join(os.path.dirname(__file__), "config.yaml")
 
         self.config = self._load_config(config_path)
-        self.db_url = self.config.get("database", {}).get("url")
+        # One source for the database URL: the backend settings (DATABASE__URL
+        # in backend/.env). ``database.url`` in a config file still wins when
+        # present, e.g. for tests or a standalone AI service.
+        self.db_url = (self.config.get("database", {}) or {}).get("url")
+        # The backend owns its own schema (Alembic). Only create the table when
+        # this store has its own database; never create a reduced
+        # ``device_metrics`` table in the backend database.
+        self._owns_schema = bool(self.db_url)
+        if not self.db_url and use_default_config:
+            self.db_url = self._backend_database_url()
         self.engine: Engine | None = None
 
         if self.db_url:
@@ -44,11 +54,31 @@ class EventStore:
 
         # In-memory cache for recent events: {device_id: [events]}
         self.cache: Dict[str, List[Dict[str, Any]]] = {}
-        self.cache_limit = 100
+        memory_cfg = self.config.get("memory", {}) or {}
+        self.cache_limit = int(memory_cfg.get("event_cache_limit", 100))
+
+    @staticmethod
+    def _backend_database_url() -> str | None:
+        """Return the backend's configured database URL, or ``None``."""
+        try:
+            from homepot.config import get_settings
+
+            url = get_settings().database.url
+        except Exception as exc:  # noqa: BLE001 - AI service may run without backend
+            logger.warning(
+                "Event store: backend database settings unavailable (%s); "
+                "running cache-only without persistence",
+                exc,
+            )
+            return None
+        # This store uses a synchronous engine; drop async driver suffixes.
+        for async_driver in ("+aiosqlite", "+asyncpg"):
+            url = url.replace(async_driver, "")
+        return url
 
     def _init_db(self) -> None:
         """Initialize database tables if they don't exist."""
-        if not self.engine:
+        if not self.engine or not self._owns_schema:
             return
 
         metadata = MetaData()

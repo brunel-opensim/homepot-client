@@ -33,6 +33,34 @@ MIN_SAMPLES_FOR_LEVEL_3 = 200
 MIN_SUCCESS_RATE_FOR_LEVEL_3 = 0.995
 
 
+def _autonomy_thresholds() -> Dict[str, float]:
+    """Return the autonomy gates from ``agent.autonomy`` in ``ai/config.yaml``.
+
+    The module constants above are the fallbacks when the file or a key is
+    missing, so behaviour is unchanged unless the config is edited.
+    """
+    try:
+        from ai.config import load_ai_config
+
+        cfg = (load_ai_config().get("agent", {}) or {}).get("autonomy", {}) or {}
+    except Exception:  # noqa: BLE001 - ai package optional in some contexts
+        cfg = {}
+    return {
+        "level_2_min_samples": float(
+            cfg.get("level_2_min_samples", MIN_SAMPLES_FOR_LEVEL_2)
+        ),
+        "level_2_min_success_rate": float(
+            cfg.get("level_2_min_success_rate", MIN_SUCCESS_RATE_FOR_LEVEL_2)
+        ),
+        "level_3_min_samples": float(
+            cfg.get("level_3_min_samples", MIN_SAMPLES_FOR_LEVEL_3)
+        ),
+        "level_3_min_success_rate": float(
+            cfg.get("level_3_min_success_rate", MIN_SUCCESS_RATE_FOR_LEVEL_3)
+        ),
+    }
+
+
 @dataclass
 class AutonomyLevel:
     """Autonomy level for a specific action type and OS family."""
@@ -99,16 +127,17 @@ class AutonomyController:
         level.success_rate = success_rate
         level.rollback_proven = rollback_proven
 
+        gates = _autonomy_thresholds()
         new_level = 0
         if (
-            sample_count >= MIN_SAMPLES_FOR_LEVEL_3
-            and success_rate >= MIN_SUCCESS_RATE_FOR_LEVEL_3
+            sample_count >= gates["level_3_min_samples"]
+            and success_rate >= gates["level_3_min_success_rate"]
             and rollback_proven
         ):
             new_level = 3
         elif (
-            sample_count >= MIN_SAMPLES_FOR_LEVEL_2
-            and success_rate >= MIN_SUCCESS_RATE_FOR_LEVEL_2
+            sample_count >= gates["level_2_min_samples"]
+            and success_rate >= gates["level_2_min_success_rate"]
         ):
             new_level = 2
         elif sample_count > 0:
