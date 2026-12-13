@@ -7,20 +7,18 @@ permission so the Monitor-vs-Manage access model governs history collection.
 """
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_manage
 from homepot.app.auth_utils import get_current_device
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service
 from homepot.models import Device
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-DEFAULT_LIMIT = 50
-MAX_LIMIT = 200
 
 
 def _iso(value: Any) -> Any:
@@ -39,7 +37,7 @@ def _envelope(data: List[Dict[str, Any]]) -> Dict[str, Any]:
 @router.get("/{device_id}/commands", tags=["Agent"])
 async def get_device_command_history(
     device_id: str,
-    limit: int = DEFAULT_LIMIT,
+    limit: Optional[int] = None,
     current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Return the latest commands for the authenticated device.
@@ -54,7 +52,7 @@ async def get_device_command_history(
         )
     require_manage(current_device)
 
-    capped_limit = max(1, min(int(limit), MAX_LIMIT))
+    capped_limit = resolve_page_limit(limit)
     try:
         db_service = await get_database_service()
         commands = await db_service.get_commands_for_device(

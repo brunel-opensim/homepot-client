@@ -7,7 +7,7 @@ can show the device's live error/connectivity history.
 """
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import String as SA_String
@@ -18,6 +18,7 @@ from homepot.app.api.API_v1.Endpoints.agent_permission_gate import require_monit
 from homepot.app.auth_utils import get_current_device
 from homepot.app.models.AnalyticsModel import ErrorLog
 from homepot.app.schemas.agent import AgentLogRequest
+from homepot.config import resolve_page_limit
 from homepot.database import get_database_service
 from homepot.error_logger import log_error
 from homepot.models import Device
@@ -25,7 +26,6 @@ from homepot.models import Device
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_LIMIT = 50
 
 _SEVERITY_ALIASES = {
     "info": "info",
@@ -88,13 +88,14 @@ def _iso(value: Any) -> Any:
 @router.get("/{device_id}/logs", tags=["Agent"])
 async def get_device_logs(
     device_id: str,
-    limit: int = DEFAULT_LIMIT,
+    limit: Optional[int] = None,
     current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Return the latest device log lines (Live Logs), Monitor-gated."""
     try:
         await _require_own_device(device_id, current_device)
         require_monitor(current_device)
+        capped_limit = resolve_page_limit(limit)
         db_service = await get_database_service()
         async with db_service.get_session() as session:
             result = await session.execute(
@@ -104,7 +105,7 @@ async def get_device_logs(
                     == f'"{device_id}"'
                 )
                 .order_by(desc(ErrorLog.timestamp))
-                .limit(limit)
+                .limit(capped_limit)
             )
             logs = result.scalars().all()
             if not logs:
@@ -115,7 +116,7 @@ async def get_device_logs(
                         == device_id
                     )
                     .order_by(desc(ErrorLog.timestamp))
-                    .limit(limit)
+                    .limit(capped_limit)
                 )
                 logs = result.scalars().all()
 
