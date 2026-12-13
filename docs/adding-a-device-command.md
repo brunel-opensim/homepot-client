@@ -47,10 +47,70 @@ That one entry automatically updates:
 
 ### 4. Frontend compose-command template
 
-`frontend/src/pages/Device/PushReview.jsx` `COMMAND_TEMPLATES`:
+`backend/src/homepot/app/ai_ops/compose_templates.py` `COMPOSE_TEMPLATES`:
 
-- Add a template entry (`label`, `action`, `permission`, `defaultData`,
-  `description`) so technicians can compose it from the dashboard.
+- Add a template entry (`label`, `action`, `group`, `permission`, `defaultData`,
+  `description`) so technicians can compose it from the dashboard and the AI can
+  reference it. The Dashboard fetches these from
+  `GET /api/v1/ai/compose-templates`; `frontend/src/pages/Device/PushReview.jsx`
+  keeps a bundled copy only as a fallback for a failed fetch.
+- `action` must be an existing `ACTION_REGISTRY` command type, and `permission`
+  must match that action's `required_permission` (the agent enforces the same
+  grant, so drift shows up as "access not granted" at execution time).
+- A template that reuses an existing action (for example a fixed diagnostic
+  script on top of `run_script`) needs no registry change.
+
+## Payload shape
+
+The JSON the technician edits on the Compose page is the `data` object only. The
+page wraps it before queueing:
+
+```json
+{
+  "command_type": "run_script",
+  "payload": {
+    "title": "Diagnose Agent Service (Windows)",
+    "body": "Executing DIAGNOSE_AGENT_SERVICE on <device>",
+    "priority": "high",
+    "ttl_seconds": 300,
+    "collapse_key": "diagnose_agent_service",
+    "action": "run_script",
+    "data": { "script": "...", "timeout_seconds": 300 }
+  }
+}
+```
+
+The agent reads `payload.data` when present and falls back to `payload`, so both
+shapes work. Field names are action-specific:
+
+| Action | Payload field | Permission |
+|---|---|---|
+| `run_command` | `command` | `root_access` |
+| `run_script` | `script` | `root_access` |
+| `run_command_unprivileged` | `command` | `command_execution` |
+
+`timeout_seconds` is clamped to `MAX_COMMAND_TIMEOUT` (300).
+
+## Multi-line scripts
+
+Use `run_script` for anything with more than one statement. The agent pipes the
+`script` text into `powershell -NoProfile -NonInteractive -Command -` on Windows
+and `/bin/sh -s` on POSIX, so the block arrives intact and no argv quoting is
+involved. JSON strings preserve newlines as `\n`, which is why a multi-line probe
+can be stored in a template.
+
+`run_command` also reaches the shell over stdin on the elevated path, but a
+single-line field invites flattening on the way in. The Dashboard's Remote Shell
+now routes multi-line input to `run_script` for this reason
+(`frontend/src/pages/Device/terminalCommand.js`); a line-oriented input box
+strips newlines and produces one merged PowerShell statement, which fails to
+parse with "A positional parameter cannot be found that accepts argument
+'System.Object[]'".
+
+`DIAGNOSE_AGENT_SERVICE` is the worked example: it collects SCM registration,
+service account, process list, install spec, elevation task, recent User App
+events and Service Control Manager events in one elevated pass, so a device that
+stops reporting after a reboot can be diagnosed without an on-site session.
 
 ## Special cases
 
@@ -68,6 +128,10 @@ That one entry automatically updates:
   registered action.
 - `backend/tests/test_ai_enriched_context.py` — asserts the command payload
   reference covers every `COMMAND_TYPES` entry.
+- `backend/tests/test_compose_templates_diagnostic.py` — asserts the Compose
+  templates keep their render fields, that the permission matches the agent's
+  `REQUIRED_PERMISSION`, and that the multi-line diagnostic script survives the
+  JSON round trip and stays on the service agent.
 - `backend/tests/test_agent_command_polling.py` — asserts the agent handler
   returns the expected result shape.
 

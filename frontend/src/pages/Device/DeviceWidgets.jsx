@@ -1035,11 +1035,14 @@ export const DirectConnectWidget = ({
           </button>
         </div>
       </div>
-      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b]">
+      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b] flex items-center justify-between gap-3">
         <span
           className={`text-[10px] font-mono ${terminalBusy ? 'text-amber-400' : 'text-teal-400'}`}
         >
-          {terminalBusy ? '● awaiting device response...' : '● connected (command pipeline)'}
+          {terminalBusy ? 'awaiting device response...' : 'connected (command pipeline)'}
+        </span>
+        <span className="text-[10px] font-mono text-slate-500 truncate">
+          Enter runs - Shift+Enter adds a line
         </span>
       </div>
       <div
@@ -1049,7 +1052,7 @@ export const DirectConnectWidget = ({
         {terminalOutput.map((line, i) => (
           <div
             key={i}
-            className={`${
+            className={`whitespace-pre-wrap break-words ${
               line.type === 'error'
                 ? 'text-red-400'
                 : line.type === 'success'
@@ -1066,21 +1069,34 @@ export const DirectConnectWidget = ({
       </div>
       <form
         onSubmit={handleTerminalSubmit}
-        className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex items-center gap-2"
+        className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex items-start gap-2"
       >
-        <span className="text-teal-500 font-mono text-sm whitespace-nowrap">
+        <span className="text-teal-500 font-mono text-sm whitespace-nowrap pt-1.5">
           {elevated
             ? `root@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~#`
             : `user@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~$`}
         </span>
-        <input
+        <textarea
           id="terminal-input"
-          type="text"
+          rows={2}
           value={terminalInput}
           onChange={(e) => setTerminalInput(e.target.value)}
+          // Enter runs the entry; Shift+Enter inserts a newline so a script can
+          // be pasted or typed across several lines. Multi-line entries are
+          // queued as run_script (see terminalCommand.js), never flattened.
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }}
           disabled={terminalBusy}
-          className="flex-1 bg-transparent border-none focus:ring-0 text-slate-200 font-mono text-sm placeholder-slate-600 disabled:opacity-50"
-          placeholder={terminalBusy ? 'Awaiting device response...' : 'Enter command...'}
+          spellCheck={false}
+          className="flex-1 resize-none bg-transparent border-none focus:ring-0 text-slate-200 font-mono text-sm placeholder-slate-600 disabled:opacity-50"
+          placeholder={
+            terminalBusy
+              ? 'Awaiting device response...'
+              : 'Enter command... (Shift+Enter for a new line)'
+          }
           autoComplete="off"
           autoFocus
         />

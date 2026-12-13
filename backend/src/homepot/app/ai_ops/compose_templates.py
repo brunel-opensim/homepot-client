@@ -20,6 +20,35 @@ Each template mirrors the shape consumed by PushReview:
 
 from typing import Any, Dict
 
+# Multi-line PowerShell probe for the Windows boot-time agent service. Kept as a
+# module constant so the diagnostic template and its tests read the same text.
+#
+# This is the reason the template uses ``run_script`` rather than
+# ``run_command``: the agent pipes ``script`` into
+# ``powershell -NoProfile -NonInteractive -Command -`` over stdin
+# (see ``_shell_for_scripts``), so every newline survives. A single-line
+# ``command`` would be pasted into one statement and fail to parse.
+#
+# ``r"""`` rather than ``"""``: the script contains Windows paths
+# (``\Homepot\agent-service.json``) whose backslashes must stay verbatim.
+DIAGNOSE_AGENT_SERVICE_SCRIPT = r"""$ErrorActionPreference = 'Continue'
+Write-Output '=== sc.exe qc HomepotAgent ==='
+sc.exe qc HomepotAgent 2>&1 | Out-String
+Write-Output '=== service object ==='
+Get-CimInstance Win32_Service | Where-Object { $_.Name -eq 'HomepotAgent' } | Format-List Name,State,StartMode,StartName,PathName | Out-String
+Write-Output '=== agent processes ==='
+Get-Process homepot-agent-service,homepot-agent -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,SessionId,StartTime -AutoSize | Out-String
+Write-Output '=== install spec (agent-service.json) ==='
+Get-Content "$env:PROGRAMDATA\Homepot\agent-service.json" -ErrorAction SilentlyContinue | Out-String
+Write-Output '=== elevation task ==='
+Get-ScheduledTask -TaskName HOMEPOT-Elevation -ErrorAction SilentlyContinue | Format-List TaskName,State | Out-String
+Write-Output '=== user app events (last 40) ==='
+Get-Content "$env:PROGRAMDATA\Homepot\app-events.json" -Tail 40 -ErrorAction SilentlyContinue | Out-String
+Write-Output '=== service control manager events ==='
+Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 300 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'HomepotAgent' } | Select-Object -First 8 -Property TimeCreated,Id,Message | Format-List | Out-String
+Write-Output '=== end ==='
+"""
+
 COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RUN_COMMAND": {
         "label": "Run Command",
@@ -212,6 +241,17 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "permission": "command_execution",
         "defaultData": {"lines": 50},
         "description": "Read the most recent OS error/warning events (Windows Event Log, journalctl, or macOS unified log).",
+    },
+    "DIAGNOSE_AGENT_SERVICE": {
+        "label": "Diagnose Agent Service (Windows)",
+        "action": "run_script",
+        "group": "Diagnostics",
+        "permission": "root_access",
+        "defaultData": {
+            "script": DIAGNOSE_AGENT_SERVICE_SCRIPT,
+            "timeout_seconds": 300,
+        },
+        "description": "Collect the boot-time agent service state in one pass: SCM registration and start mode, service account and binary path, running agent processes with their session, the install spec, the elevation task, the last 40 User App events, and recent Service Control Manager events. Windows only, runs elevated; use it when a device stops reporting after a reboot.",
     },
     "NETWORK_TEST": {
         "label": "Network Test",
