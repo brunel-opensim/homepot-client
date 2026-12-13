@@ -35,10 +35,7 @@ import api from '@/services/api';
 
 import { DEVICE_POLL_MS } from '@/config/polling';
 
-import DeviceDetail, {
-  POSTURE_HISTORY_LIMIT,
-  POSTURE_POLL_INTERVAL_MS,
-} from './DeviceDetail';
+import DeviceDetail, { POSTURE_HISTORY_LIMIT, POSTURE_POLL_INTERVAL_MS } from './DeviceDetail';
 
 const DEVICE_POLL_INTERVAL_MS = DEVICE_POLL_MS;
 
