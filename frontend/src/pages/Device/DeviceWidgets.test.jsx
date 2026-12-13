@@ -128,22 +128,66 @@ describe('DirectConnectWidget', () => {
     expect(hint.className).toContain('self-end');
   });
 
-  it('puts the prompt on its own line above the input', () => {
-    const { container } = render(
-      <DirectConnectWidget {...baseProps} handleTerminalSubmit={vi.fn()} />
-    );
+  // Every PS1 the widget can show: root and user, on any device. The prompt is
+  // built from the device name and the elevation flag, so the layout rule is
+  // the same for all of them.
+  const ps1Variants = [
+    {
+      name: 'root prompt',
+      deviceName: 'Brunel Device 001',
+      elevated: true,
+      text: 'root@brunel-device-001:~#',
+    },
+    {
+      name: 'user prompt',
+      deviceName: 'Brunel Device 001',
+      elevated: false,
+      text: 'user@brunel-device-001:~$',
+    },
+    {
+      name: 'root prompt, other device',
+      deviceName: 'Reception PC',
+      elevated: true,
+      text: 'root@reception-pc:~#',
+    },
+    {
+      name: 'user prompt, other device',
+      deviceName: 'Reception PC',
+      elevated: false,
+      text: 'user@reception-pc:~$',
+    },
+    {
+      name: 'prompt when the device name is missing',
+      deviceName: undefined,
+      elevated: true,
+      text: 'root@device:~#',
+    },
+  ];
 
-    const form = container.querySelector('#terminal-input').closest('form');
-    const prompt = [...form.querySelectorAll('span')].find((span) =>
-      span.textContent.includes('root@brunel-device-001:~#')
-    );
+  it.each(ps1Variants)(
+    'puts the $name on its own line above the input',
+    ({ deviceName, elevated, text }) => {
+      const { container } = render(
+        <DirectConnectWidget
+          {...baseProps}
+          deviceName={deviceName}
+          elevated={elevated}
+          handleTerminalSubmit={vi.fn()}
+        />
+      );
 
-    expect(prompt).toBeTruthy();
-    // Stacked, prompt first, input below: not one row with the input squeezed
-    // into the remaining width.
-    expect(form.className).toContain('flex-col');
-    expect(form.firstElementChild).toBe(prompt);
-    expect(prompt.nextElementSibling).toBe(container.querySelector('#terminal-input'));
-    expect(container.querySelector('#terminal-input').className).toContain('w-full');
-  });
+      const form = container.querySelector('#terminal-input').closest('form');
+      const prompt = [...form.querySelectorAll('span')].find((span) =>
+        span.textContent.includes(text)
+      );
+
+      expect(prompt).toBeTruthy();
+      // Stacked, prompt first, input below: not one row with the input squeezed
+      // into the remaining width.
+      expect(form.className).toContain('flex-col');
+      expect(form.firstElementChild).toBe(prompt);
+      expect(prompt.nextElementSibling).toBe(container.querySelector('#terminal-input'));
+      expect(container.querySelector('#terminal-input').className).toContain('w-full');
+    }
+  );
 });
