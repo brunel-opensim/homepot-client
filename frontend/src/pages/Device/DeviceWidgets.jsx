@@ -24,6 +24,7 @@ import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
 import { roleLabelFor, resolveRoleKey } from '@/utils/deviceTaxonomy';
 import { formatCommandType, getStatusMeta } from '@/utils/commandLifecycle';
+import { shellPrompt } from './devicePrompt';
 
 /* === Reusable UI Components === */
 export function Card({ children, className = '' }) {
@@ -1108,9 +1109,7 @@ export const DirectConnectWidget = ({
         className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex flex-col gap-1"
       >
         <span className="text-teal-500 font-mono text-sm whitespace-nowrap">
-          {elevated
-            ? `root@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~#`
-            : `user@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~$`}
+          {shellPrompt(deviceName, { elevated })}
         </span>
         <textarea
           id="terminal-input"

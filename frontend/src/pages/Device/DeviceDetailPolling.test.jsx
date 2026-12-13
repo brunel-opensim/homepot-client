@@ -63,7 +63,7 @@ describe('Device detail polling cadence', () => {
     vi.useFakeTimers();
     api.devices.getDeviceById.mockResolvedValue({
       device_id: '1',
-      name: 'Brunel Device 001',
+      name: 'Example Device',
       device_permissions: {},
     });
     for (const method of [

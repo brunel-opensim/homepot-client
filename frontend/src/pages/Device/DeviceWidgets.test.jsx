@@ -54,7 +54,7 @@ describe('DirectConnectWidget', () => {
     setTerminalInput: () => {},
     terminalEndRef: { current: null },
     terminalBusy: false,
-    deviceName: 'Brunel Device 001',
+    deviceName: 'Example Device',
     elevated: true,
   };
 
@@ -134,15 +134,15 @@ describe('DirectConnectWidget', () => {
   const ps1Variants = [
     {
       name: 'root prompt',
-      deviceName: 'Brunel Device 001',
+      deviceName: 'Example Device',
       elevated: true,
-      text: 'root@brunel-device-001:~#',
+      text: 'root@example-device:~#',
     },
     {
       name: 'user prompt',
-      deviceName: 'Brunel Device 001',
+      deviceName: 'Example Device',
       elevated: false,
-      text: 'user@brunel-device-001:~$',
+      text: 'user@example-device:~$',
     },
     {
       name: 'root prompt, other device',

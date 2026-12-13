@@ -301,7 +301,7 @@ def test_proposal_answers_are_not_persisted_to_memory():
 
     Writing "recorded, pending approval" lets a later query recall "I already
     proposed X" and skip proposing again -- the memory-pollution regression
-    observed on Brunel Device 001, where a second soak run degraded because the
+    observed on a demo Windows device, where a second soak run degraded because the
     first run's proposal answers were recalled.
     """
     from homepot.app.api.API_v1.Endpoints.AIEndpoint import (

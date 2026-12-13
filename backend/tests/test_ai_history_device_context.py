@@ -1,10 +1,10 @@
 """Device context carried forward from AI conversation history.
 
-A technician asked about Brunel Device 001 but the chat had earlier mentioned
-a device that was later removed. The endpoint copied that id into
-``[FOCUS DEVICE]`` without checking it, Gate D rejected it, and no proposal
-could be created — for a device that did exist. The history helper must only
-carry forward ids that still resolve.
+A technician asked about a device that later turned out not to exist, but
+the chat had earlier mentioned a device that was later removed. The endpoint
+copied that id into ``[FOCUS DEVICE]`` without checking it, Gate D rejected
+it, and no proposal could be created — for a device that did exist. The
+history helper must only carry forward ids that still resolve.
 """
 
 import os
