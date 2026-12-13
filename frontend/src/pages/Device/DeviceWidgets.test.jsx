@@ -105,4 +105,26 @@ describe('DirectConnectWidget', () => {
 
     expect(rendered.textContent).toBe('device > line one\nline two');
   });
+
+  it('puts the connection state and the key hint on separate lines', () => {
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={vi.fn()} />
+    );
+
+    const status = [...container.querySelectorAll('span')].find((span) =>
+      span.textContent.includes('connected (command pipeline)')
+    );
+    const hint = [...container.querySelectorAll('span')].find((span) =>
+      span.textContent.includes('Enter runs - Shift+Enter adds a line')
+    );
+
+    expect(status).toBeTruthy();
+    expect(hint).toBeTruthy();
+    // Two rows in one column, not two columns of one row.
+    const bar = status.parentElement;
+    expect(bar).toBe(hint.parentElement);
+    expect(bar.className).toContain('flex-col');
+    expect(bar.children).toHaveLength(2);
+    expect(hint.className).toContain('self-end');
+  });
 });

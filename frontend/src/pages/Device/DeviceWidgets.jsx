@@ -1065,13 +1065,16 @@ export const DirectConnectWidget = ({
           </button>
         </div>
       </div>
-      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b] flex items-center justify-between gap-3">
+      {/* Two lines: connection state on the left, key hint on the right of the
+          line below. Sharing one row made them read as two narrow columns that
+          truncated whichever was longer. */}
+      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b] flex flex-col gap-0.5">
         <span
           className={`text-[10px] font-mono ${terminalBusy ? 'text-amber-400' : 'text-teal-400'}`}
         >
           {terminalBusy ? 'awaiting device response...' : 'connected (command pipeline)'}
         </span>
-        <span className="text-[10px] font-mono text-slate-500 truncate">
+        <span className="text-[10px] font-mono text-slate-500 self-end">
           Enter runs - Shift+Enter adds a line
         </span>
       </div>
