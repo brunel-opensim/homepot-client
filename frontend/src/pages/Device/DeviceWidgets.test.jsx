@@ -127,4 +127,23 @@ describe('DirectConnectWidget', () => {
     expect(bar.children).toHaveLength(2);
     expect(hint.className).toContain('self-end');
   });
+
+  it('puts the prompt on its own line above the input', () => {
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={vi.fn()} />
+    );
+
+    const form = container.querySelector('#terminal-input').closest('form');
+    const prompt = [...form.querySelectorAll('span')].find((span) =>
+      span.textContent.includes('root@brunel-device-001:~#')
+    );
+
+    expect(prompt).toBeTruthy();
+    // Stacked, prompt first, input below: not one row with the input squeezed
+    // into the remaining width.
+    expect(form.className).toContain('flex-col');
+    expect(form.firstElementChild).toBe(prompt);
+    expect(prompt.nextElementSibling).toBe(container.querySelector('#terminal-input'));
+    expect(container.querySelector('#terminal-input').className).toContain('w-full');
+  });
 });
