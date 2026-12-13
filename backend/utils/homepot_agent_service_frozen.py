@@ -167,7 +167,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
             win32service.SERVICE_WIN32_OWN_PROCESS,
             state,
             accepted,
-            win32service.NO_ERROR,
+            0,
         )
 
     def _run_agent(self) -> None:
