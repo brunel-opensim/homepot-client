@@ -159,9 +159,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
 
     def _report_status(self, state: int) -> None:
         accepted = (
-            win32service.SERVICE_ACCEPT_STOP
-            | win32service.SERVICE_ACCEPT_SHUTDOWN
-            | _SERVICE_ACCEPT_PRESHUTDOWN
+            win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
         )
         self.ReportServiceStatus(
             win32service.SERVICE_WIN32_OWN_PROCESS,

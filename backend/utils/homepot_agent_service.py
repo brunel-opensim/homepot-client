@@ -131,9 +131,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         if hasattr(self, "CreateServiceEntry"):
             self.CreateServiceEntry()
         accepted = (
-            win32service.SERVICE_ACCEPT_STOP
-            | win32service.SERVICE_ACCEPT_SHUTDOWN
-            | _SERVICE_ACCEPT_PRESHUTDOWN
+            win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
         )
         self.ReportServiceStatus(
             win32service.SERVICE_WIN32_OWN_PROCESS,
