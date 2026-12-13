@@ -220,9 +220,7 @@ export default function Device() {
   const [activeTab, setActiveTab] = useState('logs');
 
   // Real Data States
-  // metrics: raw data not currently used for display (we use stats)
   const [errorLogs, setErrorLogs] = useState([]);
-  const [metricsData, setMetricsData] = useState([]);
   const [postureEvents, setPostureEvents] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [jobHistory, setJobHistory] = useState([]);
@@ -283,7 +281,6 @@ export default function Device() {
             setJobHistory(jobsData);
             setErrorLogs(errorData);
             setPushHistory(historyData || []);
-            setMetricsData(metricsData || []);
             setPostureEvents(postureData || []);
 
             // Process Stats
@@ -330,7 +327,6 @@ export default function Device() {
       api.devices
         .getMetrics(id, 20)
         .then((metricsData) => {
-          setMetricsData(metricsData || []);
           const stats = buildStatsFromMetrics(metricsData);
           if (stats) setStats(stats);
         })
@@ -1174,13 +1170,7 @@ export default function Device() {
                   {activeTab === 'audit' && <AuditWidget audit={auditLogs} />}
                   {activeTab === 'jobs' && <JobHistoryWidget jobs={jobHistory} />}
                   {activeTab === 'alerts' && <AlertsWidget alerts={alerts} />}
-                  {activeTab === 'posture' && (
-                    <PostureWidget
-                      posture={metricsData?.[0]?.extra_metrics}
-                      postureHistory={postureEvents}
-                      device={device}
-                    />
-                  )}
+                  {activeTab === 'posture' && <PostureWidget postureHistory={postureEvents} />}
                   {activeTab === 'commands' && (
                     <CommandHistoryWidget
                       device={device}

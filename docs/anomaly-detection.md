@@ -220,12 +220,12 @@ also contribute their `+0.6` weight to the raw score.
 - **Surfacing** — individual anomaly-detector signals, not a composite "posture
   score". Every `security_loop` cycle posts a posture snapshot to
   `POST /agent/posture`, stored as a `device_posture_events` row; the Device
-  Detail **Posture** tab renders the latest snapshot as a checklist and the
-  timed checks as a history. Live Logs is operational only and no longer carries
-  `security` lines. Active threats additionally emit a warning-level posture
-  event on their next telemetry cycle. The integrity verdict is derived
-  server-side, so the posture line shows the digest and scope rather than
-  `match`/`mismatch`; the verdict appears in Alerts once scored.
+  Detail **Posture** tab renders those checks as one pipe-separated sentence per
+  row. Live Logs is operational only and no longer carries `security` lines.
+  Active threats additionally emit a warning-level posture event on their next
+  telemetry cycle. The integrity verdict is derived server-side, so the posture
+  line shows the digest and scope rather than `match`/`mismatch`; the verdict
+  appears in Alerts once scored.
 - **Config location** — thresholds live in `ai/config.yaml`
   (`anomaly_detection.thresholds`, for example
   `av_definitions_max_age_days` and `os_security_update_max_age_days`);
@@ -268,17 +268,22 @@ posts a snapshot to `POST /api/v1/agent/posture`, which stores a
 `os_security_update_age_days` and `network_quality_status` — to scalar columns
 so the backend can filter, sort and alert over them without parsing JSON.
 
-The Device Detail **Posture** tab (formerly "Compliance") shows both:
+The Device Detail **Posture** tab (formerly "Compliance") is a single list of
+timed checks:
 
-- **Current state** — the latest snapshot (read from telemetry `extra_metrics`),
-  including antivirus, real-time protection, active threats, definitions age,
-  firewall, OS update age, disk encryption, Secure Boot, pending
-  reboot/updates, service health, clock skew, SMART/thermal and network
-  quality, plus the backend-derived OS-support, peripheral and credential-expiry
-  facts.
-- **History** — the timed `device_posture_events` rows (level, timestamp,
-  one-line summary), served by
-  `GET /api/v1/device/{device_id}/posture-events`.
+- **History** — the `device_posture_events` rows (level, timestamp, one-line
+  summary), served by `GET /api/v1/device/{device_id}/posture-events`. Each row
+  renders the stored summary as a pipe-separated sentence, for example
+  `antivirus enabled | real-time protection enabled | definitions 3d | threats 0
+  | firewall enabled | secure boot disabled | reboot required | clock skew 2s`.
+
+The tab used to repeat the newest snapshot above that list as a chip grid. Every
+signal in the grid came from the same summary sentence, so the grid was removed:
+it duplicated the first row and pushed the history out of view.
+
+Signals that are not part of a timed check live in **Device Info** instead:
+peripheral health with its error count, OS end-of-life status with its date, and
+the device credential expiry.
 
 Live Logs (`GET /api/v1/device/{device_id}/error-logs`) excludes
 `category = security`, so operational and telemetry lines stay separate from

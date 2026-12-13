@@ -556,6 +556,36 @@ export const DeviceInfoWidget = ({ device }) => {
             {device?.health_state || 'UNKNOWN'}
           </span>
         </div>
+        {device?.peripheral_health_status && device.peripheral_health_status !== 'unknown' && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">Peripherals</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                device.peripheral_health_status === 'healthy'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : 'bg-red-500/10 text-red-400 border border-red-500/20'
+              }`}
+            >
+              {device.peripheral_health_status}
+              {device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}
+            </span>
+          </div>
+        )}
+        {device?.os_eol_status && device.os_eol_status !== 'unknown' && (
+          <div className="flex justify-between">
+            <span className="text-slate-400">OS support</span>
+            <span
+              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
+                device.os_eol_status === 'supported'
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+              }`}
+            >
+              {device.os_eol_status}
+              {device.os_eol_date ? ` (${device.os_eol_date})` : ''}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-slate-400">Source</span>
           {device?.enrollment_method === 'emulated' || device?.device_source === 'emulator' ? (
@@ -1089,223 +1119,61 @@ export const DirectConnectWidget = ({
   );
 };
 
-export const PostureWidget = ({ posture, postureHistory, device }) => {
-  const statusTone = (value) => {
-    const v = (value || 'unknown').toLowerCase();
-    if (['yes', 'healthy', 'running', 'good', 'supported', 'enabled'].includes(v)) {
-      return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-    }
-    if (['no', 'failing', 'stopped', 'poor', 'disabled'].includes(v)) {
-      return 'bg-red-500/10 text-red-400 border border-red-500/20';
-    }
-    if (['partial', 'fair', 'warning'].includes(v)) {
-      return 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
-    }
-    return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
-  };
-
-  // Tones for the collected-but-previously-hidden security signals. "None"
-  // (no AV installed) and "no" are both compliance failures for antivirus.
-  const securityTone = (value, good = ['yes'], bad = ['no', 'none']) => {
-    const v = (value || 'unknown').toLowerCase();
-    if (bad.includes(v)) {
-      return 'bg-red-500/10 text-red-400 border border-red-500/20';
-    }
-    if (good.includes(v)) {
-      return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-    }
-    return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
-  };
-
-  // Staleness thresholds for age-in-days signals, matched to the anomaly
-  // detector's "Stale Virus Definitions" budget (30 days).
-  const ageTone = (days) => {
-    if (typeof days !== 'number') {
-      return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
-    }
-    return days > 30
-      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-      : 'bg-slate-500/10 text-slate-200 border border-[#1f2735] font-mono';
-  };
-
-  const items = [];
-  if (posture) {
-    items.push({
-      label: 'Antivirus',
-      value: posture.av_status || 'unknown',
-      tone: securityTone(posture.av_status, ['yes'], ['no', 'none']),
-    });
-    if (posture.av_real_time_protection) {
-      items.push({
-        label: 'Real-time protection',
-        value: posture.av_real_time_protection,
-        tone: securityTone(posture.av_real_time_protection),
-      });
-    }
-    if (typeof posture.active_threat_count === 'number') {
-      items.push({
-        label: 'Active threats',
-        value: posture.active_threat_count,
-        tone:
-          posture.active_threat_count > 0
-            ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-            : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-      });
-    }
-    if (typeof posture.av_definitions_age_days === 'number') {
-      items.push({
-        label: 'Definitions age',
-        value: `${posture.av_definitions_age_days}d`,
-        tone: ageTone(posture.av_definitions_age_days),
-      });
-    }
-    items.push({
-      label: 'Firewall',
-      value: posture.firewall_status || 'unknown',
-      tone: securityTone(posture.firewall_status),
-    });
-    if (typeof posture.os_security_update_age_days === 'number') {
-      items.push({
-        label: 'OS update age',
-        value: `${posture.os_security_update_age_days}d`,
-        tone: ageTone(posture.os_security_update_age_days),
-      });
-    }
-    const integrityScope = posture.agent_file_integrity_scope;
-    const integrityCount = posture.agent_file_integrity_file_count;
-    if ((integrityScope && integrityScope !== 'unknown') || typeof integrityCount === 'number') {
-      const scopeLabel = integrityScope && integrityScope !== 'unknown' ? integrityScope : 'agent';
-      const value =
-        typeof integrityCount === 'number' ? `${scopeLabel} (${integrityCount} files)` : scopeLabel;
-      items.push({ label: 'Agent integrity', value });
-    }
-    items.push({ label: 'Disk encryption', value: posture.disk_encryption_status || 'unknown' });
-    items.push({ label: 'Secure Boot', value: posture.secure_boot_status || 'unknown' });
-    items.push({ label: 'Pending reboot', value: posture.pending_reboot || 'unknown' });
-    items.push({
-      label: 'Pending updates',
-      value:
-        typeof posture.pending_update_count === 'number' ? posture.pending_update_count : 'Unknown',
-      tone: 'bg-slate-500/10 text-slate-200 border border-[#1f2735] font-mono',
-    });
-    items.push({ label: 'Service health', value: posture.app_service_status || 'unknown' });
-    items.push({
-      label: 'Clock skew',
-      value:
-        typeof posture.clock_skew_seconds === 'number'
-          ? `${posture.clock_skew_seconds}s`
-          : 'Unknown',
-      tone:
-        typeof posture.clock_skew_seconds === 'number' && Math.abs(posture.clock_skew_seconds) > 300
-          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-    });
-    if (posture.smart_disk_status) {
-      items.push({ label: 'Disk health', value: posture.smart_disk_status });
-    }
-    if (posture.thermal_throttling) {
-      items.push({
-        label: 'Thermal throttling',
-        value: posture.thermal_throttling === 'yes' ? 'Active' : posture.thermal_throttling,
-      });
-    }
-    if (posture.network_quality_status) {
-      items.push({ label: 'Network quality', value: posture.network_quality_status });
-    }
-  }
-  if (device?.peripheral_health_status && device.peripheral_health_status !== 'unknown') {
-    items.push({
-      label: 'Peripherals',
-      value: `${device.peripheral_health_status}${device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}`,
-    });
-  }
-  if (device?.os_eol_status && device.os_eol_status !== 'unknown') {
-    items.push({
-      label: 'OS support',
-      value: `${device.os_eol_status}${device.os_eol_date ? ` (${device.os_eol_date})` : ''}`,
-    });
-  }
-  if (device?.credential_expires_at) {
-    const expiring = new Date(device.credential_expires_at) < new Date(Date.now() + 30 * 86400000);
-    items.push({
-      label: 'Credential expiry',
-      value: new Date(device.credential_expires_at).toLocaleDateString(),
-      tone: expiring
-        ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-    });
-  }
-
+export const PostureWidget = ({ postureHistory }) => {
   const history = postureHistory || [];
+
+  // The agent stores one pipe-separated sentence per check. The dashboard used
+  // to render those same values again as a chip grid above this list, which
+  // duplicated the newest entry and pushed the history out of view. The grid is
+  // gone: the sentence is the whole record. Device-level signals that no check
+  // carries (peripherals, OS end-of-life) live in Device Info instead.
+  const sentence = (entry) =>
+    String(entry.summary || 'Security check').replace(/^Security check:\s*/i, '');
+
+  const levelTone = (level) => {
+    const value = String(level || 'info').toLowerCase();
+    if (value === 'critical' || value === 'error') {
+      return 'bg-red-500/20 text-red-400 border-red-500/30';
+    }
+    if (value === 'warning') {
+      return 'bg-orange-500/20 text-orange-400 border-orange-500/30';
+    }
+    return 'bg-blue-500/20 text-blue-400 border-blue-500/30';
+  };
 
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm text-slate-300 font-medium">POSTURE</h3>
-        <span className="text-[10px] text-slate-500 font-mono">CURRENT {items.length}</span>
-      </div>
-      <div className="border-t border-[#1f2735] mb-2"></div>
-      {items.length === 0 ? (
-        <div className="text-slate-500 text-xs italic text-center py-4">
-          No posture data reported yet
-        </div>
-      ) : (
-        <div className="space-y-2 max-h-[320px] overflow-y-auto custom-scrollbar pr-2">
-          {items.map((item, idx) => (
-            <div
-              key={`${item.label}-${idx}`}
-              className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50"
-            >
-              <span className="text-slate-300 text-xs font-medium">{item.label}</span>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-medium uppercase ${
-                  item.tone || statusTone(item.value)
-                }`}
-              >
-                {item.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between mt-4 mb-2 pt-2 border-t border-[#1f2735]">
-        <h4 className="text-xs text-slate-400 font-medium">HISTORY</h4>
         <span className="text-[10px] text-slate-500 font-mono">{history.length} CHECKS</span>
       </div>
+      <div className="border-t border-[#1f2735] mb-2"></div>
       {history.length === 0 ? (
-        <div className="text-slate-500 text-xs italic text-center py-3">
+        <div className="text-slate-500 text-xs italic text-center py-4">
           No posture checks recorded yet
         </div>
       ) : (
-        <div className="space-y-3 max-h-[280px] overflow-y-auto custom-scrollbar pr-2">
-          {history.map((entry, i) => {
-            const isWarning = entry.level === 'warning';
-            return (
-              <div
-                key={`${entry.timestamp}-${i}`}
-                className="flex flex-col gap-1 border-b border-[#1f2735] pb-2 last:border-0"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border ${
-                      isWarning
-                        ? 'bg-orange-500/20 text-orange-400 border-orange-500/30'
-                        : 'bg-blue-500/20 text-blue-400 border-blue-500/30'
-                    }`}
-                  >
-                    {entry.level || 'INFO'}
-                  </span>
-                  <span className="text-xs text-slate-500 font-mono">
-                    {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ''}
-                  </span>
-                </div>
-                <div className="text-slate-300 font-mono text-xs break-all">
-                  {entry.summary || 'Security check'}
-                </div>
+        <div className="space-y-3 text-sm max-h-[420px] overflow-y-auto custom-scrollbar pr-2">
+          {history.map((entry, i) => (
+            <div
+              key={`${entry.timestamp}-${i}`}
+              className="flex flex-col gap-1 border-b border-[#1f2735] pb-2 last:border-0"
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border ${levelTone(
+                    entry.level
+                  )}`}
+                >
+                  {entry.level || 'INFO'}
+                </span>
+                <span className="text-xs text-slate-500 font-mono">
+                  {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ''}
+                </span>
               </div>
-            );
-          })}
+              <div className="text-slate-300 font-mono text-xs break-words">{sentence(entry)}</div>
+            </div>
+          ))}
         </div>
       )}
     </Card>
