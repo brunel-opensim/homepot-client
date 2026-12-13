@@ -79,6 +79,7 @@ from homepot.agent.utils.telemetry import (
     collect_pos_signals,
     measure_network_latency_ms,
 )
+from homepot.agent.utils.timeouts import agent_timeout, configure_timeouts
 
 logger = logging.getLogger(__name__)
 
@@ -511,6 +512,9 @@ def load_agent_config() -> Dict[str, Any]:
 
     configure_alert_thresholds(data.get("alert_thresholds"))
 
+    # Agent timeouts (OS commands and HTTP), see utils/timeouts.py.
+    configure_timeouts(data.get("timeouts"))
+
     # On Windows, default the rotating log file and submission log to the
     # centralized ProgramData\\Homepot directory so logs are not scattered
     # across the app installation directory.
@@ -695,7 +699,9 @@ async def get_json(
     ``DeviceSuspendedError`` for **423 Locked** (recoverable).
     """
     try:
-        response = await client.get(url, headers=headers, timeout=10.0)
+        response = await client.get(
+            url, headers=headers, timeout=agent_timeout("http_seconds")
+        )
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError as e:
@@ -750,7 +756,7 @@ async def ack_command_backend(
     )
     try:
         response = await client.post(
-            url, headers=get_auth_headers(config), timeout=10.0
+            url, headers=get_auth_headers(config), timeout=agent_timeout("http_seconds")
         )
         response.raise_for_status()
         return True
@@ -1028,7 +1034,9 @@ async def pending_commands_loop(
                                                 headers=headers,
                                                 files=files,
                                                 data=data,
-                                                timeout=120.0,
+                                                timeout=agent_timeout(
+                                                    "http_upload_seconds"
+                                                ),
                                             )
                                         if resp.status_code == 200:
                                             upload_info = resp.json()
@@ -1437,7 +1445,7 @@ async def send_final_offline_heartbeat(
             url,
             json=payload,
             headers=get_auth_headers(config),
-            timeout=10.0,
+            timeout=agent_timeout("http_seconds"),
         )
         if response.status_code == 403:
             logger.info("Final offline heartbeat: device already offline (unpaired)")
@@ -2065,7 +2073,9 @@ async def bootstrap_agent(
     claim_url = f"{backend_url.rstrip('/')}/api/v1/enrolment-intents/{intent_id}/claim"
 
     async with httpx.AsyncClient(**build_httpx_proxy_kwargs()) as client:
-        response = await client.post(claim_url, json=claim_payload, timeout=30.0)
+        response = await client.post(
+            claim_url, json=claim_payload, timeout=agent_timeout("http_long_seconds")
+        )
         response.raise_for_status()
         result = response.json()
 
@@ -2116,7 +2126,10 @@ async def bootstrap_agent(
                 payload["device_token"] = wns_channel
             dna_url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/device-dna"
             dna_resp = await client.post(
-                dna_url, json=payload, headers=get_auth_headers(config), timeout=30.0
+                dna_url,
+                json=payload,
+                headers=get_auth_headers(config),
+                timeout=agent_timeout("http_long_seconds"),
             )
             dna_resp.raise_for_status()
             logger.info("Device DNA registered: %s", device_id)
