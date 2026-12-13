@@ -1119,8 +1119,14 @@ export const DirectConnectWidget = ({
   );
 };
 
+// The posture endpoint serves up to 50 checks. The tab renders the most recent
+// few so a device that has been reporting for months does not bury the newest
+// check under a long scroll area; the header still names the total.
+export const MAX_POSTURE_ROWS = 10;
+
 export const PostureWidget = ({ postureHistory }) => {
   const history = postureHistory || [];
+  const rows = history.slice(0, MAX_POSTURE_ROWS);
 
   // The agent stores one pipe-separated sentence per check. The dashboard used
   // to render those same values again as a chip grid above this list, which
@@ -1145,16 +1151,20 @@ export const PostureWidget = ({ postureHistory }) => {
     <Card>
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-sm text-slate-300 font-medium">POSTURE</h3>
-        <span className="text-[10px] text-slate-500 font-mono">{history.length} CHECKS</span>
+        <span className="text-[10px] text-slate-500 font-mono">
+          {rows.length === history.length
+            ? `${history.length} CHECKS`
+            : `LATEST ${rows.length} OF ${history.length}`}
+        </span>
       </div>
       <div className="border-t border-[#1f2735] mb-2"></div>
-      {history.length === 0 ? (
+      {rows.length === 0 ? (
         <div className="text-slate-500 text-xs italic text-center py-4">
           No posture checks recorded yet
         </div>
       ) : (
         <div className="space-y-3 text-sm max-h-[420px] overflow-y-auto custom-scrollbar pr-2">
-          {history.map((entry, i) => (
+          {rows.map((entry, i) => (
             <div
               key={`${entry.timestamp}-${i}`}
               className="flex flex-col gap-1 border-b border-[#1f2735] pb-2 last:border-0"

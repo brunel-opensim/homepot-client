@@ -276,6 +276,10 @@ timed checks:
   renders the stored summary as a pipe-separated sentence, for example
   `antivirus enabled | real-time protection enabled | definitions 3d | threats 0
   | firewall enabled | secure boot disabled | reboot required | clock skew 2s`.
+  The tab renders the most recent 10 rows (`MAX_POSTURE_ROWS`) and the header
+  names the total (`LATEST 10 OF 27`) so a long-running device cannot push the
+  newest check into a deep scroll area; the endpoint still serves up to 50 for
+  callers that need the wider window.
 
 The tab used to repeat the newest snapshot above that list as a chip grid. Every
 signal in the grid came from the same summary sentence, so the grid was removed:

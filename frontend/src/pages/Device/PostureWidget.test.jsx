@@ -8,7 +8,7 @@ vi.mock('@/services/api', () => ({
   default: { getDeviceCatalog: vi.fn(() => new Promise(() => {})) },
 }));
 
-import { DeviceInfoWidget, PostureWidget } from './DeviceWidgets';
+import { DeviceInfoWidget, MAX_POSTURE_ROWS, PostureWidget } from './DeviceWidgets';
 
 const history = [
   {
@@ -73,6 +73,30 @@ describe('PostureWidget', () => {
 
     expect(container.textContent).toContain('No posture checks recorded yet');
     expect(container.textContent).toContain('0 CHECKS');
+  });
+
+  it('renders only the most recent checks and names the total', () => {
+    const many = Array.from({ length: 27 }, (_, i) => ({
+      timestamp: `2026-12-13T10:${String(i).padStart(2, '0')}:00Z`,
+      level: 'info',
+      summary: `Security check: check number ${i}`,
+    }));
+
+    const { container } = render(<PostureWidget postureHistory={many} />);
+
+    expect(container.textContent).toContain(`LATEST ${MAX_POSTURE_ROWS} OF 27`);
+    // Newest first, so the kept rows are 0..N-1 and the older ones are dropped.
+    expect(container.textContent).toContain('check number 0');
+    expect(container.textContent).toContain(`check number ${MAX_POSTURE_ROWS - 1}`);
+    expect(container.textContent).not.toContain(`check number ${MAX_POSTURE_ROWS}`);
+    expect(container.textContent).not.toContain('check number 26');
+  });
+
+  it('does not claim a limit when every check fits', () => {
+    const { container } = render(<PostureWidget postureHistory={history} />);
+
+    expect(container.textContent).toContain('2 CHECKS');
+    expect(container.textContent).not.toContain('LATEST');
   });
 });
 
