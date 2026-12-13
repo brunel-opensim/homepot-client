@@ -228,7 +228,7 @@ function Invoke-ExecuteRequest {
                 }
                 try {
                     $scriptBlock = [scriptblock]::Create([string]$req.script)
-                    $stdout = (& $scriptBlock 2>&1 | Out-String)
+                    $stdout = (& $scriptBlock *>&1 | Out-String)
                     $exitCode = 0
                 } catch {
                     $stderr = $_.Exception.Message
