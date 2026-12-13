@@ -5,6 +5,7 @@ import { apiUrl } from '@/config/api';
 import { trackActivity } from '@/utils/analytics';
 import { buildStatsFromMetrics } from './deviceStats';
 import { buildRemoteShellRequest, localTerminalCommand } from './terminalCommand';
+import { commandEcho, shellPrompt } from './devicePrompt';
 import {
   ArrowLeft,
   Loader2,
@@ -651,13 +652,15 @@ export default function Device() {
     if (!terminalInput.trim() || terminalBusy) return;
 
     const cmd = terminalInput.trim();
-    const promptText = `${device?.name || 'device'} > ${cmd}`;
+    const elevated = device?.device_permissions?.root_access === true;
+    const unprivileged = device?.device_permissions?.command_execution === true;
+
+    // Echo the command the way a shell does: the same prompt as the input line,
+    // with the command on the line under it.
+    const promptText = commandEcho(shellPrompt(device?.name, { elevated }), cmd);
     setTerminalOutput((prev) => [...prev, { type: 'input', text: promptText }]);
     setTerminalInput('');
     setTerminalBusy(true);
-
-    const elevated = device?.device_permissions?.root_access === true;
-    const unprivileged = device?.device_permissions?.command_execution === true;
 
     // Client-side commands handled locally. Multi-line input is never a
     // built-in: a script that starts with "help" is still a script for the

@@ -24,6 +24,7 @@ import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
 import { roleLabelFor, resolveRoleKey } from '@/utils/deviceTaxonomy';
 import { formatCommandType, getStatusMeta } from '@/utils/commandLifecycle';
+import { shellPrompt } from './devicePrompt';
 
 /* === Reusable UI Components === */
 export function Card({ children, className = '' }) {
@@ -1065,13 +1066,16 @@ export const DirectConnectWidget = ({
           </button>
         </div>
       </div>
-      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b] flex items-center justify-between gap-3">
+      {/* Two lines: connection state on the left, key hint on the right of the
+          line below. Sharing one row made them read as two narrow columns that
+          truncated whichever was longer. */}
+      <div className="bg-[#0f172a] px-4 py-1 border-b border-[#1e293b] flex flex-col gap-0.5">
         <span
           className={`text-[10px] font-mono ${terminalBusy ? 'text-amber-400' : 'text-teal-400'}`}
         >
           {terminalBusy ? 'awaiting device response...' : 'connected (command pipeline)'}
         </span>
-        <span className="text-[10px] font-mono text-slate-500 truncate">
+        <span className="text-[10px] font-mono text-slate-500 self-end">
           Enter runs - Shift+Enter adds a line
         </span>
       </div>
@@ -1097,14 +1101,15 @@ export const DirectConnectWidget = ({
         ))}
         <div ref={terminalEndRef} />
       </div>
+      {/* Prompt and input on separate lines: sharing one row squeezed the input
+          into the width left over by the prompt, so a wrapped command looked
+          like it started past the "~#" and the placeholder clipped. */}
       <form
         onSubmit={handleTerminalSubmit}
-        className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex items-start gap-2"
+        className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex flex-col gap-1"
       >
-        <span className="text-teal-500 font-mono text-sm whitespace-nowrap pt-1.5">
-          {elevated
-            ? `root@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~#`
-            : `user@${deviceName?.toLowerCase().replace(/\s+/g, '-') || 'device'}:~$`}
+        <span className="text-teal-500 font-mono text-sm whitespace-nowrap">
+          {shellPrompt(deviceName, { elevated })}
         </span>
         <textarea
           id="terminal-input"
@@ -1121,7 +1126,7 @@ export const DirectConnectWidget = ({
           }}
           disabled={terminalBusy}
           spellCheck={false}
-          className="flex-1 resize-none bg-transparent border-none focus:ring-0 text-slate-200 font-mono text-sm placeholder-slate-600 disabled:opacity-50"
+          className="w-full resize-none bg-transparent border-none focus:ring-0 text-slate-200 font-mono text-sm placeholder-slate-600 disabled:opacity-50"
           placeholder={
             terminalBusy
               ? 'Awaiting device response...'

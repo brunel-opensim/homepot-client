@@ -54,7 +54,7 @@ describe('DirectConnectWidget', () => {
     setTerminalInput: () => {},
     terminalEndRef: { current: null },
     terminalBusy: false,
-    deviceName: 'Brunel Device 001',
+    deviceName: 'Example Device',
     elevated: true,
   };
 
@@ -105,4 +105,89 @@ describe('DirectConnectWidget', () => {
 
     expect(rendered.textContent).toBe('device > line one\nline two');
   });
+
+  it('puts the connection state and the key hint on separate lines', () => {
+    const { container } = render(
+      <DirectConnectWidget {...baseProps} handleTerminalSubmit={vi.fn()} />
+    );
+
+    const status = [...container.querySelectorAll('span')].find((span) =>
+      span.textContent.includes('connected (command pipeline)')
+    );
+    const hint = [...container.querySelectorAll('span')].find((span) =>
+      span.textContent.includes('Enter runs - Shift+Enter adds a line')
+    );
+
+    expect(status).toBeTruthy();
+    expect(hint).toBeTruthy();
+    // Two rows in one column, not two columns of one row.
+    const bar = status.parentElement;
+    expect(bar).toBe(hint.parentElement);
+    expect(bar.className).toContain('flex-col');
+    expect(bar.children).toHaveLength(2);
+    expect(hint.className).toContain('self-end');
+  });
+
+  // Every PS1 the widget can show: root and user, on any device. The prompt is
+  // built from the device name and the elevation flag, so the layout rule is
+  // the same for all of them.
+  const ps1Variants = [
+    {
+      name: 'root prompt',
+      deviceName: 'Example Device',
+      elevated: true,
+      text: 'root@example-device:~#',
+    },
+    {
+      name: 'user prompt',
+      deviceName: 'Example Device',
+      elevated: false,
+      text: 'user@example-device:~$',
+    },
+    {
+      name: 'root prompt, other device',
+      deviceName: 'Reception PC',
+      elevated: true,
+      text: 'root@reception-pc:~#',
+    },
+    {
+      name: 'user prompt, other device',
+      deviceName: 'Reception PC',
+      elevated: false,
+      text: 'user@reception-pc:~$',
+    },
+    {
+      name: 'prompt when the device name is missing',
+      deviceName: undefined,
+      elevated: true,
+      text: 'root@device:~#',
+    },
+  ];
+
+  it.each(ps1Variants)(
+    'puts the $name on its own line above the input',
+    ({ deviceName, elevated, text }) => {
+      const { container } = render(
+        <DirectConnectWidget
+          {...baseProps}
+          deviceName={deviceName}
+          elevated={elevated}
+          handleTerminalSubmit={vi.fn()}
+        />
+      );
+
+      const form = container.querySelector('#terminal-input').closest('form');
+      const prompt = [...form.querySelectorAll('span')].find((span) =>
+        span.textContent.includes(text)
+      );
+
+      expect(prompt).toBeTruthy();
+      // Stacked, prompt first, input below: not one row with the input squeezed
+      // into the remaining width.
+      expect(form.className).toContain('flex-col');
+      expect(form.firstElementChild).toBe(prompt);
+      expect(prompt.nextElementSibling).toBe(container.querySelector('#terminal-input'));
+      expect(container.querySelector('#terminal-input').className).toContain('w-full');
+    }
+  );
 });

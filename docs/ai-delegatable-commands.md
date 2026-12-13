@@ -76,24 +76,24 @@ For each command, verify:
 
 ## Manual test sequence (1-2 days)
 
-Run each command once on Brunel Device 001, approve, execute & wait, verify result:
+Run each command once on the demo Windows device, approve, execute & wait, verify result:
 
-1. `health_check` — "Run a health check on Brunel Device 001."
-2. `list_processes` — "List running processes on Brunel Device 001."
-3. `scan_filesystem` — "Scan the filesystem of Brunel Device 001."
-4. `list_installed_programs` — "List installed programs on Brunel Device 001."
-5. `list_connections` — "List network connections on Brunel Device 001."
-6. `update_config` — "Apply configuration to set volume to 50 on Brunel Device 001."
-7. `run_command_unprivileged` — "Run `ipconfig` on Brunel Device 001."
-8. `start_program` — "Start notepad on Brunel Device 001."
-9. `stop_program` — "Stop notepad on Brunel Device 001."
-10. `restart_service` — "Restart the print spooler on Brunel Device 001." (needs maintenance window)
-11. `run_command` — "Run `systeminfo` on Brunel Device 001."
-12. `install_program` — "Install Notepad++ on Brunel Device 001." (needs network)
-13. `update_program` — "Update Notepad++ on Brunel Device 001."
-14. `uninstall_program` — "Uninstall Notepad++ from Brunel Device 001."
-15. `upgrade_all_programs` — "Upgrade all programs on Brunel Device 001."
-16. `run_script` — "Run a script on Brunel Device 001."
+1. `health_check` — "Run a health check on the demo Windows device."
+2. `list_processes` — "List running processes on the demo Windows device."
+3. `scan_filesystem` — "Scan the filesystem of the demo Windows device."
+4. `list_installed_programs` — "List installed programs on the demo Windows device."
+5. `list_connections` — "List network connections on the demo Windows device."
+6. `update_config` — "Apply configuration to set volume to 50 on the demo Windows device."
+7. `run_command_unprivileged` — "Run `ipconfig` on the demo Windows device."
+8. `start_program` — "Start notepad on the demo Windows device."
+9. `stop_program` — "Stop notepad on the demo Windows device."
+10. `restart_service` — "Restart the print spooler on the demo Windows device." (needs maintenance window)
+11. `run_command` — "Run `systeminfo` on the demo Windows device."
+12. `install_program` — "Install Notepad++ on the demo Windows device." (needs network)
+13. `update_program` — "Update Notepad++ on the demo Windows device."
+14. `uninstall_program` — "Uninstall Notepad++ from the demo Windows device."
+15. `upgrade_all_programs` — "Upgrade all programs on the demo Windows device."
+16. `run_script` — "Run a script on the demo Windows device."
 
 ## Automated soak script (Option B)
 

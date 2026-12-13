@@ -676,7 +676,7 @@ def _should_persist_answer_to_memory(
 
     Proposal answers ("recorded, pending approval") are transient, not durable
     knowledge. Writing them to the store lets a later query recall "I already
-    proposed X" and skip proposing again (observed on Brunel Device 001: a
+    proposed X" and skip proposing again (observed on a demo Windows device: a
     second AI soak run degraded because the first run's proposal answers were
     recalled). The durable record is the plan outcome written by the verifier
     with ``source="ai_outcome"``, so nothing is lost by skipping the proposal
