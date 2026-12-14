@@ -97,6 +97,14 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         "Managed endpoint runtime for HOMEPOT device management. "
         "Handles enrolment, heartbeat, telemetry, and command execution."
     )
+    # Controls the SCM is allowed to send us. `_svc_accepted_controls_` is the
+    # attribute pywin32 reads when building the status report; passing the mask
+    # positionally to ReportServiceStatus is wrong (it is interpreted as the
+    # wait hint / exit code) and makes SetServiceStatus fail with
+    # ERROR_INVALID_DATA.
+    _svc_accepted_controls_ = (
+        win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
+    )
 
     def __init__(self, args: list[str]) -> None:
         """Create the service and its stop event."""
@@ -158,15 +166,13 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 pass
 
     def _report_status(self, state: int) -> None:
-        accepted = (
-            win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
-        )
-        self.ReportServiceStatus(
-            win32service.SERVICE_WIN32_OWN_PROCESS,
-            state,
-            accepted,
-            0,
-        )
+        # pywin32's ServiceFramework.ReportServiceStatus takes the state as its
+        # first argument (plus optional waitHint/win32ExitCode/svcExitCode). The
+        # accepted controls come from the class-level _svc_accepted_controls_
+        # attribute, NOT from a positional argument. Passing them positionally
+        # made SetServiceStatus receive SERVICE_WIN32_OWN_PROCESS as the state,
+        # which the SCM rejects with ERROR_INVALID_DATA (13).
+        self.ReportServiceStatus(state)
 
     def _run_agent(self) -> None:
         binary = _load_agent_binary()
