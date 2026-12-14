@@ -75,12 +75,17 @@ export function planServiceCommand(commandType: unknown, payload: unknown): Serv
   if (commandType === 'update_app') return { kind: 'update' }
   if (commandType === 'rollback_app') return { kind: 'rollback' }
   if (commandType === 'notify_user') {
-    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
-    const rawMessage = data.message
+    // The agent routes the command payload verbatim. Composed commands wrap
+    // their fields under `data` (title + data), while directly-issued ones
+    // put them at the top level, so check both shapes — mirroring
+    // `_command_data` in the agent's command_poller.
+    const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
+    const nested = typeof outer.data === 'object' && outer.data !== null ? (outer.data as Record<string, unknown>) : {}
+    const rawMessage = typeof nested.message === 'string' ? nested.message : outer.message
     const message = typeof rawMessage === 'string' ? rawMessage.trim() : ''
     if (!message) return { kind: 'failed', error: "A 'message' value is required" }
-    const rawTitle = typeof data.title === 'string' ? data.title.trim() : ''
-    return { kind: 'notify', title: rawTitle || DEFAULT_NOTIFY_TITLE, message }
+    const rawTitle = typeof nested.title === 'string' ? nested.title : (typeof outer.title === 'string' ? outer.title : '')
+    return { kind: 'notify', title: rawTitle.trim() || DEFAULT_NOTIFY_TITLE, message }
   }
   return { kind: 'ignore', reason: `not an app command: ${String(commandType)}` }
 }
