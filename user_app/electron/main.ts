@@ -1690,6 +1690,17 @@ async function executeServiceCommand(command: PendingServiceCommand, commandId: 
     await submitServiceCommandResult(commandId, 'failed', { error: plan.error })
     return
   }
+  if (plan.kind === 'lock') {
+    try {
+      execFileSync('rundll32.exe', ['user32.dll,LockWorkStation'], { stdio: 'ignore', timeout: 5000 })
+    } catch (error) {
+      recordAppEvent('warning', 'agent', `Lock screen failed: ${String(error)}`)
+      await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+      return
+    }
+    await submitServiceCommandResult(commandId, 'completed', { message: 'screen locked' })
+    return
+  }
   if (plan.kind === 'notify') {
     try {
       // Operator-to-user message: keep it on screen until dismissed, like the
