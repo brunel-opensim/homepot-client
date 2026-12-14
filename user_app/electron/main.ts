@@ -215,6 +215,10 @@ const serviceCommandsInFlight = new Set<string>()
 const serviceCommandsIgnored = new Set<string>()
 let serviceCommandExecutorStarted = false
 let serviceIpcAuthFailureLogged = false
+let serviceWasRunning = false
+let ipcFailureCount = 0
+let serviceUpdateInProgress = false
+let serviceUnpairHandled = false
 
 // True while a rollback to the `previous` channel is in flight, so the update
 // lifecycle handlers can restore the default channel once it settles.
@@ -1799,9 +1803,22 @@ async function pollServiceCommands(): Promise<void> {
     body = await response.json()
   } catch {
     // Agent or IPC not reachable yet: it starts at boot, so try again next cycle.
+    // Track consecutive failures so a stopped service (e.g. after a remote
+    // unpair) is detected and cleaned up instead of failing silently.
+    ipcFailureCount++
+    if (ipcFailureCount >= 6 && !serviceUpdateInProgress) {
+      // ~30 s of no IPC. Check whether the service has gone away.
+      const stillRunning = agentServiceRunning(true)
+      if (serviceWasRunning && !stillRunning) {
+        recordAppEvent('info', 'agent', 'HomepotAgent service stopped unexpectedly; treating as remote unpair')
+        void handleServiceStopped()
+      }
+    }
     return
   }
   serviceIpcAuthFailureLogged = false
+  ipcFailureCount = 0
+  serviceWasRunning = true
   for (const command of extractPendingCommands(body)) {
     const commandId = pendingCommandId(command)
     if (!commandId) continue
@@ -1827,6 +1844,7 @@ async function pollServiceCommands(): Promise<void> {
 function startServiceCommandExecutor(): void {
   if (serviceCommandExecutorStarted) return
   serviceCommandExecutorStarted = true
+  serviceWasRunning = true
   recordAppEvent('info', 'agent', 'Agent service detected; polling the agent IPC queue for app commands')
   void pollServiceCommands()
   setInterval(() => {
@@ -1979,6 +1997,29 @@ async function removeAgentService(): Promise<boolean> {
 }
 
 /**
+ * React to the boot-time service stopping unexpectedly (e.g. after a remote
+ * unpair). The service removes its own identity files and exits cleanly; the
+ * app must finish the cleanup and tell the renderer so the UI resets.
+ */
+async function handleServiceStopped(): Promise<void> {
+  if (serviceUnpairHandled) return
+  serviceUnpairHandled = true
+  serviceWasRunning = false
+  recordAppEvent('info', 'agent', 'HomepotAgent service stopped; running unpair cleanup')
+  // Best-effort local teardown, mirroring agent:cleanup.
+  try {
+    if (fs.existsSync(AGENT_DIR)) fs.rmSync(AGENT_DIR, { recursive: true, force: true })
+  } catch { /* ignore */ }
+  try {
+    const credsPath = path.join(CREDENTIALS_DIR, 'credentials.json')
+    if (fs.existsSync(credsPath)) fs.rmSync(credsPath, { force: true })
+  } catch { /* ignore */ }
+  if (mainWindow?.webContents) {
+    mainWindow.webContents.send('device:unpaired')
+  }
+}
+
+/**
  * Stop the boot-time agent service so its binary can be replaced during an
  * update. Unlike `removeAgentService`, this leaves the service registered and
  * AUTO_START, so it comes back on the next boot or app launch. Used before
@@ -2006,6 +2047,8 @@ async function stopAgentServiceForUpdate(): Promise<void> {
 }
 
 async function prepareAndQuitAndInstall(): Promise<void> {
+  // Suppress remote-unpair detection while we intentionally stop the service.
+  serviceUpdateInProgress = true
   // Stop the boot-time service first so its binary is not locked when the
   // installer runs (otherwise NSIS prompts "HOMEPOT Agent cannot be closed").
   await stopAgentServiceForUpdate()
