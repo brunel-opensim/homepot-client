@@ -168,7 +168,14 @@ def _max_command_timeout() -> int:
 # execute every OS command itself, but it cannot update the Electron app or show
 # a native toast — those are handed to the app over the local IPC pending queue.
 APP_EXECUTED_COMMAND_TYPES = frozenset(
-    {"update_app", "rollback_app", "notify_user", "lock_screen"}
+    {
+        "update_app",
+        "rollback_app",
+        "notify_user",
+        "lock_screen",
+        "start_program",
+        "stop_program",
+    }
 )
 
 # Command types always executed locally by the agent, even when IPC is available.

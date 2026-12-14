@@ -10,8 +10,15 @@ import {
 } from '../../electron/serviceCommands'
 
 describe('SERVICE_APP_COMMAND_TYPES', () => {
-  it('contains exactly the three app-executed commands', () => {
-    expect([...SERVICE_APP_COMMAND_TYPES]).toEqual(['update_app', 'rollback_app', 'notify_user'])
+  it('contains exactly the app-executed commands', () => {
+    expect([...SERVICE_APP_COMMAND_TYPES]).toEqual([
+      'update_app',
+      'rollback_app',
+      'notify_user',
+      'lock_screen',
+      'start_program',
+      'stop_program',
+    ])
   })
 
   it('recognises only the app-executed commands', () => {
