@@ -256,14 +256,28 @@ export default function DeviceInfo() {
     }
 
     try {
-      // 1) Disconnect: stop the emulator/agent so telemetry stops. The agent
-      //    posts a final OFFLINE heartbeat on graceful shutdown.
-      await stopDeviceProcesses()
+      // Detect whether the boot-time service owns the agent. In that mode the
+      // agent cannot be stopped from the app (it is a SYSTEM service) and it
+      // will not go offline until the server revokes credentials, so the
+      // disconnect/offline steps below are skipped to keep unpair responsive.
+      let serviceMode = false
+      try {
+        const status = await window.electronAPI?.agent?.status() as { mode?: string } | undefined
+        serviceMode = status?.mode === 'service'
+      } catch {
+        /* fall back to the child-process flow */
+      }
 
-      // 2) Check: ask the Dashboard whether the device is now OFFLINE.
-      //    Best-effort and bounded — unpair below re-confirms the server-side
-      //    state authoritatively, so a timeout here still proceeds.
-      await waitForOffline(deviceId, apiKey ?? '')
+      if (!serviceMode) {
+        // 1) Disconnect: stop the emulator/agent so telemetry stops. The agent
+        //    posts a final OFFLINE heartbeat on graceful shutdown.
+        await stopDeviceProcesses()
+
+        // 2) Check: ask the Dashboard whether the device is now OFFLINE.
+        //    Best-effort and bounded — unpair below re-confirms the server-side
+        //    state authoritatively, so a timeout here still proceeds.
+        await waitForOffline(deviceId, apiKey ?? '')
+      }
 
       // 3) Unpair: the server revokes credentials, marks the device unpaired and
       //    returns an acknowledgement describing the confirmed end state.
