@@ -123,6 +123,18 @@ function Step1() {
     return () => { cancelled = true }
   }, [])
 
+  // Auto-detect the operating system on first run so the user sees what was
+  // detected instead of a generic "Auto-detect" placeholder.
+  useEffect(() => {
+    let cancelled = false
+    detectOS().then((detected) => {
+      if (!cancelled && detected && detected !== 'web' && detected !== 'Unknown') {
+        setDeviceOs((prev) => (prev === 'auto' || prev === '' ? detected : prev))
+      }
+    })
+    return () => { cancelled = true }
+  }, [])
+
   const family = deviceOs === 'auto' || deviceOs === 'web' ? null : osFamilyFromDetails(deviceOs)
   const roles = rolesForFamily(catalog, family)
 
