@@ -129,3 +129,26 @@ def test_service_sets_accepted_controls_via_class_attribute():
         assert (
             "_svc_accepted_controls_ = (" in source
         ), f"{relative}: accepted controls must be a class attribute"
+
+
+def test_service_spawns_agent_with_heartbeat_enabled():
+    """The service must spawn the agent with HOMEPOT_AGENT_HEARTBEAT set.
+
+    Otherwise the hang-watcher has nothing to watch and would kill a healthy
+    agent after the grace period.
+    """
+    source = _wrapper_source()
+    assert "HOMEPOT_AGENT_HEARTBEAT" in source
+    assert "stdout=subprocess.PIPE" in source or "stdout = subprocess.PIPE" in source
+
+
+def test_service_has_hang_detection():
+    """The service must kill a hung agent.
+
+    It kills the agent so the SCM restarts it, mirroring the child-mode
+    supervisor.
+    """
+    source = _wrapper_source()
+    assert "_heartbeat_seen" in source
+    assert "_HEARTBEAT_TIMEOUT_S" in source
+    assert "os._exit(1)" in source

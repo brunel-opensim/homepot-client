@@ -24,6 +24,8 @@ import os
 from pathlib import Path
 import subprocess  # noqa: S404 - fixed argv, no shell
 import sys
+import threading
+import time
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,13 @@ _SERVICE_CONFIG_PATH = (
 
 # Poll cadence while waiting for either a stop request or the child to exit.
 _WAIT_POLL_MS = 1000
+
+# Hang detection: the agent emits ``__HOMEPOT_AGENT_ALIVE__`` to stdout every
+# watchdog_interval (default 10s).  If no heartbeat arrives for this long the
+# service kills the child so the SCM restarts it.
+_HEARTBEAT_MARKER = "__HOMEPOT_AGENT_ALIVE__"
+_HEARTBEAT_TIMEOUT_S = 60  # ~6 missed heartbeats
+_HEARTBEAT_GRACE_S = 30  # grace before enabling detection (older agents)
 
 # Machine-wide identity files written by the User App and the agent. A remote
 # unpair revokes the device credentials, so the service removes these itself:
@@ -111,6 +120,9 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         win32serviceutil.ServiceFramework.__init__(self, args)
         self._stop_event = win32event.CreateEvent(None, 0, 0, None)
         self._proc: Optional[subprocess.Popen] = None
+        self._last_heartbeat: float = 0.0
+        self._heartbeat_seen: bool = False
+        self._heartbeat_reader: Optional[threading.Thread] = None
 
     def SvcDoRun(self) -> None:
         """Start the agent child when the SCM starts the service."""
@@ -174,6 +186,10 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         # which the SCM rejects with ERROR_INVALID_DATA (13).
         self.ReportServiceStatus(state)
 
+    _HEARTBEAT_MARKER = "__HOMEPOT_AGENT_ALIVE__"
+    _HEARTBEAT_TIMEOUT_S = 60  # ~6 missed heartbeats at 10s interval
+    _HEARTBEAT_GRACE_S = 30  # grace before enabling hang detection
+
     def _run_agent(self) -> None:
         binary = _load_agent_binary()
         if binary is None:
@@ -181,11 +197,25 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
             return
 
         # The frozen agent runs `run_agent()` with no arguments and reads its
-        # identity from the machine-wide config (see load_agent_config).
+        # identity from the machine-wide config (see load_agent_config).  We
+        # enable the heartbeat marker so the hang-watcher below can detect a
+        # stuck (not exited) agent and restart it via SCM.
+        env = {**os.environ, "HOMEPOT_AGENT_HEARTBEAT": "1"}
         self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
             [binary],
-            env={**os.environ},
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
         )
+
+        self._last_heartbeat = time.monotonic()
+        self._heartbeat_seen = False
+        self._heartbeat_reader = threading.Thread(
+            target=self._read_agent_stdout, daemon=True
+        )
+        self._heartbeat_reader.start()
 
         # Wait until a stop is requested (graceful) or the child exits on its
         # own (crash). The child is the liveness source of truth: if it dies the
@@ -227,6 +257,42 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                     f"{self._svc_name_}: agent process exited unexpectedly (code {code})"
                 )
                 os._exit(1)  # noqa: S607 - trigger SCM restart-on-failure
+
+            # Hang detection: if the agent stops emitting heartbeats for too
+            # long, kill it so the SCM restarts it.  Only active after the
+            # grace period so older agent binaries that never emit the marker
+            # do not cause a restart loop.
+            now = time.monotonic()
+            if (
+                self._heartbeat_seen
+                and (now - self._last_heartbeat) > _HEARTBEAT_TIMEOUT_S
+            ):
+                servicemanager.LogErrorMsg(
+                    f"{self._svc_name_}: agent hung (no heartbeat for "
+                    f"{int(now - self._last_heartbeat)}s); restarting"
+                )
+                try:
+                    self._proc.kill()
+                except OSError:
+                    pass
+                try:
+                    self._proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+                os._exit(1)  # noqa: S607 - trigger SCM restart-on-failure
+
+    def _read_agent_stdout(self) -> None:
+        """Drain the agent's stdout, tracking heartbeats for hang detection."""
+        try:
+            for line in self._proc.stdout:
+                if _HEARTBEAT_MARKER in line:
+                    self._last_heartbeat = time.monotonic()
+                    self._heartbeat_seen = True
+                # Other output (logs, markers) is drained and ignored.
+        except Exception as exc:  # noqa: BLE001
+            servicemanager.LogErrorMsg(
+                f"{self._svc_name_}: stdout reader failed: {exc}"
+            )
 
     def _terminate_child(self) -> None:
         proc = self._proc
