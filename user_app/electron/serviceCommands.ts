@@ -37,6 +37,7 @@ export type ServiceCommandPlan =
   | { kind: 'update' }
   | { kind: 'rollback' }
   | { kind: 'notify'; title: string; message: string }
+  | { kind: 'lock' }
   | { kind: 'ignore'; reason: string }
   | { kind: 'failed'; error: string }
 
@@ -74,6 +75,7 @@ export function pendingCommandId(command: PendingServiceCommand): string {
 export function planServiceCommand(commandType: unknown, payload: unknown): ServiceCommandPlan {
   if (commandType === 'update_app') return { kind: 'update' }
   if (commandType === 'rollback_app') return { kind: 'rollback' }
+  if (commandType === 'lock_screen') return { kind: 'lock' }
   if (commandType === 'notify_user') {
     // The agent routes the command payload verbatim. Composed commands wrap
     // their fields under `data` (title + data), while directly-issued ones

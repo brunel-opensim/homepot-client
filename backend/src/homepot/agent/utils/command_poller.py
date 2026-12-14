@@ -167,7 +167,9 @@ def _max_command_timeout() -> int:
 # Command types the Electron app executes in service mode. The SYSTEM agent can
 # execute every OS command itself, but it cannot update the Electron app or show
 # a native toast — those are handed to the app over the local IPC pending queue.
-APP_EXECUTED_COMMAND_TYPES = frozenset({"update_app", "rollback_app", "notify_user"})
+APP_EXECUTED_COMMAND_TYPES = frozenset(
+    {"update_app", "rollback_app", "notify_user", "lock_screen"}
+)
 
 # Command types always executed locally by the agent, even when IPC is available.
 LOCALLY_EXECUTED_COMMAND_TYPES = frozenset(
