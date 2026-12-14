@@ -19,7 +19,7 @@
 /** Command types the app executes in service mode. Keep in sync with
  * `APP_EXECUTED_COMMAND_TYPES` in
  * `backend/src/homepot/agent/utils/command_poller.py`. */
-export const SERVICE_APP_COMMAND_TYPES = ['update_app', 'rollback_app', 'notify_user'] as const
+export const SERVICE_APP_COMMAND_TYPES = ['update_app', 'rollback_app', 'notify_user', 'lock_screen', 'start_program', 'stop_program'] as const
 
 export type ServiceAppCommandType = (typeof SERVICE_APP_COMMAND_TYPES)[number]
 
@@ -38,6 +38,8 @@ export type ServiceCommandPlan =
   | { kind: 'rollback' }
   | { kind: 'notify'; title: string; message: string }
   | { kind: 'lock' }
+  | { kind: 'start_program'; path: string; args: string[]; workingDir: string | null }
+  | { kind: 'stop_program'; pid: number | null; name: string | null; force: boolean }
   | { kind: 'ignore'; reason: string }
   | { kind: 'failed'; error: string }
 
@@ -76,6 +78,29 @@ export function planServiceCommand(commandType: unknown, payload: unknown): Serv
   if (commandType === 'update_app') return { kind: 'update' }
   if (commandType === 'rollback_app') return { kind: 'rollback' }
   if (commandType === 'lock_screen') return { kind: 'lock' }
+  if (commandType === 'start_program') {
+    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
+    const outer = typeof data.data === 'object' && data.data !== null ? (data.data as Record<string, unknown>) : data
+    const rawPath = outer.path ?? outer.program ?? outer.name ?? outer.executable
+    const path = typeof rawPath === 'string' ? rawPath.trim() : ''
+    if (!path) return { kind: 'failed', error: "'path' is required" }
+    const rawArgs = outer.args ?? outer.arguments
+    const args = Array.isArray(rawArgs) ? rawArgs.map(String) : (typeof rawArgs === 'string' ? rawArgs.split(/\s+/).filter(Boolean) : [])
+    const rawWd = outer.working_dir ?? outer.cwd
+    const workingDir = typeof rawWd === 'string' && rawWd.trim() ? rawWd.trim() : null
+    return { kind: 'start_program', path, args, workingDir }
+  }
+  if (commandType === 'stop_program') {
+    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
+    const outer = typeof data.data === 'object' && data.data !== null ? (data.data as Record<string, unknown>) : data
+    const rawPid = outer.pid
+    const pid = typeof rawPid === 'number' ? rawPid : (typeof rawPid === 'string' ? parseInt(rawPid, 10) || null : null)
+    const rawName = outer.name ?? outer.program
+    const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null
+    const force = outer.force === true
+    if (pid === null && name === null) return { kind: 'failed', error: "'pid' or 'name' is required" }
+    return { kind: 'stop_program', pid, name, force }
+  }
   if (commandType === 'notify_user') {
     // The agent routes the command payload verbatim. Composed commands wrap
     // their fields under `data` (title + data), while directly-issued ones

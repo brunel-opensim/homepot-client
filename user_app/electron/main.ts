@@ -1701,6 +1701,36 @@ async function executeServiceCommand(command: PendingServiceCommand, commandId: 
     await submitServiceCommandResult(commandId, 'completed', { message: 'screen locked' })
     return
   }
+  if (plan.kind === 'start_program') {
+    try {
+      const child = spawn(plan.path, plan.args, {
+        cwd: plan.workingDir ?? undefined,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      })
+      child.unref()
+      await submitServiceCommandResult(commandId, 'completed', { message: 'program started', pid: child.pid })
+    } catch (error) {
+      recordAppEvent('warning', 'agent', `Start program failed: ${String(error)}`)
+      await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+    }
+    return
+  }
+  if (plan.kind === 'stop_program') {
+    try {
+      if (plan.pid !== null) {
+        execFileSync('taskkill', ['/PID', String(plan.pid), ...(plan.force ? ['/F'] : [])], { stdio: 'ignore', timeout: 10000 })
+      } else if (plan.name) {
+        execFileSync('taskkill', ['/IM', plan.name, ...(plan.force ? ['/F'] : [])], { stdio: 'ignore', timeout: 10000 })
+      }
+      await submitServiceCommandResult(commandId, 'completed', { message: 'program stopped' })
+    } catch (error) {
+      recordAppEvent('warning', 'agent', `Stop program failed: ${String(error)}`)
+      await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+    }
+    return
+  }
   if (plan.kind === 'notify') {
     try {
       // Operator-to-user message: keep it on screen until dismissed, like the
