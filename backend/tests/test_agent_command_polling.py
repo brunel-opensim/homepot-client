@@ -2111,7 +2111,7 @@ class TestCommandRouting:
 
     def test_app_mode_routes_only_app_commands(self):
         """Service mode hands update/rollback/notify to the app, runs the rest."""
-        app_types = {"update_app", "rollback_app", "notify_user"}
+        app_types = {"update_app", "rollback_app", "notify_user", "lock_screen"}
         for command_type in COMMAND_TYPES:
             routed = should_route_command_to_ipc(command_type, "app")
             assert routed is (command_type in app_types), command_type
