@@ -66,7 +66,13 @@ function StepIndicator({ current, steps }: { current: number; steps: SetupStep[]
                 ? 'border-emerald-500 text-emerald-400 bg-slate-900'
                 : 'border-slate-600 text-slate-500 bg-slate-900'
             }`}>
-              {i < current ? 'Done' : i + 1}
+              {i < current ? (
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                i + 1
+              )}
             </div>
             <span className={`text-xs ${i === current ? 'text-emerald-400' : 'text-slate-500'}`}>
               {step.label}
@@ -427,7 +433,9 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   return (
     <div className="flex flex-col gap-5 w-full items-center text-center">
       <div className="w-16 h-16 rounded-full bg-emerald-900 border-2 border-emerald-500 flex items-center justify-center">
-        <span className="text-3xl">Done</span>
+        <svg className="h-8 w-8 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
       </div>
 
       <div>
