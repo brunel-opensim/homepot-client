@@ -92,3 +92,40 @@ def test_report_status_does_not_use_missing_win32service_constant():
         assert (
             "win32service.NO_ERROR" not in source
         ), f"{relative} still references the undefined win32service.NO_ERROR"
+
+
+def test_report_status_calls_reportservicestatus_with_state_only():
+    """``ServiceFramework.ReportServiceStatus`` takes the state as its first argument.
+
+    Passing the service type / controls mask positionally made the SCM reject
+    the status report with ERROR_INVALID_DATA (13) and the service never
+    started.
+    """
+    for relative in (
+        "backend/utils/homepot_agent_service.py",
+        "backend/utils/homepot_agent_service_frozen.py",
+    ):
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        report_idx = source.index("def _report_status")
+        method = source[report_idx : source.index("def ", report_idx + 1)]
+        assert (
+            "self.ReportServiceStatus(state)" in method
+        ), f"{relative}: _report_status must call ReportServiceStatus(state) only"
+        assert "SERVICE_WIN32_OWN_PROCESS,\n            state," not in method.replace(
+            " ", ""
+        ), f"{relative}: _report_status must not pass service type positionally"
+
+
+def test_service_sets_accepted_controls_via_class_attribute():
+    """Controls accepted must be declared on ``_svc_accepted_controls_``.
+
+    They must not be passed positionally to ReportServiceStatus.
+    """
+    for relative in (
+        "backend/utils/homepot_agent_service.py",
+        "backend/utils/homepot_agent_service_frozen.py",
+    ):
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        assert (
+            "_svc_accepted_controls_ = (" in source
+        ), f"{relative}: accepted controls must be a class attribute"

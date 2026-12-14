@@ -59,6 +59,9 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         "Managed endpoint runtime for HOMEPOT device management. "
         "Handles enrolment, heartbeat, telemetry, and command execution."
     )
+    _svc_accepted_controls_ = (
+        win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
+    )
 
     def __init__(self, args: list[str]) -> None:
         """Initialize the service and create the stop event."""
@@ -130,15 +133,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         """Report service status to the SCM with the controls we accept."""
         if hasattr(self, "CreateServiceEntry"):
             self.CreateServiceEntry()
-        accepted = (
-            win32service.SERVICE_ACCEPT_STOP | win32service.SERVICE_ACCEPT_SHUTDOWN
-        )
-        self.ReportServiceStatus(
-            win32service.SERVICE_WIN32_OWN_PROCESS,
-            state,
-            accepted,
-            0,
-        )
+        self.ReportServiceStatus(state)
 
     def _run_agent(self) -> None:
         """Run the agent in a dedicated thread with its own event loop."""
