@@ -3388,6 +3388,22 @@ def _run_list_installed_programs() -> Dict[str, Any]:
     programs = parsed if isinstance(parsed, list) else [parsed]
     programs = [p for p in programs if isinstance(p, dict)]
 
+    # PowerShell Select-Object emits PascalCase keys (Name, Version, ...);
+    # normalise to lowercase so the Dashboard's DataTable columns match.
+    _KEY_MAP = {
+        "Name": "name",
+        "Version": "version",
+        "Location": "location",
+        "Publisher": "publisher",
+    }
+    normalised = []
+    for p in programs:
+        entry = {}
+        for k, v in p.items():
+            entry[_KEY_MAP.get(k, k.lower())] = v
+        normalised.append(entry)
+    programs = normalised
+
     return {
         "status": "completed",
         "result": {

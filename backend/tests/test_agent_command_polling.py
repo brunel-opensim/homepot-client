@@ -1491,7 +1491,7 @@ class TestProgramInstallUninstall:
         )
         assert result["status"] == "completed"
         assert result["result"]["count"] == 1
-        assert result["result"]["programs"][0]["Name"] == "Notepad++"
+        assert result["result"]["programs"][0]["name"] == "Notepad++"
         assert run.call_args.args[0][0] == "powershell"
         assert "ConvertTo-Json" in run.call_args.args[0][4]
 
