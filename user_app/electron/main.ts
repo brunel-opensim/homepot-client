@@ -1720,11 +1720,25 @@ async function executeServiceCommand(command: PendingServiceCommand, commandId: 
   if (plan.kind === 'stop_program') {
     try {
       if (plan.pid !== null) {
-        execFileSync('taskkill', ['/PID', String(plan.pid), ...(plan.force ? ['/F'] : [])], { stdio: 'ignore', timeout: 10000 })
+        try {
+          execFileSync('taskkill', ['/PID', String(plan.pid), '/F', '/T'], { stdio: 'ignore', timeout: 10000 })
+        } catch {
+          // Process may have already exited; treat as success (killed: 0).
+          await submitServiceCommandResult(commandId, 'completed', { message: 'process not running', pid: plan.pid, killed: 0 })
+          return
+        }
+        await submitServiceCommandResult(commandId, 'completed', { message: 'program stopped', pid: plan.pid, killed: 1 })
       } else if (plan.name) {
-        execFileSync('taskkill', ['/IM', plan.name, ...(plan.force ? ['/F'] : [])], { stdio: 'ignore', timeout: 10000 })
+        try {
+          execFileSync('taskkill', ['/IM', plan.name, '/F', '/T'], { stdio: 'ignore', timeout: 10000 })
+        } catch {
+          await submitServiceCommandResult(commandId, 'completed', { message: 'process not running', killed: 0 })
+          return
+        }
+        await submitServiceCommandResult(commandId, 'completed', { message: 'program stopped', killed: 1 })
+      } else {
+        await submitServiceCommandResult(commandId, 'failed', { error: "'pid' or 'name' is required" })
       }
-      await submitServiceCommandResult(commandId, 'completed', { message: 'program stopped' })
     } catch (error) {
       recordAppEvent('warning', 'agent', `Stop program failed: ${String(error)}`)
       await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
