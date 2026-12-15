@@ -963,7 +963,7 @@ export default function PushReview() {
       if (!active) return;
       attempts += 1;
       try {
-        const history = await api.devices.getCommands(id, 10);
+        const history = await api.devices.getCommands(id, 50);
         const cmd = history.find((c) => c.command_id === trackingCommandId);
         if (cmd) {
           setTrackingData(cmd);
@@ -979,7 +979,7 @@ export default function PushReview() {
       } catch (pollErr) {
         console.debug('Lifecycle poll skipped', pollErr);
       }
-      if (attempts >= 30) clearInterval(interval);
+      if (attempts >= 90) clearInterval(interval);
     }, 2000);
     return () => {
       active = false;
