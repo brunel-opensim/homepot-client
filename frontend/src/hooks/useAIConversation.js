@@ -435,7 +435,11 @@ export function useAIConversation(variant = 'compact') {
     if (planIds.length === 0) return undefined;
     const terminal = new Set(['succeeded', 'failed', 'rejected', 'rolled_back', 'expired']);
     let cancelled = false;
+    let pollCount = 0;
+    const MAX_POLLS = 60; // ~30 min at 30 s cadence
     const poll = async () => {
+      if (cancelled || pollCount >= MAX_POLLS) return;
+      pollCount++;
       for (const pid of planIds) {
         try {
           const res = await api.aiProposals.get(pid);

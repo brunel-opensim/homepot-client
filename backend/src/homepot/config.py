@@ -25,14 +25,14 @@ class DatabaseSettings(BaseSettings):
         default=25, description="Maximum connection pool overflow"
     )
     api_request_log_retention_days: int = Field(
-        default=30,
+        default=7,
         description=(
             "Days to retain rows in api_request_logs before the periodic "
             "background cleanup deletes them. Set to 0 to disable trimming."
         ),
     )
     error_log_retention_days: int = Field(
-        default=7,
+        default=3,
         description=(
             "Days to retain rows in error_logs before the periodic background "
             "cleanup deletes them. Set to 0 to disable trimming. error_logs "
@@ -82,6 +82,19 @@ class DatabaseSettings(BaseSettings):
         default=6 * 60 * 60,
         description="Seconds between error_logs trim passes",
     )
+    anomaly_scan_retention_days: int = Field(
+        default=30,
+        description=(
+            "Days to retain rows in anomaly_scans before the periodic "
+            "background cleanup deletes them. Set to 0 to disable trimming. "
+            "Anomaly scans run every 5 minutes per active device."
+        ),
+    )
+    anomaly_scan_retention_interval_seconds: int = Field(
+        default=6 * 60 * 60,
+        description="Seconds between anomaly_scans trim passes",
+    )
+
     device_metrics_retention_interval_seconds: int = Field(
         default=6 * 60 * 60,
         description="Seconds between device_metrics trim passes",
