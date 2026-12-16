@@ -113,6 +113,7 @@ nav:
       - Access Roles (Admin, Technician, Guest): guest-reviewer-role.md
       - UK KPI Evaluation Roadmap: kpi-evaluation-roadmap.md
       - KPI Export & Calculations: kpi-export.md
+      - Consortium Data Sharing: consortium-data-sharing.md
       - Pilot Operator Protocol: operator-protocol.md
       - Evidence Recording: provenance-and-outcomes.md
       - Architecture Decisions:
