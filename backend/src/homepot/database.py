@@ -838,6 +838,14 @@ class DatabaseService:
             await session.execute(
                 delete(_AnomalyScan).where(_AnomalyScan.device_id == device_id)
             )
+            # Device posture events for this device
+            from homepot.app.models.AnalyticsModel import (
+                DevicePostureEvent as _DevicePostureEvent,
+            )
+
+            await session.execute(
+                delete(_DevicePostureEvent).where(_DevicePostureEvent.device_id == pk)
+            )
             # Investigation sessions for this device
             await session.execute(
                 delete(InvestigationSession).where(
