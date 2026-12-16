@@ -708,13 +708,65 @@ def require_user() -> Any:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="User not found",
             )
+        if getattr(db_user, "is_guest", False):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Guest reviewers cannot access this endpoint",
+            )
         return {
             "email": cast(str, db_user.email),
             "role": "Admin" if db_user.is_admin else cast(str, db_user.role),
             "user_id": cast(int, db_user.id),
+            "is_guest": False,
         }
 
     return user_checker
+
+
+def require_guest_or_above() -> Any:
+    """Dependency that allows regular users and guest reviewers.
+
+    Guest reviewers have read-only access to data-sharing endpoints (KPI
+    export). They are rejected by ``require_user`` so they cannot reach
+    device-management endpoints.
+    """
+
+    def checker(
+        request: Request,
+        credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+        db: Session = Depends(get_db),
+    ) -> Optional[UserDict]:
+        token: Optional[str] = request.cookies.get(COOKIE_NAME)
+        if not token and credentials:
+            token = credentials.credentials
+
+        if not token:
+            # Anonymous access via share_token (validated by the endpoint).
+            return None
+
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        except PyJWTError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired token",
+            )
+
+        email: str = payload.get("sub")  # type: ignore
+        db_user = cast(User, db.query(User).filter(User.email == email).first())
+        if not db_user:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="User not found",
+            )
+        return {
+            "email": cast(str, db_user.email),
+            "role": "Admin" if db_user.is_admin else cast(str, db_user.role),
+            "user_id": cast(int, db_user.id),
+            "is_guest": bool(db_user.is_guest),
+        }
+
+    return checker
 
 
 def verify_site_access_for_user(

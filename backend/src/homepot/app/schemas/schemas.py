@@ -64,6 +64,7 @@ class UserDict(TypedDict):
     email: Optional[str]
     role: Optional[str]
     user_id: NotRequired[int]
+    is_guest: NotRequired[bool]
 
 
 # Device Metrics Schemas
