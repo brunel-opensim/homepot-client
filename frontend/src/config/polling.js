@@ -33,7 +33,7 @@ export const DEVICE_POLL_MS = envNumber('VITE_DEVICE_POLL_MS', 5000);
 // DeviceDetail connectivity refresh (emulator heartbeats every 10 s).
 export const DEVICE_STATUS_POLL_MS = envNumber('VITE_DEVICE_STATUS_POLL_MS', 10000);
 export const SITE_POLL_MS = envNumber('VITE_SITE_POLL_MS', 5000);
-export const AI_CONVERSATION_POLL_MS = envNumber('VITE_AI_CONVERSATION_POLL_MS', 5000);
+export const AI_CONVERSATION_POLL_MS = envNumber('VITE_AI_CONVERSATION_POLL_MS', 30000);
 export const PENDING_APPROVALS_POLL_MS = envNumber('VITE_PENDING_APPROVALS_POLL_MS', 15000);
 export const DATA_COLLECTION_POLL_MS = envNumber('VITE_DATA_COLLECTION_POLL_MS', 2000);
 // AI proposals: periodic refresh, polling when EventSource is unavailable,

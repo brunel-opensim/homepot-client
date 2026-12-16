@@ -158,3 +158,37 @@ async def run_ai_plan_retention_loop() -> None:
         except Exception as e:
             logger.warning("AI plan retention pass failed: %s", e)
         await _asyncio.sleep(interval)
+
+
+async def run_anomaly_scan_retention_loop() -> None:
+    """Trim ``anomaly_scans`` past the configured retention window.
+
+    Runs forever; callers own the task lifecycle and should cancel it on
+    shutdown. Each pass deletes only rows older than the configured retention
+    (default 30 days), in bounded batches. A retention setting of 0 disables
+    trimming.
+    """
+    from homepot.config import get_settings
+    from homepot.database import get_database_service
+
+    interval = get_settings().database.anomaly_scan_retention_interval_seconds
+
+    while True:
+        try:
+            retention_days = get_settings().database.anomaly_scan_retention_days
+            if retention_days and retention_days > 0:
+                db = await get_database_service()
+                deleted = await db.delete_old_anomaly_scans(
+                    retention_days=retention_days
+                )
+                if deleted:
+                    logger.info(
+                        "Trimmed %d stale anomaly_scans row(s) (retention=%d days)",
+                        deleted,
+                        retention_days,
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning("Anomaly scan retention pass failed: %s", e)
+        await asyncio.sleep(interval)

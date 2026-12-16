@@ -11,7 +11,7 @@ describe('config/polling defaults', () => {
     ['DEVICE_POLL_MS', 5000],
     ['DEVICE_STATUS_POLL_MS', 10000],
     ['SITE_POLL_MS', 5000],
-    ['AI_CONVERSATION_POLL_MS', 5000],
+    ['AI_CONVERSATION_POLL_MS', 30000],
     ['PENDING_APPROVALS_POLL_MS', 15000],
     ['DATA_COLLECTION_POLL_MS', 2000],
     ['AI_PROPOSALS_POLL_MS', 60000],

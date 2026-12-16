@@ -244,6 +244,17 @@ async def start_device_metrics_retention() -> None:
 
 
 @app.on_event("startup")
+async def start_anomaly_scan_retention() -> None:
+    """Start the periodic anomaly_scans retention trim."""
+    from homepot.app.maintenance import run_anomaly_scan_retention_loop
+
+    app.state.anomaly_scan_retention_task = asyncio.create_task(
+        run_anomaly_scan_retention_loop()
+    )
+    logging.getLogger(__name__).info("Anomaly scan retention task started")
+
+
+@app.on_event("startup")
 async def start_ai_plan_retention() -> None:
     """Start the periodic AI action plan retention (soft-archive)."""
     from homepot.app.maintenance import run_ai_plan_retention_loop
