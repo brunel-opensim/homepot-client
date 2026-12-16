@@ -71,6 +71,15 @@ class DatabaseSettings(BaseSettings):
         ),
     )
 
+    kpi_share_token: Optional[str] = Field(
+        default=None,
+        description=(
+            "Optional bearer token for anonymous KPI export access. When set, "
+            "requests to /kpi/export with ?share_token=<token> bypass login "
+            "and return the anonymized export. Set to None to disable."
+        ),
+    )
+
     #: How often (seconds) the periodic cleanup loops run. Kept here so the
     #: cadence is visible and tunable rather than a magic constant in
     #: ``app/maintenance.py``.

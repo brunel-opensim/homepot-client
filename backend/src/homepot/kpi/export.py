@@ -10,9 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from homepot.app.models.AnalyticsModel import (
+    Alert,
+    AnomalyScan,
     ConfigurationHistory,
     DeviceMetrics,
+    DevicePostureEvent,
     DeviceStateHistory,
+    ErrorLog,
 )
 from homepot.kpi.calculator import (
     _provenance_device_pks,
@@ -245,6 +249,154 @@ async def _extract_raw(
             ],
         )
     )
+
+    # --- error_logs (device-attributed via context JSON) -------------------
+    error_stmt = select(ErrorLog).where(
+        ErrorLog.timestamp >= start, ErrorLog.timestamp <= end
+    )
+    error_rows = (await session.execute(error_stmt)).scalars().all()
+    raw.append(
+        RawTable(
+            table="error_logs",
+            columns=[
+                "timestamp",
+                "category",
+                "severity",
+                "error_code",
+                "error_message",
+                "endpoint",
+                "resolved",
+                "provenance",
+            ],
+            rows=[
+                [
+                    _iso(r.timestamp),
+                    r.category,
+                    r.severity,
+                    r.error_code,
+                    r.error_message,
+                    r.endpoint,
+                    r.resolved,
+                    r.provenance,
+                ]
+                for r in error_rows
+            ],
+        )
+    )
+
+    # --- anomaly_scans ----------------------------------------------------
+    anomaly_stmt = select(AnomalyScan).where(
+        AnomalyScan.timestamp >= start, AnomalyScan.timestamp <= end
+    )
+    if filters.provenance is not None:
+        anomaly_stmt = anomaly_stmt.where(AnomalyScan.device_id.in_(device_id_strings))
+    else:
+        anomaly_stmt = anomaly_stmt.where(AnomalyScan.device_id.in_(device_id_strings))
+    anomaly_rows = (await session.execute(anomaly_stmt)).scalars().all()
+    raw.append(
+        RawTable(
+            table="anomaly_scans",
+            columns=[
+                "timestamp",
+                "device_id",
+                "score",
+                "level",
+                "severity",
+                "provenance",
+            ],
+            rows=[
+                [
+                    _iso(r.timestamp),
+                    r.device_id,
+                    r.score,
+                    r.level,
+                    r.severity,
+                    r.provenance,
+                ]
+                for r in anomaly_rows
+            ],
+        )
+    )
+
+    # --- alerts -----------------------------------------------------------
+    alert_stmt = select(Alert).where(Alert.timestamp >= start, Alert.timestamp <= end)
+    if device_id_strings:
+        alert_stmt = alert_stmt.where(Alert.device_id.in_(device_id_strings))
+    alert_rows = (await session.execute(alert_stmt)).scalars().all()
+    raw.append(
+        RawTable(
+            table="alerts",
+            columns=[
+                "timestamp",
+                "device_id",
+                "title",
+                "severity",
+                "category",
+                "status",
+            ],
+            rows=[
+                [
+                    _iso(r.timestamp),
+                    r.device_id,
+                    r.title,
+                    r.severity,
+                    r.category,
+                    r.status,
+                ]
+                for r in alert_rows
+            ],
+        )
+    )
+
+    # --- device_posture_events --------------------------------------------
+    posture_stmt = select(DevicePostureEvent).where(
+        DevicePostureEvent.timestamp >= start,
+        DevicePostureEvent.timestamp <= end,
+    )
+    if pk_ids:
+        posture_stmt = posture_stmt.where(DevicePostureEvent.device_id.in_(pk_ids))
+    posture_rows = (await session.execute(posture_stmt)).scalars().all()
+    raw.append(
+        RawTable(
+            table="device_posture_events",
+            columns=[
+                "timestamp",
+                "device_id",
+                "level",
+                "av_status",
+                "firewall_status",
+                "active_threat_count",
+                "av_definitions_age_days",
+                "disk_encryption_status",
+                "secure_boot_status",
+                "pending_reboot",
+                "os_security_update_age_days",
+                "network_quality_status",
+                "summary",
+                "provenance",
+            ],
+            rows=[
+                [
+                    _iso(r.timestamp),
+                    r.device_id,
+                    r.level,
+                    r.av_status,
+                    r.firewall_status,
+                    r.active_threat_count,
+                    r.av_definitions_age_days,
+                    r.disk_encryption_status,
+                    r.secure_boot_status,
+                    r.pending_reboot,
+                    r.os_security_update_age_days,
+                    r.network_quality_status,
+                    r.summary,
+                    r.provenance,
+                ]
+                for r in posture_rows
+            ],
+        )
+    )
+
     return raw
 
 

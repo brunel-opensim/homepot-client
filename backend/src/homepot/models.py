@@ -329,6 +329,7 @@ class User(Base):
     role = Column(String(50), default="Client")
     is_active = Column(Boolean, default=True)
     is_admin = Column(Boolean, default=False)
+    is_guest = Column(Boolean, default=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

@@ -297,7 +297,7 @@ def test_export_empty_window(client: TestClient) -> None:
     bundle = _export(client, start="2030-01-01T00:00:00Z", end="2030-01-02T00:00:00Z")
 
     assert all(t["rows"] == [] for t in bundle["raw"])
-    assert len(bundle["raw"]) == 4
+    assert len(bundle["raw"]) == 8
     mw01 = _result(bundle, "MW-01")
     assert mw01["value"] is None
     assert mw01["denominator"] == 0
@@ -561,6 +561,10 @@ def test_raw_rows_exported(client: TestClient) -> None:
         "device_state_history",
         "configuration_history",
         "device_commands",
+        "error_logs",
+        "anomaly_scans",
+        "alerts",
+        "device_posture_events",
     }
     assert len(tables["device_commands"]["rows"]) == 1
     assert tables["device_commands"]["columns"][-1] == "provenance"
