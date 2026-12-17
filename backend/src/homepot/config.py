@@ -280,6 +280,11 @@ class CorsSettings(BaseSettings):
             "http://localhost:3000",
             "http://127.0.0.1:5173",
             "http://127.0.0.1:5174",
+            # Capacitor WebViews serve bundled apps from localhost. Android
+            # uses https://localhost by default; keep http and iOS schemes too.
+            "https://localhost",
+            "http://localhost",
+            "capacitor://localhost",
         ],
         description="Allowed CORS origins (comma-separated string or JSON list)",
     )

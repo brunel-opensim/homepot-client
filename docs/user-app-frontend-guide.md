@@ -26,9 +26,9 @@ This guide covers the frontend only — the React UI layer. The background Pytho
 | PostCSS | 8.5 | CSS processing |
 | ESLint | 9 | Code linting |
 
-**Future additions (Phase 2):**
+**Native wrappers:**
 - Electron — wraps the React app into a desktop app (Windows / macOS / Linux)
-- Capacitor 8 — wraps the React app into a mobile app (Android)
+- Capacitor 9 — wraps the React app into an Android app (`user_app/android/`)
 
 **Not used (intentionally):**
 - No React Router — single card layout, view switching via state
@@ -438,8 +438,8 @@ All backend endpoints are from PR #151 (`feature/user-app-preparations`).
 | Node v16 not supported — use Node 20.19+ via nvm | Known, documented |
 | Gauge bars show mock data until Dealdio IPC is running | Expected, Phase 3 |
 | Permission toggle persistence not yet decided (localStorage vs backend) | Pending client confirmation |
-| Electron / Capacitor wrapping not yet done | Phase 2 |
-| No test setup yet | To be added in Phase 2 |
+| Android shell has no on-device agent yet (UI, enrollment, credential proxy only) | Phase 2 follow-up |
+| Test setup exists under `user_app/src/test/` | Done |
 
 ---
 
@@ -448,5 +448,5 @@ All backend endpoints are from PR #151 (`feature/user-app-preparations`).
 | Phase | Scope | Status |
 |---|---|---|
 | Phase 1 | React UI — 4 pages, backend API integration | In progress |
-| Phase 2 | Electron (desktop) + Capacitor (Android) wrapping | Upcoming |
+| Phase 2 | Electron (desktop) + Capacitor (Android) wrapping | Desktop done; Android debug APK build done |
 | Phase 3 | Wire to Dealdio Python IPC daemon (live telemetry) | Upcoming |

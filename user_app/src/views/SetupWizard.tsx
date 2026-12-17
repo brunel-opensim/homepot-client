@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
-import { formatDeviceType, nativeOSDetails, normalizeOS, osFamilyFromDetails } from '../utils/deviceIdentity'
+import { browserOSDetails, formatDeviceType, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [
@@ -25,20 +25,7 @@ async function detectOS(): Promise<string> {
   } catch {
     // Fall back to browser detection if the native bridge is unavailable.
   }
-  // Browser fallback: coarse family only (no reliable version).
-  const uaData = (navigator as unknown as { userAgentData?: { platform?: string } }).userAgentData
-  if (uaData?.platform) {
-    const detected = normalizeOS(uaData.platform)
-    if (detected) return detected
-  }
-  const platform = navigator.platform.toLowerCase()
-  const ua = navigator.userAgent.toLowerCase()
-  if (ua.includes('android')) return 'Android'
-  if (/iphone|ipad|ipod/.test(ua)) return 'iOS'
-  const detected = normalizeOS(platform)
-  if (detected) return detected
-  if (ua.includes('cros')) return 'Linux'
-  return 'web'
+  return browserOSDetails()
 }
 
 // A sensible device type default for the host OS (used when the user leaves

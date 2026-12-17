@@ -19,8 +19,10 @@ real device using `docs/test-results/android-device-template.md`.
 | Android native OS actions (volume, brightness, lock, battery) | No | Yes |
 | Push delivery over FCM | No (simulated pending-queue wake-up) | Yes |
 | Background execution, Doze, notifications | No | Yes |
-| Credential storage (Android Keystore) | No (placeholder falls back to simulation) | Yes, record actual behaviour |
-| APK install, update, and packaging | No (no Android shell in this repo) | Yes |
+| Credential storage (Capacitor Preferences) | Yes (storage abstraction unit tests) | Yes, verify persistence across app restart |
+| Android Keystore encryption | No (still a placeholder) | No, recorded as a gap |
+| APK build | Yes (CI builds a debug APK) | Yes |
+| APK install, update, and packaging on device | No | Yes |
 
 ## 2. Current Android path in the repository
 
@@ -36,35 +38,68 @@ real device using `docs/test-results/android-device-template.md`.
 - **Android POS emulator:** `emulators/android_pos_emulator.py` uses Android 14
   identity, reports no root access, registers a synthetic FCM token, and pulls
   pending push wake-ups and commands from the backend.
-- **User App shell:** the repository ships the Electron desktop shell. The React
-  UI detects Android in `SetupWizard.tsx` (via `navigator.userAgentData` or the
-  user-agent string), defaults the device type to a POS terminal for Android,
-  and includes an `Android POS` emulator profile.
-- **No native Android wrapper in this repository:** there is no Capacitor
-  project or APK build pipeline under `user_app/`. `docs/user-app-frontend-guide.md`
-  still lists Capacitor wrapping as upcoming. Confirm with the partner how the
-  Android app is delivered and where its shell source lives.
-- **Credential storage:** `user_app/src/services/credentialStorage.ts` treats
-  `AndroidKeystore` as a placeholder and falls back to `SimulationStorage`.
+- **User App shell:** the repository ships both the Electron desktop shell and a
+  Capacitor 9 Android shell. `user_app/capacitor.config.ts` wraps the same React
+  UI with app id `com.homepot.agent`; the Gradle project is in `user_app/android/`.
+  The React UI detects Android in `SetupWizard.tsx` and `ClaimDevice.tsx` using
+  the native Electron bridge when present and otherwise the user agent (with the
+  Android version parsed from `Android <version>`), defaults the device type to
+  a POS terminal for Android, and includes an `Android POS` emulator profile.
+- **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
+  builds a debug APK and uploads it as the `homepot-agent-android-debug`
+  artifact. Local builds require JDK 21 and the Android SDK (API 37); the
+  commands are in `user_app/README.md`.
+- **Capacitor origin and CORS:** Android serves the bundled web app from
+  `https://localhost`. The backend default CORS allowlist includes
+  `https://localhost`; a deployed `.env` that sets `CORS_ORIGINS` must include
+  it too.
+- **Credential storage:** `user_app/src/services/credentialStorage.ts` selects
+  `AndroidPreferencesStorage` on native Android, persisting credentials through
+  `@capacitor/preferences` (Android SharedPreferences) so the API key survives
+  app restarts. Android Keystore encryption is still a placeholder.
+- **No on-device agent in the Android shell:** the User App provisions the
+  device and acts as a credential proxy for dashboard data, but it does not run
+  the Python agent or send heartbeats/telemetry on Android yet. The device is
+  created in the backend but will not appear online until an agent (or native
+  Android agent) connects.
 - **FCM provider:** `backend/src/homepot/push_notifications/factory.py` attempts
   to register an `fcm_android` provider, but the module does not exist yet.
   Command wake-ups are still persisted to the pending-push queue, and HTTP
   polling is the delivery baseline.
 
+### 2.1 Build and install the APK
+
+```bash
+# CI (recommended): download the homepot-agent-android-debug artifact from the
+# User App Build & Package workflow run, unzip it, then on the Android device:
+#   Settings -> enable "Install unknown apps" for the browser/file manager
+adb install -r homepot-agent-<version>-android-debug.apk
+
+# Local build (JDK 21 + Android SDK API 37):
+cd user_app
+npm run android:build:debug
+# output: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+On the device, open the app, complete the SetupWizard with a site bootstrap key,
+and allow network access. The deployed API URL is baked in at build time
+(`https://homepot.cabera.com/api/v1` by default).
+
 ## 3. Blind review checklist (do before the device test)
 
 ### 3.1 Delivery method
 
-- [ ] Confirm whether the Android User App is an APK, a Capacitor shell, a
-      partner-native app, or the React UI in a mobile browser.
-- [ ] If an APK or shell exists, obtain the build pipeline and source location.
-      This repository cannot review an Android shell it does not contain.
-- [ ] Record the answer in the test-results environment table.
+- [x] The repository now builds a Capacitor Android debug APK
+      (`com.homepot.agent`) via the `android` job in `user-app-build.yml`.
+- [ ] Confirm the tester will install the CI debug APK (or a partner-signed
+      build) and record the build/version in the test-results environment table.
+- [ ] Confirm the backend `.env` `CORS_ORIGINS` includes `https://localhost`.
 
 ### 3.2 Identity and classification
 
 - [ ] Verify the device reports `os_details` beginning with `Android` (for
-      example `Android 14`).
+      example `Android 14`). On Capacitor Android, the user agent supplies the
+      version; if the backend receives a bare `Android`, check the record.
 - [ ] If a Python agent runs under Termux or similar on Android,
       `platform.system()` reports `Linux`, not `Android`. That would classify
       the device as Linux and grant the Linux capability map (including
@@ -103,9 +138,11 @@ real device using `docs/test-results/android-device-template.md`.
 
 ### 3.5 Storage and logs
 
-- [ ] Record whether credentials persist across app restarts and where they are
-      stored. The current Android path falls back to `SimulationStorage`; this
-      is a security review item.
+- [ ] Verify credentials persist across app restarts. Native Capacitor Android
+      uses `AndroidPreferencesStorage` (SharedPreferences via
+      `@capacitor/preferences`); the stored key is `homepot_api_key`. This is
+      app-private storage but not encrypted or hardware-backed, which remains a
+      security review item.
 - [ ] Confirm no Windows paths (`%PROGRAMDATA%`, `homepot-ctl.ps1`, service
       registration) appear or are attempted on Android.
 
@@ -120,9 +157,18 @@ cd backend
   tests/test_os_family.py \
   -n 0 -p no:cacheprovider --no-cov -q
 
-# User App Android detection and claim tests: 28 passed
+# User App Android detection, claim, identity, and storage tests
 cd user_app
-npx vitest run src/test/setupWizard.test.tsx src/test/claimDevice.test.tsx
+npx vitest run \
+  src/test/setupWizard.test.tsx \
+  src/test/claimDevice.test.tsx \
+  src/test/deviceIdentity.test.ts \
+  src/test/credentialStorage.test.ts
+
+# Backend CORS tests
+cd backend
+../.venv/bin/python -m pytest tests/test_cors_capacitor.py \
+  -n 0 -p no:cacheprovider --no-cov -q
 ```
 
 ## 4. Local rehearsal with the Android POS emulator
@@ -161,7 +207,8 @@ without hardware. It does not replace the User App shell or Android OS APIs.
 
 Optional UI check on the laptop: run the User App dev server and use the
 browser device toolbar with an Android user agent to confirm the SetupWizard
-pre-selects Android and the POS device type.
+pre-selects Android and the POS device type. This checks the same renderer that
+the Capacitor APK loads, but not the native WebView or Android OS APIs.
 
 ## 5. Device-side checks to record tomorrow
 
@@ -171,7 +218,9 @@ value checks are:
 1. Device Details shows `Android <version>` and the dashboard derives the
    Android capability map (`root_access` not granted).
 2. SetupWizard detects Android and selects the POS device type.
-3. Enrollment, heartbeat, telemetry, and Live Logs are populated.
+3. Enrollment succeeds; heartbeat, telemetry, and Live Logs are checked (the
+   Capacitor shell has no on-device agent yet, so record whether the device is
+   online or offline).
 4. Allowed commands complete and root-gated commands are denied cleanly.
 5. Offline/reconnect and background/Doze behaviour (heartbeat resumes after the
    screen is off).
@@ -195,8 +244,9 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 
 | Gap | Impact | What to record |
 |---|---|---|
-| No Capacitor/Android shell in this repository | Shell cannot be reviewed here | Delivery method and source of the Android build |
+| Capacitor shell has no on-device agent or heartbeat | Device is provisioned but shows offline/no telemetry | Whether device appears online; note agent gap |
 | `fcm_android` provider not implemented | Native FCM wake-up may not fire | Whether command arrives via polling or pending queue |
-| Android Keystore is a placeholder | Credentials fall back to simulation storage | Persistence and storage location across restarts |
-| Python `platform.system()` reports `Linux` on Android | Device could be misclassified as Linux with `root_access` | `os_details`, `os_family`, and capabilities in the device record |
+| Android Keystore is a placeholder (SharedPreferences in use) | Credentials persist in app-private but unencrypted storage | Persistence across restarts and storage finding |
+| Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |
+| Python `platform.system()` reports `Linux` on Android | Device could be misclassified as Linux with `root_access` if a Python agent runs under Termux | `os_details`, `os_family`, and capabilities in the device record |
 | Android 13 is past its listed EOL date | Dashboard may show an EOL warning | Device Android version |

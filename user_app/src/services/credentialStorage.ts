@@ -8,9 +8,14 @@
  * Implementations:
  * - `SimulationStorage`  — sessionStorage/localStorage (for dev/testing)
  * - `LinuxFileStorage`   — file on disk with strict permissions (0600)
+ * - `ElectronStorage`    — Electron main-process credentials store
+ * - `AndroidPreferencesStorage` — Capacitor Preferences (SharedPreferences)
  * - `WindowsCredManager` — placeholder for Windows Credential Manager / DPAPI
- * - `AndroidKeystore`    — placeholder for Android Keystore
+ * - `AndroidKeystore`    — placeholder for encrypted Android Keystore storage
  */
+
+import { Capacitor } from '@capacitor/core'
+import { Preferences } from '@capacitor/preferences'
 
 // ---------------------------------------------------------------------------
 // Electron API type declaration
@@ -230,6 +235,66 @@ export class SimulationStorage implements CredentialStorage {
 }
 
 // ---------------------------------------------------------------------------
+// Android Preferences storage (Capacitor SharedPreferences)
+// ---------------------------------------------------------------------------
+
+/**
+ * AndroidPreferencesStorage persists credentials through the Capacitor
+ * Preferences plugin (Android SharedPreferences) so the API key survives app
+ * restarts. SharedPreferences is app-private but not hardware-backed or
+ * encrypted; replace it with Android Keystore once the encrypted-storage
+ * plugin is wired in.
+ */
+export class AndroidPreferencesStorage implements CredentialStorage {
+  private prefKey(key: string): string {
+    return `${LS_PREFIX}${key}`
+  }
+
+  private async setPref(key: string, value: string): Promise<void> {
+    await Preferences.set({ key: this.prefKey(key), value })
+  }
+
+  async save(creds: DeviceCredentials): Promise<void> {
+    await this.setPref('device_id', creds.deviceId)
+    await this.setPref('api_key', creds.apiKey)
+    await this.setPref('device_name', creds.deviceName ?? '')
+    await this.setPref('device_type', creds.deviceType ?? '')
+    await this.setPref('device_os', creds.deviceOs ?? '')
+    await this.setPref('enrollment_method', creds.enrollmentMethod ?? 'self-enrolled')
+    if (creds.siteId) await this.setPref('site_id', creds.siteId)
+    if (creds.backendUrl) await this.setPref('backend_url', creds.backendUrl)
+  }
+
+  async getApiKey(): Promise<string | null> {
+    const { value } = await Preferences.get({ key: this.prefKey('api_key') })
+    return value
+  }
+
+  async getDeviceId(): Promise<string | null> {
+    const { value } = await Preferences.get({ key: this.prefKey('device_id') })
+    return value
+  }
+
+  async getMetadata(key: string): Promise<string | null> {
+    const { value } = await Preferences.get({ key: this.prefKey(key) })
+    return value
+  }
+
+  async clear(): Promise<void> {
+    const { keys } = await Preferences.keys()
+    await Promise.all(
+      keys
+        .filter((key) => key.startsWith(LS_PREFIX))
+        .map((key) => Preferences.remove({ key })),
+    )
+  }
+
+  async isProvisioned(): Promise<boolean> {
+    return (await this.getDeviceId()) !== null
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Linux file storage (file on disk with strict permissions)
 // ---------------------------------------------------------------------------
 
@@ -420,9 +485,10 @@ export class ElectronStorage implements CredentialStorage {
  * current platform.
  *
  * - **Linux** (Node/Electron/Tauri) → ``LinuxFileStorage``
+ * - **Capacitor Android** → ``AndroidPreferencesStorage``
  * - **Browser** → ``SimulationStorage``
  * - **Windows** → ``WindowsCredManager`` *(placeholder, falls back to simulation)*
- * - **Android** → ``AndroidKeystore`` *(placeholder, falls back to simulation)*
+ * - **Android browser** → ``SimulationStorage`` *(no native persistent store)*
  */
 export function createCredentialStorage(): CredentialStorage {
   // Electron native desktop — use IPC bridge to main process
@@ -430,11 +496,15 @@ export function createCredentialStorage(): CredentialStorage {
     return new ElectronStorage()
   }
 
+  // Capacitor Android shell — persist across app restarts via Preferences.
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    return new AndroidPreferencesStorage()
+  }
+
   // In a browser context (no Node.js access), use simulation
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    // Check for Android bridge
     if (navigator.userAgent?.toLowerCase().includes('android')) {
-      console.warn('[credentialStorage] Android Keystore not yet implemented; using SimulationStorage')
+      console.warn('[credentialStorage] Android browser mode uses SimulationStorage; install the Android shell for persistent credentials')
       return new SimulationStorage()
     }
     return new SimulationStorage()

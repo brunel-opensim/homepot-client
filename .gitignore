@@ -256,8 +256,9 @@ coverage/
 .env.*.local
 
 # Android / Gradle build caches (user_app/android)
+# The Capacitor project in user_app/android/ is source; its own .gitignore
+# excludes generated assets, Gradle build output, and local SDK paths.
 .gradle/
-android/
 **/android/.gradle/
 **/android/local.properties
 
