@@ -184,7 +184,60 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 - No container image scanning (Docker builds).
 - No SBOM (Software Bill of Materials) generation.
 
-## 9. Summary of gaps (prioritized)
+## 9. Denial of Service (DoS) protection
+
+### What DoS means for HOMEPOT
+
+HOMEPOT manages POS terminals, kiosks, and IoT devices. A DoS attack aims to:
+make the Dashboard/API unavailable, overwhelm agents so devices stop reporting,
+exhaust database resources, flood the AI endpoint (draining cloud LLM budget),
+lock out legitimate users, or send commands that hang or consume device resources.
+
+### Attack vectors and current state
+
+| # | Vector | Current mitigation | Gap |
+|---|---|---|---|
+| 1 | API flooding (heartbeat, pending, telemetry) | Rate limiter on bootstrap (10/min) and registration (5/min) only | **No rate limit on device-facing endpoints** (heartbeat, pending, telemetry, logs) |
+| 2 | Command flooding (queue thousands of commands) | Permission gate before ACK; commands require grants | **No per-device queue depth cap** |
+| 3 | AI endpoint abuse (spam queries) | Concurrency semaphore; poll interval 30s | **No per-user rate limit on AI queries; no cost budget cap** |
+| 4 | Database exhaustion (high-frequency telemetry/logs) | Retention loops (7d/3d/30d/30d); bounded batch deletes | **No per-device telemetry rate limit**; `device_metrics` at 30d grows fast with many devices |
+| 5 | Agent-level DoS (hanging command) | 300s command timeout; watchdog kills hung agent; service restarts | 300s hang still blocks command queue for 5 min; no concurrent command execution |
+| 6 | Log flooding (thousands of error logs) | 3-day retention, 6-hour trim interval | **No per-device log rate limit** (max 100/hour recommended) |
+| 7 | Enrollment flooding (spam bootstrap keys) | Bootstrap key verification (bcrypt); 10/min on provision endpoint | **No per-site or per-IP enrollment rate limit** |
+| 8 | Connection exhaustion | PostgreSQL pool (15 + 25 overflow) | **No connection limits per IP** |
+
+### What is already strong
+- Command timeouts prevent indefinite hangs (`MAX_COMMAND_TIMEOUT = 300`).
+- Output truncation (`MAX_COMMAND_OUTPUT = 64 KB`) prevents memory exhaustion.
+- Watchdog (10s interval) kills hung agents; service restarts them.
+- Alert deduplication collapses bursts of repeated alerts.
+- Telemetry caching reduces CPU/netsh load on devices.
+- Database retention auto-trims high-volume tables.
+- Permission gate prevents unauthorised command execution.
+- Rate limiting exists on auth and bootstrap endpoints (slowapi, IP-based).
+
+### Recommended protections (prioritized)
+
+| Priority | Protection | Effort |
+|---|---|---|
+| Critical | Rate limit `/api/v1/agent/heartbeat` and `/api/v1/devices/pending` (per device API key) | Low |
+| Critical | Per-device command queue depth cap (max 10 pending) | Low |
+| High | Per-user AI query rate limit (e.g. 10/min) | Low |
+| High | Per-device telemetry rate limit (reject if > 1 reading per 10s) | Medium |
+| High | Per-device error log rate limit (max 100/hour) | Medium |
+| Medium | Request size limits on command payloads | Low |
+| Medium | Connection limits (max concurrent connections per IP) | Medium |
+| Low | DDoS protection at the edge (Cloudflare, AWS Shield) | Infrastructure |
+
+### Implementation notes
+- The existing `limiter` in `app/utils/limiter.py` uses `get_remote_address` (IP-based). For device-facing endpoints, use the device API key or device ID as the key function instead.
+- Rate limits should be configurable via `config.py` (following the retention policy pattern).
+- Per-device queue depth can be enforced in `create_device_command` in `DatabaseService`.
+- Telemetry rate limiting can be done in the ingest endpoint (reject if last reading < 10s ago).
+
+---
+
+## 10. Summary of gaps (prioritized)
 
 ### Critical (fix before production)
 1. **Token expiry too long** (87600 hours access, 3650 days refresh) — reduce
@@ -216,7 +269,7 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 18. **No IP allowlisting** for the API.
 19. **No HSTS header** configuration documented.
 
-## 10. What's already strong
+## 11. What's already strong
 
 - Permission-gated command execution (`_check_permission` + `REQUIRED_PERMISSION`).
 - Scoped OS elevation (allowlist provisioned/revoked on `root_access`).
