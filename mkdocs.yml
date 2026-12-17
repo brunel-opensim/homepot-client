@@ -114,6 +114,7 @@ nav:
       - UK KPI Evaluation Roadmap: kpi-evaluation-roadmap.md
       - KPI Export & Calculations: kpi-export.md
       - Consortium Data Sharing: consortium-data-sharing.md
+      - Security Review: security-review.md
       - Pilot Operator Protocol: operator-protocol.md
       - Evidence Recording: provenance-and-outcomes.md
       - Architecture Decisions:
