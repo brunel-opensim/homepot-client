@@ -448,5 +448,5 @@ All backend endpoints are from PR #151 (`feature/user-app-preparations`).
 | Phase | Scope | Status |
 |---|---|---|
 | Phase 1 | React UI — 4 pages, backend API integration | In progress |
-| Phase 2 | Electron (desktop) + Capacitor (Android) wrapping | Desktop done; Android debug APK build done |
+| Phase 2 | Electron (desktop) + Capacitor (Android) wrapping | Desktop done; Android debug APK build and emulator smoke tests done |
 | Phase 3 | Wire to Dealdio Python IPC daemon (live telemetry) | Upcoming |

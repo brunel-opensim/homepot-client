@@ -78,6 +78,7 @@ The following GitHub Actions jobs are required on every PR:
 - Security Vulnerability Audit
 - Verify MkDocs Build
 - User App Quality Checks (if user_app touched)
+- Android APK (debug) + unit tests and Android Tests (emulator API 37) (if user_app touched)
 
 If a check fails, fix the root cause — do not disable or skip checks.
 
