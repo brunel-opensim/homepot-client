@@ -1,0 +1,302 @@
+"""Explicit Android capability and permission-denial tests.
+
+Covers the three layers that keep Android devices from receiving root-gated
+commands:
+
+- Canonical capability derivation for Android (``root_access: False``).
+- Backend permission endpoint rejection (HTTP 422) for unsupported grants and
+  acceptance of the supported Android permission set.
+- Agent-side gating denying root-gated commands for the Android permission
+  set while allowed commands still execute.
+"""
+
+import asyncio
+import os
+import tempfile
+from typing import Any, Generator
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from homepot.agent.utils.command_poller import (
+    REQUIRED_PERMISSION,
+    _check_permission,
+    process_command,
+    required_permissions_for_command,
+)
+from homepot.app.auth_utils import hash_password
+from homepot.app.main import app
+from homepot.app.schemas.os_capabilities import (
+    ALL_PERMISSION_KEYS,
+    derive_capabilities,
+    derive_push_channel,
+)
+from homepot.config import reload_settings
+import homepot.database
+from homepot.models import Base, Device, LifecycleState, Site
+
+ANDROID_PERMISSIONS: dict[str, bool] = {
+    "root_access": False,
+    "command_execution": True,
+    "process_monitoring": True,
+    "filesystem_access": True,
+    "network_monitoring": True,
+}
+
+ROOT_GATED_COMMANDS = [
+    "restart",
+    "shutdown",
+    "run_command",
+    "run_script",
+    "update_config",
+    "scan_filesystem",
+    "install_program",
+    "update_program",
+    "upgrade_all_programs",
+    "start_program",
+    "stop_program",
+    "restart_service",
+    "set_service_state",
+    "restart_agent",
+    "update_app",
+    "rollback_app",
+    "set_app_policy",
+    "set_wifi_policy",
+    "set_screen_lock_policy",
+]
+
+ALLOWED_COMMANDS = [
+    "health_check",
+    "list_processes",
+    "list_connections",
+    "list_drives",
+    "get_system_info",
+    "get_battery_status",
+    "set_battery_alert",
+    "network_test",
+    "run_command_unprivileged",
+    "notify_user",
+    "lock_screen",
+    "tail_system_log",
+    "list_sessions",
+    "collect_support_bundle",
+    "disk_cleanup",
+    "list_installed_programs",
+]
+
+
+@pytest.fixture
+def file_db(monkeypatch: Any) -> Generator[None, None, None]:
+    """Use a temp file-based SQLite DB so sync and async engines share data."""
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    db_url = f"sqlite:///{path}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("DATABASE__URL", db_url)
+    reload_settings()
+
+    if homepot.database._db_service is not None:
+        try:
+            asyncio.run(homepot.database._db_service.close())
+        except Exception:
+            pass
+        homepot.database._db_service = None
+
+    new_engine = create_engine(
+        db_url, connect_args={"check_same_thread": False}, pool_pre_ping=True
+    )
+    Base.metadata.create_all(bind=new_engine)
+    new_session_local = sessionmaker(bind=new_engine, autocommit=False, autoflush=False)
+    monkeypatch.setattr(homepot.database, "sync_engine", new_engine)
+    monkeypatch.setattr(homepot.database, "SessionLocal", new_session_local)
+
+    yield
+
+    new_engine.dispose()
+    if os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _seed_android_device(
+    device_id: str = "android-pos-1",
+    os_details: str = "Android 14",
+    api_key: str = "android-api-key",
+) -> tuple[str, str]:
+    """Seed an active Android device and return its id and API key."""
+    db = homepot.database.SessionLocal()
+    try:
+        site = Site(
+            site_id="site-android-permissions",
+            name="Android Permissions Site",
+            location="Lab",
+        )
+        db.add(site)
+        db.commit()
+        db.refresh(site)
+
+        device = Device(
+            device_id=device_id,
+            name="Android POS",
+            device_type="pos_terminal",
+            site_id=site.id,
+            api_key_hash=hash_password(api_key),
+            is_active=True,
+            lifecycle_state=LifecycleState.ACTIVE.value,
+            os_details=os_details,
+        )
+        db.add(device)
+        db.commit()
+    finally:
+        db.close()
+    return device_id, api_key
+
+
+def _device_headers(device_id: str, api_key: str) -> dict[str, str]:
+    return {"X-Device-ID": device_id, "X-API-Key": api_key}
+
+
+def test_android_capability_map_disables_root_only() -> None:
+    """Android supports diagnostics/management but not root access."""
+    capabilities = derive_capabilities("Android 14")
+    assert capabilities["root_access"] is False
+    for key in ALL_PERMISSION_KEYS:
+        if key != "root_access":
+            assert capabilities[key] is True
+    assert derive_push_channel("Android 14") == "fcm"
+
+
+def test_device_permissions_endpoint_rejects_root_grant_on_android(
+    file_db: None,
+) -> None:
+    """Requesting root_access for an Android device returns 422."""
+    device_id, api_key = _seed_android_device()
+    client = TestClient(app)
+
+    response = client.patch(
+        f"/api/v1/devices/device/{device_id}/permissions",
+        json={"permissions": {"root_access": True}},
+        headers=_device_headers(device_id, api_key),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Permission 'root_access' is not supported by this device's OS"
+    )
+
+
+def test_device_permissions_endpoint_allows_supported_android_grants(
+    file_db: None,
+) -> None:
+    """Supported Android grants are accepted while root_access stays denied."""
+    device_id, api_key = _seed_android_device()
+    client = TestClient(app)
+    headers = _device_headers(device_id, api_key)
+
+    response = client.patch(
+        f"/api/v1/devices/device/{device_id}/permissions",
+        json={
+            "permissions": {
+                "command_execution": True,
+                "process_monitoring": True,
+                "filesystem_access": True,
+                "network_monitoring": True,
+            }
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["capabilities"]["root_access"] is False
+    assert data["permissions"]["root_access"] is False
+    for key in (
+        "command_execution",
+        "process_monitoring",
+        "filesystem_access",
+        "network_monitoring",
+    ):
+        assert data["permissions"][key] is True
+
+    read_response = client.get(
+        f"/api/v1/devices/device/{device_id}/permissions", headers=headers
+    )
+    assert read_response.status_code == 200
+    assert read_response.json()["data"]["capabilities"]["root_access"] is False
+
+    denied = client.patch(
+        f"/api/v1/devices/device/{device_id}/permissions",
+        json={"permissions": {"root_access": True}},
+        headers=headers,
+    )
+    assert denied.status_code == 422
+
+
+def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:
+    """Every root-gated command is denied for the Android permission set."""
+    assert set(ROOT_GATED_COMMANDS).issubset(REQUIRED_PERMISSION)
+
+    for command_type in ROOT_GATED_COMMANDS:
+        assert required_permissions_for_command(command_type) == ["root_access"]
+        denial = _check_permission(command_type, ANDROID_PERMISSIONS)
+        assert denial is not None
+        assert denial == (
+            f"Permission denied: root_access not granted for '{command_type}'"
+        )
+
+
+def test_agent_process_command_rejects_root_commands_on_android() -> None:
+    """Run Command and Restart fail cleanly before touching the host."""
+    for command_type, payload in (
+        (
+            "run_command",
+            {"data": {"command": "echo should-not-run"}},
+        ),
+        ("restart", {}),
+        ("shutdown", {}),
+        ("scan_filesystem", {"data": {"path": "/"}}),
+        ("install_program", {"data": {"package_id": "example"}}),
+    ):
+        result = process_command(
+            {
+                "command_id": f"cmd-{command_type}",
+                "command_type": command_type,
+                "payload": payload,
+            },
+            ANDROID_PERMISSIONS,
+        )
+        assert result["status"] == "failed"
+        assert "Permission denied: root_access not granted" in result["result"]["error"]
+
+
+def test_agent_allows_non_root_commands_for_android_permissions() -> None:
+    """The non-root permission set permits all non-root gated commands."""
+    for command_type in ALLOWED_COMMANDS:
+        assert required_permissions_for_command(command_type) != ["root_access"]
+        assert _check_permission(command_type, ANDROID_PERMISSIONS) is None
+
+    ping = process_command(
+        {"command_id": "cmd-ping", "command_type": "ping"}, ANDROID_PERMISSIONS
+    )
+    assert ping["status"] == "completed"
+
+    system_info = process_command(
+        {"command_id": "cmd-info", "command_type": "get_system_info"},
+        ANDROID_PERMISSIONS,
+    )
+    assert system_info["status"] == "completed"
+    assert system_info["result"]["os"]
+
+    processes = process_command(
+        {"command_id": "cmd-procs", "command_type": "list_processes"},
+        ANDROID_PERMISSIONS,
+    )
+    assert processes["status"] in {"completed", "failed"}
+    assert (
+        "error" not in processes.get("result", {})
+        or "permission" not in str(processes["result"]["error"]).lower()
+    )
