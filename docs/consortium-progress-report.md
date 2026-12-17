@@ -2,7 +2,7 @@
 
 > **Project:** HOMEPOT Client Demonstrator
 > **Reporting period:** December 2026
-> **Platform version:** 0.3.57
+> **Platform version:** 0.3.58
 > **UK Consortium lead:** Brunel University London
 > **Status:** Draft for ITEA review
 > **UK demonstrator:** Food Industry use case
@@ -28,7 +28,7 @@ are in place.
 Key headline results:
 
 - An integrated, deployed platform (backend, frontend, user app, agent, AI)
-  at version 0.3.57, with **35 database tables**, **224 API endpoints**, and
+  at version 0.3.58, with **35 database tables**, **224 API endpoints**, and
   **2,118 automated tests** (1,957 backend, 161 frontend).
 - A **boot-resilient Windows agent** that runs as a SYSTEM service from a
   second frozen PyInstaller binary, with no Python runtime and no NSSM/WinSW on
@@ -138,7 +138,7 @@ delegation, and KPI export.
   `docs/consortium-data-sharing.md`, `docs/kpi-export.md`,
   `docs/api-testing-guide.md`.
 - Live health endpoint: `GET /api/v1/health` returns
-  `{"status":"healthy","client_connected":true,"version":"0.3.57"}`.
+  `{"status":"healthy","client_connected":true,"version":"0.3.58"}`.
 
 **Limitations:** MFA is not implemented; JWT expiry is long
 (87,600 h); `COOKIE_SECURE` is not enforced in production; device-facing
@@ -235,6 +235,22 @@ agent alive across reboots, crashes, and updates without requiring Python.
   program).
 - Device soak test: 23 of 24 command checks passed; the single failure
   (`stop_program`) was fixed.
+
+**Android delivery (prepared for real-device testing):** The same React UI is
+wrapped with Capacitor 9 in `user_app/capacitor.config.ts`
+(`com.homepot.agent`). CI builds a debug APK, runs JVM and API 37 emulator
+tests, and now publishes the APK as `homepot-agent-<version>-android-debug.apk`
+with `latest-android.yml` and its checksum entry, so it can be installed from
+the Dashboard Downloads page. The backend classifies Android as its own OS
+family with `root_access` unsupported and `fcm` as the push channel; a Python
+agent running under Termux is detected as Android rather than Linux. Credential
+storage uses Capacitor Preferences. The Android shell provisions the device and
+acts as a credential proxy; it does not yet run the Python agent or send
+heartbeats/telemetry, so a provisioned Android device stays offline until an
+agent connects. Android Keystore encryption remains a placeholder. Real-device
+validation follows `docs/android-review-guide.md` and
+`docs/test-results/android-device-template.md`; CORS must include
+`https://localhost`.
 
 **Limitations:** Device testing is currently on demo and partner devices;
 testing continues with more demo devices, and the move to real devices is
@@ -448,7 +464,7 @@ review implementations. Those are the gated milestones in section 5.
 
 | Metric | Value | Source |
 |---|---|---|
-| Platform version | 0.3.57 | `backend/src/homepot/__init__.py`, `frontend/package.json`, `user_app/package.json` |
+| Platform version | 0.3.58 | `backend/src/homepot/__init__.py`, `frontend/package.json`, `user_app/package.json` |
 | Database tables | 35 | production database |
 | Alembic migrations | 32 | `backend/src/homepot/migrations/versions/` |
 | API endpoints | 224 | route decorators in `backend/src/homepot/app/api/` |

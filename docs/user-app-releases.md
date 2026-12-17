@@ -210,7 +210,9 @@ visible at `/build-info.json`
 
 | Version | Notes |
 |---|---|
-| `v0.3.2` | Latest. First release carrying blockmaps and `checksums.json`. |
+| `v0.3.58` | Latest. First release that publishes the Android debug APK (`homepot-agent-0.3.58-android-debug.apk`) plus `latest-android.yml` on the Downloads page; 16 assets total. |
+| `v0.3.57` | Previous release; no Android asset. |
+| `v0.3.2` | First release carrying blockmaps and `checksums.json`. |
 | `v0.3.1` | Has `checksums.json`, no blockmaps. Never mirrored. |
 | `v0.3.0` | Predates `checksums.json`; existed as two byte-sets. Superseded. |
 

@@ -47,9 +47,14 @@ real device using `docs/test-results/android-device-template.md`.
   a POS terminal for Android, and includes an `Android POS` emulator profile.
 - **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
   runs the JVM unit tests, builds a debug APK, and uploads it as the
-  `homepot-agent-android-debug` artifact. The `android-tests` job runs the
-  instrumented launch checks on an API 37 emulator. Local builds require JDK 21
-  and the Android SDK (API 37); the commands are in `user_app/README.md`.
+  `homepot-agent-android-debug` artifact. Published releases also carry the same
+  debug APK as `homepot-agent-<version>-android-debug.apk` together with
+  `latest-android.yml` and its checksum entry, so it can be downloaded from the
+  Dashboard Downloads page (for example
+  `https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk`).
+  The `android-tests` job runs the instrumented launch checks on an API 37
+  emulator. Local builds require JDK 21 and the Android SDK (API 37); the
+  commands are in `user_app/README.md`.
 - **Capacitor origin and CORS:** Android serves the bundled web app from
   `https://localhost`. The backend default CORS allowlist includes
   `https://localhost`; a deployed `.env` that sets `CORS_ORIGINS` must include
@@ -79,9 +84,11 @@ real device using `docs/test-results/android-device-template.md`.
 ```bash
 # CI (recommended): download the homepot-agent-android-debug artifact from the
 # User App Build & Package workflow run, or the Android debug APK from the
-# Dashboard Downloads page after a published release, then on the Android device:
+# Dashboard Downloads page after a published release:
+#   https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk
+# Then on the Android device:
 #   Settings -> enable "Install unknown apps" for the browser/file manager
-adb install -r homepot-agent-<version>-android-debug.apk
+adb install -r homepot-agent-0.3.58-android-debug.apk
 
 # Local build (JDK 21 + Android SDK API 37):
 cd user_app
@@ -111,9 +118,12 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 
 - [x] The repository now builds a Capacitor Android debug APK
       (`com.homepot.agent`) via the `android` job in `user-app-build.yml`.
-- [ ] Confirm the tester will install the CI debug APK (or a partner-signed
-      build) and record the build/version in the test-results environment table.
-- [ ] Confirm the backend `.env` `CORS_ORIGINS` includes `https://localhost`.
+- [x] v0.3.58 is published and mirrored; the debug APK is available from the
+      Dashboard Downloads page and as the `homepot-agent-android-debug` artifact.
+- [ ] Confirm the tester will install the CI debug APK or the mirrored
+      Downloads-page APK and record the build/version in the test-results
+      environment table.
+- [x] Backend `.env` `CORS_ORIGINS` includes `https://localhost` (verified).
 
 ### 3.2 Identity and classification
 
