@@ -31,7 +31,8 @@ Options
 --studies N [N ...]   Study numbers to run (default: all)
 --easyvvuq-dir DIR    Path to EasyVVUQ installation (default: auto-detect)
 --homepot-path DIR    Path to homepot-client root (default: auto-detect)
---timeout SECONDS     Per-study timeout (default: 600)
+--timeout SECONDS     Per-study timeout (default: 600; Study 9 always gets
+                      at least 7200)
 --output PATH         Write JSON results to this file
 --list                List available studies and exit
 --remote HOST         Run on a remote host via SSH
@@ -93,7 +94,16 @@ STUDIES: Dict[int, Dict[str, str]] = {
         "script": "uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py",
         "doc": "docs/uq/study8-llm-sensitivity.md",
     },
+    9: {
+        "name": "Security Posture Sensitivity",
+        "script": "uq/study9_security_posture/run_security_uq.py",
+        "doc": "docs/uq/study9-security-posture.md",
+    },
 }
+
+#: Studies that need longer than the default ``--timeout``. Study 9 runs
+#: 38 400 samples (about 30-90 min depending on the machine).
+STUDY_MIN_TIMEOUT: Dict[int, int] = {9: 7200}
 
 
 def find_homepot_root() -> Path:
@@ -416,6 +426,7 @@ def main() -> int:
     results: List[Dict[str, Any]] = []
     for study_num in studies_to_run:
         info = STUDIES[study_num]
+        timeout = max(args.timeout, STUDY_MIN_TIMEOUT.get(study_num, 0))
         print(f"\n>>> Starting Study {study_num}: {info['name']}...")
 
         if args.remote:
@@ -423,12 +434,10 @@ def main() -> int:
                 study_num,
                 args.remote,
                 str(easyvvuq_dir) if easyvvuq_dir else None,
-                args.timeout,
+                timeout,
             )
         else:
-            result = run_study_local(
-                study_num, homepot_root, easyvvuq_dir, args.timeout
-            )
+            result = run_study_local(study_num, homepot_root, easyvvuq_dir, timeout)
 
         results.append(result)
         print_result(result)

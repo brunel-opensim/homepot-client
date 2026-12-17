@@ -42,6 +42,7 @@ else
         study2_simulator) RUNNER="run_simulator_uq.py" ;;
         study3_push) RUNNER="run_push_uq.py" ;;
         study4_extended) RUNNER="run_extended_uq.py" ;;
+        study9_security_posture) RUNNER="run_security_uq.py" ;;
         *) echo "Error: unknown study '$STUDY_DIR_ARG'; pass the script name as arg 2" >&2; exit 1 ;;
     esac
 fi

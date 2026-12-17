@@ -1,0 +1,17 @@
+{
+    "outfile": "$outfile",
+    "scenario": "$scenario",
+    "w_av_disabled": $w_av_disabled,
+    "w_av_none": $w_av_none,
+    "w_real_time_off": $w_real_time_off,
+    "w_firewall_disabled": $w_firewall_disabled,
+    "w_disk_encryption_disabled": $w_disk_encryption_disabled,
+    "w_stale_definitions": $w_stale_definitions,
+    "w_stale_os_updates": $w_stale_os_updates,
+    "sensitivity": $sensitivity,
+    "critical_score": $critical_score,
+    "av_definitions_max_age_days": $av_definitions_max_age_days,
+    "os_security_update_max_age_days": $os_security_update_max_age_days,
+    "persistent_breach_count": $persistent_breach_count,
+    "security_interval_seconds": $security_interval_seconds
+}

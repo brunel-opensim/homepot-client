@@ -19,13 +19,30 @@ is computed and stored here so it is ready for that step.
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
+import os
+import sys
 from typing import Any, Dict, List
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
-from homepot.app.models.AnalyticsModel import AnomalyScan, DeviceMetrics
-from homepot.models import (
+# Add the project root to sys.path so the top-level ``ai`` package imports
+# (same pattern as registry.py). File: backend/src/homepot/app/ai_ops/
+# anomaly_scan.py -> root is 5 levels up.
+_project_root = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "../../../../../")
+)
+if _project_root not in sys.path:
+    sys.path.append(_project_root)
+
+from ai.anomaly_levels import (  # noqa: E402
+    DEFAULT_PERSISTENT_BREACH_COUNT,
+    SCAN_EXTRA_METRIC_KEYS,
+    classify_anomaly_level,
+    is_critical_security_finding,
+)
+from homepot.app.models.AnalyticsModel import AnomalyScan, DeviceMetrics  # noqa: E402
+from homepot.models import (  # noqa: E402
     ConnectivityState,
     Device,
     DeviceStatus,
@@ -41,53 +58,14 @@ DEFAULT_SCAN_INTERVAL_MINUTES = 5
 
 #: Config fallbacks (see ``anomaly_detection`` in ``ai/config.yaml``).
 DEFAULT_PERSISTENCE_WINDOW_MINUTES = 60
-DEFAULT_PERSISTENT_BREACH_COUNT = 3
 DEFAULT_FLAPPING_WINDOW_CHECKS = 50
 
 #: Fallback for ``anomaly_detection.levels.offline_after_failures``.
 _STATUS_SYNC_FAILURE_THRESHOLD = 3
 
-#: Fallback for ``anomaly_detection.levels.critical_score``.
-DEFAULT_CRITICAL_SCORE = 0.8
-
-
-def classify_anomaly_level(
-    score: float,
-    *,
-    consecutive_failures: float = 0.0,
-    flapping_count: float = 0.0,
-    consecutive_failure_threshold: float = 3.0,
-    flapping_threshold: float = 5.0,
-    breach_count: int = 0,
-    persistent_breach_count: int = DEFAULT_PERSISTENT_BREACH_COUNT,
-    critical_security_finding: bool = False,
-    critical_score: float = DEFAULT_CRITICAL_SCORE,
-) -> int:
-    """Map a scan score plus persistence signals onto a 0-3 anomaly level.
-
-    * 0 — normal (no breach).
-    * 1 — transient (a single low-impact breach).
-    * 2 — persistent (repeated breaches, consecutive failures, or flapping).
-    * 3 — critical (score >= ``critical_score``, default 0.8, or a critical
-      security finding).
-
-    Active threats and agent file-integrity mismatches pass
-    ``critical_security_finding=True``. They force Level 3 regardless of the
-    sensitivity-scaled score, so 0.6 x 0.8 = 0.48 cannot down-rank them.
-    """
-    if critical_security_finding:
-        return 3
-    if score <= 0:
-        return 0
-    if score >= critical_score:
-        return 3
-    if consecutive_failures >= consecutive_failure_threshold:
-        return 2
-    if flapping_count > flapping_threshold:
-        return 2
-    if breach_count >= persistent_breach_count:
-        return 2
-    return 1
+# ``classify_anomaly_level``, ``is_critical_security_finding`` and the
+# critical-score fallback live in ``ai/anomaly_levels.py`` so
+# the UQ studies can run the same rules without a database.
 
 
 def _severity_for(level: int) -> str:
@@ -96,11 +74,6 @@ def _severity_for(level: int) -> str:
     if level == 2:
         return "warning"
     return "normal"
-
-
-def _is_positive_number(value: Any) -> bool:
-    """Return True for a positive numeric value, excluding booleans."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
 
 
 def _count_flapping(checks: List[Any]) -> int:
@@ -173,29 +146,7 @@ async def _gather_metrics(
         # CPU speed, Wi-Fi signal, throughput).  Surface them on the metrics
         # dict so the anomaly detector can score them.
         extra = latest.extra_metrics if isinstance(latest.extra_metrics, dict) else {}
-        for key in (
-            "battery_percent",
-            "battery_charging",
-            "battery_soh_percent",
-            "battery_cycle_count",
-            "cpu_temp_c",
-            "system_temp_c",
-            "gpu_temp_c",
-            "cpu_speed_mhz",
-            "cpu_speed_max_mhz",
-            "wifi_signal_dbm",
-            "wifi_link_rate_mbps",
-            "network_download_bytes_s",
-            "network_upload_bytes_s",
-            "active_connections",
-            "av_status",
-            "av_real_time_protection",
-            "av_definitions_age_days",
-            "active_threat_count",
-            "firewall_status",
-            "agent_file_integrity",
-            "os_security_update_age_days",
-        ):
+        for key in SCAN_EXTRA_METRIC_KEYS:
             if key in extra and extra[key] is not None:
                 metrics[key] = extra[key]
         ts = latest.timestamp
@@ -327,10 +278,7 @@ async def scan_and_persist(db: Any) -> List[Dict[str, Any]]:
                 breach_count = prior + (1 if score > 0 else 0)
                 # Always on (PR #1142): not configurable on purpose, so a
                 # sensitivity-scaled score can never down-rank these.
-                integrity = metrics.get("agent_file_integrity")
-                critical_security_finding = _is_positive_number(
-                    metrics.get("active_threat_count")
-                ) or (isinstance(integrity, str) and integrity.lower() == "mismatch")
+                critical_security_finding = is_critical_security_finding(metrics)
                 level = classify_anomaly_level(
                     score,
                     consecutive_failures=float(
