@@ -63,16 +63,6 @@ real device using `docs/test-results/android-device-template.md`.
   the Python agent or send heartbeats/telemetry on Android yet. The device is
   created in the backend but will not appear online until an agent (or native
   Android agent) connects.
-- **Python agent Android identity:** Python on Android (including Termux)
-  commonly reports `platform.system() == "Linux"`. The shared helper
-  `backend/src/homepot/agent/utils/os_identity.py` detects Android from
-  `platform.system() == "Android"`, Android/Termux environment variables, and
-  `/system/build.prop`. It reads the version from `ANDROID_VERSION`, the
-  `ro.build.version.release` property, or `getprop`, falling back to `Android`.
-  Bootstrap, config loading, device DNA, system info, and firmware reporting
-  use it, so a Python agent on Android registers as `Android <version>` and
-  receives the Android capability map (`root_access: false`) rather than Linux
-  defaults.
 - **FCM provider:** `backend/src/homepot/push_notifications/factory.py` attempts
   to register an `fcm_android` provider, but the module does not exist yet.
   Command wake-ups are still persisted to the pending-push queue, and HTTP
@@ -95,6 +85,18 @@ npm run android:build:debug
 On the device, open the app, complete the SetupWizard with a site bootstrap key,
 and allow network access. The deployed API URL is baked in at build time
 (`https://homepot.cabera.com/api/v1` by default).
+
+### 2.2 Python agent Android identity
+
+Python on Android (including Termux) commonly reports
+`platform.system() == "Linux"`. The shared helper
+`backend/src/homepot/agent/utils/os_identity.py` detects Android from
+`platform.system() == "Android"`, Android/Termux environment variables, and
+`/system/build.prop`. It reads the version from `ANDROID_VERSION`, the
+`ro.build.version.release` property, or `getprop`, falling back to `Android`.
+Bootstrap, config loading, device DNA, system info, and firmware reporting use
+it, so a Python agent on Android registers as `Android <version>` and receives
+the Android capability map (`root_access: false`) rather than Linux defaults.
 
 ## 3. Blind review checklist (do before the device test)
 
@@ -182,11 +184,6 @@ cd backend
 ../.venv/bin/python -m pytest tests/test_cors_capacitor.py \
   -n 0 -p no:cacheprovider --no-cov -q
 
-# Python agent Android OS identity tests
-cd backend
-../.venv/bin/python -m pytest tests/test_os_identity.py \
-  -n 0 -p no:cacheprovider --no-cov -q
-
 # Android shell JVM unit tests and debug APK (JDK 21 + Android SDK API 37)
 cd user_app/android
 ./gradlew testDebugUnitTest assembleDebug --no-daemon
@@ -199,6 +196,14 @@ CI jobs in `.github/workflows/user-app-build.yml`:
 - `android` (Android APK (debug)): unit tests + debug APK artifact.
 - `android-tests` (Android Tests (emulator API 37)): instrumented tests on an
   emulator and the `android-instrumented-test-report` artifact.
+
+Python agent Android OS identity tests:
+
+```bash
+cd backend
+../.venv/bin/python -m pytest tests/test_os_identity.py \
+  -n 0 -p no:cacheprovider --no-cov -q
+```
 
 ## 4. Local rehearsal with the Android POS emulator
 
