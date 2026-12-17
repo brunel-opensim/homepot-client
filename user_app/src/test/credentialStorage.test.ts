@@ -1,5 +1,42 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { SimulationStorage } from '../services/credentialStorage'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+const mockPrefs = vi.hoisted(() => {
+  const values = new Map<string, string>()
+  return {
+    values,
+    Preferences: {
+      set: vi.fn(async ({ key, value }: { key: string; value: string }) => {
+        values.set(key, value)
+      }),
+      get: vi.fn(async ({ key }: { key: string }) => ({
+        value: values.has(key) ? values.get(key)! : null,
+      })),
+      remove: vi.fn(async ({ key }: { key: string }) => {
+        values.delete(key)
+      }),
+      keys: vi.fn(async () => ({ keys: Array.from(values.keys()) })),
+    },
+  }
+})
+
+const mockCapacitor = vi.hoisted(() => ({
+  native: false,
+  platform: 'web',
+}))
+
+vi.mock('@capacitor/preferences', () => ({ Preferences: mockPrefs.Preferences }))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: () => mockCapacitor.native,
+    getPlatform: () => mockCapacitor.platform,
+  },
+}))
+
+import {
+  AndroidPreferencesStorage,
+  SimulationStorage,
+  createCredentialStorage,
+} from '../services/credentialStorage'
 
 describe('SimulationStorage', () => {
   let storage: SimulationStorage
@@ -102,5 +139,57 @@ describe('SimulationStorage', () => {
     const apiKey = await storage.getApiKey()
     expect(deviceId).toMatch(/^d\d$/)
     expect(apiKey).toMatch(/^k\d$/)
+  })
+})
+
+describe('AndroidPreferencesStorage', () => {
+  let storage: AndroidPreferencesStorage
+
+  beforeEach(() => {
+    mockPrefs.values.clear()
+    storage = new AndroidPreferencesStorage()
+  })
+
+  it('persists credentials and metadata in Preferences', async () => {
+    await storage.save({
+      deviceId: 'android-1',
+      apiKey: 'android-key',
+      siteId: 'site-1',
+      deviceName: 'Android POS',
+      deviceType: 'pos',
+      deviceOs: 'Android 14',
+      enrollmentMethod: 'self-enrolled',
+      backendUrl: 'https://homepot.cabera.com',
+    })
+    expect(await storage.isProvisioned()).toBe(true)
+    expect(await storage.getDeviceId()).toBe('android-1')
+    expect(await storage.getApiKey()).toBe('android-key')
+    expect(await storage.getMetadata('site_id')).toBe('site-1')
+    expect(await storage.getMetadata('device_os')).toBe('Android 14')
+  })
+
+  it('returns null when no credentials are stored', async () => {
+    expect(await storage.isProvisioned()).toBe(false)
+    expect(await storage.getApiKey()).toBeNull()
+    expect(await storage.getMetadata('device_name')).toBeNull()
+  })
+
+  it('clears homepot keys but preserves unrelated preferences', async () => {
+    await storage.save({ deviceId: 'android-2', apiKey: 'key-2' })
+    mockPrefs.values.set('unrelated', 'keep-me')
+    await storage.clear()
+    expect(await storage.isProvisioned()).toBe(false)
+    expect(await storage.getApiKey()).toBeNull()
+    expect(mockPrefs.values.get('unrelated')).toBe('keep-me')
+  })
+})
+
+describe('createCredentialStorage on Capacitor Android', () => {
+  it('selects AndroidPreferencesStorage on native Android', () => {
+    mockCapacitor.native = true
+    mockCapacitor.platform = 'android'
+    expect(createCredentialStorage()).toBeInstanceOf(AndroidPreferencesStorage)
+    mockCapacitor.native = false
+    mockCapacitor.platform = 'web'
   })
 })

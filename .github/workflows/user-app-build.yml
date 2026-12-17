@@ -82,6 +82,79 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+  android:
+    name: Android APK (debug)
+    needs: [quality]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: user_app
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+          cache-dependency-path: user_app/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # Google publishes API 37 as the minor-versioned package 37.0.
+          packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://homepot.cabera.com/api/v1' }}
+
+      - name: Assert the Android bundle carries a real backend URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rq 'localhost:8000' dist/assets/; then
+            echo "ERROR: Android renderer still points at localhost:8000"
+            exit 1
+          fi
+          grep -rhoE 'https?://[a-zA-Z0-9.:_-]+/api/v1' dist/assets/ | sort -u | head -3
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: user_app/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Name APK with app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          APK_DIR=android/app/build/outputs/apk/debug
+          cp "$APK_DIR/app-debug.apk" "$APK_DIR/homepot-agent-${VERSION}-android-debug.apk"
+          ls -lh "$APK_DIR/homepot-agent-${VERSION}-android-debug.apk"
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: homepot-agent-android-debug
+          path: user_app/android/app/build/outputs/apk/debug/homepot-agent-*-android-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
   smoke:
     name: Smoke frozen binaries (${{ matrix.os }})
     needs: [quality]

@@ -15,7 +15,7 @@ Pair this with `docs/android-review-guide.md`. Copy this file to
 | Device Model | |
 | Android App Version | |
 | Agent Version | (check Device Details → Source) |
-| Delivery Method | APK / Capacitor shell / partner native app / mobile browser / emulator |
+| Delivery Method | Capacitor Android debug APK / partner build / mobile browser / emulator |
 | Tester | |
 | Date | |
 | Dashboard URL | https://homepot.cabera.com |
@@ -28,7 +28,8 @@ Pair this with `docs/android-review-guide.md`. Copy this file to
 - [ ] Capabilities: `root_access` not supported; other four capabilities enabled
 - [ ] Push channel shows `fcm`
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
-- [ ] Delivery method and Android shell source confirmed with the partner
+- [ ] APK installed from the CI `homepot-agent-android-debug` artifact or a partner build
+- [ ] Backend `CORS_ORIGINS` includes `https://localhost`
 
 ---
 
@@ -150,7 +151,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
 | 9.1 | Record where logs are written on device | App-private storage (record path) | | |
-| 9.2 | Record where credentials are stored | Keystore or fallback storage (record finding) | | |
+| 9.2 | Record where credentials are stored | Capacitor Preferences (SharedPreferences, `homepot_api_key`) | | |
 | 9.3 | No Windows paths or service helper attempted | No `%PROGRAMDATA%`, `homepot-ctl`, or service registration | | |
 | 9.4 | Logs survive app restart or rotation | Record behaviour | | |
 
@@ -171,12 +172,19 @@ Root-gated commands (expected denied on Android without device-owner privileges)
   commands are expected to be denied cleanly.
 - Push channel is FCM. The `fcm_android` provider is not implemented in this
   repository; pending-queue and HTTP polling delivery are valid fallbacks.
-- Credential storage uses a placeholder Android Keystore path and currently
-  falls back to simulation storage.
+- The Capacitor Android shell (`user_app/android/`, app id `com.homepot.agent`)
+  provides the UI, enrollment, and credential-proxy flows. It does not run the
+  Python agent or send heartbeats/telemetry yet, so the device may be
+  provisioned but appear offline until the agent gap is closed.
+- Credential storage uses Capacitor Preferences (Android SharedPreferences) so
+  credentials survive app restarts. Android Keystore encryption is still a
+  planned gap.
+- Capacitor serves the bundled UI from `https://localhost`; backend
+  `CORS_ORIGINS` must include that origin.
 - Android 13 is past its listed EOL date (2026-08-01); Android 14 is supported
   until 2027-08-01.
-- The repository ships an Electron desktop shell; confirm with the partner how
-  the Android app is built and delivered.
+- SetupWizard and ClaimDevice derive `Android <version>` from the user agent
+  when the Electron bridge is absent.
 
 ---
 

@@ -20,6 +20,9 @@ VITE_ELECTRON=true npm run dev   # launch Electron with HMR
 | `npm run electron:dev` | Electron + Vite HMR |
 | `npm run build` | TypeScript check + production build |
 | `npm run electron:build` | Build + package with electron-builder |
+| `npm run android:sync` | Build the web bundle and sync it into `android/` |
+| `npm run android:build:debug` | Build a sideloadable debug APK (needs Android SDK + JDK 21) |
+| `npm run android:open` | Open the Capacitor project in Android Studio |
 | `npm run preview` | Preview production build |
 
 ## Routes
@@ -50,10 +53,12 @@ Credentials are stored through a `CredentialStorage` abstraction:
 
 | Environment | Implementation | Storage location |
 |---|---|---|
-| Browser | `SessionStorage` (fallback) | `window.sessionStorage` |
+| Browser | `SimulationStorage` (fallback) | `localStorage` + `sessionStorage` |
 | Electron | `ElectronStorage` (IPC bridge) | `~/.homepot/credentials` (mode 0600) |
+| Capacitor Android | `AndroidPreferencesStorage` | Android SharedPreferences via `@capacitor/preferences` |
 
-Detection order: `window.electronAPI` → `SessionStorage`.
+Detection order: `window.electronAPI` → Capacitor native Android →
+`SimulationStorage`.
 
 ### Electron features (VITE_ELECTRON=true)
 
@@ -107,6 +112,30 @@ Output goes to `release/`:
 | Linux | `.deb`, `.rpm`, `.AppImage` |
 | macOS | `.dmg`, `.zip` |
 | Windows | `.nsis` (installer), `.msi` |
+
+### Android (Capacitor)
+
+The React renderer is wrapped with Capacitor 9 in `capacitor.config.ts` and
+the checked-in `android/` project. The app id is `com.homepot.agent`; the
+Android version name/code follows `package.json`.
+
+```bash
+cd user_app
+npm run android:sync
+cd android && ./gradlew assembleDebug
+# output: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Local builds need JDK 21 and the Android SDK (API 37). CI builds the same
+debug APK in the `android` job of `.github/workflows/user-app-build.yml` and
+uploads it as the `homepot-agent-android-debug` artifact. The backend CORS
+allowlist must include `https://localhost`, the origin Capacitor serves the
+bundled web app from on Android.
+
+The Android shell currently provides the UI, enrollment, and device-credential
+proxy flows. The on-device Python agent, native FCM wake-ups, and hardware
+Keystore encryption are not part of this shell yet; see
+[`docs/android-review-guide.md`](../docs/android-review-guide.md).
 
 ## Roadmap
 

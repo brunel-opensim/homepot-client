@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { credentialStorage } from '../services/credentialStorage';
 import { claimDevice, fetchDeviceCatalog, type DeviceCatalog } from '../services/api';
 import { backendBaseUrl } from '../config/api';
-import { nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity';
+import { browserOSDetails, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity';
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy';
 
 export default function ClaimDevice() {
@@ -24,15 +24,18 @@ export default function ClaimDevice() {
   useEffect(() => {
     let cancelled = false
     async function detect() {
+      let detected = ''
       try {
         const dna = await window.electronAPI?.device?.dna?.()
-        if (cancelled || !dna?.platform) return
-        const detected = nativeOSDetails(dna.platform, dna.release || '')
-        if (detected && !cancelled) {
-          setForm((prev) => (prev.deviceOs ? prev : { ...prev, deviceOs: detected }))
+        if (dna?.platform) {
+          detected = nativeOSDetails(dna.platform, dna.release || '')
         }
       } catch {
-        // Fall back to manual selection.
+        // Fall back to browser detection if the native bridge is unavailable.
+      }
+      if (!detected) detected = browserOSDetails()
+      if (!cancelled && detected && detected !== 'web') {
+        setForm((prev) => (prev.deviceOs ? prev : { ...prev, deviceOs: detected }))
       }
     }
     void detect()

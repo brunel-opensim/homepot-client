@@ -38,7 +38,7 @@ npm run dev
 
 ## Implementation Phases
 1. **Phase 1:** Web-based UI layout and scaffolding using Tailwind CSS and raw React components. *(merged)*
-2. **Phase 2:** Wrapping the Vite build in **Electron** (for Desktop OS logic) and **Capacitor** (for Android logic). *(Electron shell + emulator bridge merged)*
+2. **Phase 2:** Wrapping the Vite build in **Electron** (for Desktop OS logic) and **Capacitor** (for Android logic). *(Electron shell + emulator bridge merged; Capacitor Android shell added with debug APK CI build)*
 3. **Phase 3:** Connecting the React context state to the local IPC network layer broadcasted by the underlying Python device agent. *(in progress — see PR tracker below)*
 
 ## User App — Device Communication Architecture
