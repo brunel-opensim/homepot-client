@@ -38,7 +38,7 @@ Pair this with `docs/android-review-guide.md`. Copy this file to
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
 | 1.1 | Device shows as "online" in Dashboard | Green indicator, last_seen recent | | |
-| 1.2 | Device Details → Source shows agent/app version | e.g. "0.3.57" | | |
+| 1.2 | Device Details → Source shows agent/app version | e.g. "0.3.58" | | |
 | 1.3 | Device Details → OS shows Android version | Starts with "Android", not "Linux" | | |
 | 1.4 | Device record `os_family` | `android` | | |
 | 1.5 | Device record `management_mode` | `agent` | | |

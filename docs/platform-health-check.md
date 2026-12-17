@@ -10,7 +10,7 @@ HOMEPOT platform smoothly for the UK demonstrator (ITEA review).
 ```bash
 # Check API health
 curl -s https://homepot.cabera.com/api/v1/health
-# Expected: {"status":"healthy","client_connected":true,"version":"0.3.57",...}
+# Expected: {"status":"healthy","client_connected":true,"version":"0.3.58",...}
 
 # Check API process
 ps aux | grep uvicorn | grep -v grep
@@ -29,7 +29,7 @@ curl -s https://homepot.cabera.com/build-info.json
 # Expected: commit matches latest main, branch: main
 
 # Check downloads
-curl -s -o /dev/null -w "%{http_code}" https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.57.exe
+curl -s -o /dev/null -w "%{http_code}" https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.58.exe
 # Expected: 200
 ```
 
@@ -61,7 +61,7 @@ Expected: recent trim messages for api_request_logs, error_logs, device_metrics,
 
 ### 2.1 User App
 
-- [ ] User App installed (v0.3.57)
+- [ ] User App installed (v0.3.58)
 - [ ] Device enrolled (Site ID + Bootstrap Key)
 - [ ] "Manage device" granted (elevation provisioned)
 - [ ] Service registered: `sc.exe qc HomepotAgent` → AUTO_START
@@ -93,6 +93,15 @@ $tcp = New-Object System.Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', 
 # Config
 Get-Content "$env:PROGRAMDATA\Homepot\agent\agent-config.json" | ConvertFrom-Json | Select-Object command_consumer, ipc_enabled
 ```
+
+## 2.4 Android (User App)
+
+- [ ] APK downloadable from the Downloads page: `https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk`
+- [ ] Backend `CORS_ORIGINS` includes `https://localhost`
+- [ ] Device enrolled and shows OS beginning with `Android`
+- [ ] Capabilities show `root_access` unsupported and the other four enabled
+- [ ] Push channel shows `fcm`
+- [ ] Credentials persist across an app restart
 
 ## 3. Functional checks
 
@@ -153,7 +162,7 @@ echo "=== Git ===" && git log --oneline -1
 echo "=== API ===" && curl -s -m 10 localhost:8000/api/v1/health
 echo "=== Frontend ===" && curl -s -m 10 https://homepot.cabera.com/build-info.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["commitShort"], d["builtAt"])'
 echo "=== DB ===" && ./scripts/query-db.sh sql "SELECT pg_size_pretty(pg_database_size(current_database())) AS db_size;" 2>&1 | tail -2
-echo "=== Downloads ===" && ls frontend/dist/downloads/ | grep "0.3.57" | head -1
+echo "=== Downloads ===" && ls frontend/dist/downloads/ | grep "0.3.58" | head -1
 echo "=== Retention ===" && grep -i "Trimmed" logs/backend.log | tail -2
 ```
 
