@@ -82,8 +82,9 @@ def test_collect_device_dna_aggregates_sources(monkeypatch):
     monkeypatch.setattr(device_dna, "get_local_ip", lambda: "10.0.0.5")
     monkeypatch.setattr(device_dna, "get_wan_ip", lambda payload=None: "203.0.113.8")
     monkeypatch.setattr(device_dna, "get_mac_address", lambda: "aa:bb:cc:dd:ee:ff")
-    monkeypatch.setattr(device_dna.platform, "system", lambda: "TestOS")
-    monkeypatch.setattr(device_dna.platform, "release", lambda: "2026.1")
+    monkeypatch.setattr(
+        device_dna, "detect_os_name_and_version", lambda: ("TestOS", "2026.1")
+    )
     monkeypatch.setattr(
         device_dna,
         "get_connected_peripherals",

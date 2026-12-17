@@ -63,6 +63,16 @@ real device using `docs/test-results/android-device-template.md`.
   the Python agent or send heartbeats/telemetry on Android yet. The device is
   created in the backend but will not appear online until an agent (or native
   Android agent) connects.
+- **Python agent Android identity:** Python on Android (including Termux)
+  commonly reports `platform.system() == "Linux"`. The shared helper
+  `backend/src/homepot/agent/utils/os_identity.py` detects Android from
+  `platform.system() == "Android"`, Android/Termux environment variables, and
+  `/system/build.prop`. It reads the version from `ANDROID_VERSION`, the
+  `ro.build.version.release` property, or `getprop`, falling back to `Android`.
+  Bootstrap, config loading, device DNA, system info, and firmware reporting
+  use it, so a Python agent on Android registers as `Android <version>` and
+  receives the Android capability map (`root_access: false`) rather than Linux
+  defaults.
 - **FCM provider:** `backend/src/homepot/push_notifications/factory.py` attempts
   to register an `fcm_android` provider, but the module does not exist yet.
   Command wake-ups are still persisted to the pending-push queue, and HTTP
@@ -101,10 +111,11 @@ and allow network access. The deployed API URL is baked in at build time
 - [ ] Verify the device reports `os_details` beginning with `Android` (for
       example `Android 14`). On Capacitor Android, the user agent supplies the
       version; if the backend receives a bare `Android`, check the record.
-- [ ] If a Python agent runs under Termux or similar on Android,
-      `platform.system()` reports `Linux`, not `Android`. That would classify
-      the device as Linux and grant the Linux capability map (including
-      `root_access: true`). Treat this as a high-risk check.
+- [ ] If a Python agent runs under Termux or similar on Android, confirm the
+      Android identity helper detects the host and still reports `Android <version>`
+      (not `Linux`). A reported `Linux` name would classify the device as Linux
+      and grant the Linux capability map (including `root_access: true`), so
+      treat a `Linux` result as a high-risk regression.
 - [ ] Verify `os_family = android` and `management_mode = agent` on the device
       record.
 
@@ -169,6 +180,11 @@ npx vitest run \
 # Backend CORS tests
 cd backend
 ../.venv/bin/python -m pytest tests/test_cors_capacitor.py \
+  -n 0 -p no:cacheprovider --no-cov -q
+
+# Python agent Android OS identity tests
+cd backend
+../.venv/bin/python -m pytest tests/test_os_identity.py \
   -n 0 -p no:cacheprovider --no-cov -q
 
 # Android shell JVM unit tests and debug APK (JDK 21 + Android SDK API 37)
@@ -261,5 +277,5 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 | `fcm_android` provider not implemented | Native FCM wake-up may not fire | Whether command arrives via polling or pending queue |
 | Android Keystore is a placeholder (SharedPreferences in use) | Credentials persist in app-private but unencrypted storage | Persistence across restarts and storage finding |
 | Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |
-| Python `platform.system()` reports `Linux` on Android | Device could be misclassified as Linux with `root_access` if a Python agent runs under Termux | `os_details`, `os_family`, and capabilities in the device record |
+| Python `platform.system()` reports `Linux` on Android | Mitigated by the Android identity helper; verify `os_details` is still `Android <version>` when a Python agent runs under Termux | `os_details`, `os_family`, and capabilities in the device record |
 | Android 13 is past its listed EOL date | Dashboard may show an EOL warning | Device Android version |
