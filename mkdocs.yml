@@ -115,6 +115,7 @@ nav:
       - KPI Export & Calculations: kpi-export.md
       - Consortium Data Sharing: consortium-data-sharing.md
       - Security Review: security-review.md
+      - Platform Health Check: platform-health-check.md
       - Pilot Operator Protocol: operator-protocol.md
       - Evidence Recording: provenance-and-outcomes.md
       - Architecture Decisions:
