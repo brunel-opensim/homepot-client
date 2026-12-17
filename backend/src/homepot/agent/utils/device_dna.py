@@ -1,6 +1,5 @@
 """Utility functions for generating and collecting device DNA information."""
 
-import platform
 import socket
 from typing import Any, Dict, Optional
 import uuid
@@ -8,6 +7,7 @@ import uuid
 import httpx
 import psutil
 
+from homepot.agent.utils.os_identity import detect_os_name_and_version
 from homepot.agent.utils.real_device_discovery import get_connected_peripherals
 from homepot.agent.utils.timeouts import agent_timeout
 
@@ -70,11 +70,12 @@ def get_mac_address() -> Optional[str]:
 def collect_device_dna(payload: Any = None) -> Dict[str, Any]:
     """Collect device identification data and return it as a dictionary."""
     _ = payload  # Backward-compatible argument for existing call-sites/tests.
+    os_name, os_version = detect_os_name_and_version()
     return {
         "local_ip": get_local_ip(),
         "wan_ip": get_wan_ip(),
         "mac_address": get_mac_address(),
-        "os_name": platform.system(),
-        "os_version": platform.release(),
+        "os_name": os_name,
+        "os_version": os_version,
         "peripherals": get_connected_peripherals(),
     }

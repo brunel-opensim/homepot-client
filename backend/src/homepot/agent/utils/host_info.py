@@ -4,6 +4,8 @@ from functools import lru_cache
 import platform
 import subprocess  # noqa: S404
 
+from homepot.agent.utils.os_identity import detect_os_details, is_android
+
 # ``devices.firmware_version`` is VARCHAR(50); keep the reported value inside
 # the column even when an OEM returns an unusually long SMBIOS string.
 _FIRMWARE_VERSION_MAX_LENGTH = 50
@@ -39,6 +41,8 @@ def _bios_version_from_windows() -> str:
 
 def _os_version_fallback() -> str:
     """Return the OS build/kernel version as a portable fallback."""
+    if is_android():
+        return detect_os_details()
     try:
         version = platform.version()
         if version and version.strip():

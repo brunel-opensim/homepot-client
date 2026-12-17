@@ -68,6 +68,12 @@ from homepot.agent.utils.log_setup import (
     configure_agent_logging,
     logging_config_from_config,
 )
+from homepot.agent.utils.os_identity import (
+    detect_os_details,
+    ensure_android_os_details,
+    is_android,
+    looks_like_android,
+)
 from homepot.agent.utils.proxy_settings import build_httpx_proxy_kwargs
 from homepot.agent.utils.push_listener import create_push_listener
 from homepot.agent.utils.real_device_discovery import get_connected_peripherals
@@ -470,6 +476,14 @@ def load_agent_config() -> Dict[str, Any]:
         os_details = cred.get_metadata("os_details")
         if os_details:
             data["os_details"] = os_details
+
+    # Python on Android/Termux reports Linux. Persisted non-Android details
+    # would derive the Linux capability map (including root_access) and the
+    # wrong push channel, so correct the identity on Android hosts.
+    if is_android():
+        current_os_details = data.get("os_details")
+        if not looks_like_android(current_os_details):
+            data["os_details"] = ensure_android_os_details(current_os_details)
 
     # CLI --backend-url or HOMEPOT_BACKEND_URL env var trump everything
     env_backend_url = os.environ.get("HOMEPOT_BACKEND_URL")
@@ -2056,8 +2070,16 @@ async def bootstrap_agent(
     logger.info("Bootstrapping with device identity: %s", device_identity)
 
     if not os_details:
-        os_details = f"{platform.system()} {platform.release()}"
+        os_details = detect_os_details()
         logger.info("Auto-detected OS details: %s", os_details)
+    elif is_android() and not looks_like_android(os_details):
+        detected = detect_os_details()
+        logger.info(
+            "Overriding non-Android OS details %r with %r on Android",
+            os_details,
+            detected,
+        )
+        os_details = detected
 
     cred = create_credential_storage()
 

@@ -1073,10 +1073,13 @@ def _run_get_system_info(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     import platform as _platform
 
+    from homepot.agent.utils.os_identity import detect_os_name_and_version
+
+    os_name, os_release = detect_os_name_and_version()
     info: Dict[str, Any] = {
         "hostname": socket.gethostname(),
-        "os": _platform.system(),
-        "os_release": _platform.release(),
+        "os": os_name,
+        "os_release": os_release,
         "os_version": _platform.version(),
         "arch": _platform.machine(),
         "processor": _platform.processor() or "",
