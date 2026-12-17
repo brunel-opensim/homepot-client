@@ -132,6 +132,18 @@ uploads it as the `homepot-agent-android-debug` artifact. The backend CORS
 allowlist must include `https://localhost`, the origin Capacitor serves the
 bundled web app from on Android.
 
+Android tests:
+
+```bash
+cd user_app/android
+./gradlew testDebugUnitTest          # JVM checks (app id, version mapping)
+./gradlew connectedDebugAndroidTest  # instrumented launch checks on an emulator/device
+```
+
+CI runs the unit tests as part of the `android` job and the instrumented tests
+on an API 37 emulator in the `android-tests` job of the same workflow. The
+instrumented job uploads an `android-instrumented-test-report` artifact.
+
 The Android shell currently provides the UI, enrollment, and device-credential
 proxy flows. The on-device Python agent, native FCM wake-ups, and hardware
 Keystore encryption are not part of this shell yet; see

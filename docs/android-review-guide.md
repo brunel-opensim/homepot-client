@@ -46,9 +46,10 @@ real device using `docs/test-results/android-device-template.md`.
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
 - **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
-  builds a debug APK and uploads it as the `homepot-agent-android-debug`
-  artifact. Local builds require JDK 21 and the Android SDK (API 37); the
-  commands are in `user_app/README.md`.
+  runs the JVM unit tests, builds a debug APK, and uploads it as the
+  `homepot-agent-android-debug` artifact. The `android-tests` job runs the
+  instrumented launch checks on an API 37 emulator. Local builds require JDK 21
+  and the Android SDK (API 37); the commands are in `user_app/README.md`.
 - **Capacitor origin and CORS:** Android serves the bundled web app from
   `https://localhost`. The backend default CORS allowlist includes
   `https://localhost`; a deployed `.env` that sets `CORS_ORIGINS` must include
@@ -169,7 +170,19 @@ npx vitest run \
 cd backend
 ../.venv/bin/python -m pytest tests/test_cors_capacitor.py \
   -n 0 -p no:cacheprovider --no-cov -q
+
+# Android shell JVM unit tests and debug APK (JDK 21 + Android SDK API 37)
+cd user_app/android
+./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+# Android instrumented launch tests (emulator/device; CI runs on API 37)
+./gradlew connectedDebugAndroidTest --no-daemon
 ```
+
+CI jobs in `.github/workflows/user-app-build.yml`:
+- `android` (Android APK (debug)): unit tests + debug APK artifact.
+- `android-tests` (Android Tests (emulator API 37)): instrumented tests on an
+  emulator and the `android-instrumented-test-report` artifact.
 
 ## 4. Local rehearsal with the Android POS emulator
 
