@@ -128,9 +128,11 @@ cd android && ./gradlew assembleDebug
 
 Local builds need JDK 21 and the Android SDK (API 37). CI builds the same
 debug APK in the `android` job of `.github/workflows/user-app-build.yml` and
-uploads it as the `homepot-agent-android-debug` artifact. The backend CORS
-allowlist must include `https://localhost`, the origin Capacitor serves the
-bundled web app from on Android.
+uploads it as the `homepot-agent-android-debug` artifact, including the
+`latest-android.yml` feed and `checksums.android.json` fragment. Published
+releases carry the APK on the Dashboard Downloads page as an Android test build.
+The backend CORS allowlist must include `https://localhost`, the origin
+Capacitor serves the bundled web app from on Android.
 
 Android tests:
 

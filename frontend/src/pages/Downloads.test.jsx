@@ -213,4 +213,31 @@ path: homepot-agent-0.3.0-arm64.zip
 
     expect(screen.getByTestId('sha256-windows')).toHaveTextContent(SHA256);
   });
+  it('shows the Android debug APK from latest-android.yml with its checksum', async () => {
+    const apk = 'homepot-agent-0.3.58-android-debug.apk';
+    const androidFeed = `version: 0.3.58
+files:
+  - url: ${apk}
+    sha512: android-sha512
+    size: 1234567
+path: ${apk}
+sha512: android-sha512
+releaseDate: '2026-12-17T00:00:00Z'
+`;
+    const manifest = JSON.stringify({
+      files: {
+        [apk]: { size: 1234567, sha256: 'c'.repeat(64), sha512: 'android-sha512' },
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({ feeds: { 'latest-android.yml': androidFeed }, checksums: manifest })
+    );
+    renderPage();
+
+    const link = await screen.findByTestId('download-android-primary');
+    expect(link.getAttribute('href')).toContain(apk);
+    expect(await screen.findByTestId('sha256-android')).toHaveTextContent('c'.repeat(64));
+    expect(screen.getByText(/Android test build/i)).toBeInTheDocument();
+  });
 });

@@ -12,6 +12,7 @@ import {
   Monitor,
   Apple,
   Terminal,
+  Smartphone,
   Package,
   Info,
 } from 'lucide-react';
@@ -73,6 +74,15 @@ const PLATFORMS = [
     preferred: (file) => file.url.endsWith('.AppImage'),
     extensions: ['.AppImage', '.deb', '.rpm'],
     note: '',
+  },
+  {
+    id: 'android',
+    label: 'Android',
+    icon: Smartphone,
+    feeds: ['latest-android.yml'],
+    preferred: (file) => file.url.endsWith('.apk'),
+    extensions: ['.apk'],
+    note: 'Android test build (debug-signed). Enable "Install unknown apps" on the device before installing.',
   },
 ];
 
@@ -246,9 +256,10 @@ export default function Downloads() {
             <div className="text-sm">
               <p className="text-amber-200 font-medium">Could not read the release feed</p>
               <p className="text-amber-400/80 mt-1">
-                The platform list below may be incomplete. Release information is read from{' '}
-                <code className="text-amber-300">{DOWNLOADS_BASE}/latest.yml</code>; if you are
-                offline or the file has not been published, the exact download links cannot be
+                The platform list below may be incomplete. Release information is read from the
+                update feeds (for example{' '}
+                <code className="text-amber-300">{DOWNLOADS_BASE}/latest.yml</code>); if you are
+                offline or the files have not been published, the exact download links cannot be
                 shown.
               </p>
             </div>
@@ -256,7 +267,7 @@ export default function Downloads() {
         </Card>
       )}
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-4 content-start">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 content-start">
         {platforms.map((platform) => {
           const Icon = platform.icon;
           const primary = platform.files.find(platform.preferred) || platform.files[0];

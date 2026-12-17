@@ -147,11 +147,72 @@ jobs:
           cp "$APK_DIR/app-debug.apk" "$APK_DIR/homepot-agent-${VERSION}-android-debug.apk"
           ls -lh "$APK_DIR/homepot-agent-${VERSION}-android-debug.apk"
 
+      - name: Stage Android release artifacts and metadata
+        working-directory: user_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          APK_NAME="homepot-agent-${VERSION}-android-debug.apk"
+          OUT_DIR=release
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          cp "android/app/build/outputs/apk/debug/app-debug.apk" "$OUT_DIR/$APK_NAME"
+          python3 - "$OUT_DIR" "$APK_NAME" "$VERSION" <<'PY'
+          import base64
+          import datetime
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          out_dir = pathlib.Path(sys.argv[1])
+          apk_name = sys.argv[2]
+          version = sys.argv[3]
+
+          data = (out_dir / apk_name).read_bytes()
+          sha256 = hashlib.sha256(data).hexdigest()
+          sha512 = base64.b64encode(hashlib.sha512(data).digest()).decode()
+          manifest = {
+              "files": {
+                  apk_name: {
+                      "size": len(data),
+                      "sha256": sha256,
+                      "sha512": sha512,
+                  }
+              }
+          }
+          (out_dir / "checksums.android.json").write_text(
+              json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+
+          release_date = datetime.datetime.now(datetime.timezone.utc).replace(
+              microsecond=0
+          ).isoformat().replace("+00:00", "Z")
+          feed = (
+              f"version: {version}\n"
+              "files:\n"
+              f"  - url: {apk_name}\n"
+              f"    sha512: {sha512}\n"
+              f"    size: {len(data)}\n"
+              f"path: {apk_name}\n"
+              f"sha512: {sha512}\n"
+              f"releaseDate: '{release_date}'\n"
+          )
+          (out_dir / "latest-android.yml").write_text(feed, encoding="utf-8")
+          print(
+              f"Android release metadata: {apk_name} "
+              f"({len(data)} bytes, sha256 {sha256})"
+          )
+          PY
+          ls -lh "$OUT_DIR"
+
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:
           name: homepot-agent-android-debug
-          path: user_app/android/app/build/outputs/apk/debug/homepot-agent-*-android-debug.apk
+          path: user_app/release/**
           if-no-files-found: error
           retention-days: 14
 
@@ -690,7 +751,7 @@ jobs:
 
   publish:
     name: Publish Draft Release
-    needs: [package, sign-windows]
+    needs: [package, sign-windows, android]
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
     permissions:
@@ -884,10 +945,10 @@ jobs:
           # the updater falls back to a full download. Do not gate on it.
           shopt -s nullglob
           assets=(releases/*.exe releases/*.msi releases/*.dmg releases/*.zip \
-                  releases/*.AppImage releases/*.deb releases/*.rpm \
+                  releases/*.AppImage releases/*.deb releases/*.rpm releases/*.apk \
                   releases/*.blockmap \
                   releases/latest.yml releases/latest-mac.yml releases/latest-linux.yml \
-                  releases/checksums.json)
+                  releases/latest-android.yml releases/checksums.json)
           [[ ${#assets[@]} -gt 0 ]] || { echo "No release assets found"; exit 1; }
           printf 'Uploading: %s\n' "${assets[@]}"
           # Refuse to upload names "gh" would rewrite (it turns spaces into dots),

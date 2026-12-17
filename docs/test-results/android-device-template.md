@@ -28,7 +28,7 @@ Pair this with `docs/android-review-guide.md`. Copy this file to
 - [ ] Capabilities: `root_access` not supported; other four capabilities enabled
 - [ ] Push channel shows `fcm`
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
-- [ ] APK installed from the CI `homepot-agent-android-debug` artifact or a partner build
+- [ ] APK installed from the Dashboard Downloads page (Android test build), the CI `homepot-agent-android-debug` artifact, or a partner build
 - [ ] Backend `CORS_ORIGINS` includes `https://localhost`
 
 ---
