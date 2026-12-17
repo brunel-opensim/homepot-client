@@ -100,15 +100,15 @@ Sobol indices**. Their findings and recommendations should be re-verified.
 
 | Study | Current rule | Status | Action needed |
 |---|---|---|---|
-| Study 1 (Anomaly) | Sobol | ✅ Verified — uses PCE, not Saltelli Sobol | None |
-| Study 2 (Simulator) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 3 (Push) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 4 (Extended) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 5 (Gates) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 6 (Failure Predictor) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 7 (Context Budget) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 8 (Real LLM) | Sobol | ⚠️ May be affected | Re-run with Latin hypercube |
-| Study 9 (Security Posture) | Latin hypercube | ✅ Correct | None |
+| Study 1 (Anomaly) | Sobol | Verified (uses PCE, not Saltelli Sobol) | None |
+| Study 2 (Simulator) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 3 (Push) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 4 (Extended) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 5 (Gates) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 6 (Failure Predictor) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 7 (Context Budget) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 8 (Real LLM) | Sobol | May be affected | Re-run with Latin hypercube |
+| Study 9 (Security Posture) | Latin hypercube | Correct | None |
 
 **Note**: Studies that use PCE (Polynomial Chaos Expansion) analysis rather than
 Sobol indices may be less affected, since PCE doesn't rely on the Saltelli
