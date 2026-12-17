@@ -19,7 +19,11 @@ reproducible evidence held in this repository.
 The UK Consortium leads **WP2** with three tasks (T2.1, T2.2, T2.3) and five
 deliverables (D2.1–D2.5). Four deliverables are submitted; **D2.3 (Use Case and
 KPI Evaluation)** is in progress. The UK Food Industry demonstrator is running
-on the production platform with four enrolled Windows devices.
+on the production platform, launched on the Dealdio server, with four enrolled
+Windows devices. Industry partners and Brunel have tested partner and
+demonstrator devices; testing continues with more demo devices and will move
+to real devices once the security review findings and their implementations
+are in place.
 
 Key headline results:
 
@@ -216,20 +220,35 @@ agent alive across reboots, crashes, and updates without requiring Python.
   `docs/device-boot-resilience-service.md`,
   `docs/agent-packaging-and-identity.md`,
   `docs/agent-permissions-trust-model.md`.
+- Deployment and partner testing: HOMEPOT Client has been launched on the
+  Dealdio server and devices have been tested by industry partners and
+  Brunel. Completed device test reports are stored in `docs/test-results/`:
+  - GetFudo Device 001 (Windows 10, partner report, 2026-11-02): recorded
+    summary of 59 of 66 checks passed; findings were concentrated in
+    configuration verification and brightness handling.
+  - Brunel Device 001 (Windows 11, 2026-11-02): recorded summary of 61 of 66
+    checks passed, 5 blocked, 0 failed.
+  - Dealdio Windows 11 report template (2026-10-29) is in
+    `docs/test-results/` for completion.
 - Boot-resilience 8-point test plan executed on Brunel Device 003 (boot at
   lock screen, crash recovery, no double agent, notify, lock, start/stop
   program).
 - Device soak test: 23 of 24 command checks passed; the single failure
   (`stop_program`) was fixed.
 
-**Limitations:** Hung-agent recovery, `update_app`/`rollback_app`, and remote
-unpair in service mode are implemented but not yet tested end-to-end on a
-device. macOS parity is unproven.
+**Limitations:** Device testing is currently on demo and partner devices;
+testing continues with more demo devices, and the move to real devices is
+gated on the security review findings and their implementations. Hung-agent
+recovery, `update_app`/`rollback_app`, and remote unpair in service mode are
+implemented but not yet tested end-to-end on a device. macOS parity is
+unproven.
 
 **TRL contribution:** TRL 6 for the device-side platform demonstration.
 
-**Remaining:** Complete the 8-point device test plan for hung-agent recovery,
-update, rollback, and remote unpair; decide macOS support (commit or descope).
+**Remaining:** Continue partner testing with more demo devices; transition to
+real devices once the security review and implementations are in place.
+Complete the 8-point device test plan for hung-agent recovery, update,
+rollback, and remote unpair; decide macOS support (commit or descope).
 
 ### 3.5 KPIs (D2.3)
 
@@ -346,10 +365,11 @@ so each claim is traceable to evidence.
 | UQ / SA | Met | Partial (re-runs pending) | Path defined |
 
 **Basis for TRL 6:** The backend, frontend, user app, and agent run as one
-integrated system on real Windows devices (Brunel Device 001, 002, 004 active;
-003 currently unpaired after testing), with boot-resilient agent startup,
-real telemetry collection, real command execution, AI assistance, and
-versioned data sharing.
+integrated system launched on the Dealdio server and tested on real Windows
+devices (Brunel Device 001, 002, 004 active; 003 currently unpaired after
+testing), with partner testing recorded in `docs/test-results/`,
+boot-resilient agent startup, real telemetry collection, real command
+execution, AI assistance, and versioned data sharing.
 
 **Why not TRL 7:** Operational environment demonstration requires a real UK
 Food Industry site with real operators, a sustained operation window, the
@@ -384,20 +404,23 @@ are the gated milestones in section 5.
 | 13 | Device-endpoint rate limits (heartbeat, pending, telemetry, logs) | Backend | Open |
 | 14 | Per-device command queue depth cap | Backend | Open |
 | 15 | Per-user AI query rate limit | AI | Open |
-| 16 | Real Food Industry site pilot with real operators | KPIs / Demo | Open |
-| 17 | Sustained operation soak (30-day window) | Demo | Open |
-| 18 | Data-protection review for shared datasets | KPIs / Legal | Open |
+| 16 | Security review findings implemented and verified (items 9–15) | Cross-cutting | Open |
+| 17 | Continue partner testing with more demo devices | User App / Demo | In progress |
+| 18 | Transition from demo devices to real devices | User App / Demo | Open (gated on security implementations) |
+| 19 | Real Food Industry site pilot with real operators | KPIs / Demo | Open |
+| 20 | Sustained operation soak (30-day window) | Demo | Open |
+| 21 | Data-protection review for shared datasets | KPIs / Legal | Open |
 
 ### 5.3 Engineering housekeeping
 
 | # | Milestone | Status |
 |---|---|---|
-| 19 | SBOM generation in CI | Open |
-| 20 | Container image scanning | Open |
-| 21 | `.gitignore` for support-bundles (removes `dirty: true` in build info) | Open |
-| 22 | TimescaleDB for time-series aggregation | Open |
-| 23 | Guest/reviewer user-management UI | Open |
-| 24 | Per-field anonymisation granularity | Partial |
+| 22 | SBOM generation in CI | Open |
+| 23 | Container image scanning | Open |
+| 24 | `.gitignore` for support-bundles (removes `dirty: true` in build info) | Open |
+| 25 | TimescaleDB for time-series aggregation | Open |
+| 26 | Guest/reviewer user-management UI | Open |
+| 27 | Per-field anonymisation granularity | Partial |
 
 ---
 
@@ -406,7 +429,7 @@ are the gated milestones in section 5.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | D2.3 pilot not executed before the reporting deadline | WP2 deliverable delayed | Freeze Phase 0 protocol now, schedule a short but compliant controlled rehearsal and pilot window |
-| Four demo devices seen as insufficient for TRL 7 | Reviewer challenges claim | Report TRL 6 with explicit evidence; use demo devices for TRL 6, plan a real-site pilot for TRL 7 |
+| Demo devices seen as insufficient for TRL 7 | Reviewer challenges claim | Report TRL 6 with explicit evidence and partner test reports; expand demo testing, then transition to real devices after security implementations and plan a real-site pilot for TRL 7 |
 | AI claims criticised as simulation-only | Credibility loss | Present gate and UQ validation as TRL 5–6 partial; do not claim live operational AI until pilot data exists |
 | Security criticals raised by reviewer | Blocks TRL 7 | Close MFA, token expiry, `COOKIE_SECURE`, CSP and DoS protections before the pilot |
 | UQ re-runs delay results | Weakens verification narrative | #1260 is assigned; re-runs reuse the existing harness |
@@ -425,6 +448,7 @@ are the gated milestones in section 5.
 | Backend test functions | 1,957 | `backend/tests/` |
 | Frontend tests | 161 | `frontend/src/` |
 | Enrolled devices | 4 (3 active, 1 unpaired) | production database |
+| Device test reports | 2 completed (GetFudo Windows 10, Brunel Windows 11); Dealdio Windows 11 template pending; partner testing continuing | `docs/test-results/` |
 | UQ studies | 9 | `uq/study1_anomaly` to `uq/study9_security_posture` |
 | Study 9 samples | 38,400 | `docs/uq/study9-security-posture.md` |
 | Documentation pages | 167 Markdown files | `docs/` |
@@ -450,15 +474,18 @@ are the gated milestones in section 5.
 | UQ overview and studies | `docs/uq/overview.md` |
 | UQ sampling methods | `docs/uq/easyvvuq-sampling-methods.md` |
 | Platform health check | `docs/platform-health-check.md` |
+| Device test results | `docs/test-results/` |
 
 ---
 
 ## 9. Conclusion
 
 The UK Consortium has delivered a complete, integrated, deployed HOMEPOT
-demonstrator for the UK Food Industry use case, with reproducible evidence
-across all six frontlines. Four of five WP2 deliverables are submitted, and
-the open D2.3 deliverable has a defined, executable path to completion.
+demonstrator for the UK Food Industry use case, launched on the Dealdio server
+and tested with industry partners and Brunel on demo devices, with reproducible
+evidence across all six frontlines. Four of five WP2 deliverables are
+submitted, and the open D2.3 deliverable has a defined, executable path to
+completion.
 
 The platform stands at **TRL 6** for the integrated demonstration, with
 explicit partial status for AI assistance and KPI evaluation. Reaching TRL 7
