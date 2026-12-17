@@ -52,7 +52,7 @@ EASYVVUQ_DIR=/home/demouser/easyvvuq scripts/run-uq-study.sh study1_anomaly
 
 Available studies: `study1_anomaly`, `study2_simulator`, `study3_push`,
 `study4_extended`, `study5_gates`, `study6_failure_predictor`,
-`study7_context_budget`, `study8_llm_sensitivity`.
+`study7_context_budget`, `study8_llm_sensitivity`, `study9_security_posture`.
 
 ### Run all studies at once
 
@@ -107,6 +107,7 @@ for a quick smoke test:
 | 3 (Push) | `STUDY3_N_MC` | 5000 |
 | 4 (Extended) | `STUDY4_N_MC` | 300 |
 | 5 (Gates) | `STUDY5_N_MC` | 500 |
+| 9 (Security posture) | `STUDY9_N_MC` | 512 |
 
 Study 8 selects a simulated LLM provider via `STUDY8_PROVIDER` (`ollama` default,
 `openai`, or `anthropic`) to avoid assuming slow local llama3.2 CPU rates. These
@@ -310,6 +311,11 @@ HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
 # Study 8 — select a simulated LLM provider (ollama default; openai/anthropic for fast rates)
 STUDY8_PROVIDER=anthropic HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
   /home/demouser/easyvvuq/.venv/bin/python uq/study8_llm_sensitivity/run_llm_sensitivity_uq.py
+
+# Study 9 — security posture (about 30-90 min; baseline only, no EasyVVUQ:
+#   python uq/study9_security_posture/security_model.py)
+HOMEPOT_PATH=$(pwd) MPLBACKEND=Agg \
+  /home/demouser/easyvvuq/.venv/bin/python uq/study9_security_posture/run_security_uq.py
 ```
 
 Results are printed to stdout.  Plots are saved to the `figs/` subdirectory of
@@ -336,6 +342,7 @@ headless servers.
 | 6 | Failure Predictor Sensitivity | `ai/failure_predictor.py` — `FailurePredictor.predict_device_failure()` | PCE order 2, Sobol | 81 | Done |
 | 7 | Context Budget Sensitivity | `ai/context_builder.py` + `ai/doc_retriever.py` (Stage 1) | PCE order 2, Sobol | 81 | Done |
 | 8 | Real LLM Sensitivity (Phase B) | `ai/agent.py` + `ai/llm.py` (Stage 2) | PCE order 2, Sobol | 243 | Done |
+| 9 | [Security Posture Sensitivity](../docs/uq/study9-security-posture.md) | `AnomalyDetector.check_anomaly()` + `ai/anomaly_levels.py`, replayed through agent/scan timing | MCSampler (Latin hypercube) / Saltelli, Sobol | 38 400 | Done |
 
 ---
 
@@ -355,6 +362,7 @@ are correct.
 | 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated (indices ∝ squared weights) |
 | 7 (Context Budget) | `context_budget` is binding (0.64 of `context_length`); `n_results` (0.88) and `chunk_size` (0.34) drive retrieval |
 | 8 (Real LLM) | `num_predict` (0.55) and `generation_rate` (0.18) dominate latency (Anthropic ~6.6s); `temperature` has zero effect |
+| 9 (Security posture) | Live scan never scores disk encryption (17.5% of single-failure devices missed); every Linux device without AV is permanently Level 2; detection time set by `security_interval_seconds` and `persistent_breach_count` |
 
 ### Cross-study insights
 
@@ -504,6 +512,12 @@ uq/
 │   ├── run_llm_sensitivity_uq.py         ← campaign script
 │   ├── llm_sensitivity_runner.py         ← pure-Python LLM inference model
 │   ├── llm_sensitivity_runner.template   ← EasyVVUQ GenericEncoder template
+│   └── figs/                             ← output plots (gitignored)
+├── study9_security_posture/              ← Study 9: security posture sensitivity (Saltelli, 13 params)
+│   ├── run_security_uq.py                ← campaign script (baseline + 5 campaigns + invariant checks)
+│   ├── security_model.py                 ← fleets + timing replay around the REAL detector and level rules
+│   ├── security_runner.py                ← per-sample EasyVVUQ runner
+│   ├── security_runner.template          ← EasyVVUQ GenericEncoder template
 │   └── figs/                             ← output plots (gitignored)
 ```
 

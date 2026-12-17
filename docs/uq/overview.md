@@ -148,6 +148,7 @@ study, and a machine-readable `results.json` is written to each study directory
 | 6 | [Failure Predictor Sensitivity](study6-failure-predictor.md) | `ai/failure_predictor.py` — `FailurePredictor.predict_device_failure()` | PCE order 2, Sobol | 81 | Done |
 | 7 | [Context Budget Sensitivity](study7-context-budget.md) | `ai/context_builder.py` + `ai/doc_retriever.py` (Stage 1) | PCE order 2, Sobol | 81 | Done |
 | 8 | [Real LLM Sensitivity (Phase B)](study8-llm-sensitivity.md) | `ai/agent.py` + `ai/llm.py` (Stage 2) | PCE order 2, Sobol | 243 | Done |
+| 9 | [Security Posture Sensitivity](study9-security-posture.md) | `AnomalyDetector` + `ai/anomaly_levels.py`, replayed through agent/scan timing | MCSampler (Latin hypercube) / Saltelli, Sobol | 38 400 | Done |
 
 All eight studies have been executed on the production server and their
 `results.json` files generated. See
@@ -168,6 +169,7 @@ indices, findings, and recommended parameter changes.
 | 6 (Failure Predictor) | `resource_risk` dominates (Sobol 0.45), matching the 0.35 weight; weights are well-calibrated |
 | 7 (Context Budget) | `context_budget` is binding (0.64 of `context_length`); `n_results` (0.88) and `chunk_size` (0.34) drive retrieval |
 | 8 (Real LLM) | `num_predict` (0.55) and `generation_rate` (0.18) dominate latency (Anthropic ~6.6s); `temperature` has zero effect |
+| 9 (Security posture) | Live scan never scores disk encryption (17.5% of single-failure devices missed); every Linux device without AV is permanently Level 2; detection time set by `security_interval_seconds` and `persistent_breach_count` |
 
 ### Cross-study insights
 
