@@ -221,7 +221,7 @@ export default function Downloads() {
   }
 
   return (
-    <div className="h-full bg-slate-950 p-2 text-slate-200 flex flex-col overflow-y-auto">
+    <div className="h-full bg-slate-950 p-2 text-slate-200 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
         <div>
@@ -267,7 +267,7 @@ export default function Downloads() {
         </Card>
       )}
 
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 content-start auto-rows-fr">
+      <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-4">
         {platforms.map((platform) => {
           const Icon = platform.icon;
           const primary = platform.files.find(platform.preferred) || platform.files[0];
@@ -276,7 +276,7 @@ export default function Downloads() {
           return (
             <Card
               key={platform.id}
-              className="bg-slate-900/50 border-slate-800 flex flex-col max-h-[34rem] overflow-hidden"
+              className="bg-slate-900/50 border-slate-800 flex flex-col min-h-0 overflow-hidden"
             >
               <CardHeader className="pb-3">
                 <div className="flex items-center gap-3">
