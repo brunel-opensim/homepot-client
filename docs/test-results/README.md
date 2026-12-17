@@ -9,9 +9,17 @@ This directory contains device testing templates and completed test reports.
 Copy the template file to a new file with the correct naming convention:
 
 ```bash
+# Windows and general desktop devices
 cp docs/test-results/windows-device-template.md \
    docs/test-results/<platform>-<org>-<date>.md
+
+# Android devices
+cp docs/test-results/android-device-template.md \
+   docs/test-results/android-<org>-<date>.md
 ```
+
+See `docs/android-review-guide.md` for the Android review checklist and emulator
+rehearsal.
 
 **Naming convention:** `<platform>-<org>-<YYYY-MM-DD>.md`
 

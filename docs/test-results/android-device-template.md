@@ -1,0 +1,197 @@
+# Android Device Testing Template
+
+Standardised testing template for the first Android device and User App test.
+Pair this with `docs/android-review-guide.md`. Copy this file to
+`docs/test-results/android-<org>-<YYYY-MM-DD>.md` and fill every field.
+
+## Test environment
+
+| Field | Value |
+|-------|-------|
+| Device ID | `DEVICE-XXXX-XXXX-XXXX` |
+| Device Name | |
+| Site | |
+| OS | Android 13 / Android 14 (record exact build) |
+| Device Model | |
+| Android App Version | |
+| Agent Version | (check Device Details → Source) |
+| Delivery Method | APK / Capacitor shell / partner native app / mobile browser / emulator |
+| Tester | |
+| Date | |
+| Dashboard URL | https://homepot.cabera.com |
+
+## Prerequisites
+
+- [ ] Device enrolled and showing as "online" in Dashboard
+- [ ] Device Details shows OS beginning with "Android" (not "Linux")
+- [ ] Device record has `os_family = android` and `management_mode = agent`
+- [ ] Capabilities: `root_access` not supported; other four capabilities enabled
+- [ ] Push channel shows `fcm`
+- [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
+- [ ] Delivery method and Android shell source confirmed with the partner
+
+---
+
+## 1. Device Registration & Identity
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 1.1 | Device shows as "online" in Dashboard | Green indicator, last_seen recent | | |
+| 1.2 | Device Details → Source shows agent/app version | e.g. "0.3.57" | | |
+| 1.3 | Device Details → OS shows Android version | Starts with "Android", not "Linux" | | |
+| 1.4 | Device record `os_family` | `android` | | |
+| 1.5 | Device record `management_mode` | `agent` | | |
+| 1.6 | Capabilities shown for the device | `root_access` unsupported/disabled; other four enabled | | |
+| 1.7 | Push channel shows FCM | `fcm` | | |
+| 1.8 | Site Details and Agents page show the device | Version and mode displayed | | |
+
+## 2. Permissions & Capabilities
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 2.1 | Monitor/Manage toggles shown | Available for supported capabilities | | |
+| 2.2 | `root_access` state | Not supported / cannot be granted | | |
+| 2.3 | Granting Manage does not trigger Windows elevation | No `homepot-ctl` or scheduled task prompt | | |
+| 2.4 | `request_permission` command flow | Result reported back to dashboard | | |
+| 2.5 | Root-gated command (e.g. `restart`) without root | Denied cleanly with a permission message | | |
+| 2.6 | Revoking a permission stops its commands | Command denied after revoke | | |
+
+## 3. Android User App Setup & UI
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 3.1 | App installs and launches on Android | App opens without crash | | |
+| 3.2 | SetupWizard detects Android OS | OS field shows Android | | |
+| 3.3 | Default device type for Android | POS terminal | | |
+| 3.4 | Provisioning with Site ID and Bootstrap Key | Device created and provisioned | | |
+| 3.5 | Home dashboard shows status and telemetry | Status ring and gauges populated | | |
+| 3.6 | Device Info shows OS and version | Android version and app version | | |
+| 3.7 | Credentials persist across app restart | Reopens without re-enrollment (record storage path) | | |
+| 3.8 | Layout usable on phone/tablet screen | No clipped or unreachable controls | | |
+
+## 4. Compose Commands (Capability-Aware)
+
+Allowed commands (capability `command_execution`, `process_monitoring`,
+`network_monitoring`):
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 4.1 | Push "Health Check" | CPU/mem/disk/network results shown | | |
+| 4.2 | Push "List Processes" | Process list returned | | |
+| 4.3 | Push "List Connections" | Network connections returned | | |
+| 4.4 | Push "Get System Info" | System details returned | | |
+| 4.5 | Push "Get Battery Status" | Battery information returned | | |
+| 4.6 | Push "List Installed Programs" | Installed apps list returned | | |
+| 4.7 | Push "Network Test" | Connectivity result returned | | |
+| 4.8 | Push "Run Command (Unprivileged)" | Command runs as app user | | |
+| 4.9 | Push "Notify User" | Android notification shown | | |
+| 4.10 | Push "Lock Screen" | Device screen locks | | |
+| 4.11 | Push "Collect Support Bundle" | Bundle returned | | |
+| 4.12 | Push "Disk Cleanup" | Cleanup result returned | | |
+
+Root-gated commands (expected denied on Android without device-owner privileges):
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 4.13 | Push "Reboot System" | Denied cleanly (root_access) | | |
+| 4.14 | Push "Shut Down System" | Denied cleanly (root_access) | | |
+| 4.15 | Push "Run Command" (privileged) | Denied cleanly (root_access) | | |
+| 4.16 | Push "Run Script" | Denied cleanly (root_access) | | |
+| 4.17 | Push "Apply Configuration" | Denied cleanly (root_access) | | |
+| 4.18 | Push "Scan Filesystem" | Denied cleanly (root_access) | | |
+| 4.19 | Push "Install/Uninstall/Update Program" | Denied cleanly (root_access) | | |
+| 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
+| 4.21 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |
+| 4.22 | Push History reuse derives correct template | Reused command has correct params | | |
+
+## 5. Push & Delivery
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 5.1 | Device registers push channel | Channel `fcm`, token present | | |
+| 5.2 | Queued command wakes the device | Delivered by FCM wake-up, pending queue, or polling | | |
+| 5.3 | Fallback when push does not arrive | HTTP polling still delivers command | | |
+| 5.4 | Push pending queue inspected if delayed | `/api/v1/push/pending` shows wake-up | | |
+
+## 6. Live Logs & Audit Trail
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 6.1 | Live Logs tab shows log entries | Status snapshots, command events | | |
+| 6.2 | Task Health badges shown | All show "OK" | | |
+| 6.3 | Audit Trail shows agent_started event | Event with version number | | |
+| 6.4 | Audit Trail shows command execution events | command_completed/failed events | | |
+| 6.5 | Live Logs poll every 2s | New entries appear without refresh | | |
+
+## 7. Device Health & Monitoring
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 7.1 | Device Details shows Agent Uptime | Formatted (e.g., "1h 23m") | | |
+| 7.2 | Device Details shows Agent Restarts | Number (0 on fresh start) | | |
+| 7.3 | Device Details shows Last Offline Reason | Populated or "N/A" | | |
+| 7.4 | Telemetry charts show CPU/memory/disk | Charts populated | | |
+| 7.5 | Health check passes | Metrics returned | | |
+
+## 8. Offline, Background & Resilience
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 8.1 | Disconnect network → device shows offline after ~2.5 min | Dashboard shows offline | | |
+| 8.2 | Reconnect network → device shows online | Dashboard shows online | | |
+| 8.3 | Offline escalation alert created after 5 min | Warning alert in Alerts page | | |
+| 8.4 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes | | |
+| 8.5 | App in background (if applicable) | Heartbeat continues or document background restriction | | |
+| 8.6 | Force-stop app or agent → restarts or recovers | Recovery behaviour documented | | |
+| 8.7 | Battery optimisation / Doze observed | Document effect on heartbeat and polling | | |
+
+## 9. Storage & Logs (Android-specific)
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 9.1 | Record where logs are written on device | App-private storage (record path) | | |
+| 9.2 | Record where credentials are stored | Keystore or fallback storage (record finding) | | |
+| 9.3 | No Windows paths or service helper attempted | No `%PROGRAMDATA%`, `homepot-ctl`, or service registration | | |
+| 9.4 | Logs survive app restart or rotation | Record behaviour | | |
+
+## 10. Packaging & Updates
+
+| # | Test | Expected | Pass/Fail | Notes |
+|---|------|----------|-----------|-------|
+| 10.1 | Confirm installation/update mechanism | APK install, store, or partner distribution | | |
+| 10.2 | Version displayed matches installed build | Device Details shows installed version | | |
+| 10.3 | App restarts cleanly after update or reinstall | Enrollment retained or re-enrollment documented | | |
+
+---
+
+## Platform-specific notes
+
+### Android
+- `root_access` is not available without device-owner/DPC privileges; root-gated
+  commands are expected to be denied cleanly.
+- Push channel is FCM. The `fcm_android` provider is not implemented in this
+  repository; pending-queue and HTTP polling delivery are valid fallbacks.
+- Credential storage uses a placeholder Android Keystore path and currently
+  falls back to simulation storage.
+- Android 13 is past its listed EOL date (2026-08-01); Android 14 is supported
+  until 2027-08-01.
+- The repository ships an Electron desktop shell; confirm with the partner how
+  the Android app is built and delivered.
+
+---
+
+## Test result summary
+
+| Section | Total | Pass | Fail | Blocked |
+|---------|-------|------|------|---------|
+| 1. Registration & Identity | 8 | | | |
+| 2. Permissions & Capabilities | 6 | | | |
+| 3. Setup & UI | 8 | | | |
+| 4. Compose Commands | 22 | | | |
+| 5. Push & Delivery | 4 | | | |
+| 6. Live Logs & Audit | 5 | | | |
+| 7. Device Health | 5 | | | |
+| 8. Offline & Resilience | 7 | | | |
+| 9. Storage & Logs | 4 | | | |
+| 10. Packaging & Updates | 3 | | | |
+| **Total** | **72** | | | |
