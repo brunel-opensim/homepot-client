@@ -94,7 +94,7 @@ class FCMLinuxProvider(PushNotificationProvider):
                 - timeout_seconds: Request timeout (optional)
         """
         super().__init__(config)
-        self.platform_name = "fcm_linux"
+        self.platform_name = getattr(self, "PLATFORM_NAME", "fcm_linux")
 
         # Required configuration
         self.service_account_path = config.get("service_account_path")
@@ -113,7 +113,9 @@ class FCMLinuxProvider(PushNotificationProvider):
         self._session: Optional[aiohttp.ClientSession] = None
 
         self.logger.info(
-            f"Initialized FCM Linux provider for project: {self.project_id}"
+            "Initialized %s provider for project: %s",
+            self.platform_name,
+            self.project_id,
         )
 
     async def initialize(self) -> bool:
@@ -155,11 +157,13 @@ class FCMLinuxProvider(PushNotificationProvider):
             await self._refresh_access_token()
 
             self._initialized = True
-            self.logger.info("FCM Linux provider initialized successfully")
+            self.logger.info("%s provider initialized successfully", self.platform_name)
             return True
 
         except Exception as e:
-            self.logger.error(f"Failed to initialize FCM Linux provider: {e}")
+            self.logger.error(
+                "Failed to initialize %s provider: %s", self.platform_name, e
+            )
             return False
 
     async def send_notification(
@@ -335,7 +339,7 @@ class FCMLinuxProvider(PushNotificationProvider):
             Platform status and configuration
         """
         return {
-            "platform": "fcm_linux",
+            "platform": self.platform_name,
             "project_id": self.project_id,
             "service_status": "operational" if self._initialized else "not_initialized",
             "batch_size": self.batch_size,
@@ -434,8 +438,8 @@ class FCMLinuxProvider(PushNotificationProvider):
         message_data["priority"] = payload.priority.value
 
         # Add platform-specific data
-        if payload.platform_data.get("fcm_linux"):
-            fcm_data = payload.platform_data["fcm_linux"]
+        if payload.platform_data.get(self.platform_name):
+            fcm_data = payload.platform_data[self.platform_name]
             message["message"].update(fcm_data)
 
         return message

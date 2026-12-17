@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homepot.push_notifications import wakeup
 from homepot.push_notifications.wakeup import send_command_wakeup
 
 
@@ -77,6 +78,58 @@ async def test_provider_failure_is_best_effort(record, fallback_provider):
     result = await send_command_wakeup(_device(push_channel="wns", push_token="t"))
     assert result is None
     record.assert_called_once()
+
+
+@patch(
+    "homepot.push_notifications.wakeup.get_fallback_provider", new_callable=AsyncMock
+)
+@patch("homepot.push_notifications.wakeup._record_wakeup_log")
+async def test_fcm_wakeup_passes_credentials_config(
+    record, fallback_provider, monkeypatch
+):
+    """FCM wake-ups pass service account settings to the factory."""
+    monkeypatch.setenv("FCM_SERVICE_ACCOUNT_PATH", "/var/lib/homepot/fcm.json")
+    monkeypatch.setenv("FCM_PROJECT_ID", "proj-123")
+    provider = AsyncMock()
+    provider.platform_name = "fcm_android"
+    provider.send_notification.return_value = SimpleNamespace(success=True)
+    fallback_provider.return_value = provider
+
+    result = await send_command_wakeup(_device(push_channel="fcm", push_token="tok"))
+
+    assert result is not None
+    assert result.success is True
+    fallback_provider.assert_awaited_once_with(
+        ["fcm_android", "fcm_linux"],
+        {
+            "service_account_path": "/var/lib/homepot/fcm.json",
+            "project_id": "proj-123",
+        },
+    )
+    record.assert_called_once()
+
+
+def test_fcm_provider_config_reads_nested_settings(monkeypatch):
+    """Nested PUSH__FCM_* settings are read when direct env vars are absent."""
+    monkeypatch.delenv("FCM_SERVICE_ACCOUNT_PATH", raising=False)
+    monkeypatch.delenv("FCM_PROJECT_ID", raising=False)
+    monkeypatch.delenv("PUSH__FCM_SERVICE_ACCOUNT_PATH", raising=False)
+    monkeypatch.delenv("PUSH__FCM_PROJECT_ID", raising=False)
+    monkeypatch.setattr(
+        wakeup,
+        "get_settings",
+        lambda: SimpleNamespace(
+            push=SimpleNamespace(
+                fcm_service_account_path="/settings/fcm.json",
+                fcm_project_id="settings-project",
+            )
+        ),
+    )
+
+    assert wakeup._fcm_provider_config() == {
+        "service_account_path": "/settings/fcm.json",
+        "project_id": "settings-project",
+    }
 
 
 @patch("homepot.database.SessionLocal")

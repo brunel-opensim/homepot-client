@@ -11,8 +11,10 @@ wake-up — plain HTTP polling covers delivery.
 """
 
 import logging
-from typing import Any, Optional
+import os
+from typing import Any, Dict, Optional
 
+from homepot.config import get_settings
 from homepot.push_notifications.base import (
     PushNotificationPayload,
     PushNotificationResult,
@@ -33,6 +35,32 @@ _CHANNEL_PROVIDERS = {
 }
 
 _WAKEUP_TTL_SECONDS = 300
+
+
+def _fcm_provider_config() -> Dict[str, Any]:
+    """Return FCM provider config from settings or environment variables.
+
+    Supports the nested settings names (``PUSH__FCM_SERVICE_ACCOUNT_PATH`` /
+    ``PUSH__FCM_PROJECT_ID``) as well as direct ``FCM_SERVICE_ACCOUNT_PATH`` /
+    ``FCM_PROJECT_ID`` environment variables for deployment convenience.
+    """
+    push_settings = get_settings().push
+    service_account_path = (
+        os.environ.get("FCM_SERVICE_ACCOUNT_PATH")
+        or os.environ.get("PUSH__FCM_SERVICE_ACCOUNT_PATH")
+        or push_settings.fcm_service_account_path
+    )
+    project_id = (
+        os.environ.get("FCM_PROJECT_ID")
+        or os.environ.get("PUSH__FCM_PROJECT_ID")
+        or push_settings.fcm_project_id
+    )
+    config: Dict[str, Any] = {}
+    if service_account_path:
+        config["service_account_path"] = service_account_path
+    if project_id:
+        config["project_id"] = project_id
+    return config
 
 
 def _record_wakeup_log(device: Any, payload: PushNotificationPayload) -> None:
@@ -107,8 +135,9 @@ async def send_command_wakeup(device: Any) -> Optional[PushNotificationResult]:
     providers = _CHANNEL_PROVIDERS.get(channel)
     if not providers:
         return None
+    provider_config = _fcm_provider_config() if channel == "fcm" else None
     try:
-        provider = await get_fallback_provider(providers)
+        provider = await get_fallback_provider(providers, provider_config)
     except Exception as exc:  # noqa: BLE001 - best-effort wake-up
         logger.warning("No push provider for channel=%s wake-up: %s", channel, exc)
         return None

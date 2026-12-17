@@ -63,10 +63,16 @@ real device using `docs/test-results/android-device-template.md`.
   the Python agent or send heartbeats/telemetry on Android yet. The device is
   created in the backend but will not appear online until an agent (or native
   Android agent) connects.
-- **FCM provider:** `backend/src/homepot/push_notifications/factory.py` attempts
-  to register an `fcm_android` provider, but the module does not exist yet.
-  Command wake-ups are still persisted to the pending-push queue, and HTTP
-  polling is the delivery baseline.
+- **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
+  provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
+  It reuses the FCM HTTP v1 transport and service-account authentication from
+  the Linux provider, emits Android data-only high-priority wake-ups for silent
+  command notifications, and adds a `notification` block for visible messages.
+  Command wake-ups are persisted to the pending-push queue, and HTTP polling
+  remains the delivery baseline. Configure the service account with
+  `FCM_SERVICE_ACCOUNT_PATH` / `FCM_PROJECT_ID` (or the nested
+  `PUSH__FCM_SERVICE_ACCOUNT_PATH` / `PUSH__FCM_PROJECT_ID` settings names);
+  without credentials the wake-up still succeeds via the pending queue.
 
 ### 2.1 Build and install the APK
 
@@ -144,9 +150,10 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 ### 3.4 Push and delivery
 
 - [ ] Confirm the device record has `push_channel = fcm` and a push token.
-- [ ] Because `fcm_android` is not implemented, do not fail the test if a
-      command is delivered by HTTP polling or a pending wake-up rather than a
-      native FCM notification. Record whether FCM wake-up arrived.
+- [ ] Confirm the backend has FCM service-account credentials configured
+      (`FCM_SERVICE_ACCOUNT_PATH` / `FCM_PROJECT_ID`). Without them, record
+      delivery via HTTP polling or the pending wake-up queue rather than native
+      FCM; with them, record whether the FCM wake-up arrives.
 - [ ] Verify `GET /api/v1/push/pending` and the push log if commands appear
       delayed.
 
@@ -183,6 +190,11 @@ npx vitest run \
 cd backend
 ../.venv/bin/python -m pytest tests/test_cors_capacitor.py \
   -n 0 -p no:cacheprovider --no-cov -q
+
+# Android FCM provider and command wake-up tests
+cd backend
+../.venv/bin/python -m pytest tests/test_fcm_android.py \
+  tests/test_command_wakeup.py -n 0 -p no:cacheprovider --no-cov -q
 
 # Android shell JVM unit tests and debug APK (JDK 21 + Android SDK API 37)
 cd user_app/android
@@ -279,7 +291,7 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 | Gap | Impact | What to record |
 |---|---|---|
 | Capacitor shell has no on-device agent or heartbeat | Device is provisioned but shows offline/no telemetry | Whether device appears online; note agent gap |
-| `fcm_android` provider not implemented | Native FCM wake-up may not fire | Whether command arrives via polling or pending queue |
+| FCM service-account credentials may not be configured on the server | Native FCM wake-up is skipped; command arrives via polling or pending queue | Whether command arrives via polling or pending queue |
 | Android Keystore is a placeholder (SharedPreferences in use) | Credentials persist in app-private but unencrypted storage | Persistence across restarts and storage finding |
 | Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |
 | Python `platform.system()` reports `Linux` on Android | Mitigated by the Android identity helper; verify `os_details` is still `Android <version>` when a Python agent runs under Termux | `os_details`, `os_family`, and capabilities in the device record |

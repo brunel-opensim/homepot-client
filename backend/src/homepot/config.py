@@ -164,6 +164,16 @@ class PushNotificationSettings(BaseSettings):
         default=None, description="VAPID subject (mailto or URL)"
     )
 
+    # FCM (Firebase Cloud Messaging) Configuration
+    fcm_service_account_path: Optional[str] = Field(
+        default=None,
+        description="Path to the FCM service account JSON file",
+    )
+    fcm_project_id: Optional[str] = Field(
+        default=None,
+        description="Firebase project ID for FCM HTTP v1 requests",
+    )
+
     # WNS (Windows) Configuration
     wns_package_sid: Optional[str] = Field(
         default=None, description="Windows Package SID"
