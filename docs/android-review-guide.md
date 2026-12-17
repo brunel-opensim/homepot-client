@@ -158,6 +158,11 @@ cd backend
   tests/test_os_family.py \
   -n 0 -p no:cacheprovider --no-cov -q
 
+# Explicit Android capability and permission-denial tests
+cd backend
+../.venv/bin/python -m pytest tests/test_android_permission_denial.py \
+  -n 0 -p no:cacheprovider --no-cov -q
+
 # User App Android detection, claim, identity, and storage tests
 cd user_app
 npx vitest run \
