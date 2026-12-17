@@ -336,5 +336,4 @@ No table appears in more than one dataset. Counts are reported separately.
 - Added size estimation method with sample size and MB definition.
 - Added 8 factual questions for UK partners.
 - Scoped external MDM finding to this database only.
-EOF
-echo "written"
+

@@ -112,5 +112,4 @@ Python changed. It blocks the commit on failure. **Do not bypass with
 - Remove pages (Devices page stays).
 - Commit API keys or secrets.
 - Use emoji or emoji-like status markers anywhere in the repository (docs, code, scripts, UI text). Use plain words instead.
-PYEOF
-echo "written"
+

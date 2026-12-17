@@ -164,5 +164,4 @@ already compact. Here's how to integrate suggestions without clutter:
 
 **Concept only.** No code written. Tracked for future implementation when the
 soak test produces a stable set of proven queries.
-PYEOF
-echo written
+
