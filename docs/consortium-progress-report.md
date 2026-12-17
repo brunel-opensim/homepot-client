@@ -357,10 +357,10 @@ so each claim is traceable to evidence.
 
 | Frontline | TRL 5 (relevant environment) | TRL 6 (prototype in relevant environment) | TRL 7 (operational environment) |
 |---|---|---|---|
-| Frontend | Met | Met (integrated platform) | Path defined |
-| Backend | Met | Met (integrated platform) | Path defined |
+| Frontend | Met | Met (integrated platform, partner-tested on Dealdio server) | Path defined |
+| Backend | Met | Met (integrated platform, partner-tested on Dealdio server) | Path defined |
 | AI / LLM | Met | Partial (validated by gates and UQ, not live operation) | Path defined |
-| User App | Met | Met (real Windows devices, boot-resilient) | Path defined |
+| User App | Met | Met (real Windows demo devices, boot-resilient, partner-tested) | Path defined |
 | KPIs | Met | Partial (instrumentation and export, pilot not executed) | Path defined |
 | UQ / SA | Met | Partial (re-runs pending) | Path defined |
 
@@ -371,10 +371,17 @@ testing), with partner testing recorded in `docs/test-results/`,
 boot-resilient agent startup, real telemetry collection, real command
 execution, AI assistance, and versioned data sharing.
 
-**Why not TRL 7:** Operational environment demonstration requires a real UK
-Food Industry site with real operators, a sustained operation window, the
-completed KPI pilot (Phase 4), and closure of the security criticals. Those
-are the gated milestones in section 5.
+**Effect of partner deployment on TRL 6:** Launching on the Dealdio server and
+having independent partner test reports alongside Brunel's strengthens the
+TRL 6 evidence: the integrated prototype is demonstrated in a relevant
+environment on partner infrastructure with third-party validation.
+
+**Why not TRL 7:** Demo and partner devices on the Dealdio server are still a
+relevant, not operational, environment. Operational environment demonstration
+requires real devices at a real UK Food Industry site with real operators, a
+sustained operation window, the completed KPI pilot (Phase 4), and closure of
+the security criticals. Transition to real devices is gated on the security
+review implementations. Those are the gated milestones in section 5.
 
 ---
 
