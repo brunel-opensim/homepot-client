@@ -78,7 +78,8 @@ real device using `docs/test-results/android-device-template.md`.
 
 ```bash
 # CI (recommended): download the homepot-agent-android-debug artifact from the
-# User App Build & Package workflow run, unzip it, then on the Android device:
+# User App Build & Package workflow run, or the Android debug APK from the
+# Dashboard Downloads page after a published release, then on the Android device:
 #   Settings -> enable "Install unknown apps" for the browser/file manager
 adb install -r homepot-agent-<version>-android-debug.apk
 

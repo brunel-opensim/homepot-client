@@ -73,13 +73,13 @@ own machine.
 
 ## 4. What a publish run produces
 
-The `publish` job assembles a release with **14 assets**:
+The `publish` job assembles a release with **16 assets**:
 
 | Kind | Files | Notes |
 |---|---|---|
-| Installers | 7 | `.exe`, `.msi`, `.dmg`, `.zip`, `.AppImage`, `.deb`, `.rpm` |
+| Installers | 8 | `.exe`, `.msi`, `.dmg`, `.zip`, `.AppImage`, `.deb`, `.rpm`, `.apk` |
 | Blockmaps | 3 | `.exe`, `.zip`, `.dmg` only — see below |
-| Update feeds | 3 | `latest.yml`, `latest-mac.yml`, `latest-linux.yml` |
+| Update feeds | 4 | `latest.yml`, `latest-mac.yml`, `latest-linux.yml`, `latest-android.yml` |
 | Manifest | 1 | `checksums.json` — SHA-256 and SHA-512 per installer |
 
 `checksums.json` is built per platform during packaging, merged by the publish
@@ -188,7 +188,7 @@ Practical consequence: never hand-copy an installer into the server's
    `publish=false` to stage a draft and promote it after review
    (`gh release edit v0.3.X --draft=false --latest`).
 5. Verify the release:
-   - **14 assets**, including `checksums.json` and the three blockmaps;
+   - **16 assets**, including `checksums.json`, the Android debug APK and its feed, and the three blockmaps;
    - every manifest entry matches the release's own digests and sizes;
    - each feed's `sha512` matches the manifest, and its `version:` matches.
 6. Dry-run the mirror on the server, then install it (running the script from
