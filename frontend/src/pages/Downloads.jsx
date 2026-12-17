@@ -267,14 +267,17 @@ export default function Downloads() {
         </Card>
       )}
 
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 content-start">
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 content-start auto-rows-fr">
         {platforms.map((platform) => {
           const Icon = platform.icon;
           const primary = platform.files.find(platform.preferred) || platform.files[0];
           const others = platform.files.filter((f) => f !== primary);
 
           return (
-            <Card key={platform.id} className="bg-slate-900/50 border-slate-800 flex flex-col">
+            <Card
+              key={platform.id}
+              className="bg-slate-900/50 border-slate-800 flex flex-col max-h-[34rem] overflow-hidden"
+            >
               <CardHeader className="pb-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-slate-800 flex items-center justify-center">
@@ -288,14 +291,14 @@ export default function Downloads() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="flex-1 flex flex-col gap-3">
+              <CardContent className="flex-1 flex flex-col gap-3 min-h-0">
                 {!platform.available || !primary ? (
                   <div className="flex items-start gap-2 text-sm text-slate-500">
                     <Info className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>No build published for this platform yet.</span>
                   </div>
                 ) : (
-                  <>
+                  <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
                     <a
                       href={`${DOWNLOADS_BASE}/${primary.url}`}
                       download
@@ -324,10 +327,8 @@ export default function Downloads() {
                       checksum={primary.checksum}
                     />
 
-                    {platform.note && <p className="text-xs text-slate-500">{platform.note}</p>}
-
                     {others.length > 0 && (
-                      <div className="mt-1 pt-3 border-t border-slate-800 space-y-2">
+                      <div className="pt-3 border-t border-slate-800 space-y-2">
                         <p className="text-xs text-slate-500 uppercase tracking-wider">
                           Also available
                         </p>
@@ -357,7 +358,10 @@ export default function Downloads() {
                         ))}
                       </div>
                     )}
-                  </>
+                  </div>
+                )}
+                {platform.note && platform.available && primary && (
+                  <p className="text-xs text-slate-500 shrink-0">{platform.note}</p>
                 )}
               </CardContent>
             </Card>
