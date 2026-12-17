@@ -11,7 +11,8 @@ Successfully implemented a modular, plugin-based push notification system for th
 - **Base Classes** (`base.py`) - Abstract interfaces and data models
 - **Factory System** (`factory.py`) - Provider registration and instantiation
 - **Platform Providers** - Individual scripts for each platform:
-  - `fcm_linux.py` - Firebase Cloud Messaging for Android/Linux
+  - `fcm_android.py` - Firebase Cloud Messaging for Android
+  - `fcm_linux.py` - Firebase Cloud Messaging for Linux
   - `wns_windows.py` - Windows Notification Service for Windows
   - `apns_apple.py` - Apple Push Notification service for iOS/macOS
   - `web_push.py` - Web Push for modern browsers
@@ -34,7 +35,8 @@ backend/src/homepot/push_notifications/
 ├── __init__.py                 # Package initialization
 ├── base.py                     # Abstract base classes and data models
 ├── factory.py                  # Provider factory and registration
-├── fcm_linux.py                # Firebase Cloud Messaging for Android/Linux
+├── fcm_android.py              # Firebase Cloud Messaging for Android
+├── fcm_linux.py                # Firebase Cloud Messaging for Linux
 ├── wns_windows.py              # Windows Notification Service for Windows
 ├── apns_apple.py               # Apple Push Notification service for iOS/macOS
 ├── web_push.py                 # Web Push for modern browsers
@@ -63,7 +65,8 @@ backend/src/homepot/push_notifications/
 
 | Platform | Script | Status | Notes |
 |----------|--------|--------|-------|
-| FCM Linux/Android | `fcm_linux.py` | Implemented | Full test coverage, 25+ tests passing |
+| FCM Android | `fcm_android.py` | Implemented | Android message semantics, reuse of FCM HTTP v1 transport, tests passing |
+| FCM Linux | `fcm_linux.py` | Implemented | Full test coverage, 25+ tests passing |
 | WNS Windows | `wns_windows.py` | Implemented | Full test coverage, 18+ tests passing |
 | APNs (Apple) | `apns_apple.py` | Implemented | Full test coverage, 24+ tests passing |
 | Web Push (Browsers) | `web_push.py` | Implemented | Full test coverage, 21 tests passing |

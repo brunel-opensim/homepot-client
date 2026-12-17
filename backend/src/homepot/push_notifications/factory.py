@@ -209,9 +209,9 @@ def _auto_register_providers() -> None:
     except ImportError:
         logger.debug("Web Push provider not available")
 
-    # Try to register FCM Android (when implemented)
+    # Try to register FCM Android
     try:
-        from .fcm_android import FCMAndroidProvider  # type: ignore[import-not-found]
+        from .fcm_android import FCMAndroidProvider
 
         register_provider("fcm_android", FCMAndroidProvider)
     except ImportError:

@@ -100,13 +100,13 @@ def check_platform_availability() -> Dict[str, bool]:
     except ImportError:
         pass
 
-    # Check FCM Android (when implemented)
-    # try:
-    #     from .fcm_android import FCMAndroidProvider  # noqa: F401
-    #
-    #     platforms["fcm_android"] = True
-    # except ImportError:
-    #     pass
+    # Check FCM Android
+    try:
+        from .fcm_android import FCMAndroidProvider  # noqa: F401
+
+        platforms["fcm_android"] = True
+    except ImportError:
+        pass
 
     # Check UnifiedPush (when implemented)
     # try:

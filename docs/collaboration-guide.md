@@ -28,7 +28,7 @@ backend/src/homepot/push_notifications/
 ├── apns_macos.py              # Apple/macOS specialists (pending)
 ├── wns_windows.py             # Microsoft/Windows specialists (pending)
 ├── web_push.py                # Web/PWA specialists (pending)
-└── fcm_android.py             # Android specialists (pending)
+└── fcm_android.py             # Android specialists
 ```
 
 ## Access Control Strategy (Small Team - 3 Developers)

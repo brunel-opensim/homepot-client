@@ -170,8 +170,9 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 ### Android
 - `root_access` is not available without device-owner/DPC privileges; root-gated
   commands are expected to be denied cleanly.
-- Push channel is FCM. The `fcm_android` provider is not implemented in this
-  repository; pending-queue and HTTP polling delivery are valid fallbacks.
+- Push channel is FCM. The `fcm_android` provider is implemented, but native
+  delivery requires server-side FCM service-account credentials; pending-queue
+  and HTTP polling delivery are valid fallbacks when credentials are absent.
 - The Capacitor Android shell (`user_app/android/`, app id `com.homepot.agent`)
   provides the UI, enrollment, and credential-proxy flows. It does not run the
   Python agent or send heartbeats/telemetry yet, so the device may be
