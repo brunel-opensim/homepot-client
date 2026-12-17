@@ -74,5 +74,4 @@ code paths. Target 10+ verified runs across `health_check` and `update_config`.
 3. Run S2–S8 on Brunel Device 001 (see `docs/real-device-ai-soak-test.md`).
 4. Monitor `/api/v1/ai/reliability`, `/api/v1/ai/autonomy`, `/api/v1/ai/calibration`.
 5. After 50+ verified runs, enable Level 2 auto-execute for `health_check`.
-PYEOF
-echo written
+

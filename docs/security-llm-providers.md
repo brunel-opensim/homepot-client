@@ -151,5 +151,4 @@ implemented for a real deployment; F is the last.
 - [ ] Add outbound DLP (F) as a safety net.
 - [ ] Review audit logs for provider usage and prompt hashes.
 - [ ] Confirm cross-tenant isolation: no query context crosses site boundaries.
-PYEOF
-echo written
+

@@ -172,5 +172,4 @@ cd /var/www/homepot.cabera.com
 ```
 
 This writes `kpi-export.json` and `kpi-summary.csv` to the output directory.
-PYEOF
-echo "written"
+

@@ -166,5 +166,4 @@ conversation. HOMEPOT does it formally through measurement and graduated
 autonomy. Each has something to learn from the other, and the convergence point
 is the same: an AI that acts confidently on routine tasks, asks on uncertain
 ones, and reports honestly on everything.
-PYEOF
-echo written
+

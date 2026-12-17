@@ -172,8 +172,6 @@ Thresholds for promotion:
 - Exercise rollback (S3), retry (S4), and the delegate-and-report flow (S8).
 - Track autonomy level progression in `GET /api/v1/ai/autonomy`.
 - Track calibration in `GET /api/v1/ai/calibration`.
-PYEOF
-echo written
 
 ## Soak test results (S1–S8)
 
@@ -345,3 +343,4 @@ Reliability metrics, autonomy levels, and calibration as of 2026-11-05
 - More runs needed to accumulate samples toward Level 2.
 - S8 with a T2 action (config change) instead of T1 health_check, to test
   the full delegate-and-report with a state-changing operation.
+

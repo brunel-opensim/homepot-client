@@ -208,5 +208,4 @@ service and a logged-in user app share one identity without per-user paths.
 4. Run the `DIAGNOSE_AGENT_SERVICE` Compose template, then execute the
    eight-point test plan above.
 5. Update `docs/ai-delegation-plan.md` §17.7 status matrix once a gap closes.
-PYEOF
-echo "written"
+

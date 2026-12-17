@@ -248,5 +248,4 @@ success rate. Gates with high correlation get higher weights.
 - `ai/gates/envelope.py` — apply calibration
 - `backend/src/homepot/app/api/API_v1/Endpoints/AIEndpoint.py` — pass calibration curve
 - `frontend/src/pages/AIProposals/AIProposalsList.jsx` — display calibrated score
-PYEOF
-echo written
+

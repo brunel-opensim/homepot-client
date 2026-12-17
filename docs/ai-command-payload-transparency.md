@@ -159,5 +159,4 @@ agent or a server-side template engine that mirrors the agent's applier logic.
 
 **Design only.** No code changes. The two-layer model (Option A) remains in
 effect.
-PYEOF
-echo written
+

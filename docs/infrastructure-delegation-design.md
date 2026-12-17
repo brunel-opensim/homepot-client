@@ -169,5 +169,4 @@ This maps directly to per-step approval (A4) and the agent loop closure work.
 
 **Design only.** No code written. Tracked as a future phase (Phase F) pending
 the device soak test and a security review of the credential broker.
-PYEOF
-echo written
+

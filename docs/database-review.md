@@ -186,5 +186,4 @@ Current DB: 509 MB → ~131 MB after cleanup (74% reduction).
    ```
 3. Investigate the AI action-plan polling (frontend is calling `/api/v1/ai/action-plans/{id}` in a tight loop).
 4. Add anomaly_scans retention to `maintenance.py` (follow the pattern of the existing loops).
-PYEOF
-echo "written"
+

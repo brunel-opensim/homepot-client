@@ -328,5 +328,4 @@ devices. The main improvements needed are:
 1. Populating `health_checks` for real devices (makes Gate B meaningful).
 2. Separating data trust from action confidence (fixes calibration gap).
 3. Minor threshold/weight tuning based on more data.
-PYEOF
-echo written
+

@@ -163,5 +163,4 @@ unreliable.
 - Ishigami, T. & Homma, T. (1990). "An importance quantification technique in
   uncertainty analysis for computer models." *First International Symposium on
   Uncertainty Modeling and Analysis*.
-PYEOF
-echo "written"
+

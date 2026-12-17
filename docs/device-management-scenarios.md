@@ -173,5 +173,4 @@ The device's name is **not** freed — only a purge frees the name.
   automatic backend action. It means the old device stopped sending
   heartbeats (moved, uninstalled, or network issue). Check `last_heartbeat_at`
   and the old device's User App logs.
-PYEOF
-echo written
+
