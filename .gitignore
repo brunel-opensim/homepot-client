@@ -244,12 +244,6 @@ out/
 .nuxt/
 .cache/
 coverage/
-# The user_app app icons are source assets committed to the repo so CI packaging
-# embeds the real brand icon instead of the default Electron icon.
-!user_app/build/
-!user_app/build/icon.icns
-!user_app/build/icon.ico
-!user_app/build/icon.png
 
 # Frontend environment
 .env.local
