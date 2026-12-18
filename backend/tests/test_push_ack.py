@@ -63,6 +63,55 @@ async def test_acknowledge_push_notification(async_client, mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "received_at",
+    [
+        "2026-12-18T12:23:18+00:00",
+        "2026-12-18T12:23:18Z",
+    ],
+)
+async def test_acknowledge_push_notification_timezone_aware(
+    async_client, mocker, received_at
+):
+    """ISO timestamps with an offset or Z suffix must be accepted."""
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_log_entry = MagicMock()
+    mock_log_entry.sent_at = datetime(2026, 12, 18, 12, 23, 17)
+    mock_log_entry.received_at = None
+    mock_result.scalar_one_or_none.return_value = mock_log_entry
+    mock_session.execute.return_value = mock_result
+
+    mock_db_service = MagicMock()
+    mock_ctx = MagicMock()
+    mock_ctx.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_ctx.__aexit__ = AsyncMock(return_value=None)
+    mock_db_service.get_session.return_value = mock_ctx
+
+    mocker.patch(
+        "homepot.app.api.API_v1.Endpoints.PushNotificationEndpoint.get_database_service",
+        new_callable=AsyncMock,
+        return_value=mock_db_service,
+    )
+
+    ack_data = {
+        "message_id": str(uuid.uuid4()),
+        "device_id": "test-device-123",
+        "status": "delivered",
+        "received_at": received_at,
+    }
+
+    response = await async_client.post("/api/v1/push/ack", json=ack_data)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "acknowledged"}
+    assert mock_log_entry.status == "delivered"
+    assert mock_log_entry.received_at == datetime(2026, 12, 18, 12, 23, 18)
+    assert mock_log_entry.latency_ms == 1000
+    assert mock_session.commit.called
+
+
+@pytest.mark.asyncio
 async def test_acknowledge_push_notification_unknown_id(async_client, mocker):
     """Test acknowledgment with an unknown message ID."""
     # Mock session
