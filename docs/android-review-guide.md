@@ -7,6 +7,7 @@ real device using `docs/test-results/android-device-template.md`.
 
 > **Status:** Draft for the first Android test.
 > **Companion:** `docs/test-results/android-device-template.md`.
+> **Setup:** `docs/android-device-setup.md`.
 
 ## 1. What can and cannot be reviewed without Android hardware
 
