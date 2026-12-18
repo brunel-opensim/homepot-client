@@ -384,6 +384,12 @@ class AgentService:
                     scope=payload.agent_file_integrity_scope,
                     reported=payload.agent_file_integrity,
                 )
+                # Telemetry proves the device is still reachable, so refresh
+                # last_seen even when no heartbeat is received. Connectivity
+                # itself remains heartbeat-driven.
+                cast(Any, device).last_seen = _utc_now()
+                self.repository.save_device(device)
+
                 self.repository.save_telemetry_entry(
                     device_pk=int(device.id),
                     timestamp=payload.timestamp,
@@ -453,6 +459,11 @@ class AgentService:
             device = self.repository.get_device_by_device_id(first_device_id)
             if not device or not device.id:
                 raise LookupError(f"Device '{first_device_id}' not found")
+
+            # Telemetry proves the device is still reachable, so refresh
+            # last_seen even when no heartbeat is received.
+            cast(Any, device).last_seen = _utc_now()
+            self.repository.save_device(device)
 
             serialized_entries = []
             for item in entries:
