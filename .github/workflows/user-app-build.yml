@@ -140,9 +140,9 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Run Android lint, unit tests, and build debug APK
+      - name: Run Android lint, unit tests, and build debug and release APKs
         working-directory: user_app/android
-        run: ./gradlew lintDebug testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
       - name: Verify APK metadata and signature
         working-directory: user_app
@@ -216,6 +216,126 @@ jobs:
             exit 1
           }
           echo "Android APK metadata and debug signature verified for $VERSION"
+
+      - name: Verify APK contents, resources, and permissions
+        working-directory: user_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$SDK_ROOT/build-tools/37.0.0/aapt"
+          if [ ! -x "$AAPT" ]; then
+            AAPT="$SDK_ROOT/build-tools/37.0.0/aapt2"
+          fi
+          test -x "$AAPT"
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          test -f "$APK"
+          test -f "$RELEASE_APK"
+          BADGING=/tmp/homepot-apk-badging-contents.txt
+          "$AAPT" dump badging "$APK" > "$BADGING"
+          python3 - "$BADGING" "$APK" "$RELEASE_APK" \
+            "${VITE_API_BASE_URL:-https://homepot.cabera.com/api/v1}" <<'PY'
+          import pathlib
+          import re
+          import sys
+          import zipfile
+
+          badging_path = pathlib.Path(sys.argv[1])
+          debug_apk = pathlib.Path(sys.argv[2])
+          release_apk = pathlib.Path(sys.argv[3])
+          api_base_url = sys.argv[4].rstrip("/")
+
+          badging = badging_path.read_text(encoding="utf-8")
+          app_icon_entries = re.findall(
+              r"^application-icon-\d+:'([^']+)'", badging, re.M
+          )
+          if not app_icon_entries:
+              sys.exit("ERROR: APK badging does not declare any application icons")
+
+          permissions = set(
+              re.findall(
+                  r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'",
+                  badging,
+                  re.M,
+              )
+          )
+          # AndroidX core declares an app-scoped signature permission for
+          # dynamically registered broadcast receivers; it is not user-facing.
+          allowed_permissions = {
+              "android.permission.INTERNET",
+              "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+          }
+          if permissions != allowed_permissions:
+              print(
+                  f"ERROR: APK permissions {sorted(permissions)} do not match "
+                  f"expected {sorted(allowed_permissions)}"
+              )
+              sys.exit(1)
+          print(
+              "  ok: permissions = android.permission.INTERNET, "
+              "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          )
+
+          with zipfile.ZipFile(debug_apk) as archive:
+              debug_names = set(archive.namelist())
+          if "assets/public/index.html" not in debug_names:
+              sys.exit("ERROR: debug APK does not contain assets/public/index.html")
+          icon_assets = sorted(
+              name
+              for name in debug_names
+              if re.match(r"res/(?:mipmap|drawable)[^/]*/ic_launcher", name)
+          )
+          if not icon_assets:
+              sys.exit("ERROR: debug APK does not contain launcher icon resources")
+          if not any(
+              "/ic_launcher_round" in name for name in debug_names
+          ):
+              sys.exit("ERROR: debug APK does not contain round launcher icon resources")
+          splash_assets = sorted(
+              name for name in debug_names if name.endswith("/splash.png")
+          )
+          if not splash_assets:
+              sys.exit("ERROR: debug APK does not contain splash screen resources")
+          print(
+              f"  ok: debug icon resources = {len(icon_assets)}, "
+              f"splash resources = {len(splash_assets)}"
+          )
+
+          def web_text(apk_path: pathlib.Path) -> str:
+              chunks = []
+              with zipfile.ZipFile(apk_path) as archive:
+                  for name in archive.namelist():
+                      if not name.startswith("assets/public/"):
+                          continue
+                      if not name.endswith(
+                          (".html", ".js", ".css", ".json", ".txt", ".svg")
+                      ):
+                          continue
+                      chunks.append(
+                          archive.read(name).decode("utf-8", errors="replace")
+                      )
+              return "\n".join(chunks)
+
+          for label, apk_path in (("debug", debug_apk), ("release", release_apk)):
+              with zipfile.ZipFile(apk_path) as archive:
+                  names = set(archive.namelist())
+              if "assets/public/index.html" not in names:
+                  sys.exit(
+                      f"ERROR: {label} APK does not contain assets/public/index.html"
+                  )
+              text = web_text(apk_path)
+              if "localhost:8000" in text:
+                  sys.exit(
+                      f"ERROR: {label} APK web assets still point at localhost:8000"
+                  )
+              if api_base_url not in text:
+                  sys.exit(
+                      f"ERROR: {label} APK web assets do not contain the "
+                      f"configured backend URL {api_base_url}"
+                  )
+              print(f"  ok: {label} APK web assets use {api_base_url}")
+          PY
 
       - name: Stage Android release artifacts and metadata
         working-directory: user_app
