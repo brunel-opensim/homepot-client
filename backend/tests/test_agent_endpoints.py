@@ -175,6 +175,16 @@ def test_register_updates_authenticated_device(client: TestClient):
     assert payload["data"]["device_id"] == "agent-device-1"
     assert payload["data"]["created"] is False
 
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter(Device.device_id == "agent-device-1").first()
+        assert device is not None
+        assert device.device_role == "pos"
+        assert device.os_family == "windows"
+        assert device.management_mode == "agent"
+    finally:
+        db.close()
+
 
 def test_heartbeat_updates_last_heartbeat(client: TestClient):
     """POST /api/v1/agent/heartbeat should update last heartbeat timestamp."""
@@ -485,7 +495,10 @@ def test_provision_returns_credentials_and_hashes_key(client: TestClient):
         assert device is not None
         assert device.api_key_hash is not None
         assert device.device_type == "pos_terminal"
+        assert device.device_role == "pos"
         assert device.os_details == "Android 13"
+        assert device.os_family == "android"
+        assert device.management_mode == "agent"
     finally:
         db.close()
 

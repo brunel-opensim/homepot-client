@@ -7,6 +7,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from homepot.app.models.AnalyticsModel import DeviceMetrics
+from homepot.app.schemas.device_taxonomy import resolve_device_taxonomy
 from homepot.app.schemas.permissions import derive_capabilities
 from homepot.models import (
     ConnectivityState,
@@ -101,10 +102,14 @@ class AgentRepository:
         is_simulated: bool = False,
     ) -> Device:
         """Create and persist a new device record."""
+        role, family, mode = resolve_device_taxonomy(device_type, os_details)
         device = Device(
             device_id=device_id,
             name=name,
             device_type=device_type,
+            device_role=role,
+            os_family=family,
+            management_mode=mode,
             site_id=site_pk,
             mac_address=mac_address,
             os_details=os_details,
@@ -139,6 +144,14 @@ class AgentRepository:
         device_obj.mac_address = mac_address
         device_obj.os_details = os_details
         device_obj.capabilities = derive_capabilities(os_details)
+        role, family, mode = resolve_device_taxonomy(
+            str(device_obj.device_type or "other"),
+            os_details,
+            cast(Optional[str], device_obj.device_role),
+        )
+        device_obj.device_role = role
+        device_obj.os_family = family
+        device_obj.management_mode = mode
         device_obj.local_ip = local_ip
         device_obj.wan_ip = wan_ip
         if ip_address is not None:
