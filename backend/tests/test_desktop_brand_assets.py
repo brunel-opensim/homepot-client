@@ -226,3 +226,18 @@ def test_tray_icon_is_high_contrast_shield_glyph() -> None:
         assert opaque > width * height * 0.35
         assert white >= opaque * 0.15
         assert blue > opaque * 0.50
+
+
+def test_user_app_has_no_vite_template_leftovers() -> None:
+    """Deleted Vite template assets stay out of the packaged web app."""
+    for relative in (
+        "public/favicon.svg",
+        "public/icons.svg",
+        "src/App.css",
+        "src/assets/hero.png",
+        "src/assets/react.svg",
+        "src/assets/vite.svg",
+    ):
+        assert not (USER_APP / relative).exists()
+    index_html = (USER_APP / "index.html").read_text(encoding="utf-8")
+    assert "favicon.svg" not in index_html

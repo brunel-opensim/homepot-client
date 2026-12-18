@@ -201,3 +201,8 @@ def test_adaptive_background_gradient_matches_icon_tile() -> None:
     assert re.search(r'android:endColor="#003BC6"', attrs, re.IGNORECASE)
     # The white fallback colour is gone with the white-ring background.
     assert not (RES / "values" / "ic_launcher_background.xml").exists()
+
+
+def test_unused_capacitor_robot_vector_removed() -> None:
+    """The unreferenced stock Android robot foreground vector is gone."""
+    assert not (RES / "drawable-v24" / "ic_launcher_foreground.xml").exists()
