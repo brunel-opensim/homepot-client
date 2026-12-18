@@ -11,10 +11,10 @@ import { parseChecksums, parseUpdateFeed, verifyCommand } from '@/lib/updateFeed
 
 const WINDOWS_FEED = `version: 0.3.0
 files:
-  - url: homepot-agent-setup-0.3.0.exe
+  - url: homepot-agent-0.3.0-windows-x64.exe
     sha512: wawin3Y2jTu0it5l1KaI0IgH7iXm37iPqdCKW7IT4h7Pr+BpOMo4hCdWxJ8F899KBmHg/4iJgNMpP5zxCAkOtQ==
     size: 128115209
-path: homepot-agent-setup-0.3.0.exe
+path: homepot-agent-0.3.0-windows-x64.exe
 sha512: wawin3Y2jTu0it5l1KaI0IgH7iXm37iPqdCKW7IT4h7Pr+BpOMo4hCdWxJ8F899KBmHg/4iJgNMpP5zxCAkOtQ==
 releaseDate: '2026-10-21T07:55:54.352Z'
 `;
@@ -26,36 +26,36 @@ describe('parseUpdateFeed', () => {
 
   it('reads every file entry with its size', () => {
     expect(parseUpdateFeed(WINDOWS_FEED).files).toEqual([
-      { url: 'homepot-agent-setup-0.3.0.exe', size: 128115209 },
+      { url: 'homepot-agent-0.3.0-windows-x64.exe', size: 128115209 },
     ]);
   });
 
   it('lists multiple artifacts when the feed contains several', () => {
     const feed = `version: 0.3.0
 files:
-  - url: homepot-agent-0.3.0.dmg
+  - url: homepot-agent-0.3.0-macos-x64.dmg
     sha512: abc
     size: 100
-  - url: homepot-agent-0.3.0-arm64.dmg
+  - url: homepot-agent-0.3.0-macos-arm64.dmg
     sha512: def
     size: 200
-path: homepot-agent-0.3.0.dmg
+path: homepot-agent-0.3.0-macos-x64.dmg
 `;
     expect(parseUpdateFeed(feed).files).toEqual([
-      { url: 'homepot-agent-0.3.0.dmg', size: 100 },
-      { url: 'homepot-agent-0.3.0-arm64.dmg', size: 200 },
+      { url: 'homepot-agent-0.3.0-macos-x64.dmg', size: 100 },
+      { url: 'homepot-agent-0.3.0-macos-arm64.dmg', size: 200 },
     ]);
   });
 
   it('falls back to the path entry when there is no files block', () => {
     const feed = `version: 0.2.0
-path: homepot-agent-setup-0.2.0.exe
+path: homepot-agent-0.2.0-windows-x64.exe
 sha512: abc
 size: 99
 `;
     const parsed = parseUpdateFeed(feed);
     expect(parsed.version).toBe('0.2.0');
-    expect(parsed.files).toEqual([{ url: 'homepot-agent-setup-0.2.0.exe', size: 99 }]);
+    expect(parsed.files).toEqual([{ url: 'homepot-agent-0.2.0-windows-x64.exe', size: 99 }]);
   });
 
   it('strips quotes from quoted values', () => {
@@ -107,14 +107,14 @@ const SHA512 =
 
 const CHECKSUMS = JSON.stringify({
   files: {
-    'homepot-agent-setup-0.3.0.exe': { size: 128115209, sha256: SHA256, sha512: SHA512 },
+    'homepot-agent-0.3.0-windows-x64.exe': { size: 128115209, sha256: SHA256, sha512: SHA512 },
   },
 });
 
 describe('parseChecksums', () => {
   it('reads the sha256, sha512 and size for an artifact', () => {
     expect(parseChecksums(CHECKSUMS)).toEqual({
-      'homepot-agent-setup-0.3.0.exe': {
+      'homepot-agent-0.3.0-windows-x64.exe': {
         sha256: SHA256,
         sha512: SHA512,
         size: 128115209,

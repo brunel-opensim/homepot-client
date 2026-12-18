@@ -87,6 +87,14 @@ job, and gated: the build fails if a file a feed references has no checksum
 entry, or if the feed's `sha512` disagrees with the file. The Downloads page
 shows its `sha256` values; the updater uses the feeds' `sha512`.
 
+**Artifact naming.** Desktop installers follow
+`homepot-agent-<version>-<platform>-<arch>.<ext>`: for example
+`homepot-agent-0.3.59-windows-x64.exe`,
+`homepot-agent-0.3.59-macos-arm64.dmg`, and
+`homepot-agent-0.3.59-linux-x86_64.AppImage`. The Android APK is currently a
+universal debug build, so it uses `homepot-agent-<version>-android.apk` without
+an architecture token; a future per-ABI APK would add one.
+
 **Android artifact.** The Android job builds the Capacitor debug APK only after
 Android lint and JVM unit tests pass, verifies its package name, version
 name/code, launchable activity, and debug signature, then stages it as
@@ -228,6 +236,10 @@ From the first publish after the Android naming alignment, the Android asset is
 pattern used by the desktop installers). The `v0.3.58` release keeps its
 original `homepot-agent-0.3.58-android-debug.apk` filename.
 
+Desktop artifacts from the next publish use
+`homepot-agent-<version>-<platform>-<arch>.<ext>`; `v0.3.58` retains the legacy
+Windows name `homepot-agent-setup-0.3.58.exe`.
+
 ---
 
 ## 10. Auto-update behavior (end-user experience)
@@ -328,7 +340,7 @@ Three binaries, all produced by the same certificate:
 | Binary | Produced by |
 |---|---|
 | `HOMEPOT Agent.exe` | electron-builder, app packaging |
-| `homepot-agent-setup-<version>.exe` | electron-builder, NSIS target |
+| `homepot-agent-<version>-windows-x64.exe` | electron-builder, NSIS target |
 | The embedded uninstaller | electron-builder, `NsisTarget.computeScriptAndSignUninstaller` |
 
 electron-builder signs the uninstaller only when it generates the NSIS script
@@ -377,7 +389,7 @@ change is needed. Until then the job is skipped and builds stay unsigned.
 4. Dispatch a publish run (`publish=true`) and confirm the `sign-windows` job
    runs and uploads `release-windows-signed`.
 5. Verify a signed build:
-   `Get-AuthenticodeSignature .\homepot-agent-setup-<version>.exe` → `Valid`.
+   `Get-AuthenticodeSignature .\homepot-agent-<version>-windows-x64.exe` → `Valid`.
 6. Update status lines in this doc and in
    `docs/user-app-windows-troubleshooting.md` from **Partial** → **Done**.
 7. Update `README.md` code-signing policy wording from "submitted for" to
@@ -390,7 +402,7 @@ budget becomes available; the CI scaffolding stays dormant and harmless.
 ### Verifying a signed build
 
 ```powershell
-Get-AuthenticodeSignature .\homepot-agent-setup-0.3.42.exe | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature .\homepot-agent-<version>-windows-x64.exe | Format-List Status, SignerCertificate
 ```
 
 `Status` must read `Valid`. Equivalently, the PE Authenticode directory must be

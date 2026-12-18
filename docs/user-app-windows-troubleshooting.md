@@ -116,7 +116,7 @@ configured. Candidate approaches (cost and trade-offs) are in
 ## Checking whether a build is signed
 
 ```powershell
-Get-AuthenticodeSignature .\homepot-agent-setup-0.3.42.exe |
+Get-AuthenticodeSignature .\homepot-agent-<version>-windows-x64.exe |
     Format-List Status, StatusMessage, SignerCertificate
 ```
 
