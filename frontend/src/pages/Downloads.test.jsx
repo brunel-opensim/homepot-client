@@ -213,8 +213,8 @@ path: homepot-agent-0.3.0-arm64.zip
 
     expect(screen.getByTestId('sha256-windows')).toHaveTextContent(SHA256);
   });
-  it('shows the Android debug APK from latest-android.yml with its checksum', async () => {
-    const apk = 'homepot-agent-0.3.58-android-debug.apk';
+  it('shows the Android APK from latest-android.yml with its checksum', async () => {
+    const apk = 'homepot-agent-0.3.58-android.apk';
     const androidFeed = `version: 0.3.58
 files:
   - url: ${apk}

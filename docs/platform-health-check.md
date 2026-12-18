@@ -96,7 +96,7 @@ Get-Content "$env:PROGRAMDATA\Homepot\agent\agent-config.json" | ConvertFrom-Jso
 
 ## 2.4 Android (User App)
 
-- [ ] APK downloadable from the Downloads page: `https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk`
+- [ ] APK downloadable from the Downloads page: `https://homepot.cabera.com/downloads/homepot-agent-<version>-android.apk` (v0.3.58 uses the legacy `homepot-agent-0.3.58-android-debug.apk` name)
 - [ ] Backend `CORS_ORIGINS` includes `https://localhost`
 - [ ] Device enrolled and shows OS beginning with `Android`
 - [ ] Capabilities show `root_access` unsupported and the other four enabled

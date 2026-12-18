@@ -238,17 +238,20 @@ agent alive across reboots, crashes, and updates without requiring Python.
 
 **Android delivery (prepared for real-device testing):** The same React UI is
 wrapped with Capacitor 9 in `user_app/capacitor.config.ts`
-(`com.homepot.agent`). CI builds a debug APK, runs JVM and API 37 emulator
-tests, and now publishes the APK as `homepot-agent-<version>-android-debug.apk`
-with `latest-android.yml` and its checksum entry, so it can be installed from
-the Dashboard Downloads page. The backend classifies Android as its own OS
-family with `root_access` unsupported and `fcm` as the push channel; a Python
-agent running under Termux is detected as Android rather than Linux. Credential
-storage uses Capacitor Preferences. The Android shell provisions the device and
-acts as a credential proxy; it does not yet run the Python agent or send
-heartbeats/telemetry, so a provisioned Android device stays offline until an
-agent connects. Android Keystore encryption remains a placeholder. Real-device
-validation follows `docs/android-review-guide.md` and
+(`com.homepot.agent`). CI runs Android lint, JVM and API 37 emulator tests,
+validates APK package/version metadata and the debug signature, and publishes
+the debug-signed APK as `homepot-agent-<version>-android.apk` (v0.3.58 used the
+legacy `homepot-agent-0.3.58-android-debug.apk` name) with `latest-android.yml`
+and its checksum entry, so it can be installed from the Dashboard Downloads
+page. The CI debug keystore is ephemeral, so reinstalling over a differently
+signed build requires `adb uninstall com.homepot.agent` first. The backend
+classifies Android as its own OS family with `root_access` unsupported and `fcm`
+as the push channel; a Python agent running under Termux is detected as Android
+rather than Linux. Credential storage uses Capacitor Preferences. The Android
+shell provisions the device and acts as a credential proxy; it does not yet run
+the Python agent or send heartbeats/telemetry, so a provisioned Android device
+stays offline until an agent connects. Android Keystore encryption remains a
+placeholder. Real-device validation follows `docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include
 `https://localhost`.
 

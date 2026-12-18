@@ -87,6 +87,13 @@ job, and gated: the build fails if a file a feed references has no checksum
 entry, or if the feed's `sha512` disagrees with the file. The Downloads page
 shows its `sha256` values; the updater uses the feeds' `sha512`.
 
+**Android artifact.** The Android job builds the Capacitor debug APK only after
+Android lint and JVM unit tests pass, verifies its package name, version
+name/code, launchable activity, and debug signature, then stages it as
+`homepot-agent-<version>-android.apk` with `latest-android.yml` and a
+`checksums.android.json` fragment. The publish job merges that fragment into
+`checksums.json` and uploads the APK with the other installers.
+
 **Blockmaps.** electron-updater uses these for differential (delta) updates, so
 without them every update downloads the full ~130–165 MB. electron-builder emits
 them only for the Windows NSIS installer and the macOS zip/dmg, so exactly three
@@ -188,7 +195,7 @@ Practical consequence: never hand-copy an installer into the server's
    `publish=false` to stage a draft and promote it after review
    (`gh release edit v0.3.X --draft=false --latest`).
 5. Verify the release:
-   - **16 assets**, including `checksums.json`, the Android debug APK and its feed, and the three blockmaps;
+   - **16 assets**, including `checksums.json`, the Android APK (`homepot-agent-<version>-android.apk`), its feed, and the three blockmaps;
    - every manifest entry matches the release's own digests and sizes;
    - each feed's `sha512` matches the manifest, and its `version:` matches.
 6. Dry-run the mirror on the server, then install it (running the script from
@@ -210,11 +217,16 @@ visible at `/build-info.json`
 
 | Version | Notes |
 |---|---|
-| `v0.3.58` | Latest. First release that publishes the Android debug APK (`homepot-agent-0.3.58-android-debug.apk`) plus `latest-android.yml` on the Downloads page; 16 assets total. |
+| `v0.3.58` | Latest. First release that publishes the Android debug-signed APK (`homepot-agent-0.3.58-android-debug.apk`, legacy filename from before the Android naming alignment) plus `latest-android.yml` on the Downloads page; 16 assets total. |
 | `v0.3.57` | Previous release; no Android asset. |
 | `v0.3.2` | First release carrying blockmaps and `checksums.json`. |
 | `v0.3.1` | Has `checksums.json`, no blockmaps. Never mirrored. |
 | `v0.3.0` | Predates `checksums.json`; existed as two byte-sets. Superseded. |
+
+From the first publish after the Android naming alignment, the Android asset is
+`homepot-agent-<version>-android.apk` (matching the `app-version-platform`
+pattern used by the desktop installers). The `v0.3.58` release keeps its
+original `homepot-agent-0.3.58-android-debug.apk` filename.
 
 ---
 
@@ -383,3 +395,20 @@ Get-AuthenticodeSignature .\homepot-agent-setup-0.3.42.exe | Format-List Status,
 
 `Status` must read `Valid`. Equivalently, the PE Authenticode directory must be
 non-zero — it is `(0, 0)` on every build published to date.
+
+### Android APK signing
+
+Android test builds are **debug-signed**, not release-signed. The `android` CI
+job verifies that the built APK carries the Android debug certificate and fails
+if it is missing or mismatched. The debug keystore is generated on the CI runner
+and is therefore ephemeral: two builds can be signed with different keys, so
+`adb install -r` over an older install fails with
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Uninstall first when that happens:
+
+```bash
+adb uninstall com.homepot.agent
+adb install homepot-agent-<version>-android.apk
+```
+
+A stable release signing key (and Play/enterprise distribution signing) is a
+future step; until then Android remains a sideloaded real-device test build.

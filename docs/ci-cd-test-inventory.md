@@ -67,12 +67,12 @@ npm run build
 
 - **Workflow:** `User App Build & Package` -> `android` and `android-tests`
 - **Scope:** `user_app/android/`
-- **Checks:** Gradle JVM unit tests, debug APK build, instrumented launch tests on an API 37 emulator
+- **Checks:** Android lint, Gradle JVM unit tests, debug APK build with package/version metadata and debug-signature validation, instrumented launch tests on an API 37 emulator
 - **Local reproduction:**
 
 ```bash
 cd user_app/android
-./gradlew testDebugUnitTest
+./gradlew lintDebug testDebugUnitTest
 ./gradlew connectedDebugAndroidTest
 ```
 
@@ -125,7 +125,7 @@ The User App release pipeline adds checks that are not ordinary unit tests:
 - every feed-referenced installer must have a checksum entry
 - feed SHA-512 values must match the published files
 - release assets are uploaded only after all required jobs succeed
-- Android metadata is merged into `checksums.json`
+- Android lint runs and APK metadata/signature are validated before `latest-android.yml` and its checksum fragment are staged and merged into `checksums.json`
 
 ## Pre-PR checklist
 
