@@ -88,7 +88,7 @@ published on the server.
 The direct link is:
 
 ```
-https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.0.exe
+https://homepot.cabera.com/downloads/homepot-agent-<version>-windows-x64.exe
 ```
 
 > Use the exact filename. `https://homepot.cabera.com/downloads` on its own
@@ -96,7 +96,7 @@ https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.0.exe
 > shortened to the folder.
 
 An `.msi` build of the same version is also staged at
-`https://homepot.cabera.com/downloads/homepot-agent-0.3.0.msi`.
+`https://homepot.cabera.com/downloads/homepot-agent-<version>-windows-x64.msi`.
 
 ### Verify the download before running it
 
@@ -120,13 +120,13 @@ Hash the file you downloaded and compare. On the OS you are installing on:
 **Windows** (PowerShell or Command Prompt):
 
 ```
-certutil -hashfile "%USERPROFILE%\Downloads\homepot-agent-setup-0.3.0.exe" SHA256
+certutil -hashfile "%USERPROFILE%\Downloads\homepot-agent-<version>-windows-x64.exe" SHA256
 ```
 
 **macOS** (Terminal):
 
 ```
-shasum -a 256 ~/Downloads/homepot-agent-0.3.0-arm64.dmg
+shasum -a 256 ~/Downloads/homepot-agent-<version>-macos-arm64.dmg
 ```
 
 **Linux** (Terminal):

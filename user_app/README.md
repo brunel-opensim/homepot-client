@@ -113,6 +113,12 @@ Output goes to `release/`:
 | macOS | `.dmg`, `.zip` |
 | Windows | `.nsis` (installer), `.msi` |
 
+Artifact names follow `homepot-agent-<version>-<platform>-<arch>.<ext>`, for
+example `homepot-agent-0.3.59-windows-x64.exe` or
+`homepot-agent-0.3.59-macos-arm64.dmg`. Releases up to `v0.3.58` keep their
+legacy names (`homepot-agent-setup-<version>.exe` on Windows, no platform token
+on macOS/Linux); the convention applies from the next publish.
+
 ### Android (Capacitor)
 
 The React renderer is wrapped with Capacitor 9 in `capacitor.config.ts` and

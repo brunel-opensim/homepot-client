@@ -53,7 +53,7 @@ const PLATFORMS = [
     icon: Monitor,
     feeds: ['latest.yml'],
     // The NSIS installer is the supported path; it auto-updates via latest.yml.
-    preferred: (file) => file.url.endsWith('-setup.exe') || file.url.endsWith('.exe'),
+    preferred: (file) => file.url.endsWith('.exe'),
     extensions: ['.exe', '.msi'],
     note: 'Recommended. The NSIS installer auto-updates from the release feed.',
   },

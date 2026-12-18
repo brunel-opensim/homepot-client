@@ -28,7 +28,8 @@ sudo systemctl is-active homepot-api
 curl -s https://homepot.cabera.com/build-info.json
 # Expected: commit matches latest main, branch: main
 
-# Check downloads
+# Check downloads. v0.3.58 uses the legacy setup name; the next release uses
+# homepot-agent-<version>-windows-x64.exe.
 curl -s -o /dev/null -w "%{http_code}" https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.58.exe
 # Expected: 200
 ```

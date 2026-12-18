@@ -17,17 +17,17 @@ const SHA256 = '749d4bdb2b33d17c1bb15351da93a67386180ab9f2eff55e65debba9012d2720
 
 const WINDOWS_FEED = `version: 0.3.0
 files:
-  - url: homepot-agent-setup-0.3.0.exe
+  - url: homepot-agent-0.3.0-windows-x64.exe
     sha512: wawin3Y2jTu0it5l1KaI0IgH7iXm37iPqdCKW7IT4h7Pr+BpOMo4hCdWxJ8F899KBmHg/4iJgNMpP5zxCAkOtQ==
     size: 128115209
-path: homepot-agent-setup-0.3.0.exe
+path: homepot-agent-0.3.0-windows-x64.exe
 sha512: wawin3Y2jTu0it5l1KaI0IgH7iXm37iPqdCKW7IT4h7Pr+BpOMo4hCdWxJ8F899KBmHg/4iJgNMpP5zxCAkOtQ==
 releaseDate: '2026-10-21T07:55:54.352Z'
 `;
 
 const CHECKSUMS = JSON.stringify({
   files: {
-    'homepot-agent-setup-0.3.0.exe': { size: 128115209, sha256: SHA256, sha512: 'abc' },
+    'homepot-agent-0.3.0-windows-x64.exe': { size: 128115209, sha256: SHA256, sha512: 'abc' },
   },
 });
 
@@ -85,7 +85,7 @@ describe('Downloads checksum display', () => {
     renderPage();
 
     const verify = await screen.findByText(
-      'certutil -hashfile "homepot-agent-setup-0.3.0.exe" SHA256'
+      'certutil -hashfile "homepot-agent-0.3.0-windows-x64.exe" SHA256'
     );
     expect(verify).toBeInTheDocument();
   });
@@ -105,7 +105,7 @@ describe('Downloads checksum display', () => {
       'fetch',
       stubFetch({
         feeds: { 'latest.yml': WINDOWS_FEED },
-        checksums: '{"files":{"homepot-agent-setup-0.3.0.exe":{"sha256":"too-short"}}}',
+        checksums: '{"files":{"homepot-agent-0.3.0-windows-x64.exe":{"sha256":"too-short"}}}',
       })
     );
     renderPage();
@@ -117,15 +117,15 @@ describe('Downloads checksum display', () => {
   it('shows a checksum for each platform that is published', async () => {
     const macFeed = `version: 0.3.0
 files:
-  - url: homepot-agent-0.3.0-arm64.dmg
+  - url: homepot-agent-0.3.0-macos-arm64.dmg
     sha512: y9lKEnNbTV0cHOltIaqt93XG52VI98FPkfYvjodzVNKnF/W5WTBe7T3qKvRh0zDEmmB1PdYh/JXN0W2aai3+fQ==
     size: 151666822
-path: homepot-agent-0.3.0-arm64.dmg
+path: homepot-agent-0.3.0-macos-arm64.dmg
 `;
     const manifest = JSON.stringify({
       files: {
-        'homepot-agent-setup-0.3.0.exe': { sha256: SHA256 },
-        'homepot-agent-0.3.0-arm64.dmg': { sha256: 'f'.repeat(64) },
+        'homepot-agent-0.3.0-windows-x64.exe': { sha256: SHA256 },
+        'homepot-agent-0.3.0-macos-arm64.dmg': { sha256: 'f'.repeat(64) },
       },
     });
     vi.stubGlobal(
@@ -156,18 +156,18 @@ path: homepot-agent-0.3.0-arm64.dmg
   it('shows a checksum for the secondary macOS artifact too', async () => {
     const macFeed = `version: 0.3.0
 files:
-  - url: homepot-agent-0.3.0-arm64.zip
+  - url: homepot-agent-0.3.0-macos-arm64.zip
     sha512: 3eALwvy2+J5B5ZAGkaxYmMjOUax6tFJfTJHpnGQt8k7I2dgmBSOto6v0e4lBmNCuetsZ6+MirjsDVjE1XTr+zQ==
     size: 151533029
-  - url: homepot-agent-0.3.0-arm64.dmg
+  - url: homepot-agent-0.3.0-macos-arm64.dmg
     sha512: y9lKEnNbTV0cHOltIaqt93XG52VI98FPkfYvjodzVNKnF/W5WTBe7T3qKvRh0zDEmmB1PdYh/JXN0W2aai3+fQ==
     size: 151666822
-path: homepot-agent-0.3.0-arm64.zip
+path: homepot-agent-0.3.0-macos-arm64.zip
 `;
     const manifest = JSON.stringify({
       files: {
-        'homepot-agent-0.3.0-arm64.zip': { sha256: 'a'.repeat(64) },
-        'homepot-agent-0.3.0-arm64.dmg': { sha256: 'b'.repeat(64) },
+        'homepot-agent-0.3.0-macos-arm64.zip': { sha256: 'a'.repeat(64) },
+        'homepot-agent-0.3.0-macos-arm64.dmg': { sha256: 'b'.repeat(64) },
       },
     });
     vi.stubGlobal(

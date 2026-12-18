@@ -621,7 +621,7 @@ mirroring. It also refuses draft releases, whose bytes can still change.
 Technicians then fetch them over HTTPS, e.g.:
 
 ```
-https://homepot.cabera.com/downloads/homepot-agent-setup-0.3.1.exe
+https://homepot.cabera.com/downloads/homepot-agent-<version>-windows-x64.exe
 ```
 
 #### Copying by hand (fallback only)
@@ -635,10 +635,10 @@ mkdir -p /var/www/homepot.cabera.com/frontend/dist/downloads
 
 # Take the files from the published release, not from a local build directory,
 # so what is served is what was actually released.
-scp homepot-agent-setup-<version>.exe homepot-agent-<version>.msi \
-    homepot-agent-<version>-arm64.dmg homepot-agent-<version>-arm64.zip \
-    homepot-agent-<version>-x86_64.AppImage homepot-agent-<version>-amd64.deb \
-    homepot-agent-<version>-x86_64.rpm \
+scp homepot-agent-<version>-windows-x64.exe homepot-agent-<version>-windows-x64.msi \
+    homepot-agent-<version>-macos-arm64.dmg homepot-agent-<version>-macos-arm64.zip \
+    homepot-agent-<version>-linux-x86_64.AppImage homepot-agent-<version>-linux-amd64.deb \
+    homepot-agent-<version>-linux-x86_64.rpm \
     latest.yml latest-mac.yml latest-linux.yml checksums.json \
     demouser:/var/www/homepot.cabera.com/frontend/dist/downloads/
 ```
@@ -698,7 +698,7 @@ Refresh the copy on each release — it is a snapshot, not a live mirror.
 ```json
 {
   "files": {
-    "homepot-agent-setup-0.3.0.exe": {
+    "homepot-agent-<version>-windows-x64.exe": {
       "sha256": "749d4bdb…",
       "sha512": "wawin3Y2…==",
       "size": 128115209
@@ -779,7 +779,7 @@ Two traps worth knowing when debugging it:
    checked over HTTPS on the server**, not only against a local dev server:
 
    ```bash
-   for u in /downloads /downloads/latest.yml /downloads/homepot-agent-setup-<version>.exe; do
+   for u in /downloads /downloads/latest.yml /downloads/homepot-agent-<version>-windows-x64.exe; do
      curl -s -o /dev/null -w "%{http_code}  $u\n" "https://homepot.cabera.com$u"
    done   # all must be 200
    ```
