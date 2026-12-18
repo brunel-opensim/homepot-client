@@ -1,0 +1,132 @@
+# Adding Android Devices
+
+This guide explains how to add and validate Android devices in HOMEPOT. It covers
+the emulator path used for backend development and the User App path used for
+onboarding tests, then the steps needed to move from emulation to a real Android
+device.
+
+## Prerequisites
+
+- A site ID and bootstrap key from the Dashboard (`Sites` -> site -> Bootstrap Key).
+- Backend `CORS_ORIGINS` includes `https://localhost` when the User App Android
+  shell is used.
+- For published APK installs, a release that includes
+  `homepot-agent-<version>-android-debug.apk` and `latest-android.yml`.
+
+## Backend classification
+
+Android is a first-class OS family. The backend derives these values from
+`os_details` beginning with `Android`:
+
+- `os_family`: `android`
+- `root_access`: not supported
+- `command_execution`, `process_monitoring`, `filesystem_access`, and
+  `network_monitoring`: supported
+- push channel: `fcm`
+
+A Python agent running under Termux must report `Android <version>`, not
+`Linux`. The helper in `backend/src/homepot/agent/utils/os_identity.py` handles
+this detection.
+
+## Option 1: Android POS emulator (backend and device testing)
+
+Use this when testing backend behaviour, heartbeats, telemetry, permissions,
+and commands without Android hardware.
+
+```bash
+cd /Users/maziarghorbani/Workspace/homepot-client
+export BOOTSTRAP_KEY='<site bootstrap key>'
+.venv/bin/python emulators/android_pos_emulator.py \
+  --backend-url https://homepot.cabera.com \
+  --site-id <site id> \
+  --bootstrap-key "$BOOTSTRAP_KEY" \
+  --device-name <unique device name> \
+  --os-details "Android 14" \
+  --device-type pos_terminal \
+  --permission-consent-mode fixed \
+  --command-failure-rate 0
+```
+
+The emulator provisions a device, registers Android DNA, syncs permissions,
+sends heartbeats and telemetry, and polls commands and push wake-ups.
+
+Stop it with `Ctrl+C` or `kill -TERM <pid>`. It sends a final offline
+heartbeat. Remove `~/.homepot/emulators/<device name>.json` after testing if
+the device is no longer needed.
+
+## Option 2: User App Android shell (onboarding and UI testing)
+
+Use this to test the Capacitor Android app, setup wizard, credential
+persistence, and dashboard connectivity.
+
+1. Build or download the debug APK:
+   - CI artifact: `homepot-agent-android-debug`
+   - Published release: Dashboard Downloads page
+2. Install on an Android device or emulator:
+
+```bash
+adb install -r homepot-agent-<version>-android-debug.apk
+```
+
+3. Open the app and complete the SetupWizard with the site ID and bootstrap key.
+4. For local development, run the User App in preview mode:
+
+```bash
+cd user_app
+VITE_API_BASE_URL=https://homepot.cabera.com/api/v1 npm run electron:preview
+```
+
+Then choose the emulated-device path and select the `Android POS` profile.
+
+The Android shell currently provides onboarding, device provisioning, and
+credential storage. It does not run the Python agent, so a provisioned device
+will not send heartbeats or telemetry until an agent connects.
+
+## Option 3: Termux Python agent (real Android heartbeats)
+
+Use this when a real Android device must appear online in the Dashboard.
+
+1. Install Termux on the Android device.
+2. Install Python and the required packages.
+3. Run the agent with Android identity detection enabled.
+4. Confirm `os_details` begins with `Android`, not `Linux`.
+
+The helper in `backend/src/homepot/agent/utils/os_identity.py` detects Android
+from `platform.system()`, environment variables, and `/system/build.prop`.
+
+## Transition from emulator to real device
+
+1. Confirm the emulator device shows the expected Android classification and
+   capabilities.
+2. Install and open the Android User App on the real device.
+3. Enrol the device using the site ID and bootstrap key.
+4. Verify the device row in the Dashboard:
+   - `os_details` begins with `Android`
+   - `os_family` is `android`
+   - `management_mode` is `agent` when an agent is connected
+   - `root_access` is unsupported
+   - push channel is `fcm` when registered
+5. If the device remains offline, check whether an agent is actually running on
+   the device. The User App shell alone does not send heartbeats.
+6. For push testing, configure FCM credentials on the backend and register a
+   device token.
+
+## Troubleshooting
+
+- **Device stays offline:** Confirm a Python agent or emulator is running and
+  sending heartbeats. Telemetry alone does not mark a device online unless the
+  backend has been updated to refresh `last_seen` on telemetry.
+- **Wrong OS classification (`Linux` instead of `Android`):** Check Android
+  identity detection and environment variables.
+- **CORS errors in the User App:** Add `https://localhost` to
+  `CORS_ORIGINS`.
+- **No push channel:** Register an FCM token or use the pending push queue.
+- **Stale test device:** Remove the local credential file and delete the device
+  from the Dashboard if it is no longer needed.
+
+## Related documentation
+
+- `docs/android-review-guide.md`
+- `docs/test-results/android-device-template.md`
+- `user_app/README.md`
+- `docs/user-app-releases.md`
