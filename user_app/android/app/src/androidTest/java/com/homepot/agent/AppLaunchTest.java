@@ -80,6 +80,34 @@ public class AppLaunchTest {
         }
     }
 
+    @Test
+    public void mainActivityLoadsBundledWebApp() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            String[] loadedUrl = new String[1];
+            String[] loadedTitle = new String[1];
+            long deadline = System.currentTimeMillis() + 20_000L;
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity(activity -> {
+                    WebView webView = findWebView(activity.getWindow().getDecorView());
+                    if (webView != null) {
+                        loadedUrl[0] = webView.getUrl();
+                        loadedTitle[0] = webView.getTitle();
+                    }
+                });
+                if (loadedTitle[0] != null && !loadedTitle[0].isEmpty()) {
+                    break;
+                }
+                Thread.sleep(250L);
+            }
+            assertNotNull("WebView URL was not reported", loadedUrl[0]);
+            assertTrue(
+                "WebView did not load the bundled Capacitor app: " + loadedUrl[0],
+                loadedUrl[0].startsWith("https://localhost")
+            );
+            assertEquals("HOMEPOT USER APP", loadedTitle[0]);
+        }
+    }
+
     private static WebView findWebView(View root) {
         if (root instanceof WebView) {
             return (WebView) root;

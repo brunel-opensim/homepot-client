@@ -229,11 +229,13 @@ cd backend
 ../.venv/bin/python -m pytest tests/test_fcm_android.py \
   tests/test_command_wakeup.py -n 0 -p no:cacheprovider --no-cov -q
 
-# Android shell lint, JVM unit tests, and debug APK (JDK 21 + Android SDK API 37)
+# Android shell lint, JVM unit tests, debug and unsigned release APKs
+# (JDK 21 + Android SDK API 37)
 cd user_app/android
-./gradlew lintDebug testDebugUnitTest assembleDebug --no-daemon
+./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
-# Android instrumented launch tests (emulator/device; CI runs on API 37)
+# Android instrumented launch and bundled WebView load tests
+# (emulator/device; CI runs on API 37)
 ./gradlew connectedDebugAndroidTest --no-daemon
 ```
 
