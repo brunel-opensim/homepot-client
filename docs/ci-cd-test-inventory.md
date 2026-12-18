@@ -65,14 +65,14 @@ npm run build
 
 ### 4. Android tests
 
-- **Workflow:** `User App Build & Package` -> `android` and `android-tests`
+- **Workflow:** `User App Build & Package` -> `android` (Android Build & APK Checks (debug-signed)) and `android-tests` (Android Instrumented Tests (API 37 emulator))
 - **Scope:** `user_app/android/`
-- **Checks:** Android lint, Gradle JVM unit tests, debug APK build with package/version metadata and debug-signature validation, instrumented launch tests on an API 37 emulator
+- **Checks:** Android lint, Gradle JVM unit tests, debug and unsigned release APK builds, debug APK package/version/metadata and signature validation, APK web asset/resource/permission checks (expected backend URL, launcher icons, splash, INTERNET plus the AndroidX app-scoped dynamic-receiver permission), instrumented launch and bundled WebView load tests on an API 37 emulator
 - **Local reproduction:**
 
 ```bash
 cd user_app/android
-./gradlew lintDebug testDebugUnitTest
+./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease
 ./gradlew connectedDebugAndroidTest
 ```
 
