@@ -94,7 +94,7 @@ public class AppLaunchTest {
                         loadedTitle[0] = webView.getTitle();
                     }
                 });
-                if (loadedTitle[0] != null && !loadedTitle[0].isEmpty()) {
+                if ("HOMEPOT USER APP".equals(loadedTitle[0])) {
                     break;
                 }
                 Thread.sleep(250L);

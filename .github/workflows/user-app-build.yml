@@ -83,7 +83,7 @@ jobs:
         run: npm run build
 
   android:
-    name: Android APK (debug-signed)
+    name: Android Build & APK Checks (debug-signed)
     needs: [quality]
     runs-on: ubuntu-latest
     defaults:
@@ -407,7 +407,7 @@ jobs:
           retention-days: 14
 
   android-tests:
-    name: Android Tests (emulator API 37)
+    name: Android Instrumented Tests (API 37 emulator)
     needs: [quality]
     runs-on: ubuntu-latest
     timeout-minutes: 30
