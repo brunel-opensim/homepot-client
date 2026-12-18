@@ -240,10 +240,13 @@ cd user_app/android
 ```
 
 CI jobs in `.github/workflows/user-app-build.yml`:
-- `android` (Android APK (debug-signed)): Android lint, unit tests, APK
-  metadata/signature verification, and the `release-android` artifact.
-- `android-tests` (Android Tests (emulator API 37)): instrumented tests on an
-  emulator and the `android-instrumented-test-report` artifact.
+- `android` (Android Build & APK Checks (debug-signed)): Android lint, unit
+  tests, debug and unsigned release APK build, APK metadata/signature
+  verification, APK content/resource/permission checks, and the
+  `release-android` artifact.
+- `android-tests` (Android Instrumented Tests (API 37 emulator)): instrumented
+  launch and bundled WebView load tests on an emulator and the
+  `android-instrumented-test-report` artifact.
 
 Python agent Android OS identity tests:
 
