@@ -94,7 +94,7 @@ public class AppLaunchTest {
                         loadedTitle[0] = webView.getTitle();
                     }
                 });
-                if (loadedTitle[0] != null && !loadedTitle[0].isEmpty()) {
+                if ("HOMEPOT USER APP".equals(loadedTitle[0])) {
                     break;
                 }
                 Thread.sleep(250L);
@@ -104,7 +104,13 @@ public class AppLaunchTest {
                 "WebView did not load the bundled Capacitor app: " + loadedUrl[0],
                 loadedUrl[0].startsWith("https://localhost")
             );
-            assertEquals("HOMEPOT USER APP", loadedTitle[0]);
+            assertEquals(
+                "Bundled WebView did not reach the HOMEPOT title (url="
+                    + loadedUrl[0]
+                    + ")",
+                "HOMEPOT USER APP",
+                loadedTitle[0]
+            );
         }
     }
 
