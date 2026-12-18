@@ -58,13 +58,15 @@ three separate files (see `user_app/package.json` → `build`):
 | Platform | Icon file |
 | --- | --- |
 | Linux | `user_app/resources/icon.png` |
-| macOS | `user_app/build/icon.icns` |
-| Windows | `user_app/build/icon.ico` |
+| macOS | `user_app/resources/macos/icon.icns` |
+| Windows | `user_app/resources/windows/icon.ico` |
 
-The **master artwork is `user_app/resources/icon.png`**. It is *not* read
-directly by the mac/win builds, so after you change it you must regenerate
-`build/icon.png`, `build/icon.icns`, and `build/icon.ico` from it, then
-repackage — icons are baked in at build time, not read at runtime.
+The **master artwork is `user_app/resources/icon.png`**. Linux reads it
+directly, and it is the source for the Windows and macOS icons (as well as the
+Android launcher assets and the Electron tray icons). After you change
+it you must regenerate `resources/windows/icon.ico` and
+`resources/macos/icon.icns` from it, then repackage — icons are baked in at
+build time, not read at runtime.
 
 ### Regenerate + repackage (manual)
 
@@ -77,9 +79,8 @@ from PIL import Image
 
 src = Image.open("user_app/resources/icon.png").convert("RGBA")
 
-# 1024px PNG + Windows ICO (multi-size; PIL resizes internally per `sizes`)
-src.resize((1024, 1024), Image.LANCZOS).save("user_app/build/icon.png", format="PNG")
-src.save("user_app/build/icon.ico", format="ICO",
+# Windows ICO (multi-size; PIL resizes internally per `sizes`)
+src.save("user_app/resources/windows/icon.ico", format="ICO",
          sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 PY
 ```
@@ -109,7 +110,7 @@ for name, px, scale in sizes:
 with open("/tmp/homepot.iconset/Contents.json", "w") as f:
     json.dump({"images": images, "info": {"author": "xcode", "version": 1}}, f)
 PY
-iconutil -c icns /tmp/homepot.iconset -o user_app/build/icon.icns
+iconutil -c icns /tmp/homepot.iconset -o user_app/resources/macos/icon.icns
 rm -rf /tmp/homepot.iconset
 ```
 
@@ -117,8 +118,42 @@ Then repackage (see "How to package & run" below):
 
 ```bash
 # quick sanity check that the freshly built app carries the new icon
-md5 user_app/build/icon.icns
+md5 user_app/resources/macos/icon.icns
 md5 "user_app/release/mac-arm64/HOMEPOT Agent.app/Contents/Resources/icon.icns"  # must match
+```
+
+### Tray icon
+
+`user_app/electron/tray-icon.png` (16px) and `tray-icon@2x.png` (32px) are a
+simplified blue shield with a bold white H derived from the master artwork, so
+the tray stays legible at 16px on Windows. Regenerate both if the master
+changes:
+
+```bash
+python3 - <<'PY'
+from PIL import Image, ImageDraw
+
+S = 1024
+grad = Image.new("RGBA", (S, S))
+gd = ImageDraw.Draw(grad)
+top, bottom = (3, 117, 251), (1, 72, 211)
+for y in range(S):
+    t = y / (S - 1)
+    gd.line([(0, y), (S, y)], fill=(*(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)), 255))
+
+pts = [(0.50, 0.045), (0.865, 0.215), (0.865, 0.56), (0.50, 0.955), (0.135, 0.56), (0.135, 0.215)]
+mask = Image.new("L", (S, S), 0)
+ImageDraw.Draw(mask).polygon([(x * S, y * S) for x, y in pts], fill=255)
+glyph = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+glyph.paste(grad, (0, 0), mask)
+d = ImageDraw.Draw(glyph)
+thick, lx, rx, ty, by = int(S * 0.145), int(S * 0.300), int(S * 0.700), int(S * 0.285), int(S * 0.715)
+mid = (ty + by) // 2
+for box in ([lx, ty, lx + thick, by], [rx - thick, ty, rx, by], [lx, mid - thick // 2, rx, mid + thick // 2]):
+    d.rectangle(box, fill=(250, 251, 253, 255))
+glyph.resize((16, 16), Image.LANCZOS).save("user_app/electron/tray-icon.png")
+glyph.resize((32, 32), Image.LANCZOS).save("user_app/electron/tray-icon@2x.png")
+PY
 ```
 
 > If you only edit a UI-facing asset shipped inside the bundle, freeze/

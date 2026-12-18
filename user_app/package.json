@@ -78,7 +78,7 @@
         "dmg",
         "zip"
       ],
-      "icon": "build/icon.icns",
+      "icon": "resources/macos/icon.icns",
       "artifactName": "${name}-${version}-macos-${arch}.${ext}"
     },
     "win": {
@@ -86,7 +86,7 @@
         "nsis",
         "msi"
       ],
-      "icon": "build/icon.ico"
+      "icon": "resources/windows/icon.ico"
     },
     "nsis": {
       "artifactName": "${name}-${version}-windows-${arch}.${ext}"
