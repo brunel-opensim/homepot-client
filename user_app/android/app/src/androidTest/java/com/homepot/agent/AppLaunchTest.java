@@ -104,7 +104,13 @@ public class AppLaunchTest {
                 "WebView did not load the bundled Capacitor app: " + loadedUrl[0],
                 loadedUrl[0].startsWith("https://localhost")
             );
-            assertEquals("HOMEPOT USER APP", loadedTitle[0]);
+            assertEquals(
+                "Bundled WebView did not reach the HOMEPOT title (url="
+                    + loadedUrl[0]
+                    + ")",
+                "HOMEPOT USER APP",
+                loadedTitle[0]
+            );
         }
     }
 
