@@ -260,14 +260,22 @@ jobs:
                   re.M,
               )
           )
-          allowed_permissions = {"android.permission.INTERNET"}
+          # AndroidX core declares an app-scoped signature permission for
+          # dynamically registered broadcast receivers; it is not user-facing.
+          allowed_permissions = {
+              "android.permission.INTERNET",
+              "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+          }
           if permissions != allowed_permissions:
               print(
                   f"ERROR: APK permissions {sorted(permissions)} do not match "
                   f"expected {sorted(allowed_permissions)}"
               )
               sys.exit(1)
-          print("  ok: permissions = android.permission.INTERNET")
+          print(
+              "  ok: permissions = android.permission.INTERNET, "
+              "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          )
 
           with zipfile.ZipFile(debug_apk) as archive:
               debug_names = set(archive.namelist())
