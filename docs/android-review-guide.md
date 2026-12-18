@@ -22,7 +22,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Background execution, Doze, notifications | No | Yes |
 | Credential storage (Capacitor Preferences) | Yes (storage abstraction unit tests) | Yes, verify persistence across app restart |
 | Android Keystore encryption | No (still a placeholder) | No, recorded as a gap |
-| APK build | Yes (CI builds a debug APK) | Yes |
+| APK build | Yes (CI runs lint, unit tests, metadata/signature checks, and builds a debug-signed APK) | Yes |
 | APK install, update, and packaging on device | No | Yes |
 
 ## 2. Current Android path in the repository
@@ -47,15 +47,20 @@ real device using `docs/test-results/android-device-template.md`.
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
 - **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
-  runs the JVM unit tests, builds a debug APK, and uploads it as the
-  `homepot-agent-android-debug` artifact. Published releases also carry the same
-  debug APK as `homepot-agent-<version>-android-debug.apk` together with
-  `latest-android.yml` and its checksum entry, so it can be downloaded from the
-  Dashboard Downloads page (for example
-  `https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk`).
-  The `android-tests` job runs the instrumented launch checks on an API 37
-  emulator. Local builds require JDK 21 and the Android SDK (API 37); the
-  commands are in `user_app/README.md`.
+  runs Android lint, JVM unit tests, builds a debug-signed APK, verifies its
+  package name, version name/code, launchable activity, and debug signature,
+  and uploads it as the `release-android` artifact. Published releases carry the
+  APK as `homepot-agent-<version>-android.apk` together with `latest-android.yml`
+  and its checksum entry, so it can be downloaded from the Dashboard Downloads
+  page (for example
+  `https://homepot.cabera.com/downloads/homepot-agent-<version>-android.apk`).
+  The v0.3.58 release predates this naming alignment and retains the legacy
+  `homepot-agent-0.3.58-android-debug.apk` filename. The CI APK is signed with
+  the runner's ephemeral debug keystore, so uninstall an older build
+  (`adb uninstall com.homepot.agent`) if the signing key differs before
+  reinstalling. The `android-tests` job runs the instrumented launch checks on
+  an API 37 emulator. Local builds require JDK 21 and the Android SDK (API 37);
+  the commands are in `user_app/README.md`.
 - **Capacitor origin and CORS:** Android serves the bundled web app from
   `https://localhost`. The backend default CORS allowlist includes
   `https://localhost`; a deployed `.env` that sets `CORS_ORIGINS` must include
@@ -83,13 +88,18 @@ real device using `docs/test-results/android-device-template.md`.
 ### 2.1 Build and install the APK
 
 ```bash
-# CI (recommended): download the homepot-agent-android-debug artifact from the
-# User App Build & Package workflow run, or the Android debug APK from the
+# CI (recommended): download the release-android artifact from the
+# User App Build & Package workflow run, or the Android APK from the
 # Dashboard Downloads page after a published release:
-#   https://homepot.cabera.com/downloads/homepot-agent-0.3.58-android-debug.apk
+#   https://homepot.cabera.com/downloads/homepot-agent-<version>-android.apk
+# (v0.3.58 still uses the legacy homepot-agent-0.3.58-android-debug.apk name.)
 # Then on the Android device:
 #   Settings -> enable "Install unknown apps" for the browser/file manager
-adb install -r homepot-agent-0.3.58-android-debug.apk
+adb install -r homepot-agent-<version>-android.apk
+
+# If an older build used a different CI debug signing key:
+adb uninstall com.homepot.agent
+adb install homepot-agent-<version>-android.apk
 
 # Local build (JDK 21 + Android SDK API 37):
 cd user_app
@@ -117,13 +127,16 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 
 ### 3.1 Delivery method
 
-- [x] The repository now builds a Capacitor Android debug APK
-      (`com.homepot.agent`) via the `android` job in `user-app-build.yml`.
-- [x] v0.3.58 is published and mirrored; the debug APK is available from the
-      Dashboard Downloads page and as the `homepot-agent-android-debug` artifact.
-- [ ] Confirm the tester will install the CI debug APK or the mirrored
+- [x] The repository now builds a linted, metadata-validated Capacitor Android
+      debug-signed APK (`com.homepot.agent`) via the `android` job in
+      `user-app-build.yml` and uploads it as the `release-android` artifact.
+- [x] v0.3.58 is published and mirrored (legacy filename
+      `homepot-agent-0.3.58-android-debug.apk`); later releases use
+      `homepot-agent-<version>-android.apk` on the Dashboard Downloads page.
+- [ ] Confirm the tester will install the CI debug-signed APK or the mirrored
       Downloads-page APK and record the build/version in the test-results
-      environment table.
+      environment table (uninstalling a previous build if the debug signing key
+      differs).
 - [x] Backend `.env` `CORS_ORIGINS` includes `https://localhost` (verified).
 
 ### 3.2 Identity and classification
@@ -213,16 +226,17 @@ cd backend
 ../.venv/bin/python -m pytest tests/test_fcm_android.py \
   tests/test_command_wakeup.py -n 0 -p no:cacheprovider --no-cov -q
 
-# Android shell JVM unit tests and debug APK (JDK 21 + Android SDK API 37)
+# Android shell lint, JVM unit tests, and debug APK (JDK 21 + Android SDK API 37)
 cd user_app/android
-./gradlew testDebugUnitTest assembleDebug --no-daemon
+./gradlew lintDebug testDebugUnitTest assembleDebug --no-daemon
 
 # Android instrumented launch tests (emulator/device; CI runs on API 37)
 ./gradlew connectedDebugAndroidTest --no-daemon
 ```
 
 CI jobs in `.github/workflows/user-app-build.yml`:
-- `android` (Android APK (debug)): unit tests + debug APK artifact.
+- `android` (Android APK (debug-signed)): Android lint, unit tests, APK
+  metadata/signature verification, and the `release-android` artifact.
 - `android-tests` (Android Tests (emulator API 37)): instrumented tests on an
   emulator and the `android-instrumented-test-report` artifact.
 

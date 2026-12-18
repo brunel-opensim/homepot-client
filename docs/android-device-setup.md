@@ -11,7 +11,8 @@ device.
 - Backend `CORS_ORIGINS` includes `https://localhost` when the User App Android
   shell is used.
 - For published APK installs, a release that includes
-  `homepot-agent-<version>-android-debug.apk` and `latest-android.yml`.
+  `homepot-agent-<version>-android.apk` (the v0.3.58 release used the legacy
+  `homepot-agent-0.3.58-android-debug.apk` name) and `latest-android.yml`.
 
 ## Backend classification
 
@@ -59,14 +60,29 @@ the device is no longer needed.
 Use this to test the Capacitor Android app, setup wizard, credential
 persistence, and dashboard connectivity.
 
-1. Build or download the debug APK:
-   - CI artifact: `homepot-agent-android-debug`
+1. Build or download the debug-signed APK:
+   - CI artifact: `release-android`
    - Published release: Dashboard Downloads page
+     (`homepot-agent-<version>-android.apk`; v0.3.58 used the legacy
+     `homepot-agent-0.3.58-android-debug.apk` name)
 2. Install on an Android device or emulator:
 
 ```bash
-adb install -r homepot-agent-<version>-android-debug.apk
+adb install -r homepot-agent-<version>-android.apk
 ```
+
+The CI APK is debug-signed with the runner's ephemeral Android debug keystore.
+If an already-installed build was signed with a different key, `adb install -r`
+fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; remove the old app and install
+again:
+
+```bash
+adb uninstall com.homepot.agent
+adb install homepot-agent-<version>-android.apk
+```
+
+The `android` CI job also runs Android lint and validates the APK package name,
+version name/code, launchable activity, and debug signature before staging it.
 
 3. Open the app and complete the SetupWizard with the site ID and bootstrap key.
 4. For local development, run the User App in preview mode:
@@ -123,6 +139,8 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 - **No push channel:** Register an FCM token or use the pending push queue.
 - **Stale test device:** Remove the local credential file and delete the device
   from the Dashboard if it is no longer needed.
+- **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** The installed APK was signed with a
+  different debug key. Run `adb uninstall com.homepot.agent` and reinstall.
 
 ## Related documentation
 

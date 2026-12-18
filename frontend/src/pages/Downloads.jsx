@@ -82,7 +82,7 @@ const PLATFORMS = [
     feeds: ['latest-android.yml'],
     preferred: (file) => file.url.endsWith('.apk'),
     extensions: ['.apk'],
-    note: 'Android test build (debug-signed). Enable "Install unknown apps" on the device before installing.',
+    note: 'Android test build (debug-signed). Enable "Install unknown apps" on the device before installing. If the debug signing key changes between builds, uninstall the previous app before installing the new APK.',
   },
 ];
 
