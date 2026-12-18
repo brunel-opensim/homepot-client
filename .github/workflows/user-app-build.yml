@@ -107,6 +107,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Cache the Gradle wrapper and dependency downloads so repeated runs do
+      # not re-fetch everything from Maven Central (which can return 429s when
+      # both Android jobs download concurrently).
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -305,6 +311,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Enable KVM
         working-directory: .
