@@ -238,6 +238,7 @@ nav:
       - Adding a Device Command: adding-a-device-command.md
       - Deployment: deployment-guide.md
       - CI/CD Pipelines: frontend-ci-cd.md
+      - CI/CD Test Inventory: ci-cd-test-inventory.md
       - Monorepo Structure: monorepo-migration.md
       - Repository Health: repository-health.md
       - Collaboration: collaboration-guide.md
