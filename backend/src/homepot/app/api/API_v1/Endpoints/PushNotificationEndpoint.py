@@ -525,23 +525,31 @@ async def acknowledge_push_notification(ack_request: PushAckRequest) -> Dict[str
             log_entry = result.scalar_one_or_none()
 
             if log_entry:
-                # Update delivery status
+                # Update delivery status. The database stores naive UTC
+                # timestamps, while clients may send an ISO timestamp with an
+                # offset (e.g. ``+00:00`` or ``Z``). Normalise both sides to
+                # naive UTC before subtracting so latency calculation does not
+                # raise a naive/aware comparison error.
                 log_entry.status = ack_request.status
                 if ack_request.received_at:
-                    log_entry.received_at = datetime.fromisoformat(
-                        ack_request.received_at
+                    received_at = datetime.fromisoformat(
+                        ack_request.received_at.replace("Z", "+00:00")
                     )
+                    if received_at.tzinfo is not None:
+                        received_at = received_at.astimezone(timezone.utc).replace(
+                            tzinfo=None
+                        )
                 else:
-                    log_entry.received_at = datetime.now(timezone.utc).replace(
-                        tzinfo=None
-                    )
+                    received_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                log_entry.received_at = received_at
 
                 # Calculate latency
-                if log_entry.sent_at and log_entry.received_at:
-                    latency = (
-                        log_entry.received_at - log_entry.sent_at
-                    ).total_seconds() * 1000
-                    log_entry.latency_ms = int(latency)
+                sent_at = log_entry.sent_at
+                if isinstance(sent_at, datetime) and sent_at.tzinfo is not None:
+                    sent_at = sent_at.astimezone(timezone.utc).replace(tzinfo=None)
+                if sent_at and received_at:
+                    latency = (received_at - sent_at).total_seconds() * 1000
+                    log_entry.latency_ms = max(0, int(latency))
 
                 if ack_request.error_message:
                     log_entry.error_message = ack_request.error_message
