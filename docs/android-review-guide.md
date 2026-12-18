@@ -138,6 +138,9 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
       environment table (uninstalling a previous build if the debug signing key
       differs).
 - [x] Backend `.env` `CORS_ORIGINS` includes `https://localhost` (verified).
+- [ ] Confirm the launcher/task-switcher icon shows the HOMEPOT shield without
+      a white ring, and the launch splash shows the HOMEPOT icon (not the
+      Capacitor mark). Both are generated from `user_app/resources/icon.png`.
 
 ### 3.2 Identity and classification
 
