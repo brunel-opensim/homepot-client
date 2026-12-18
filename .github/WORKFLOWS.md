@@ -32,8 +32,8 @@ This document describes the automated workflows
 ### 1. CI/CD Pipeline (`ci-cd.yml`)
 
 **Trigger Events:**
-- Push to `main` and `develop` branches
-- Pull requests to `main` and `develop` branches
+- Push to `main` branch
+- Pull requests to `main` branch
 - Manual trigger via `workflow_dispatch`
 
 **What it does:**
@@ -119,8 +119,8 @@ This document describes the automated workflows
 ### 5. Frontend Checks (`frontend-checks.yml`)
 
 **Trigger Events:**
-- Push to `main`, `develop`, or `feature/**` branches (when frontend files change)
-- Pull requests to `main` and `develop` (when frontend files change)
+- Push to `main` or `feature/**` branches (when frontend files change)
+- Pull requests to `main` (when frontend files change)
 
 **What it does:**
 - **Code quality validation** (ESLint)

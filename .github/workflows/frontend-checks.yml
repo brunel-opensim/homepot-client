@@ -2,12 +2,12 @@ name: Frontend Checks
 
 on:
   push:
-    branches: [ main, develop, feature/** ]
+    branches: [ main, feature/** ]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-checks.yml'
   pull_request:
-    branches: [ main, develop ]
+    branches: [ main ]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-checks.yml'

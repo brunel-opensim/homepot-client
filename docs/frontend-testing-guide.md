@@ -158,7 +158,7 @@ frontend/coverage/index.html
 
 Tests run automatically in GitHub Actions on:
 - Every pull request
-- Every push to `main` or `develop`
+- Every push to `main`
 - Node.js 24.x
 
 ### Workflow Steps

@@ -9,8 +9,8 @@ This guide explains the frontend CI/CD checks added to the GitHub Actions workfl
 ### Triggers
 
 The workflow runs on:
-- **Push** to `main`, `develop`, or any `feature/**` branch (only if frontend files change)
-- **Pull requests** to `main` or `develop` (only if frontend files change)
+- **Push** to `main` or any `feature/**` branch (only if frontend files change)
+- **Pull requests** to `main` (only if frontend files change)
 
 ### Jobs
 
