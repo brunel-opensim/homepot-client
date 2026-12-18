@@ -528,7 +528,20 @@ class TestDevEmulatorBootstrapKey:
             },
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["data"]["device_id"]
+        device_id = resp.json()["data"]["device_id"]
+        assert device_id
+
+        db = homepot.database.SessionLocal()
+        try:
+            from homepot.models import Device
+
+            device = db.query(Device).filter(Device.device_id == device_id).first()
+            assert device is not None
+            assert device.device_role == "pos"
+            assert device.os_family == "android"
+            assert device.management_mode == "agent"
+        finally:
+            db.close()
 
     def test_dev_key_rejected_for_physical_device(
         self, client: TestClient, seeded_db: Any
