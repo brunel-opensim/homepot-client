@@ -84,6 +84,11 @@ adb install homepot-agent-<version>-android.apk
 The `android` CI job also runs Android lint and validates the APK package name,
 version name/code, launchable activity, and debug signature before staging it.
 
+The launcher icon and splash screen are generated from
+`user_app/resources/icon.png`: the Android 8+ adaptive icon uses the blue tile
+gradient behind the HOMEPOT shield, and all portrait/landscape splash PNGs show
+the HOMEPOT icon on white instead of the stock Capacitor mark.
+
 3. Open the app and complete the SetupWizard with the site ID and bootstrap key.
 4. For local development, run the User App in preview mode:
 
