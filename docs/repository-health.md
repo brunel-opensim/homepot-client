@@ -237,7 +237,7 @@ gh run view <run-id> --log
 
 Check that:
 1. Workflow file exists: `.github/workflows/repository-health.yml`
-2. Branch is `main` or `develop` (or you're in a PR targeting these)
+2. Branch is `main` (or you're in a PR targeting it)
 3. GitHub Actions are enabled for the repository
 
 ### False Positives
