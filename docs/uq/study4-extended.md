@@ -1,6 +1,7 @@
 # Study 4 — Extended Anomaly Detector Sensitivity
 
-**Status:** Implemented and executed.  
+**Status:** Implemented and executed. Re-run with `rule="latin_hypercube"` and the
+centred first-order estimator in December 2026 (#1260).  
 **Script:** `uq/study4_extended/run_extended_uq.py`  
 **Model wrapper:** `uq/study4_extended/anomaly_runner.py`  
 **Model under analysis:** `ai/anomaly_detection.py` — `AnomalyDetector.check_anomaly()` (extended)
@@ -98,16 +99,22 @@ The key questions for Study 4 are:
 
 Study 4 uses the same Saltelli/MCSampler approach as Study 2. PCE order 2 with 11
 inputs would require 3¹¹ ≈ 177 000 samples, which is infeasible. MCSampler with
-Saltelli gives ~3 300 samples per scenario (N_MC = 300, d = 11, total = 300 × 13).
+Saltelli gives 3 900 samples per scenario (N_MC = 300, d = 11, total = 300 × 13).
 
 The `AnomalyDetector` is piecewise-constant (threshold comparisons), so polynomial
 surrogates (PCE/SC) would need very high order to approximate discontinuities.
 Plain MC (Saltelli plan) is unbiased and free of Gibbs-like artefacts.
 
+The study uses `rule="latin_hypercube"` (with `seed=42`) and
+`centred_qmc_analysis()` from `uq/common/sobol.py`. Before #1260 it used
+`rule="sobol"`, whose two sample halves are correlated (up to 0.79 here), and
+EasyVVUQ's own first-order formula, which is wrong when the score's mean is large
+compared with its spread. See [EasyVVUQ Sampling Methods](easyvvuq-sampling-methods.md).
+
 ### Sampling plan
 
-- **d = 11** inputs per scenario, **N_MC = 300** → 11 × 300 = **3 300 Saltelli samples per scenario**
-- 6 scenarios × 3 300 = **19 800 total `AnomalyDetector` calls**
+- **d = 11** inputs per scenario, **N_MC = 300** (`STUDY4_N_MC`) → 300 × (11 + 2) = **3 900 Saltelli samples per scenario**
+- 6 scenarios × 3 900 = **23 400 total `AnomalyDetector` calls**
 - Continuous `cp.Uniform` distributions for all inputs; fixed parameters use
   `cp.Uniform(x, x)` (constant) so they participate in the Saltelli plan.
 - `cpu_speed_max_mhz` is fixed at 2 400 MHz (a typical POS terminal nominal speed).
@@ -139,7 +146,7 @@ consecutive_failures) use the same ranges as Study 2.
 ```
 EasyVVUQ campaign  (run_extended_uq.py)
 │
-├─ MCSampler (Saltelli) → 3 300 input combinations per scenario
+├─ MCSampler (Saltelli) → 3 900 input combinations per scenario
 │
 ├─ GenericEncoder        → writes each set of values into input.json
 │                           (template: anomaly_runner.template)
@@ -169,71 +176,82 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study4_extended/run_extended_uq.py
 
 ## Results
 
-The campaign ran successfully: **N_MC=2,000 per scenario → 26,000 Saltelli samples
-each (11 inputs), across six scenarios**.
+Re-run in December 2026 (#1260) at the default **N_MC = 300: 3,900 samples per
+scenario, 23,400 in total**, with `rule="latin_hypercube"` and the centred estimator.
+The earlier text reported N_MC = 2,000; the published numbers are now from the
+script's default so anyone can reproduce them.
+
+As in Study 2, the scenarios were also evaluated in-process with 20,000 independent
+random samples per matrix as a reference.
 
 ### Score distributions by scenario
 
 | Scenario | Mean | Std | P10 | P50 | P90 | Alert (≥0.3) | Critical (≥0.8) |
 |---|---|---|---|---|---|---|---|
 | healthy | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0.0% | 0.0% |
-| high_cpu | 0.080 | 0.080 | 0.000 | 0.000 | 0.160 | 0.0% | 0.0% |
-| low_memory | 0.486 | 0.155 | 0.160 | 0.560 | 0.560 | 81.5% | 0.0% |
-| high_errors | 0.600 | 0.200 | 0.400 | 0.400 | 0.800 | 100.0% | 50.0% |
-| degraded | 0.798 | 0.016 | 0.800 | 0.800 | 0.800 | 100.0% | 98.6% |
+| high_cpu | 0.081 | 0.080 | 0.000 | 0.160 | 0.160 | 0.0% | 0.0% |
+| low_memory | 0.491 | 0.151 | 0.160 | 0.560 | 0.560 | 82.8% | 0.0% |
+| high_errors | 0.607 | 0.200 | 0.400 | 0.800 | 0.800 | 100.0% | 51.8% |
+| degraded | 0.800 | 0.007 | 0.800 | 0.800 | 0.800 | 100.0% | 99.6% |
 | offline | 0.800 | 0.000 | 0.800 | 0.800 | 0.800 | 100.0% | 100.0% |
 
 ![Anomaly score by simulator scenario (extended, 11 inputs)](images/study4_scenario_violin.png)
 
-### First-order Sobol indices
+### Sobol indices (share of score variance)
 
-| Scenario | Dominant driver | S₁ [95% CI] |
-|---|---|---|
-| healthy | — (score always 0) | all ≈ 0 |
-| high_cpu | — (CPU alone invisible) | all ≈ 0 |
-| low_memory | `error_rate` | **1.11** [0.96, 1.26] |
-| high_errors | `consecutive_failures` | **0.24** [0.14, 0.33] |
-| degraded | *noise* (near-constant score) | CIs straddle 0 |
-| offline | — (score always 0.8) | all ≈ 0 |
+| Scenario | Input | S1 [95% CI] | ST | Reference S1 / ST | Earlier `sobol`-rule S1 |
+|---|---|---|---|---|---|
+| healthy | — (score always 0) | 0 | 0 | 0 / 0 | ≈ 0 |
+| high_cpu | `cpu_percent` | **0.95** [0.83, 1.05] | 0.95 | 1.00 / 1.00 | ≈ 0 |
+| low_memory | `error_rate` | **1.06** [0.87, 1.25] | 0.98 | 1.00 / 0.99 | 1.11 [0.96, 1.26] |
+| high_errors | `consecutive_failures` | **0.99** [0.87, 1.10] | 0.99 | 1.00 / 1.00 | 0.24 [0.14, 0.33] |
+| degraded | `consecutive_failures` | 0.66 [−4.67, 1.33] | 0.84 | 0.12 / 0.84 | noise |
+| degraded | `cpu_temp_c` | 0.49 [0.32, 1.01] | 0.42 | 0.03 / 0.66 | noise |
+| degraded | `flapping_count`, `cpu_percent`, `memory_percent` | ≈ 0 | ≤ 0.08 | ≤ 0.01 / 0.38, 0.23, 0.12 | noise |
+| offline | — (score always 0.8) | 0 | 0 | 0 / 0 | ≈ 0 |
 
 ![First-order Sobol indices by scenario and metric (extended)](images/study4_sobol_heatmap.png)
 
-### Why `degraded` is noisy
+### Why `degraded` cannot be resolved at N_MC = 300
 
-The `degraded` scenario produces a near-constant score (`std = 0.016`) — the stability
-signals (consecutive failures + flapping) saturate it at ~0.8 regardless of the
-device-health parameters. With almost no output variance, the Saltelli Sobol estimates
-are dominated by estimator noise (negative values, wide CIs), and no amount of N_MC
-fixes it. The `degraded` scenario is "too degraded" to reveal which device-health
-signal drives variance — that question needs a scenario where the score is not already
-saturated.
+The `degraded` score is 0.8 in 99.6% of samples. It drops only when several signals
+are below their thresholds at the same time, which happens in about 1 of the 300
+base rows. With so few informative rows the campaign's indices are noise (see the
+interval for `consecutive_failures`). The 20,000-sample reference resolves it:
+first-order indices are all small (≤ 0.12) and the total-order indices are large
+(`consecutive_failures` 0.84, `cpu_temp_c` 0.66, `flapping_count` 0.38), so the rare
+drop below 0.8 is an interaction, mostly of `consecutive_failures` and `cpu_temp_c`.
 
 ---
 
 ## Key findings
 
-1. **The new device-health signals do not drive variance in `degraded`.** The
-   degraded scenario's score is saturated (~0.8) by the stability signals, so
-   battery/temp/speed/signal Sobol indices are noise, not signal. The original
-   expectation — that degraded would reveal which new signal dominates — did not hold.
+1. **`degraded` is saturated.** The score is 0.8 in 99.6% of samples, so this
+   scenario cannot show which device-health signal matters. The reference run shows
+   that the rare cases below 0.8 need both few consecutive failures and a normal CPU
+   temperature, so `cpu_temp_c` does take part (ST 0.66) — the earlier statement that
+   the new signals add no variance was too strong — but the variance is tiny
+   (std 0.007).
 
 2. **The new signals add no false positives.** `healthy` (0.0) and `high_cpu` (0.08)
-   stay clean — the extended detector does not spuriously flag healthy or CPU-only states.
+   stay clean; the extended detector does not flag healthy or CPU-only states.
 
-3. **The stable drivers are unchanged.** `low_memory` is driven by `error_rate` (1.11)
-   and `high_errors` by `consecutive_failures` (0.24), consistent with Studies 1 and 2 —
-   the extended detector's stability logic is unchanged.
+3. **The stable drivers are the same as in Study 2, and stronger than reported.**
+   `high_errors` is decided by `consecutive_failures` (0.99, reference 1.00), not 0.24
+   as the earlier run reported. `low_memory` is decided by `error_rate` (1.06,
+   reference 1.00) and `high_cpu` by `cpu_percent` (0.95, reference 1.00; the earlier
+   run reported ≈ 0).
 
 4. **Scenario separation is preserved.** Mean scores order cleanly (0.0 / 0.08 / 0.49 /
-   0.60 / 0.80 / 0.80) with no overlap at the 0.3 and 0.8 thresholds.
+   0.61 / 0.80 / 0.80) and no healthy or CPU-only sample reaches 0.3.
 
 ---
 
 ## Recommendations
 
 1. **Add a "moderately degraded" scenario** to reveal device-health signal sensitivity.
-   The current `degraded` scenario saturates the score (~0.8), so its Sobol indices are
-   noise. A scenario where stability signals alone reach ~0.4–0.6 would leave headroom
+   The current `degraded` scenario saturates the score (0.8 in 99.6% of samples), so
+   the campaign cannot resolve its Sobol indices. A scenario where stability signals alone reach ~0.4–0.6 would leave headroom
    for the device-health signals to drive variance.
 
 2. **Keep the range adjustments** (battery 10–50, signal −90 to −70). Without them the
@@ -245,4 +263,5 @@ saturated.
 
 4. **Study 4 complements Study 2** (7 params) — together they confirm the original
    stability drivers remain dominant and that the extended detector introduces no
-   false positives.
+   false positives. Read total-order (ST) as well as first-order indices: in the
+   saturated scenarios the effects are interactions.

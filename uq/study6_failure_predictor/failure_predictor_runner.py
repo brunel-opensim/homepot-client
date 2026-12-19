@@ -53,19 +53,35 @@ health_risk = float(params["health_risk"])
 # ---------------------------------------------------------------------------
 # Run the model (mirrors FailurePredictor.predict_device_failure scoring)
 # ---------------------------------------------------------------------------
+# Weights and risk bands are read from ``failure_prediction`` in
+# ``ai/config.yaml`` with the same fallbacks as ``FailurePredictor.__init__``,
+# so the study always scores with the values the live predictor uses.
+from ai.config import load_ai_config  # noqa: E402
+
+_cfg = (load_ai_config() or {}).get("failure_prediction", {}) or {}
+_weights = _cfg.get("factor_weights", {}) or {}
+_bands = _cfg.get("risk_bands", {}) or {}
+W_RESOURCE = float(_weights.get("resource", 0.35))
+W_ERROR = float(_weights.get("error", 0.30))
+W_STATE = float(_weights.get("state", 0.20))
+W_HEALTH = float(_weights.get("health", 0.15))
+BAND_CRITICAL = float(_bands.get("critical", 0.8))
+BAND_HIGH = float(_bands.get("high", 0.5))
+BAND_MEDIUM = float(_bands.get("medium", 0.2))
+
 risk_score = 0.0
-risk_score += resource_risk * 0.35  # Factor 1: Resource trends (35% weight)
-risk_score += error_risk * 0.30  # Factor 2: Error frequency/severity (30%)
-risk_score += state_risk * 0.20  # Factor 3: State transition instability (20%)
-risk_score += health_risk * 0.15  # Factor 4: Historical health score (15%)
+risk_score += resource_risk * W_RESOURCE  # Factor 1: Resource trends
+risk_score += error_risk * W_ERROR  # Factor 2: Error frequency/severity
+risk_score += state_risk * W_STATE  # Factor 3: State transition instability
+risk_score += health_risk * W_HEALTH  # Factor 4: Historical health score
 
 failure_probability = min(1.0, max(0.0, risk_score))
 
-if failure_probability > 0.8:
+if failure_probability > BAND_CRITICAL:
     risk_level = "critical"
-elif failure_probability > 0.5:
+elif failure_probability > BAND_HIGH:
     risk_level = "high"
-elif failure_probability > 0.2:
+elif failure_probability > BAND_MEDIUM:
     risk_level = "medium"
 else:
     risk_level = "low"

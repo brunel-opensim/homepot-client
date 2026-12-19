@@ -1,6 +1,8 @@
 # Study 9 — Security Posture Sensitivity
 
-**Status:** Implemented and executed (38 400 samples, 15 December 2026).  
+**Status:** Implemented and executed (38 400 samples, 15 December 2026). Re-run with
+the centred first-order estimator in December 2026 (#1260); total-order indices and
+all baseline results are unchanged.  
 **Script:** `uq/study9_security_posture/run_security_uq.py`  
 **Model:** `uq/study9_security_posture/security_model.py`  
 **Code under analysis (imported, not copied):**
@@ -128,12 +130,16 @@ Each is a fleet-level rate or mean, computed for both pipelines.
 - **Sampler:** EasyVVUQ `MCSampler`, Saltelli plan, `rule="latin_hypercube"`,
   N = 512 per matrix, so 512 x (13 + 2) = 7 680 samples per scenario and
   38 400 in total (5 scenarios; `silent` is baseline only).
-- **Analysis:** `QMCAnalysis`, first- and total-order Sobol indices with 95%
-  bootstrap intervals, only for QoIs that vary in that scenario.
-- **Sampler check:** before the campaigns, the same sampler and estimator run on
-  the Ishigami function, whose indices are known exactly. Result:
-  S1 = [0.29, 0.43, -0.01] (exact 0.31, 0.44, 0), ST = [0.55, 0.46, 0.25]
-  (exact 0.56, 0.44, 0.24). The run stops if any index is off by more than 0.1.
+- **Analysis:** `centred_qmc_analysis()` from `uq/common/sobol.py` (EasyVVUQ's
+  `QMCAnalysis` with a shift-invariant first-order estimator), first- and
+  total-order Sobol indices with 95% bootstrap intervals, only for QoIs that vary
+  in that scenario.
+- **Sampler check:** before the campaigns, the same sampler and estimators run on
+  the Ishigami function, whose indices are known exactly, and on Ishigami + 100,
+  which must give the same indices. Result: S1 = [0.32, 0.44, -0.01] (exact 0.31,
+  0.44, 0), ST = [0.55, 0.46, 0.25] (exact 0.56, 0.44, 0.24). The run stops if any
+  index is off by more than 0.1, so a bad sampling rule or a first-order estimator
+  that is not shift-invariant both fail it.
 - **Invariant checks** on every one of the 38 400 samples (all passed):
     1. Every compromised device reaches Level 3.
     2. With every stored key scored, every unsafe device reaches Level 2+.
@@ -150,10 +156,9 @@ instead of 0. The first run of this study used it and gave impossible results
 (for example ST = 0.02 for `security_interval_seconds` on detection time,
 although detection time correlates 0.999 with it).
 
-**Studies 2, 4 and 5 use `rule="sobol"` today** (correlation between the halves
-up to +0.79 at their N), so their Sobol indices should be re-run with
-`rule="latin_hypercube"`. Study 3 already uses Latin hypercube. The values above
-1 reported in Studies 2 and 4 are a symptom of this, not only estimator noise.
+Studies 2, 4 and 5 used `rule="sobol"` (correlation between the halves up to
++0.79 at their N). They were re-run with `rule="latin_hypercube"` and the centred
+estimator in #1260; see [EasyVVUQ Sampling Methods](easyvvuq-sampling-methods.md).
 
 ## Results
 
@@ -232,7 +237,7 @@ full total-order table.
 5. **Whether several failures together reach Level 3 depends on `sensitivity`
    and `critical_score` together.** For layered failures the share at Level 3
    runs from 0% to 90%, and total-order indices (0.59 and 0.49) are far above
-   first-order (0.26 and 0.29): the two settings interact. Tune them together.
+   first-order (0.24 and 0.27): the two settings interact. Tune them together.
 6. **Detection time for ordinary failures is set by `persistent_breach_count`
    and the security interval,** not by weights. Firewall off takes 47 minutes
    median and up to 73 minutes at shipped settings.

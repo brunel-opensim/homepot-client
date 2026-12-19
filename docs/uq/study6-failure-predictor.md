@@ -53,6 +53,10 @@ failure_probability = min(1.0, max(0.0, risk_score))
 
 Risk levels: low (≤ 0.2), medium (0.2–0.5), high (0.5–0.8), critical (> 0.8).
 
+The weights and risk bands live in `failure_prediction` in `ai/config.yaml`. Both
+`FailurePredictor` and the study runner read them from there, with the same
+fallback values.
+
 The weights were written by hand and never validated. The key questions are:
 
 1. **Do the weights reflect the intended relative importance of the factors?**
@@ -124,7 +128,8 @@ HOMEPOT_PATH=$(pwd) .venv/bin/python uq/study6_failure_predictor/run_failure_pre
 ## Results
 
 The campaign ran successfully: **81 PCE samples (4 inputs)**. The analytical
-prediction was confirmed exactly.
+prediction was confirmed exactly (re-checked in December 2026, #1260, after the
+runner was changed to read its weights from `ai/config.yaml`; results unchanged).
 
 ### Statistical summary
 
@@ -157,9 +162,12 @@ effects.)
 
 ## Key findings
 
-1. **The weights are well-calibrated.** The Sobol indices (0.445 / 0.327 / 0.145 /
-   0.082) match the squared weights exactly, so the hand-tuned 0.35/0.30/0.20/0.15
-   blend produces the intended relative importance. No re-tuning needed.
+1. **The code matches its formula.** The Sobol indices (0.445 / 0.327 / 0.145 /
+   0.082) equal the squared weights divided by their sum. For a weighted sum of
+   independent inputs with the same range this is guaranteed by the maths, so it
+   confirms the implementation, not that the weights are right. Whether
+   0.35/0.30/0.20/0.15 is the right blend can only be judged against real device
+   failure outcomes.
 
 2. **No interaction effects.** The first-order indices sum to ~1.0, confirming the
    model is a linear combination of independent inputs (the 1.0 cap rarely triggers).
@@ -171,9 +179,12 @@ effects.)
 
 ## Recommendations
 
-1. **The weights are validated.** The Sobol indices match the squared weights
-   (0.445/0.327/0.145/0.082), so the 0.35/0.30/0.20/0.15 blend reflects the intended
-   relative importance. No re-tuning needed.
+1. **Keep the weights for now, and check them against real outcomes.** The Sobol
+   indices (0.445/0.327/0.145/0.082) show each factor's share follows from its
+   weight, as designed. They do not show the weights predict failures well; that
+   needs labelled failure data from real devices. The runner reads the weights and
+   risk bands from `failure_prediction` in `ai/config.yaml`, so a future re-tune is
+   picked up by this study automatically.
 
 2. **The two previously-simplified factors are now confirmed.** `state_risk` (0.145)
    and `health_risk` (0.082) contribute meaningfully, justifying their implementation.
