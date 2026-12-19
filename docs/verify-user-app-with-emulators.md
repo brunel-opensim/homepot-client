@@ -144,7 +144,7 @@ change:
 ```
 
 > All five emulators can also be launched from the **User App** setup wizard
-> ("Launch emulated device" mode → OS picker), which spawns the chosen wrapper
+> ("Launch simulated device (desktop app)" mode → profile picker), which spawns the chosen wrapper
 > via Electron IPC; see [User App integration](device-emulators.md#user-app-integration).
 
 ## Prerequisites
@@ -551,8 +551,8 @@ Running everything on a single Mac? Start the backend + Dashboard locally
 The Mac can also run the **User App** (Electron) in addition to the emulator,
 which is the real end-to-end test: the User App setup wizard provisions the
 emulated device, spawns the macOS emulator, and manages it like a physical
-device. Use `./scripts/start-userapp.sh` and pick **Launch emulated device →
-macOS POS** in the wizard. The Electron shell writes a temp config (with the
+device. Use `./scripts/start-userapp.sh` and pick **Launch simulated device
+(desktop app) → macOS POS** in the wizard. The Electron shell writes a temp config (with the
 backend URL you set in the wizard) and spawns the wrapper itself — see
 [User App integration](device-emulators.md#user-app-integration).
 

@@ -6,6 +6,7 @@ import SetupWizard from '../views/SetupWizard'
 
 const mockFetch = vi.fn()
 globalThis.fetch = mockFetch
+const originalUserAgent = navigator.userAgent
 
 function setupFetchMock(available = true) {
   mockFetch.mockImplementation((url: string) => {
@@ -54,15 +55,16 @@ async function proceedToMethod() {
 
 async function proceedToEmulatorReview(profile?: RegExp) {
   await proceedToMethod()
-  fireEvent.click(screen.getByRole('button', { name: /launch emulated device/i }))
+  fireEvent.click(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i }))
   fireEvent.click(screen.getByRole('button', { name: /next/i }))
-  expect(await screen.findByText('Configure Emulator')).toBeInTheDocument()
+  expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
   if (profile) fireEvent.click(screen.getByRole('button', { name: profile }))
   fireEvent.click(screen.getByRole('button', { name: /next/i }))
   expect(await screen.findByText('Review Settings')).toBeInTheDocument()
 }
 
 afterEach(() => {
+  Object.defineProperty(navigator, 'userAgent', { value: originalUserAgent, configurable: true })
   delete (navigator as { userAgentData?: unknown }).userAgentData
   delete window.electronAPI
 })
@@ -238,15 +240,34 @@ describe('SetupWizard Method', () => {
     expect(screen.getByRole('button', { name: /set up a real device/i })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('labels the desktop simulator clearly and explains the Android shell gap', async () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+      configurable: true,
+    })
+    renderSetup()
+    await proceedToMethod()
+    expect(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })).toBeInTheDocument()
+    expect(screen.getByText(/requires the Electron desktop app/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not run an on-device agent yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
+  })
+
+  it('does not show the Android shell note on desktop', async () => {
+    renderSetup()
+    await proceedToMethod()
+    expect(screen.queryByText(/does not send heartbeats or telemetry/i)).not.toBeInTheDocument()
+  })
+
   it('routes emulator selection to emulator configuration', async () => {
     renderSetup()
     await proceedToMethod()
-    const emulator = screen.getByRole('button', { name: /launch emulated device/i })
+    const emulator = screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })
     fireEvent.click(emulator)
     expect(emulator).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('Step 2 of 4')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
-    expect(await screen.findByText('Configure Emulator')).toBeInTheDocument()
+    expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
   })
 })
 
@@ -261,16 +282,30 @@ describe('SetupWizard Emulator Review', () => {
     await proceedToEmulatorReview()
     expect(screen.getByRole('link', { name: /Device Setup/ })).toHaveAttribute('href', '/setup')
     expect(screen.getByRole('link', { name: /Method/ })).toHaveAttribute('href', '/method')
-    expect(screen.getByRole('link', { name: /Emulator/ })).toHaveAttribute('href', '/emulator')
+    expect(screen.getByRole('link', { name: /Simulator/ })).toHaveAttribute('href', '/emulator')
     expect(screen.getByRole('link', { name: /Complete/ })).toHaveAttribute('href', '/setup/review')
-    expect(screen.getByText('Emulator Profile')).toBeInTheDocument()
+    expect(screen.getByText('Simulated Device Profile')).toBeInTheDocument()
+    expect(screen.getByText('Simulated device (desktop app)')).toBeInTheDocument()
     expect(screen.getByText('Linux POS')).toBeInTheDocument()
     expect(screen.getByText(/Pos Terminal/i)).toBeInTheDocument()
     expect(screen.getByText('Linux 6.8.0 (Debian 12)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Launch Emulator' })).toBeDisabled()
-    expect(screen.getByText(/requires the Electron desktop app/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Launch Simulated Device' })).toBeDisabled()
+    expect(screen.getByText(/Simulated device launch requires the Electron desktop app/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    expect(await screen.findByText('Configure Emulator')).toBeInTheDocument()
+    expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
+  })
+
+  it('shows the Android shell limitation on the physical-device review step', async () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+      configurable: true,
+    })
+    renderSetup()
+    await proceedToMethod()
+    fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+    expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
   })
 
   it('navigates to reached setup pages from the progress links', async () => {
@@ -278,7 +313,7 @@ describe('SetupWizard Emulator Review', () => {
     await proceedToEmulatorReview()
     fireEvent.click(screen.getByRole('link', { name: /Method/ }))
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /launch emulated device/i })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('launches the selected emulator through Electron with verified setup details', async () => {
@@ -288,7 +323,7 @@ describe('SetupWizard Emulator Review', () => {
     } as unknown as NonNullable<Window['electronAPI']>
     renderSetup()
     await proceedToEmulatorReview()
-    const launch = screen.getByRole('button', { name: 'Launch Emulator' })
+    const launch = screen.getByRole('button', { name: 'Launch Simulated Device' })
     expect(launch).toBeEnabled()
     fireEvent.click(launch)
     await vi.waitFor(() => {

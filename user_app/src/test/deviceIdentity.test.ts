@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import {
   androidVersionFromUserAgent,
   browserOSDetails,
+  isAndroidAppShell,
   nativeOSDetails,
   osFamilyFromDetails,
 } from '../utils/deviceIdentity'
@@ -46,6 +47,16 @@ describe('Android browser detection', () => {
   it('keeps a coarse Android label when the version is absent', () => {
     setNavigator('Mozilla/5.0 (Linux; Android) AppleWebKit/537.36', 'Linux armv8l')
     expect(browserOSDetails()).toBe('Android')
+  })
+
+  it('identifies the Android app shell from the user agent', () => {
+    setNavigator(
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+      'Linux armv8l',
+    )
+    expect(isAndroidAppShell()).toBe(true)
+    setNavigator('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32')
+    expect(isAndroidAppShell()).toBe(false)
   })
 
   it('still uses Electron-style native details when supplied', () => {

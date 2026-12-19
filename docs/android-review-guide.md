@@ -73,7 +73,10 @@ real device using `docs/test-results/android-device-template.md`.
   device and acts as a credential proxy for dashboard data, but it does not run
   the Python agent or send heartbeats/telemetry on Android yet. The device is
   created in the backend but will not appear online until an agent (or native
-  Android agent) connects.
+  Android agent) connects. The setup wizard labels the desktop-only path
+  **Launch simulated device (desktop app)**, and the setup and dashboard screens
+  show an Android-specific note explaining that the shell does not send
+  heartbeats or telemetry yet.
 - **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
   provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
   It reuses the FCM HTTP v1 transport and service-account authentication from

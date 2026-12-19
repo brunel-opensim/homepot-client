@@ -130,6 +130,22 @@ describe('HomeDashboard', () => {
     expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
   })
 
+  it('explains the Android shell has no heartbeat or telemetry agent yet', async () => {
+    const originalUserAgent = navigator.userAgent
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+      configurable: true,
+    })
+    try {
+      routeDeviceApi(statusOk({ connectivity_state: 'offline', last_heartbeat_at: null }))
+      renderWithProviders(<HomeDashboard />)
+      expect(await screen.findByText(/does not run an on-device agent yet/i)).toBeInTheDocument()
+      expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: originalUserAgent, configurable: true })
+    }
+  })
+
   it('shows connecting while a resumed device reconnects', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let statusCalls = 0

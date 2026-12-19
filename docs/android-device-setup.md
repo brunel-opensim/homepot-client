@@ -97,11 +97,22 @@ cd user_app
 VITE_API_BASE_URL=https://homepot.cabera.com/api/v1 npm run electron:preview
 ```
 
-Then choose the emulated-device path and select the `Android POS` profile.
+Then choose the simulated-device path (desktop app only) and select the
+`Android POS` profile.
 
 The Android shell currently provides onboarding, device provisioning, and
 credential storage. It does not run the Python agent, so a provisioned device
 will not send heartbeats or telemetry until an agent connects.
+
+The setup wizard and dashboard show this limitation explicitly on Android:
+
+- The desktop-only option is labelled **Launch simulated device (desktop app)**
+  and is blocked outside the Electron app.
+- The setup method and review steps display a note that the Android app shell
+  does not run an on-device agent yet and does not send heartbeats or telemetry.
+- The dashboard repeats the note while the Android device is connecting or
+  offline, so `First heartbeat — waiting` is not mistaken for a transient
+  network issue.
 
 ## Option 3: Termux Python agent (real Android heartbeats)
 

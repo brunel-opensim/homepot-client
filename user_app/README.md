@@ -159,8 +159,11 @@ on an API 37 emulator in the `android-tests` job of the same workflow. The
 instrumented job uploads an `android-instrumented-test-report` artifact.
 
 The Android shell currently provides the UI, enrollment, and device-credential
-proxy flows. The on-device Python agent, native FCM wake-ups, and hardware
-Keystore encryption are not part of this shell yet; see
+proxy flows. The desktop-only setup path is labelled **Launch simulated device
+(desktop app)**, and the setup and dashboard screens explain that the Android
+shell does not send heartbeats or telemetry yet. The on-device Python agent,
+native FCM wake-ups, and hardware Keystore encryption are not part of this shell
+yet; see
 [`docs/android-review-guide.md`](../docs/android-review-guide.md).
 
 ## Roadmap

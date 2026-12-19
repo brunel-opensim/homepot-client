@@ -504,7 +504,8 @@ interface EmulatorStartConfig {
 │  How would you like to set up?          │
 │                                         │
 │  ┌─────────────────────────────────────┐│
-│  │  ◉  Launch emulated device          ││
+│  │  ◉  Launch simulated device        ││
+│  │     (desktop app)                  ││
 │  │     (for development / testing)     ││
 │  │                                     ││
 │  │  ○  Set up a real device            ││
