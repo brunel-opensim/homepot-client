@@ -28,7 +28,6 @@ tasks.register("stageAgentPython", Sync) {
     from("../../../backend/src/homepot/agent") {
         include(
             "__init__.py",
-            "agent-config.json",
             "android_bridge.py",
             "android_entry.py",
             "credential_storage.py",

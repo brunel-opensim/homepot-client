@@ -486,10 +486,15 @@ def load_agent_config() -> Dict[str, Any]:
     android = is_android()
     config_path_str = os.environ.get("HOMEPOT_AGENT_CONFIG")
     native_config_path = get_android_config_path() if android else None
+    config_path: Optional[Path]
     if config_path_str:
         config_path = Path(config_path_str)
     elif native_config_path is not None:
         config_path = native_config_path
+    elif android:
+        # Android uses the native config path/overlay and code defaults; never
+        # a repo-checkout or bundled desktop agent-config.json.
+        config_path = None
     else:
         machine_config = _windows_machine_config_path()
         if machine_config is not None and machine_config.exists():
@@ -497,12 +502,13 @@ def load_agent_config() -> Dict[str, Any]:
         else:
             config_path = Path(__file__).parent / "agent-config.json"
 
-    if config_path.exists():
+    if config_path is not None and config_path.exists():
         with config_path.open("r", encoding="utf-8") as f:
             data = cast(Dict[str, Any], json.load(f))
     elif android:
         data = {}
     else:
+        assert config_path is not None
         with config_path.open("r", encoding="utf-8") as f:
             data = cast(Dict[str, Any], json.load(f))
 
@@ -596,8 +602,8 @@ def load_agent_config() -> Dict[str, Any]:
 
     # On Windows, default the rotating log file and submission log to the
     # centralized ProgramData\\Homepot directory so logs are not scattered
-    # across the app installation directory.
-    if sys.platform == "win32":
+    # across the app installation directory. Android paths take precedence.
+    if sys.platform == "win32" and not android:
         _program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
         _log_dir = Path(_program_data) / "Homepot" / "logs"
         if not data.get("log_file"):

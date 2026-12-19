@@ -366,6 +366,37 @@ def test_load_agent_config_android_without_config_file_uses_overlay(
     assert config["log_file"] == str(tmp_path / "files" / "logs" / "agent.log")
 
 
+def test_load_agent_config_android_ignores_repo_config_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android without a native config path uses code defaults, not the repo file."""
+    monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+    monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+    configure_android_runtime(
+        native_store=MemoryNativeStore(
+            {
+                "homepot_device_id": "device-android-1",
+                "homepot_api_key": "secret-key",
+                "homepot_site_id": "site-1",
+                "homepot_backend_url": "https://api.example.com",
+            }
+        ),
+        files_dir=tmp_path / "files",
+        android_release="14",
+    )
+
+    config = rda.load_agent_config()
+
+    assert config["device_id"] == "device-android-1"
+    assert config["api_key"] == "secret-key"
+    assert config["os_details"] == "Android 14"
+    assert config["ipc_enabled"] is False
+    assert config["log_file"] == str(tmp_path / "files" / "logs" / "agent.log")
+    assert config["submission_log_path"] == str(
+        tmp_path / "files" / "submissions.jsonl"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Events, command routing, lifecycle, and elevation guards
 # ---------------------------------------------------------------------------
