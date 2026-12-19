@@ -84,6 +84,13 @@ adb install homepot-agent-<version>-android.apk
 The `android` CI job also runs Android lint and validates the APK package name,
 version name/code, launchable activity, and debug signature before staging it.
 
+The APK now embeds CPython (Chaquopy) and packages `httpx`, `psutil`, and
+`platformdirs` as the build proof for the on-device agent. The app still does
+not start an agent runtime or send heartbeats or telemetry. Local Android builds
+therefore need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is
+3.13) because Chaquopy runs `pip` on the build machine; CI installs 3.13 with
+`actions/setup-python`.
+
 The launcher icon and splash screen are generated from
 `user_app/resources/icon.png`: the Android 8+ adaptive icon uses the blue tile
 gradient behind the HOMEPOT shield, and all portrait/landscape splash PNGs show

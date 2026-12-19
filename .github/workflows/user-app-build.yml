@@ -107,6 +107,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Chaquopy runs pip on the build machine, and its buildPython must match
+      # the app's Python major.minor (3.13, see app/build.gradle).
+      - name: Setup Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
       # Cache the Gradle wrapper and dependency downloads so repeated runs do
       # not re-fetch everything from Maven Central (which can return 429s when
       # both Android jobs download concurrently).
@@ -143,6 +150,14 @@ jobs:
       - name: Run Android lint, unit tests, and build debug and release APKs
         working-directory: user_app/android
         run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --no-daemon
+
+      - name: Report Android APK sizes
+        working-directory: user_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l android/app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Verify APK metadata and signature
         working-directory: user_app
@@ -279,6 +294,8 @@ jobs:
 
           with zipfile.ZipFile(debug_apk) as archive:
               debug_names = set(archive.namelist())
+          with zipfile.ZipFile(release_apk) as archive:
+              release_names = set(archive.namelist())
           if "assets/public/index.html" not in debug_names:
               sys.exit("ERROR: debug APK does not contain assets/public/index.html")
           icon_assets = sorted(
@@ -301,6 +318,29 @@ jobs:
               f"  ok: debug icon resources = {len(icon_assets)}, "
               f"splash resources = {len(splash_assets)}"
           )
+
+          # Embedded CPython build proof: Chaquopy must package the interpreter
+          # for both shipped ABIs and the requirements archive in both APKs.
+          for label, names in (("debug", debug_names), ("release", release_names)):
+              for abi in ("x86_64", "arm64-v8a"):
+                  python_libs = [
+                      name
+                      for name in names
+                      if name.startswith(f"lib/{abi}/") and "libpython" in name
+                  ]
+                  if not python_libs:
+                      sys.exit(
+                          f"ERROR: {label} APK has no embedded Python for {abi}"
+                      )
+              chaquopy_assets = [
+                  name for name in names if name.startswith("assets/chaquopy/")
+              ]
+              if not any(name.endswith(".imy") for name in chaquopy_assets):
+                  sys.exit(f"ERROR: {label} APK has no Chaquopy .imy assets")
+              print(
+                  f"  ok: {label} APK embeds CPython for x86_64 and arm64-v8a "
+                  f"({len(chaquopy_assets)} Chaquopy assets)"
+              )
 
           def web_text(apk_path: pathlib.Path) -> str:
               chunks = []
@@ -431,6 +471,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      # Chaquopy runs pip on the build machine, and its buildPython must match
+      # the app's Python major.minor (3.13, see app/build.gradle).
+      - name: Setup Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
