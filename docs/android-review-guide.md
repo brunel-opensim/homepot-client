@@ -8,6 +8,8 @@ real device using `docs/test-results/android-device-template.md`.
 > **Status:** Draft for the first Android test.
 > **Companion:** `docs/test-results/android-device-template.md`.
 > **Setup:** `docs/android-device-setup.md`.
+> **Embedded runtime plan:** `docs/android-embedded-agent.md` (proposed; no
+> runtime ships in the shell yet).
 
 ## 1. What can and cannot be reviewed without Android hardware
 

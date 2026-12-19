@@ -102,7 +102,10 @@ Then choose the simulated-device path (desktop app only) and select the
 
 The Android shell currently provides onboarding, device provisioning, and
 credential storage. It does not run the Python agent, so a provisioned device
-will not send heartbeats or telemetry until an agent connects.
+will not send heartbeats or telemetry until an agent connects. The planned
+packaged runtime (embedded CPython plus the agent in the Capacitor app, owned
+by a foreground service) is described in `docs/android-embedded-agent.md`; it
+is not implemented in the current build.
 
 The setup wizard and dashboard show this limitation explicitly on Android:
 
@@ -160,6 +163,8 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 
 ## Related documentation
 
+- `docs/android-embedded-agent.md` (design for packaging the agent inside the
+  Android User App)
 - `docs/android-review-guide.md`
 - `docs/test-results/android-device-template.md`
 - `user_app/README.md`
