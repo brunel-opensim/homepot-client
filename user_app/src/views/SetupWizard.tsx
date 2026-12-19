@@ -4,7 +4,8 @@ import { useApp } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
-import { browserOSDetails, formatDeviceType, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
+import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
+import { ANDROID_SHELL_NO_AGENT_NOTE } from '../config/platformNotes'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [
@@ -332,6 +333,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   const isDev = import.meta.env.DEV
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
+  const androidShell = isAndroidAppShell()
 
   useEffect(() => {
     let cancelled = false
@@ -353,7 +355,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
     try {
       if (useEmulator) {
         if (!window.electronAPI?.emulator) {
-          throw new Error('Emulator launch requires the Electron desktop app.')
+          throw new Error('Simulated device launch requires the Electron desktop app.')
         }
         const config = {
           emulatorType,
@@ -433,11 +435,11 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       <div className="w-full bg-slate-700 rounded-lg p-3 text-left text-sm space-y-1">
         <div className="flex justify-between">
           <span className="text-slate-400">Setup Method</span>
-          <span className="text-slate-200 font-medium">{useEmulator ? 'Emulator' : 'Physical device'}</span>
+          <span className="text-slate-200 font-medium">{useEmulator ? 'Simulated device (desktop app)' : 'Physical device'}</span>
         </div>
         {useEmulator && (
           <div className="flex justify-between">
-            <span className="text-slate-400">Emulator Profile</span>
+            <span className="text-slate-400">Simulated Device Profile</span>
             <span className="text-slate-200 font-medium">{selectedEmulator?.label ?? emulatorType}</span>
           </div>
         )}
@@ -475,13 +477,21 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           {loading ? (
             <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />{useEmulator ? 'Launching...' : 'Provisioning...'}</>
           ) : (
-            useEmulator ? 'Launch Emulator' : 'Complete Setup'
+            useEmulator ? 'Launch Simulated Device' : 'Complete Setup'
           )}
         </button>
       </div>
       {useEmulator && !emulatorAvailable && (
         <p className="w-full text-left text-xs text-amber-400">
-          Emulator launch requires the Electron desktop app. Browser mode cannot start a local emulator process.
+          Simulated device launch requires the Electron desktop app.
+          {androidShell
+            ? ' The Android app cannot start a local simulator.'
+            : ' Browser mode cannot start a local simulator.'}
+        </p>
+      )}
+      {androidShell && (
+        <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
+          {ANDROID_SHELL_NO_AGENT_NOTE}
         </p>
       )}
       {error && <p className="w-full text-left text-xs text-red-400">{error}</p>}
@@ -510,8 +520,8 @@ function EmulatorConfigStep() {
   return (
     <div className="flex flex-col gap-5 w-full">
       <div className="text-center">
-        <h2 className="text-slate-200 font-semibold text-base">Configure Emulator</h2>
-        <p className="text-slate-400 text-xs mt-1">Choose the device type to simulate.</p>
+        <h2 className="text-slate-200 font-semibold text-base">Configure Simulated Device</h2>
+        <p className="text-slate-400 text-xs mt-1">Choose the simulated device profile.</p>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -577,6 +587,7 @@ function EmulatorConfigStep() {
 function ModeStep() {
   const navigate = useNavigate()
   const { useEmulator, setUseEmulator, emulatorType, setEmulatorType } = useApp()
+  const androidShell = isAndroidAppShell()
 
   const handleNext = () => {
     if (useEmulator === null) return
@@ -620,12 +631,18 @@ function ModeStep() {
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-slate-200 font-medium text-sm">Launch emulated device</span>
+            <span className="text-slate-200 font-medium text-sm">Launch simulated device (desktop app)</span>
             {useEmulator && <span className="text-emerald-400 text-sm">Selected</span>}
           </div>
-          <p className="text-slate-400 text-xs mt-1">Start a simulated device for development and testing.</p>
+          <p className="text-slate-400 text-xs mt-1">Start a simulated device on Windows, macOS, or Linux. Requires the Electron desktop app.</p>
         </button>
       </div>
+
+      {androidShell && (
+        <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
+          {ANDROID_SHELL_NO_AGENT_NOTE}
+        </p>
+      )}
 
       <div className="flex gap-3 mt-2">
         <button
@@ -680,7 +697,7 @@ export default function SetupWizard() {
     ? [
         { label: 'Device Setup', path: '/setup' },
         { label: 'Method', path: '/method' },
-        { label: 'Emulator', path: '/emulator' },
+        { label: 'Simulator', path: '/emulator' },
         { label: 'Complete', path: '/setup/review' },
       ]
     : useEmulator === false

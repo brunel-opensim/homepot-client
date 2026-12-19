@@ -46,6 +46,13 @@ export function browserOSDetails(): string {
   return 'web'
 }
 
+// True when the bundled React UI is running inside the Android app shell (or
+// an Android browser). Used to explain that the shell has no on-device agent
+// yet instead of implying a local simulator can be started from the app.
+export function isAndroidAppShell(): boolean {
+  return osFamilyFromDetails(browserOSDetails()) === 'android'
+}
+
 // Map a Darwin kernel version to a macOS marketing version.
 // Darwin 10 -> macOS 10.6 (Snow Leopard) ... Darwin 19 -> macOS 10.15 (Catalina),
 // Darwin 20 -> macOS 11 (Big Sur), 21 -> 12, ... 24 -> 15 (Sequoia).

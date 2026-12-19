@@ -128,10 +128,10 @@ This avoids running `nvm use` every time you open a terminal.
 
 ## 4.5 Emulator mode (development)
 
-The setup wizard has an **emulator mode** ("Launch emulated device") that
-spawns one of the POS emulators from the **Electron** app instead of a real
-device — useful for end-to-end testing without physical hardware, and to
-validate the User App ↔ Dashboard flow on a Mac.
+The setup wizard has a **simulated-device mode** ("Launch simulated device
+(desktop app)") that spawns one of the POS emulators from the **Electron** app
+instead of a real device — useful for end-to-end testing without physical
+hardware, and to validate the User App ↔ Dashboard flow on a Mac.
 
 - Requires the **Electron** app (`window.electronAPI`). The browser-only dev
   server cannot spawn an emulator process.
@@ -188,7 +188,7 @@ npm run electron:dev
 ```
 
 **4. Run it on the Mac** and go through setup:
-- Choose **Launch emulated device** → **macOS POS**.
+- Choose **Launch simulated device (desktop app)** → **macOS POS**.
 - Set the **Backend URL** to `http://192.168.1.176:8000`.
 - Enter the site ID + bootstrap key, review, and complete — the User App
   spawns `emulators/macos_pos_emulator.py`, which provisions the device and
@@ -235,7 +235,7 @@ cp .env.example .env.local
   --os-details mac
 ```
 
-Then, in the wizard: **Launch emulated device → macOS POS**, confirm the
+Then, in the wizard: **Launch simulated device (desktop app) → macOS POS**, confirm the
 **Backend URL** (`http://192.168.1.176:8000`), and complete — the User App
 spawns `emulators/macos_pos_emulator.py`, which provisions the device and
 streams heartbeats/telemetry/logs to the backend.
@@ -281,7 +281,7 @@ Packaging the User App moves it from a simulation-only shell toward managing a
   `homepot.agent.real_device_agent` code used elsewhere, so a device behaves
   identically whether driven by the repo's Python or the packaged binary.
 - **Bundled emulator for pilot sites.** `homepot-emulator` lets a device still
-  provision in "launch emulated device" mode from the packaged app, without the
+  provision in "Launch simulated device (desktop app)" mode from the packaged app, without the
   `emulators/` source tree on disk.
 - **Auto-update via GitHub releases.** The CI `package` job builds mac+win+linux
   and the `publish` job uploads them to a GitHub release
