@@ -34,7 +34,10 @@ from homepot.agent.android_bridge import (
     get_android_config,
     get_android_config_path,
     get_android_files_dir,
+    get_android_push_token,
     get_android_release,
+    register_push_token_listener,
+    unregister_push_token_listener,
 )
 from homepot.agent.credential_storage import (
     CredentialStorage,
@@ -542,7 +545,11 @@ def load_agent_config() -> Dict[str, Any]:
         os_details = cred.get_metadata("os_details")
         if os_details:
             data["os_details"] = os_details
-        device_token = cred.get_metadata("device_token")
+        device_token = (
+            cred.get_metadata("device_token")
+            or cred.get_metadata("push_token")
+            or cred.get_metadata("fcm_token")
+        )
         if device_token:
             data["device_token"] = device_token
 
@@ -1538,6 +1545,24 @@ async def send_registration(
         logger.error("Registration payload build/send failed: %s", e, exc_info=True)
 
 
+async def _push_token_refresh_loop(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    retry_queue: RetryQueue,
+    token_event: asyncio.Event,
+) -> None:
+    """Re-register device DNA when the native Android FCM token changes."""
+    while True:
+        await token_event.wait()
+        token_event.clear()
+        token = get_android_push_token()
+        if not token:
+            continue
+        config["device_token"] = token
+        logger.info("Push token updated; re-registering device DNA")
+        await send_registration(client, config, retry_queue, push_channel_uri=token)
+
+
 async def send_final_offline_heartbeat(
     client: httpx.AsyncClient,
     config: Dict[str, Any],
@@ -2379,6 +2404,21 @@ async def run_agent(
     else:
         loop = asyncio.get_running_loop()
 
+    push_token_listener: Optional[Any] = None
+    push_token_event: Optional[asyncio.Event] = None
+    if is_android():
+        event = asyncio.Event()
+        push_token_event = event
+
+        def _handle_push_token_update(_token: str) -> None:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
+
+        push_token_listener = _handle_push_token_update
+        register_push_token_listener(push_token_listener)
+
     emit_agent_event(
         EVENT_LIFECYCLE_CHANGED,
         state="running",
@@ -2467,6 +2507,14 @@ async def run_agent(
         ]
         if bool(config.get("security_checks_enabled", True)):
             tasks.append(asyncio.ensure_future(security_loop(config, agent_state)))
+        if push_token_event is not None:
+            tasks.append(
+                asyncio.ensure_future(
+                    _push_token_refresh_loop(
+                        client, config, retry_queue, push_token_event
+                    )
+                )
+            )
         asyncio.ensure_future(_cancel_on_shutdown(tasks))
 
         try:
@@ -2510,6 +2558,8 @@ async def run_agent(
 
     # Cleanup
     await push_listener.stop()
+    if push_token_listener is not None:
+        unregister_push_token_listener(push_token_listener)
     if ipc_server is not None:
         ipc_server.should_exit = True
 

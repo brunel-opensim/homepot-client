@@ -20,10 +20,14 @@ from homepot.agent.android_bridge import (
     AgentLifecycleResult,
     configure_android_runtime,
     emit_agent_event,
+    get_android_push_token,
     get_android_runtime_bridge,
     native_key_for_write,
     normalise_native_key,
+    notify_android_push_token,
+    register_push_token_listener,
     reset_android_runtime,
+    unregister_push_token_listener,
 )
 from homepot.agent.credential_storage import (
     AndroidNativeStorage,
@@ -185,6 +189,96 @@ def test_watchdog_emits_runtime_alive_bridge_event(tmp_path: Path) -> None:
 def test_unconfigured_bridge_returns_false() -> None:
     """Without a callback, emitters fall back to legacy desktop behaviour."""
     assert emit_agent_event("notify_user", message="hello") is False
+
+
+# ---------------------------------------------------------------------------
+# Native FCM push-token bridge
+# ---------------------------------------------------------------------------
+
+
+def test_push_token_bridge_replays_pending_and_notifies_listeners() -> None:
+    """A token arriving before registration is replayed once listeners attach."""
+    assert notify_android_push_token("  fcm-token-pending  ") == "fcm-token-pending"
+    assert get_android_push_token() == "fcm-token-pending"
+    assert notify_android_push_token("   ") is None
+
+    seen: list[str] = []
+
+    def _listener(token: str) -> None:
+        seen.append(token)
+
+    register_push_token_listener(_listener)
+    assert seen == ["fcm-token-pending"]
+
+    assert notify_android_push_token("fcm-token-live") == "fcm-token-live"
+    assert seen == ["fcm-token-pending", "fcm-token-live"]
+    unregister_push_token_listener(_listener)
+    assert notify_android_push_token("fcm-token-after") == "fcm-token-after"
+    assert seen == ["fcm-token-pending", "fcm-token-live"]
+
+
+def test_android_entry_notify_push_token_changed_updates_bridge() -> None:
+    """The Java entry hook stores the latest token without logging it."""
+    android_entry.notify_push_token_changed("  fcm-entry-token  ")
+    assert get_android_push_token() == "fcm-entry-token"
+    android_entry.notify_push_token_changed("")
+    assert get_android_push_token() == "fcm-entry-token"
+
+
+def test_push_token_refresh_loop_reregisters_device_dna() -> None:
+    """A native token update re-registers device DNA with the new token."""
+    config: Dict[str, Any] = {
+        "device_id": "device-android-1",
+        "site_id": "site-1",
+        "backend_url": "https://api.example.com",
+    }
+    calls: list[Dict[str, Any]] = []
+
+    async def run_refresh() -> None:
+        loop = asyncio.get_running_loop()
+        token_event = asyncio.Event()
+        registered = asyncio.Event()
+
+        def _on_token(_token: str) -> None:
+            loop.call_soon_threadsafe(token_event.set)
+
+        async def fake_send_registration(
+            _client: Any,
+            changed_config: Dict[str, Any],
+            _retry_queue: Any,
+            push_channel_uri: Optional[str] = None,
+        ) -> None:
+            calls.append(
+                {
+                    "device_token": changed_config.get("device_token"),
+                    "push_channel_uri": push_channel_uri,
+                }
+            )
+            registered.set()
+
+        register_push_token_listener(_on_token)
+        task = asyncio.ensure_future(
+            rda._push_token_refresh_loop(
+                object(),  # type: ignore[arg-type]
+                config,
+                object(),  # type: ignore[arg-type]
+                token_event,
+            )
+        )
+        try:
+            with patch.object(rda, "send_registration", fake_send_registration):
+                assert notify_android_push_token("fcm-token-1") == "fcm-token-1"
+                await asyncio.wait_for(registered.wait(), timeout=1.0)
+        finally:
+            unregister_push_token_listener(_on_token)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run_refresh())
+
+    assert calls == [{"device_token": "fcm-token-1", "push_channel_uri": "fcm-token-1"}]
+    assert config["device_token"] == "fcm-token-1"
 
 
 # ---------------------------------------------------------------------------
@@ -494,6 +588,42 @@ def test_load_agent_config_uses_native_config_path_overlay_and_paths(
     assert config["submission_log_path"] == str(files_dir / "submissions.jsonl")
 
 
+@pytest.mark.parametrize(
+    "token_key",
+    [
+        "homepot_device_token",
+        "homepot_push_token",
+        "homepot_fcm_token",
+    ],
+)
+def test_load_agent_config_reads_native_push_token_aliases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    token_key: str,
+) -> None:
+    """Native FCM token keys are all supplied to runtime registration."""
+    monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+    monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+    store = MemoryNativeStore(
+        {
+            "homepot_device_id": "device-android-1",
+            "homepot_api_key": "secret-key",
+            "homepot_site_id": "site-1",
+            "homepot_backend_url": "https://api.example.com",
+            token_key: "fcm-token-from-store",
+        }
+    )
+    configure_android_runtime(
+        native_store=store,
+        files_dir=tmp_path / "files",
+        android_release="14",
+    )
+
+    config = rda.load_agent_config()
+
+    assert config["device_token"] == "fcm-token-from-store"
+
+
 def test_load_agent_config_android_without_config_file_uses_overlay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -754,6 +884,7 @@ def test_run_agent_returns_typed_lifecycle_on_android(
         "pending_commands_loop",
         "command_result_loop",
         "_watchdog_loop",
+        "_push_token_refresh_loop",
         "security_loop",
     ):
         monkeypatch.setattr(rda, loop_name, noop_loop)

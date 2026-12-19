@@ -79,6 +79,43 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
         }
     }
 
+    /** Forward a refreshed FCM token to an active Python runtime. */
+    void notifyPushTokenChanged(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return;
+        }
+        PyObject entry;
+        synchronized (lock) {
+            // During bridge configuration a token event could be wiped by the
+            // upcoming reset; the persisted native value is loaded by
+            // run_runtime instead, so skip forwarding while configuring.
+            if (configuring) {
+                return;
+            }
+            entry = entryModule;
+        }
+        if (entry == null) {
+            return;
+        }
+        String value = token.trim();
+        Thread notifier = new Thread(
+            () -> {
+                try {
+                    entry.callAttr("notify_push_token_changed", value);
+                } catch (Throwable error) {
+                    Log.w(
+                        TAG,
+                        "Forwarding push token to Python failed: " +
+                        error.getMessage()
+                    );
+                }
+            },
+            "homepot-agent-push-token"
+        );
+        notifier.setDaemon(true);
+        notifier.start();
+    }
+
     private void requestStop(boolean interrupt) {
         PyObject entry;
         int stoppedGeneration;

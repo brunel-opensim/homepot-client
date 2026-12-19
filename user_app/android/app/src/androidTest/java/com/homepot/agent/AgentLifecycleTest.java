@@ -68,9 +68,12 @@ public class AgentLifecycleTest {
         List<String> requested = Arrays.asList(info.requestedPermissions);
         for (String permission : new String[] {
             Manifest.permission.INTERNET,
+            Manifest.permission.ACCESS_NETWORK_STATE,
             Manifest.permission.FOREGROUND_SERVICE,
             Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
             Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.WAKE_LOCK,
+            "com.google.android.c2dm.permission.RECEIVE",
         }) {
             assertTrue(
                 "Missing permission: " + permission,
@@ -78,16 +81,31 @@ public class AgentLifecycleTest {
             );
         }
         ServiceInfo service = null;
+        ServiceInfo messagingService = null;
         if (info.services != null) {
             for (ServiceInfo candidate : info.services) {
                 if (HomepotAgentService.class.getName().equals(candidate.name)) {
                     service = candidate;
-                    break;
+                }
+                if (
+                    HomepotFirebaseMessagingService.class
+                        .getName()
+                        .equals(candidate.name)
+                ) {
+                    messagingService = candidate;
                 }
             }
         }
         assertNotNull("HomepotAgentService not declared", service);
         assertFalse("Agent service must not be exported", service.exported);
+        assertNotNull(
+            "HomepotFirebaseMessagingService not declared",
+            messagingService
+        );
+        assertFalse(
+            "FCM service must not be exported",
+            messagingService.exported
+        );
         if (Build.VERSION.SDK_INT >= 34) {
             assertTrue(
                 "Agent service must declare specialUse foreground type",
@@ -114,6 +132,85 @@ public class AgentLifecycleTest {
             assertTrue(expected.getMessage().contains("not provisioned"));
         }
         assertFalse(HomepotAgentService.isServiceRunning());
+    }
+
+    @Test
+    public void pushFallbackAndFakeWakeupAreReported() throws Exception {
+        JSObject status = HomepotAgentPlugin.statusAgent(context);
+        assertFalse(status.getBoolean("pushAvailable"));
+        assertEquals("unavailable", status.getString("pushChannel"));
+        assertTrue(status.getBoolean("pollingFallback"));
+        assertFalse(status.getBoolean("pushTokenPresent"));
+
+        String fakeToken = "fcm-test-token-not-logged";
+        SharedPreferences prefs = context.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs
+            .edit()
+            .putString("homepot_push_token", "legacy-token")
+            .commit();
+        AgentPushTokens.persistAndNotify(context, fakeToken);
+        assertEquals(
+            fakeToken,
+            new AgentConfigStore(context).getPushToken()
+        );
+        assertEquals(
+            fakeToken,
+            prefs.getString("homepot_push_token", null)
+        );
+        assertNull(prefs.getString("homepot_device_token", null));
+        JSObject withToken = HomepotAgentPlugin.statusAgent(context);
+        assertTrue(withToken.getBoolean("pushTokenPresent"));
+        assertFalse(withToken.toString().contains(fakeToken));
+
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        final String[] receivedEvent = new String[1];
+        AgentRuntimeManager.Listener listener = new AgentRuntimeManager.Listener() {
+            @Override
+            public void onStatusChanged(AgentStatus ignored) {}
+
+            @Override
+            public void onEvent(String event, String payloadJson) {
+                if ("pushWakeup".equals(event)) {
+                    receivedEvent[0] = event;
+                }
+            }
+
+            @Override
+            public void onUnpaired() {}
+        };
+        manager.addListener(listener);
+        try {
+            HomepotFirebaseMessagingService.handlePushPayload(
+                context,
+                null,
+                null
+            );
+        } finally {
+            manager.removeListener(listener);
+        }
+        assertEquals("pushWakeup", receivedEvent[0]);
+
+        HomepotFirebaseMessagingService.handlePushPayload(
+            context,
+            "Operator notice",
+            "Please check this terminal"
+        );
+        assertTrue(
+            "Visible push payload did not post a native notification",
+            waitUntil(
+                () -> hasNotificationTitle(context, "Operator notice"),
+                5_000L
+            )
+        );
+        NotificationManager notificationManager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (notificationManager != null) {
+            notificationManager.cancelAll();
+        }
     }
 
     @Test
@@ -336,6 +433,34 @@ public class AgentLifecycleTest {
                     return title != null && "HOMEPOT Agent".contentEquals(title);
                 }
                 return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasNotificationTitle(Context context, String title) {
+        NotificationManager manager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (manager == null) {
+            return false;
+        }
+        StatusBarNotification[] notifications = manager.getActiveNotifications();
+        if (notifications == null) {
+            return false;
+        }
+        for (StatusBarNotification item : notifications) {
+            if (!PACKAGE_NAME.equals(item.getPackageName())) {
+                continue;
+            }
+            Notification notification = item.getNotification();
+            if (notification != null && notification.extras != null) {
+                CharSequence actual = notification.extras.getCharSequence(
+                    Notification.EXTRA_TITLE
+                );
+                if (actual != null && title.contentEquals(actual)) {
+                    return true;
+                }
             }
         }
         return false;
