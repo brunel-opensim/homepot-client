@@ -2,6 +2,8 @@ package com.homepot.agent;
 
 import android.content.Context;
 import android.util.Log;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import java.util.List;
@@ -11,9 +13,10 @@ import java.util.List;
  *
  * <p>Only a build-time client Firebase configuration is used; no service
  * account or server secret lives in the app. When Firebase is not configured
- * (for example an AOSP emulator or a debug APK built without
- * google-services.json), token acquisition is skipped and status reports the
- * push channel as unavailable while HTTP polling remains the delivery path.
+ * or Play services cannot deliver FCM (for example an AOSP emulator or a
+ * debug APK built without google-services.json), token acquisition is skipped
+ * and status reports the push channel as unavailable while HTTP polling
+ * remains the delivery path.
  */
 final class AgentPushTokens {
 
@@ -23,15 +26,29 @@ final class AgentPushTokens {
 
     private AgentPushTokens() {}
 
-    /** Return true when a default Firebase app is configured in this build. */
+    /**
+     * Return true when default Firebase is configured and Play services can
+     * deliver FCM.
+     */
     static boolean isAvailable(Context context) {
+        Context appContext = context.getApplicationContext();
         try {
-            List<FirebaseApp> apps = FirebaseApp.getApps(
-                context.getApplicationContext()
-            );
-            return apps != null && !apps.isEmpty();
+            List<FirebaseApp> apps = FirebaseApp.getApps(appContext);
+            if (apps == null || apps.isEmpty()) {
+                return false;
+            }
+            FirebaseApp defaultApp = FirebaseApp.getInstance();
+            if (defaultApp == null || defaultApp.getOptions() == null) {
+                return false;
+            }
+            int status = GoogleApiAvailability.getInstance()
+                .isGooglePlayServicesAvailable(appContext);
+            return status == ConnectionResult.SUCCESS;
         } catch (Throwable error) {
-            Log.w(TAG, "Firebase configuration probe failed: " + error.getMessage());
+            Log.w(
+                TAG,
+                "FCM availability probe failed: " + error.getMessage()
+            );
             return false;
         }
     }

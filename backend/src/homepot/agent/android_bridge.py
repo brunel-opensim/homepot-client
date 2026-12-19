@@ -455,6 +455,8 @@ def notify_android_push_token(token: str) -> Optional[str]:
         return None
     global _ANDROID_PUSH_TOKEN, _PENDING_PUSH_TOKEN
     with _PUSH_TOKEN_LOCK:
+        if value == _ANDROID_PUSH_TOKEN:
+            return value
         _ANDROID_PUSH_TOKEN = value
         listeners = list(_PUSH_TOKEN_LISTENERS)
         if not listeners:
