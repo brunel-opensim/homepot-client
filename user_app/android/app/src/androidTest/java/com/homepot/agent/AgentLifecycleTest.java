@@ -98,7 +98,8 @@ public class AgentLifecycleTest {
     }
 
     @Test
-    public void unprovisionedDeviceReportsStoppedAndRejectsStart() {
+    public void unprovisionedDeviceReportsStoppedAndRejectsStart()
+        throws Exception {
         JSObject status = HomepotAgentPlugin.statusAgent(context);
         assertFalse(status.getBoolean("provisioned"));
         assertEquals(AgentSupervisor.STATE_STOPPED, status.getString("state"));
