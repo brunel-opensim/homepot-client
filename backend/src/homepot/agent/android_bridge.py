@@ -49,6 +49,7 @@ EVENT_ROLLBACK_APP_REQUESTED = "rollback_app_requested"
 EVENT_NOTIFY_USER = "notify_user"
 EVENT_STATUS_CHANGED = "status_changed"
 EVENT_LIFECYCLE_CHANGED = "lifecycle_changed"
+EVENT_RUNTIME_ALIVE = "runtime_alive"
 EVENT_TOKEN_REFRESH_NEEDED = "token_refresh_needed"
 
 

@@ -12,6 +12,22 @@
 #   public *;
 #}
 
+# Keep the native bridge methods Chaquopy invokes reflectively from Python.
+# These names are part of the Java <-> Python seam and must survive minification.
+-keepclassmembers class com.homepot.agent.AgentConfigStore {
+    public java.lang.String readAllJson();
+    public void writeAllJson(java.lang.String);
+    public void clear();
+}
+-keepclassmembers class com.homepot.agent.PythonBridgeCallback {
+    public void onEvent(java.lang.String);
+    public void on_event(java.lang.String);
+}
+-keepclassmembers class com.homepot.agent.HomepotAgentPlugin {
+    @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable

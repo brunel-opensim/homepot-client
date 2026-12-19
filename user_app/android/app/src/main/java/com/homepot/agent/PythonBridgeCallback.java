@@ -1,0 +1,86 @@
+package com.homepot.agent;
+
+import android.content.Context;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Receives JSON bridge events from the Python runtime on the service thread. */
+public final class PythonBridgeCallback {
+
+    private final Context context;
+    private final int generation;
+    private final AgentSupervisor.RuntimeCallbacks callbacks;
+
+    PythonBridgeCallback(
+        Context context,
+        int generation,
+        AgentSupervisor.RuntimeCallbacks callbacks
+    ) {
+        this.context = context.getApplicationContext();
+        this.generation = generation;
+        this.callbacks = callbacks;
+    }
+
+    /** Handle one serialized bridge event from Python. */
+    public void onEvent(String rawJson) {
+        callbacks.onBridgeActivity(generation);
+        JSONObject envelope;
+        try {
+            envelope = new JSONObject(rawJson == null ? "{}" : rawJson);
+        } catch (JSONException error) {
+            throw new IllegalArgumentException(
+                "Bridge event is not valid JSON",
+                error
+            );
+        }
+        String event = envelope.optString("event", "");
+        JSONObject payload = envelope.optJSONObject("payload");
+        if (payload == null) {
+            payload = new JSONObject();
+        }
+        if ("status_changed".equals(event)) {
+            callbacks.onStatusEvent(
+                generation,
+                payload.optString("status", ""),
+                optionalString(payload, "last_heartbeat"),
+                optionalString(payload, "error")
+            );
+        } else if ("lifecycle_changed".equals(event)) {
+            if ("running".equals(payload.optString("state", ""))) {
+                callbacks.onRuntimeRunning(generation);
+            }
+        } else if ("runtime_alive".equals(event)) {
+            callbacks.onRuntimeAlive(generation);
+            return;
+        } else if ("notify_user".equals(event)) {
+            String title = payload.optString(
+                "title",
+                "Notification from HOMEPOT"
+            );
+            String message = payload.optString("message", "");
+            boolean shown = AgentNotifications.showUserNotification(
+                context,
+                title,
+                message
+            );
+            if (!shown) {
+                throw new IllegalStateException(
+                    "Notifications are disabled or permission is not granted"
+                );
+            }
+        }
+        callbacks.onBridgeEvent(generation, event, payload.toString());
+    }
+
+    /** Snake-case alias for Python attribute access compatibility. */
+    public void on_event(String rawJson) {
+        onEvent(rawJson);
+    }
+
+    private static String optionalString(JSONObject object, String key) {
+        if (!object.has(key) || object.isNull(key)) {
+            return null;
+        }
+        return object.optString(key, null);
+    }
+}

@@ -1,0 +1,395 @@
+package com.homepot.agent;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.service.notification.StatusBarNotification;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.getcapacitor.JSObject;
+import java.io.File;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+/** Instrumented lifecycle checks for the embedded Android agent service. */
+@RunWith(AndroidJUnit4.class)
+public class AgentLifecycleTest {
+
+    private static final String PACKAGE_NAME = "com.homepot.agent";
+    private static final String PREFS_NAME = "CapacitorStorage";
+    private static final String TEST_DEVICE_ID = "android-device-test-1";
+    private static final String TEST_SITE_ID = "site-android-test-1";
+
+    private Context context;
+
+    @Before
+    public void setUp() throws Exception {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        stopAndWait();
+        clearAllPrefs();
+        grantNotificationPermission();
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        stopAndWait();
+        clearAllPrefs();
+    }
+
+    @Test
+    public void manifestDeclaresForegroundServiceAndPermissions() throws Exception {
+        PackageManager pm = context.getPackageManager();
+        PackageInfo info = pm.getPackageInfo(
+            PACKAGE_NAME,
+            PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES
+        );
+        List<String> requested = Arrays.asList(info.requestedPermissions);
+        for (String permission : new String[] {
+            Manifest.permission.INTERNET,
+            Manifest.permission.FOREGROUND_SERVICE,
+            Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
+            Manifest.permission.POST_NOTIFICATIONS,
+        }) {
+            assertTrue(
+                "Missing permission: " + permission,
+                requested.contains(permission)
+            );
+        }
+        ServiceInfo service = null;
+        if (info.services != null) {
+            for (ServiceInfo candidate : info.services) {
+                if (HomepotAgentService.class.getName().equals(candidate.name)) {
+                    service = candidate;
+                    break;
+                }
+            }
+        }
+        assertNotNull("HomepotAgentService not declared", service);
+        assertFalse("Agent service must not be exported", service.exported);
+        if (Build.VERSION.SDK_INT >= 34) {
+            assertTrue(
+                "Agent service must declare specialUse foreground type",
+                (
+                    service.getForegroundServiceType() &
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                ) !=
+                0
+            );
+        }
+    }
+
+    @Test
+    public void unprovisionedDeviceReportsStoppedAndRejectsStart()
+        throws Exception {
+        JSObject status = HomepotAgentPlugin.statusAgent(context);
+        assertFalse(status.getBoolean("provisioned"));
+        assertEquals(AgentSupervisor.STATE_STOPPED, status.getString("state"));
+        assertFalse(status.getBoolean("running"));
+        try {
+            HomepotAgentPlugin.startAgent(context);
+            fail("Expected unprovisioned start to be rejected");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("not provisioned"));
+        }
+        assertFalse(HomepotAgentService.isServiceRunning());
+    }
+
+    @Test
+    public void startShowsForegroundNotificationAndTypedPluginStatus() throws Exception {
+        try (
+            ActivityScenario<MainActivity> scenario = ActivityScenario.launch(
+                MainActivity.class
+            )
+        ) {
+            scenario.onActivity(activity -> {
+                // Keep the app foreground while starting the on-device service.
+                assertNotNull(activity);
+            });
+            waitForWebAppLoaded(scenario);
+            // Let AppProvider's initial credential check finish while prefs are
+            // empty so it cannot clear the test credentials after we seed them.
+            Thread.sleep(1_000L);
+            provisionTestDevice();
+            JSObject started = HomepotAgentPlugin.startAgent(context);
+            assertTrue(started.getBoolean("provisioned"));
+            assertTrue(started.getBoolean("running"));
+
+            assertTrue(
+                "Agent service did not start",
+                waitUntil(HomepotAgentService::isServiceRunning, 10_000L)
+            );
+            AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+            assertTrue(
+                "Embedded Python runtime thread did not start",
+                waitUntil(manager::isRuntimeThreadAlive, 15_000L)
+            );
+            assertTrue(
+                "Foreground notification was not posted",
+                waitUntil(
+                    () -> hasAgentNotification(context),
+                    10_000L
+                )
+            );
+            assertTrue(
+                "Agent runtime did not reach a healthy state",
+                waitUntil(
+                    () -> {
+                        JSObject current = HomepotAgentPlugin.statusAgent(
+                            context
+                        );
+                        String state = current.getString("state");
+                        Integer restarts = current.getInteger("restartCount");
+                        return (
+                            (restarts == null || restarts == 0) &&
+                            (
+                                AgentSupervisor.STATE_RUNNING.equals(state) ||
+                                AgentSupervisor.STATE_RECONNECTING.equals(
+                                    state
+                                )
+                            )
+                        );
+                    },
+                    15_000L
+                )
+            );
+
+            JSObject status = HomepotAgentPlugin.statusAgent(context);
+            assertEquals(
+                BuildConfig.VERSION_NAME,
+                status.getString("runtimeVersion")
+            );
+            assertTrue(
+                status.getString("osDetails").startsWith("Android ")
+            );
+            assertEquals(TEST_DEVICE_ID, status.getString("deviceId"));
+            assertEquals(TEST_SITE_ID, status.getString("siteId"));
+            assertFalse(status.getBoolean("pushTokenPresent"));
+            assertEquals(0, status.getInt("restartCount"));
+            assertTrue(status.getBoolean("notificationPermission"));
+            assertTrue(status.has("batteryOptimizationIgnored"));
+            assertTrue(status.has("lastBackendError"));
+
+            JSObject stopped = HomepotAgentPlugin.stopAgent(context);
+            assertEquals(AgentSupervisor.STATE_STOPPED, stopped.getString("state"));
+            assertFalse(stopped.getBoolean("running"));
+            assertTrue(
+                "Intentional stop must preserve credentials",
+                AgentRuntimeManager.get(context).getStore().isProvisioned()
+            );
+            assertTrue(
+                "Agent service did not stop",
+                waitUntil(() -> !HomepotAgentService.isServiceRunning(), 10_000L)
+            );
+            assertTrue(
+                "Foreground notification was not removed",
+                waitUntil(() -> !hasAgentNotification(context), 10_000L)
+            );
+            assertTrue(
+                "Python runtime thread did not stop",
+                waitUntil(() -> !manager.isRuntimeThreadAlive(), 15_000L)
+            );
+        }
+    }
+
+    @Test
+    public void cleanupClearsCredentialsAndStateButPreservesIdentity()
+        throws Exception {
+        provisionTestDevice();
+        SharedPreferences prefs = context.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs
+            .edit()
+            .putString("agent_identity", "device-existing-identity")
+            .commit();
+        File filesDir = context.getFilesDir();
+        File retry = new File(filesDir, ".agent_retry_queue.json");
+        File marker = new File(filesDir, "clean-shutdown.marker");
+        File logs = new File(filesDir, "logs");
+        logs.mkdirs();
+        File logFile = new File(logs, "agent.log");
+        writeText(retry, "[]");
+        writeText(marker, "stamp");
+        writeText(logFile, "log");
+
+        JSObject cleaned = HomepotAgentPlugin.cleanupAgent(context);
+        assertEquals(AgentSupervisor.STATE_STOPPED, cleaned.getString("state"));
+        assertFalse(cleaned.getBoolean("running"));
+        assertFalse(cleaned.getBoolean("provisioned"));
+        assertFalse(HomepotAgentService.isServiceRunning());
+        assertFalse(retry.exists());
+        assertFalse(marker.exists());
+        assertFalse(logFile.exists());
+        assertEquals(
+            "device-existing-identity",
+            prefs.getString("agent_identity", null)
+        );
+        assertNull(prefs.getString("homepot_device_id", null));
+        assertNull(prefs.getString("homepot_api_key", null));
+        assertFalse(AgentRuntimeManager.get(context).getStore().isProvisioned());
+    }
+
+    private void provisionTestDevice() {
+        SharedPreferences prefs = context.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs
+            .edit()
+            .putString("homepot_device_id", TEST_DEVICE_ID)
+            .putString("homepot_api_key", "test-api-key-not-logged")
+            .putString("homepot_site_id", TEST_SITE_ID)
+            .putString(
+                "homepot_backend_url",
+                "http://127.0.0.1:9/api/v1"
+            )
+            .putString("homepot_device_name", "Test Android POS")
+            .putString("homepot_device_type", "pos_terminal")
+            .putString("homepot_device_os", "Android 14")
+            .commit();
+    }
+
+    private void clearAllPrefs() {
+        context
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit();
+    }
+
+    private void grantNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        try {
+            InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation()
+                .grantRuntimePermission(
+                    PACKAGE_NAME,
+                    Manifest.permission.POST_NOTIFICATIONS
+                );
+        } catch (RuntimeException ignored) {
+            // Some emulator images deny shell-side grants; start still works
+            // and status reports notificationPermission=false.
+        }
+    }
+
+    private void writeText(File file, String text) throws Exception {
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+            out.write(text.getBytes("UTF-8"));
+        }
+    }
+
+    private void stopAndWait() throws Exception {
+        HomepotAgentPlugin.stopAgent(context);
+        waitUntil(() -> !HomepotAgentService.isServiceRunning(), 5_000L);
+        waitUntil(
+            () -> !AgentRuntimeManager.get(context).isRuntimeThreadAlive(),
+            10_000L
+        );
+    }
+
+    private static boolean hasAgentNotification(Context context) {
+        NotificationManager manager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (manager == null) {
+            return false;
+        }
+        StatusBarNotification[] notifications = manager.getActiveNotifications();
+        if (notifications == null) {
+            return false;
+        }
+        for (StatusBarNotification item : notifications) {
+            if (
+                item.getId() == HomepotAgentService.NOTIFICATION_ID &&
+                PACKAGE_NAME.equals(item.getPackageName())
+            ) {
+                Notification notification = item.getNotification();
+                if (notification != null && notification.extras != null) {
+                    CharSequence title = notification.extras.getCharSequence(
+                        Notification.EXTRA_TITLE
+                    );
+                    return title != null && "HOMEPOT Agent".contentEquals(title);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean waitUntil(
+        BooleanSupplier condition,
+        long timeoutMs
+    ) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(100L);
+        }
+        return condition.getAsBoolean();
+    }
+
+    private static void waitForWebAppLoaded(
+        ActivityScenario<MainActivity> scenario
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < deadline) {
+            String[] title = new String[1];
+            scenario.onActivity(activity -> {
+                WebView webView = findWebView(
+                    activity.getWindow().getDecorView()
+                );
+                if (webView != null) {
+                    title[0] = webView.getTitle();
+                }
+            });
+            if ("HOMEPOT USER APP".equals(title[0])) {
+                return;
+            }
+            Thread.sleep(200L);
+        }
+        throw new AssertionError("Bundled WebView app did not finish loading");
+    }
+
+    private static WebView findWebView(View root) {
+        if (root instanceof WebView) {
+            return (WebView) root;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWebView(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+}

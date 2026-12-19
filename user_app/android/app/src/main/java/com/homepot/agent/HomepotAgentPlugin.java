@@ -1,26 +1,184 @@
 package com.homepot.agent;
 
+import android.Manifest;
 import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Capacitor bridge for the embedded Python agent runtime.
  *
- * <p>The runtime-seams slice exposes {@code pythonInfo} so the web layer and
- * emulator tests can confirm Chaquopy started and packaged the staged runtime
- * modules without the FastAPI backend stack. Start, stop, status, and cleanup
- * arrive with the foreground-service slice described in
- * docs/android-embedded-agent.md.
+ * <p>Exposes start, stop, status, and cleanup for the foreground-service-owned
+ * runtime. Status payloads never include the API key or push token.
  */
-@CapacitorPlugin(name = "HomepotAgent")
+@CapacitorPlugin(
+    name = "HomepotAgent",
+    permissions = {
+        @Permission(
+            alias = "notifications",
+            strings = { Manifest.permission.POST_NOTIFICATIONS }
+        )
+    }
+)
 public class HomepotAgentPlugin extends Plugin {
+
+    private AgentRuntimeManager.Listener runtimeListener;
+    private AgentRuntimeManager listenerManager;
+
+    @Override
+    public void load() {
+        super.load();
+        registerRuntimeListener();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (listenerManager != null && runtimeListener != null) {
+            listenerManager.removeListener(runtimeListener);
+        }
+        listenerManager = null;
+        runtimeListener = null;
+        super.handleOnDestroy();
+    }
+
+    private void registerRuntimeListener() {
+        Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        if (runtimeListener == null) {
+            runtimeListener = new AgentRuntimeManager.Listener() {
+                @Override
+                public void onStatusChanged(AgentStatus status) {
+                    notifyListeners("statusChanged", statusToJSObject(status));
+                }
+
+                @Override
+                public void onEvent(String event, String payloadJson) {
+                    notifyBridgeEvent(event, payloadJson);
+                }
+
+                @Override
+                public void onUnpaired() {
+                    JSObject data = new JSObject();
+                    data.put("unpaired", true);
+                    notifyListeners("deviceUnpaired", data);
+                }
+            };
+        }
+        listenerManager = manager;
+        manager.addListener(runtimeListener);
+    }
+
+    /** Start the foreground service and embedded runtime (provisioned only). */
+    @PluginMethod
+    public void start(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias(
+                "notifications",
+                call,
+                "notificationPermissionCallback"
+            );
+            return;
+        }
+        resolveStart(call, context);
+    }
+
+    @PermissionCallback
+    private void notificationPermissionCallback(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        resolveStart(call, context);
+    }
+
+    private void resolveStart(PluginCall call, Context context) {
+        try {
+            registerRuntimeListener();
+            call.resolve(startAgent(context));
+        } catch (RuntimeException error) {
+            call.reject("Unable to start embedded agent", error);
+        }
+    }
+
+    /** Stop the runtime without clearing credentials. */
+    @PluginMethod
+    public void stop(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        try {
+            call.resolve(stopAgent(context));
+        } catch (RuntimeException error) {
+            call.reject("Unable to stop embedded agent", error);
+        }
+    }
+
+    /** Return the current runtime status. */
+    @PluginMethod
+    public void status(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        call.resolve(statusAgent(context));
+    }
+
+    /** Stop the runtime and clear credentials/local state (local unpair). */
+    @PluginMethod
+    public void cleanup(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        HomepotAgentService.stop(context);
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        manager.cleanup((success, errorMessage) -> {
+            mainHandler.post(() -> {
+                if (success) {
+                    call.resolve(statusToJSObject(manager.getStatus()));
+                } else {
+                    call.reject(
+                        errorMessage != null
+                            ? errorMessage
+                            : "Unable to clean up embedded agent"
+                    );
+                }
+            });
+        });
+    }
 
     /** Returns runtime verification JSON from the embedded Python runtime. */
     @PluginMethod
@@ -38,6 +196,130 @@ public class HomepotAgentPlugin extends Plugin {
         } catch (RuntimeException error) {
             call.reject("Embedded Python runtime verification failed", error);
         }
+    }
+
+    static JSObject startAgent(Context context) {
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        if (!manager.start()) {
+            throw new IllegalStateException("Device is not provisioned");
+        }
+        try {
+            HomepotAgentService.start(context);
+        } catch (RuntimeException error) {
+            manager.stop();
+            throw error;
+        }
+        return statusToJSObject(manager.getStatus());
+    }
+
+    static JSObject stopAgent(Context context) {
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        manager.stop();
+        HomepotAgentService.stop(context);
+        return statusToJSObject(manager.getStatus());
+    }
+
+    static JSObject statusAgent(Context context) {
+        return statusToJSObject(AgentRuntimeManager.get(context).getStatus());
+    }
+
+    static JSObject cleanupAgent(Context context) {
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        HomepotAgentService.stop(context);
+        CountDownLatch latch = new CountDownLatch(1);
+        boolean[] success = new boolean[] { false };
+        String[] errorMessage = new String[] { null };
+        manager.cleanup((cleaned, message) -> {
+            success[0] = cleaned;
+            errorMessage[0] = message;
+            latch.countDown();
+        });
+        try {
+            if (!latch.await(15_000L, TimeUnit.MILLISECONDS)) {
+                throw new IllegalStateException("Agent cleanup timed out");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                "Agent cleanup was interrupted",
+                interrupted
+            );
+        }
+        if (!success[0]) {
+            throw new IllegalStateException(
+                errorMessage[0] != null
+                    ? errorMessage[0]
+                    : "Agent cleanup failed"
+            );
+        }
+        return statusToJSObject(manager.getStatus());
+    }
+
+    static JSObject statusToJSObject(AgentStatus status) {
+        JSObject data = new JSObject();
+        data.put("state", status.state);
+        data.put("running", status.running);
+        data.put("runtimeVersion", status.runtimeVersion);
+        data.put("osDetails", status.osDetails);
+        data.put(
+            "lastHeartbeat",
+            status.lastHeartbeat == null ? JSONObject.NULL : status.lastHeartbeat
+        );
+        data.put(
+            "lastBackendError",
+            status.lastBackendError == null
+                ? JSONObject.NULL
+                : status.lastBackendError
+        );
+        data.put("restartCount", status.restartCount);
+        data.put("pushTokenPresent", status.pushTokenPresent);
+        data.put(
+            "batteryOptimizationIgnored",
+            status.batteryOptimizationIgnored
+        );
+        data.put("provisioned", status.provisioned);
+        data.put(
+            "deviceId",
+            status.deviceId == null ? JSONObject.NULL : status.deviceId
+        );
+        data.put(
+            "siteId",
+            status.siteId == null ? JSONObject.NULL : status.siteId
+        );
+        data.put("unpaired", status.unpaired);
+        data.put("notificationPermission", status.notificationPermission);
+        return data;
+    }
+
+    private void notifyBridgeEvent(String event, String payloadJson) {
+        if ("status_changed".equals(event)) {
+            return;
+        }
+        String pluginEvent = "agentEvent";
+        if ("lifecycle_changed".equals(event)) {
+            pluginEvent = "lifecycleChanged";
+        } else if ("notify_user".equals(event)) {
+            pluginEvent = "notifyUser";
+        } else if (
+            "update_app_requested".equals(event) ||
+            "rollback_app_requested".equals(event)
+        ) {
+            pluginEvent = "appActionRequested";
+        } else if ("token_refresh_needed".equals(event)) {
+            pluginEvent = "tokenRefreshNeeded";
+        } else if ("agentError".equals(event)) {
+            pluginEvent = "agentError";
+        }
+        JSObject data = new JSObject();
+        data.put("event", event);
+        if (payloadJson != null && !payloadJson.isEmpty()) {
+            try {
+                data.put("payload", new JSONObject(payloadJson));
+            } catch (JSONException error) {
+                data.put("payload", payloadJson);
+            }
+        }
+        notifyListeners(pluginEvent, data);
     }
 
     /**

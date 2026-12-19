@@ -1,0 +1,198 @@
+package com.homepot.agent;
+
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+
+/**
+ * Foreground service that owns the embedded Python agent runtime lifetime.
+ *
+ * <p>The service is non-exported and uses the {@code specialUse} foreground
+ * service type for an enterprise device-management agent. It starts only when
+ * the device is provisioned and not unpaired; remote unpair and intentional
+ * stop never auto-restart the runtime.
+ */
+public class HomepotAgentService extends Service implements AgentRuntimeManager.Listener {
+
+    static final String ACTION_START = "com.homepot.agent.action.START_AGENT";
+    static final String ACTION_STOP = "com.homepot.agent.action.STOP_AGENT";
+    static final int NOTIFICATION_ID = 4101;
+
+    private static volatile boolean serviceRunning = false;
+
+    private AgentRuntimeManager manager;
+    private boolean foregroundStarted = false;
+
+    static void start(Context context) {
+        Intent intent = new Intent(context, HomepotAgentService.class);
+        intent.setAction(ACTION_START);
+        ContextCompat.startForegroundService(context, intent);
+    }
+
+    static void stop(Context context) {
+        context.stopService(new Intent(context, HomepotAgentService.class));
+    }
+
+    static boolean isServiceRunning() {
+        return serviceRunning;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        serviceRunning = true;
+        manager = AgentRuntimeManager.get(this);
+        AgentNotifications.ensureChannels(this);
+        manager.addListener(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            manager.stop();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!manager.start()) {
+            // The service may have been launched with startForegroundService;
+            // enter foreground briefly before stopping so Android's 5-second
+            // contract is always satisfied even when credentials were cleared.
+            startForegroundWithStatus(manager.getStatus());
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foregroundStarted = false;
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        startForegroundWithStatus(manager.getStatus());
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (manager != null) {
+            manager.removeListener(this);
+            manager.stop();
+        }
+        if (foregroundStarted) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foregroundStarted = false;
+        }
+        serviceRunning = false;
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onStatusChanged(AgentStatus status) {
+        if (AgentSupervisor.STATE_STOPPED.equals(status.state)) {
+            if (foregroundStarted) {
+                updateNotification(status);
+            }
+            stopSelf();
+            return;
+        }
+        if (foregroundStarted) {
+            updateNotification(status);
+        }
+    }
+
+    @Override
+    public void onEvent(String event, String payloadJson) {
+        // Event listeners are forwarded to the Capacitor plugin by the manager.
+    }
+
+    @Override
+    public void onUnpaired() {
+        stopSelf();
+    }
+
+    private void startForegroundWithStatus(AgentStatus status) {
+        Notification notification = buildRuntimeNotification(status);
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            );
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+        foregroundStarted = true;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void updateNotification(AgentStatus status) {
+        if (!AgentNotifications.canPostNotifications(this)) {
+            return;
+        }
+        NotificationManager notificationManager = getSystemService(
+            NotificationManager.class
+        );
+        if (notificationManager == null) {
+            return;
+        }
+        notificationManager.notify(
+            NOTIFICATION_ID,
+            buildRuntimeNotification(status)
+        );
+    }
+
+    private Notification buildRuntimeNotification(AgentStatus status) {
+        Intent launch = new Intent(this, MainActivity.class);
+        launch.setFlags(
+            Intent.FLAG_ACTIVITY_SINGLE_TOP |
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        );
+        PendingIntent contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new NotificationCompat.Builder(
+            this,
+            AgentNotifications.RUNTIME_CHANNEL_ID
+        )
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("HOMEPOT Agent")
+            .setContentText(stateLabel(status.state))
+            .setContentIntent(contentIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build();
+    }
+
+    private static String stateLabel(String state) {
+        if (AgentSupervisor.STATE_STARTING.equals(state)) {
+            return "Starting";
+        }
+        if (AgentSupervisor.STATE_RUNNING.equals(state)) {
+            return "Running";
+        }
+        if (AgentSupervisor.STATE_RECONNECTING.equals(state)) {
+            return "Reconnecting";
+        }
+        if (AgentSupervisor.STATE_ERROR.equals(state)) {
+            return "Error";
+        }
+        return "Stopped";
+    }
+}

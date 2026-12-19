@@ -24,7 +24,7 @@ from pathlib import Path
 import platform
 import sys
 import threading
-from typing import Any, Callable, Dict, Mapping, Optional, Union
+from typing import Any, Callable, Dict, Mapping, Optional, Union, cast
 
 from homepot.agent.android_bridge import (
     EVENT_TOKEN_REFRESH_NEEDED,
@@ -58,6 +58,7 @@ _STOP_LOCK = threading.Lock()
 _RUNTIME_LOOP: Optional[asyncio.AbstractEventLoop] = None
 _SHUTDOWN_EVENT: Optional[asyncio.Event] = None
 _RUNTIME_ACTIVE = False
+_STOP_LATCH = False
 
 
 def _coerce_config(
@@ -76,9 +77,82 @@ def _coerce_config(
     return config
 
 
+def _get_callable(obj: Any, *names: str) -> Optional[Callable[..., Any]]:
+    """Return the first callable attribute named in ``names``, if any."""
+    for name in names:
+        try:
+            attr = getattr(obj, name)
+        except Exception:  # noqa: BLE001 - Chaquopy attribute probing
+            attr = None
+        if callable(attr):
+            return cast(Callable[..., Any], attr)
+    return None
+
+
+class _JsonNativeStore:
+    """Expose a Java/JSON native store through ``NativeAgentStore`` methods.
+
+    Chaquopy passes Java ``AgentConfigStore`` methods by their Java names and
+    Java maps are awkward to convert directly, so the native store also offers
+    JSON string methods.  This adapter keeps the Python credential/identity
+    code on the simple mapping protocol.
+    """
+
+    def __init__(self, store: Any) -> None:
+        """Bind the JSON read/write/clear methods of a native store."""
+        self._store = store
+        read_json = _get_callable(store, "readAllJson", "read_all_json")
+        write_json = _get_callable(store, "writeAllJson", "write_all_json")
+        clear = _get_callable(store, "clear")
+        if read_json is None or write_json is None or clear is None:
+            raise TypeError(
+                "Native store must implement read_all/write_all/clear or "
+                "readAllJson/writeAllJson/clear"
+            )
+        self._read_json = read_json
+        self._write_json = write_json
+        self._clear = clear
+
+    def read_all(self) -> Mapping[str, str]:
+        """Return every persisted key/value pair as strings."""
+        raw = self._read_json()
+        if raw is None:
+            return {}
+        parsed = json.loads(str(raw)) if str(raw).strip() else {}
+        if not isinstance(parsed, dict):
+            return {}
+        values: Dict[str, str] = {}
+        for key, value in parsed.items():
+            if value is not None:
+                values[str(key)] = str(value)
+        return values
+
+    def write_all(self, values: Mapping[str, str]) -> None:
+        """Replace the native store contents using its JSON method."""
+        payload = {str(key): str(value) for key, value in dict(values).items()}
+        self._write_json(json.dumps(payload, sort_keys=True))
+
+    def clear(self) -> None:
+        """Clear the native store contents."""
+        self._clear()
+
+
+def _coerce_native_store(store: Any) -> NativeAgentStore:
+    """Adapt a Python native store or a Chaquopy Java JSON store."""
+    if store is None:
+        raise TypeError("native_store cannot be None")
+    if (
+        _get_callable(store, "read_all") is not None
+        and _get_callable(store, "write_all") is not None
+        and _get_callable(store, "clear") is not None
+    ):
+        return cast(NativeAgentStore, store)
+    return _JsonNativeStore(store)
+
+
 def configure_runtime(
     *,
-    native_store: Optional[NativeAgentStore] = None,
+    native_store: Optional[Any] = None,
     files_dir: Optional[Union[str, Path]] = None,
     config: Optional[Union[Mapping[str, Any], str]] = None,
     config_path: Optional[Union[str, Path]] = None,
@@ -90,8 +164,11 @@ def configure_runtime(
     Only supplied values replace existing ones; call :func:`reset_runtime`
     between runtime instances or tests.
     """
+    active_store = (
+        _coerce_native_store(native_store) if native_store is not None else None
+    )
     configure_android_runtime(
-        native_store=native_store,
+        native_store=active_store,
         files_dir=Path(files_dir) if files_dir is not None else None,
         config=_coerce_config(config),
         config_path=Path(config_path) if config_path is not None else None,
@@ -100,13 +177,57 @@ def configure_runtime(
     )
 
 
+def configure_for_java(
+    native_store: Any,
+    files_dir: str,
+    config_json: str,
+    event_delegate: Any,
+    android_release: str,
+) -> None:
+    """Configure the bridge from a Chaquopy Java host (positional arguments).
+
+    Java can only pass positional arguments through ``callAttr``.  The event
+    delegate exposes ``onEvent(String)``/``on_event(String)``; exceptions from
+    it propagate to :class:`AgentEventBridge`, which treats them as delivery
+    failure while still protecting the runtime from crashing.
+    """
+    reset_runtime()
+    try:
+        from homepot.agent import real_device_agent as rda
+
+        # Clear any stale lifecycle flags left by a prior embedded run.
+        rda._consume_restart_request()
+        rda._consume_unpaired_stop()
+    except Exception:  # noqa: BLE001 - best-effort cleanup before start
+        logger.warning("Could not reset embedded lifecycle flags")
+    java_callback: Optional[Callable[[str], None]] = None
+    if event_delegate is not None:
+        on_event = _get_callable(event_delegate, "onEvent", "on_event")
+        if on_event is None:
+            raise TypeError("Event delegate must define onEvent or on_event")
+
+        def _forward(raw: str) -> None:
+            on_event(str(raw))
+
+        java_callback = _forward
+
+    configure_runtime(
+        native_store=native_store,
+        files_dir=Path(str(files_dir)) if files_dir else None,
+        config=_coerce_config(config_json),
+        event_callback=java_callback,
+        android_release=str(android_release) if android_release else None,
+    )
+
+
 def reset_runtime() -> None:
     """Clear all configured native bridge seams and runtime hooks."""
-    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE
+    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE, _STOP_LATCH
     with _STOP_LOCK:
         _RUNTIME_LOOP = None
         _SHUTDOWN_EVENT = None
         _RUNTIME_ACTIVE = False
+        _STOP_LATCH = False
     reset_push_wake_state()
     reset_android_runtime()
 
@@ -117,10 +238,15 @@ def run_runtime() -> str:
     Returns the typed lifecycle result value as a string so Kotlin can switch
     on ``restart_requested``, ``unpaired``, or ``stopped``.
     """
-    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE
+    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE, _STOP_LATCH
     loop = asyncio.new_event_loop()
     shutdown_event = asyncio.Event()
     with _STOP_LOCK:
+        if _STOP_LATCH:
+            _STOP_LATCH = False
+            loop.close()
+            logger.info("Embedded runtime stopped before startup completed")
+            return "stopped"
         _RUNTIME_LOOP = loop
         _SHUTDOWN_EVENT = shutdown_event
         _RUNTIME_ACTIVE = True
@@ -149,14 +275,18 @@ def run_runtime() -> str:
 def request_stop() -> bool:
     """Request graceful runtime shutdown from any thread.
 
-    Returns ``True`` when a running runtime received the stop request.
+    Returns ``True`` when a running runtime received the stop request.  A stop
+    arriving before the runtime starts is latched and applied when
+    :func:`run_runtime` begins, preventing a lost shutdown race.
     """
+    global _STOP_LATCH
     with _STOP_LOCK:
         loop = _RUNTIME_LOOP
         event = _SHUTDOWN_EVENT
         active = _RUNTIME_ACTIVE
-    if not active or event is None:
-        return False
+        if not active or event is None:
+            _STOP_LATCH = True
+            return False
     if loop is not None and not loop.is_closed():
         try:
             loop.call_soon_threadsafe(event.set)
