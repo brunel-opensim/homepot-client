@@ -4,11 +4,16 @@ import asyncio
 import json
 import logging
 import sys
+import threading
 from typing import Any, Dict, Optional
 
 from homepot.agent.utils.wns_push import WNSPushChannelManager
 
 logger = logging.getLogger(__name__)
+
+_WAKE_LOCK = threading.Lock()
+_ACTIVE_LISTENER: Optional["PushWakeupListener"] = None
+_PENDING_WAKE = False
 
 
 class PushWakeupListener:
@@ -47,6 +52,7 @@ class PushWakeupListener:
         self._mqtt_password = mqtt_password
         self._topic = f"{topic_prefix}/{device_id}/commands"
         self._event = asyncio.Event()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._client: Any = None
         self._wns_mgr = wns_channel_mgr
 
@@ -60,8 +66,25 @@ class PushWakeupListener:
         """Return the optional WNS channel manager."""
         return self._wns_mgr
 
+    def wake(self) -> None:
+        """Set the wake event safely from any thread.
+
+        Native FCM callbacks and manual refresh actions can call this without
+        running on the asyncio event loop thread.
+        """
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(self._event.set)
+                return
+            except RuntimeError:
+                pass
+        self._event.set()
+
     async def start(self) -> None:
         """Connect to the MQTT broker and start WNS channel registration."""
+        self._loop = asyncio.get_running_loop()
+        _register_active_listener(self)
         if self._wns_mgr is not None:
             self._wns_mgr.get_or_create_channel()
             self._wns_mgr.start_background_refresh()
@@ -118,10 +141,12 @@ class PushWakeupListener:
             logger.info("Push notification received on %s: %s", msg.topic, payload)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             logger.warning("Failed to decode push message payload: %s", exc)
-        self._event.set()
+        self.wake()
 
     async def stop(self) -> None:
         """Stop WNS refresh and disconnect from MQTT broker."""
+        _unregister_active_listener(self)
+        self._loop = None
         if self._wns_mgr is not None:
             await self._wns_mgr.stop_background_refresh()
         if self._client is not None:
@@ -129,6 +154,50 @@ class PushWakeupListener:
             self._client.disconnect()
             self._client = None
             logger.info("PushWakeupListener stopped")
+
+
+def _register_active_listener(listener: "PushWakeupListener") -> None:
+    """Register the listener used by native/manual wake-up calls."""
+    global _ACTIVE_LISTENER, _PENDING_WAKE
+    with _WAKE_LOCK:
+        _ACTIVE_LISTENER = listener
+        pending = _PENDING_WAKE
+        _PENDING_WAKE = False
+    if pending:
+        listener.wake()
+
+
+def _unregister_active_listener(listener: "PushWakeupListener") -> None:
+    """Clear the active listener when it is the registered instance."""
+    global _ACTIVE_LISTENER
+    with _WAKE_LOCK:
+        if _ACTIVE_LISTENER is listener:
+            _ACTIVE_LISTENER = None
+
+
+def request_push_wake() -> bool:
+    """Wake the active command poller from any thread.
+
+    Returns ``True`` when an active listener accepted the wake-up.  If the
+    runtime has not started yet the wake-up is remembered and applied when
+    the listener starts.
+    """
+    global _PENDING_WAKE
+    with _WAKE_LOCK:
+        listener = _ACTIVE_LISTENER
+        if listener is None:
+            _PENDING_WAKE = True
+            return False
+    listener.wake()
+    return True
+
+
+def reset_push_wake_state() -> None:
+    """Clear active listener and pending wake state (tests and shutdown)."""
+    global _ACTIVE_LISTENER, _PENDING_WAKE
+    with _WAKE_LOCK:
+        _ACTIVE_LISTENER = None
+        _PENDING_WAKE = False
 
 
 def create_push_listener(

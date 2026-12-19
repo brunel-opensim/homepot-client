@@ -30,6 +30,17 @@ import uuid
 
 from platformdirs import user_data_dir
 
+from homepot.agent.android_bridge import (
+    AGENT_IDENTITY_KEY,
+    NativeAgentStore,
+    get_android_files_dir,
+    get_native_store,
+    native_key_for_write,
+    normalise_native_key,
+    read_native_logical_values,
+    read_native_store_map,
+)
+from homepot.agent.utils.os_identity import is_android
 from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
@@ -58,9 +69,22 @@ def _is_windows() -> bool:
 def _get_identity_dir() -> Path:
     r"""Return the best writable directory for the identity file.
 
+    **Android:** the configured app-private files directory.
     **Windows:** ``%PROGRAMDATA%\Homepot`` or ``%APPDATA%\Homepot``.
     **Linux:** ``/var/lib/homepot`` or XDG data dir.
     """
+    android_files_dir = get_android_files_dir()
+    if android_files_dir is not None:
+        android_files_dir.mkdir(parents=True, exist_ok=True)
+        return android_files_dir
+    if is_android():
+        # Android must never probe POSIX system paths such as /var/lib or
+        # /etc/machine-id.  The native host always supplies the app-private
+        # files directory; this is only a fallback for bridge-less tests.
+        tmp_dir = Path(tempfile.gettempdir()) / "homepot"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        return tmp_dir
+
     if _is_windows():
         try:
             _WINDOWS_PROGRAMDATA.mkdir(parents=True, exist_ok=True)
@@ -162,21 +186,84 @@ def _windows_machine_id_identity() -> Optional[str]:
 
 def _platform_machine_id() -> Optional[str]:
     """Return a deterministic hardware-bound identity for the current platform."""
+    if is_android():
+        # /etc/machine-id is not an app-accessible Android identity source.
+        return None
     if _is_windows():
         return _windows_machine_id_identity()
     return _machine_id_identity()
+
+
+def _read_native_identity(store: NativeAgentStore) -> Optional[str]:
+    """Read the stable identity from the Android native store."""
+    try:
+        raw = read_native_logical_values(store).get(AGENT_IDENTITY_KEY)
+    except Exception as exc:  # noqa: BLE001 - bridge errors degrade cleanly
+        logger.warning("Cannot read Android agent identity: %s", exc)
+        return None
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    return value or None
+
+
+def _write_native_identity(store: NativeAgentStore, identity: str) -> bool:
+    """Persist the stable identity in the Android native store."""
+    try:
+        data = read_native_store_map(store)
+        data[native_key_for_write(AGENT_IDENTITY_KEY, data)] = identity
+        store.write_all(data)
+        return True
+    except Exception as exc:  # noqa: BLE001 - bridge errors degrade cleanly
+        logger.warning("Cannot persist Android agent identity: %s", exc)
+        return False
+
+
+def _clear_native_identity(store: NativeAgentStore) -> None:
+    """Remove only the stable agent identity from the native store."""
+    try:
+        data = read_native_store_map(store)
+        remaining = {
+            key: value
+            for key, value in data.items()
+            if normalise_native_key(key) != AGENT_IDENTITY_KEY
+        }
+        if len(remaining) == len(data):
+            return
+        if remaining:
+            store.write_all(remaining)
+        else:
+            store.clear()
+    except Exception as exc:  # noqa: BLE001 - bridge errors degrade cleanly
+        logger.warning("Cannot reset Android agent identity: %s", exc)
 
 
 def get_or_create_device_id() -> str:
     """Return the persistent device identity, creating one if needed.
 
     Resolution order:
-    1. Read existing identity file.
-    2. If absent, generate a UUID and persist it.
-    3. If the identity directory is unwritable, derive from a platform
+    1. On Android, read/write the native app-private store and never probe
+       POSIX machine-id files.
+    2. Read existing identity file.
+    3. If absent, generate a UUID and persist it.
+    4. If the identity directory is unwritable, derive from a platform
        hardware identifier (``/etc/machine-id`` on Linux,
        ``Win32_ComputerSystemProduct.UUID`` on Windows).
     """
+    store = get_native_store()
+    if store is not None:
+        existing = _read_native_identity(store)
+        if existing:
+            return existing
+        new_id = _generate_uuid_identity()
+        if _write_native_identity(store, new_id):
+            logger.info("Generated new Android device identity: %s", new_id)
+        else:
+            logger.warning(
+                "Cannot persist Android identity; using ephemeral UUID: %s", new_id
+            )
+        return new_id
+
     identity_path = _identity_file_path()
     if identity_path.exists():
         try:
@@ -208,6 +295,9 @@ def get_device_id() -> Optional[str]:
 
     Returns ``None`` if no identity has been established.
     """
+    store = get_native_store()
+    if store is not None:
+        return _read_native_identity(store)
     identity_path = _identity_file_path()
     if identity_path.exists():
         try:
@@ -220,10 +310,15 @@ def get_device_id() -> Optional[str]:
 
 
 def reset_device_id() -> None:
-    """Remove the persisted identity file so a new one is generated next time.
+    """Remove the persisted identity so a new one is generated next time.
 
     Does **not** affect the hardware identifier on either platform.
     """
+    store = get_native_store()
+    if store is not None:
+        _clear_native_identity(store)
+        logger.info("Android device identity removed from native store")
+        return
     identity_path = _identity_file_path()
     if identity_path.exists():
         identity_path.unlink()

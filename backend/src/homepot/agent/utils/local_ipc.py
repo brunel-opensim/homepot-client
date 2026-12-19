@@ -1,12 +1,42 @@
 """Local IPC server helpers used by the real device agent."""
 
+from __future__ import annotations
+
 import secrets
 import threading
 from typing import Any, Dict, List, Optional, cast
 
-from fastapi import FastAPI, Header, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+try:
+    from fastapi import FastAPI, Header, HTTPException
+    from fastapi.middleware.cors import CORSMiddleware
+    from pydantic import BaseModel
+
+    FASTAPI_AVAILABLE = True
+except ImportError:
+    # Android embeds the agent runtime without the FastAPI/uvicorn stack.
+    # Keep the module importable there so the desktop-only IPC seam can be
+    # skipped cleanly instead of failing at import time.
+    FASTAPI_AVAILABLE = False
+
+    class BaseModel:  # type: ignore[no-redef]
+        """Minimal stand-in for pydantic's BaseModel on Android.
+
+        Only the local IPC models use it; Android never serves the IPC app.
+        """
+
+        def __init__(self, **data: Any) -> None:
+            """Initialise model fields from keyword data and class defaults."""
+            for name in getattr(type(self), "__annotations__", {}):
+                value = data.get(name, getattr(type(self), name, None))
+                setattr(self, name, value)
+
+        def model_dump(self) -> Dict[str, Any]:
+            """Return field values as a plain dictionary."""
+            return {
+                name: getattr(self, name)
+                for name in getattr(type(self), "__annotations__", {})
+            }
+
 
 AUTH_HEADER = "X-Agent-Token"
 
@@ -58,6 +88,10 @@ def create_local_ipc_app(
         ``X-Agent-Token`` header. When ``None``, authentication is disabled
         (default, matching legacy behaviour).
     """
+    if not FASTAPI_AVAILABLE:
+        raise RuntimeError(
+            "Local IPC requires FastAPI, which is not packaged on Android"
+        )
     app = FastAPI(title="Homepot Local Agent IPC", version="0.1.0")
     app.state.agent_state = initial_state
     app.state.state_lock = threading.Lock()

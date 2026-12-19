@@ -24,9 +24,16 @@ import zipfile
 import httpx
 import psutil
 
+from homepot.agent.android_bridge import (
+    EVENT_NOTIFY_USER,
+    EVENT_ROLLBACK_APP_REQUESTED,
+    EVENT_UPDATE_APP_REQUESTED,
+    emit_agent_event,
+)
 from homepot.agent.utils import elevation as elevation_util
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
+from homepot.agent.utils.os_identity import is_android
 from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
@@ -414,6 +421,16 @@ def _shell_for_scripts() -> List[str]:
 
 
 def _execute_local(command: Dict[str, Any], script: bool) -> Dict[str, Any]:
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "Elevated command/script execution is not supported on "
+                    "Android; the managed agent runs unprivileged."
+                )
+            },
+        }
     data = _command_data(command)
     source_key = "script" if script else "command"
     source = data.get(source_key)
@@ -1832,18 +1849,28 @@ def _homepot_data_dir() -> str:
 # --- notify_user ------------------------------------------------------------
 
 
-def _emit_notify_marker(title: str, message: str) -> None:
+def _emit_notify_marker(title: str, message: str) -> bool:
     """Emit the reserved stdout marker that the Electron supervisor renders.
 
     The payload is base64-encoded JSON so a message containing spaces,
     newlines or the marker itself can never split or corrupt the reserved
     line. In any context without the Electron supervisor (a bare agent), the
-    line is inert — it is logged and ignored.
+    line is inert — it is logged and ignored.  On Android the notification is
+    delivered as a native bridge event instead.
+
+    Returns ``True`` when the notification was handed to a host channel.
     """
+    emitted = emit_agent_event(EVENT_NOTIFY_USER, title=title, message=message)
+    if emitted:
+        return True
+    if is_android():
+        logger.warning("notify_user requested without a native event callback")
+        return False
     payload = base64.b64encode(
         json.dumps({"title": title, "message": message}).encode("utf-8")
     ).decode("ascii")
     print(f"{NOTIFY_USER_MARKER} {payload}", flush=True)
+    return True
 
 
 def _run_notify_user(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -1863,7 +1890,16 @@ def _run_notify_user(data: Dict[str, Any]) -> Dict[str, Any]:
     message = message.strip()
     title = str(data.get("title") or "").strip() or DEFAULT_NOTIFY_TITLE
 
-    _emit_notify_marker(title, message)
+    if not _emit_notify_marker(title, message):
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "notify_user is unavailable on Android without a native "
+                    "bridge callback"
+                )
+            },
+        }
     return {"status": "completed", "result": {"message": "notification sent"}}
 
 
@@ -2920,6 +2956,16 @@ def _apply_config(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 def _system_control(command_type: str) -> Dict[str, Any]:
     """Reboot or power off the host system via elevation."""
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    f"{command_type} is not supported on Android; the managed "
+                    "agent cannot control device power."
+                )
+            },
+        }
     if os.name == "nt" or platform.system().lower() == "windows":
         # On Windows, check if the elevation helper is available
         elevated_argv = elevation_util.elevated_command_argv(command_type)
@@ -3657,6 +3703,11 @@ def _restart_service(data: Dict[str, Any]) -> Dict[str, Any]:
     ``systemctl``. Execution reuses the elevated command path so a service
     restart carries the same elevation and permission gating as ``run_command``.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {"error": "restart_service is not supported on Android"},
+        }
     service_name = data.get("service_name")
     if not isinstance(service_name, str) or not service_name.strip():
         return {"status": "failed", "result": {"error": "'service_name' is required"}}
@@ -3696,6 +3747,11 @@ def _set_service_state(data: Dict[str, Any]) -> Dict[str, Any]:
     command path so a service state change carries the same elevation and
     permission gating as ``restart_service``.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {"error": "set_service_state is not supported on Android"},
+        }
     service_name = data.get("service_name")
     if not isinstance(service_name, str) or not service_name.strip():
         return {"status": "failed", "result": {"error": "'service_name' is required"}}
@@ -3724,6 +3780,31 @@ def _restart_agent(data: Dict[str, Any]) -> Dict[str, Any]:
     return {"status": "completed", "result": {"message": "restart initiated"}}
 
 
+def _emit_app_action_request(command_type: str, command_id: Any) -> None:
+    """Signal a completed app update/rollback request to the host supervisor.
+
+    Android receives a native bridge event; the desktop Electron supervisor
+    keeps reading the reserved stdout marker.
+    """
+    cid = str(command_id or "")
+    if command_type == "update_app":
+        event = EVENT_UPDATE_APP_REQUESTED
+        marker = UPDATE_APP_MARKER
+    else:
+        event = EVENT_ROLLBACK_APP_REQUESTED
+        marker = ROLLBACK_APP_MARKER
+    if emit_agent_event(event, command_id=cid):
+        return
+    if is_android():
+        logger.warning(
+            "%s requested without a native event callback (command_id=%s)",
+            event,
+            cid,
+        )
+        return
+    print(f"{marker} {cid}", flush=True)
+
+
 def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:
     """Acknowledge a request to update the User App itself.
 
@@ -3732,7 +3813,20 @@ def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:
     Electron supervisor after the agent's command-polling loop prints the
     reserved :data:`UPDATE_APP_MARKER` to stdout. The agent stays alive through
     the download; the supervisor restarts the whole app at the end.
+
+    Android has no native APK updater yet, so report unsupported instead of a
+    false success.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "update_app is not supported on Android until the native "
+                    "APK update flow is implemented."
+                )
+            },
+        }
     return {"status": "completed", "result": {"message": "update initiated"}}
 
 
@@ -3743,7 +3837,20 @@ def _rollback_app(data: Dict[str, Any]) -> Dict[str, Any]:
     actual rollback (check the ``previous`` channel + download + restart) is
     triggered by the Electron supervisor after the agent's command-polling loop
     prints the reserved :data:`ROLLBACK_APP_MARKER` to stdout.
+
+    Android has no native APK rollback flow yet, so report unsupported instead
+    of a false success.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "rollback_app is not supported on Android until the native "
+                    "APK update flow is implemented."
+                )
+            },
+        }
     return {"status": "completed", "result": {"message": "rollback initiated"}}
 
 

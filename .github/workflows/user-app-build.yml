@@ -151,6 +151,49 @@ jobs:
         working-directory: user_app/android
         run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
+      - name: Verify staged Python runtime imports without FastAPI
+        working-directory: user_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check \
+            httpx psutil platformdirs
+          STAGED=android/app/build/generated/python
+          test -f "$STAGED/homepot/agent/android_entry.py"
+          test -f "$STAGED/homepot/agent/real_device_agent.py"
+          test ! -e "$STAGED/homepot/agent/cli.py"
+          test ! -e "$STAGED/homepot/agent/agent_api.py"
+          test ! -d "$STAGED/homepot/app"
+          PYTHONPATH="$STAGED" python3 - <<'PY'
+          import importlib
+          import sys
+
+          class BlockBackendStack:
+              def find_spec(self, fullname, path=None, target=None):
+                  if fullname.split(".")[0] in {"fastapi", "uvicorn", "pydantic"}:
+                      raise ModuleNotFoundError(fullname)
+                  return None
+
+          sys.meta_path.insert(0, BlockBackendStack())
+          for name in (
+              "homepot.agent.android_bridge",
+              "homepot.agent.android_entry",
+              "homepot.agent.credential_storage",
+              "homepot.agent.identity",
+              "homepot.agent.real_device_agent",
+              "homepot.agent.utils.command_poller",
+              "homepot.agent.utils.local_ipc",
+              "homepot.agent.utils.os_identity",
+              "homepot.agent.utils.push_listener",
+          ):
+              importlib.import_module(name)
+          from homepot.agent import real_device_agent as rda
+
+          if rda._LOCAL_IPC_AVAILABLE:
+              sys.exit("ERROR: local IPC became available without FastAPI")
+          print("  ok: staged Python runtime imports without FastAPI/uvicorn")
+          PY
+
       - name: Report Android APK sizes
         working-directory: user_app
         shell: bash
@@ -251,6 +294,7 @@ jobs:
           "$AAPT" dump badging "$APK" > "$BADGING"
           python3 - "$BADGING" "$APK" "$RELEASE_APK" \
             "${VITE_API_BASE_URL:-https://homepot.cabera.com/api/v1}" <<'PY'
+          import io
           import pathlib
           import re
           import sys
@@ -320,7 +364,41 @@ jobs:
           )
 
           # Embedded CPython build proof: Chaquopy must package the interpreter
-          # for both shipped ABIs and the requirements archive in both APKs.
+          # for both shipped ABIs, the requirements archive, and the staged
+          # runtime modules (but not the FastAPI backend/CLI) in both APKs.
+          required_runtime_markers = (
+              "homepot/agent/android_bridge",
+              "homepot/agent/android_entry",
+              "homepot/agent/credential_storage",
+              "homepot/agent/identity",
+              "homepot/agent/real_device_agent",
+              "homepot/agent/utils/command_poller",
+              "homepot/agent/utils/os_identity",
+          )
+          excluded_runtime_markers = (
+              "homepot/agent/agent_api",
+              "homepot/agent/cli",
+              "homepot/app/",
+              "homepot/models",
+              "homepot/database",
+          )
+
+          def chaquopy_members(archive: zipfile.ZipFile) -> set:
+              members = set()
+              for entry in archive.namelist():
+                  if not entry.startswith("assets/chaquopy/"):
+                      continue
+                  members.add(entry)
+                  if not entry.endswith(".imy"):
+                      continue
+                  data = archive.read(entry)
+                  try:
+                      with zipfile.ZipFile(io.BytesIO(data)) as inner:
+                          members.update(inner.namelist())
+                  except zipfile.BadZipFile:
+                      members.add(data.decode("latin-1", errors="ignore"))
+              return members
+
           for label, names in (("debug", debug_names), ("release", release_names)):
               for abi in ("x86_64", "arm64-v8a"):
                   python_libs = [
@@ -337,9 +415,26 @@ jobs:
               ]
               if not any(name.endswith(".imy") for name in chaquopy_assets):
                   sys.exit(f"ERROR: {label} APK has no Chaquopy .imy assets")
+              with zipfile.ZipFile(
+                  debug_apk if label == "debug" else release_apk
+              ) as archive:
+                  runtime_members = chaquopy_members(archive)
+              for marker in required_runtime_markers:
+                  if not any(marker in name for name in runtime_members):
+                      sys.exit(
+                          f"ERROR: {label} APK is missing staged runtime "
+                          f"module marker {marker}"
+                      )
+              for marker in excluded_runtime_markers:
+                  if any(marker in name for name in runtime_members):
+                      sys.exit(
+                          f"ERROR: {label} APK includes excluded backend "
+                          f"module marker {marker}"
+                      )
               print(
                   f"  ok: {label} APK embeds CPython for x86_64 and arm64-v8a "
-                  f"({len(chaquopy_assets)} Chaquopy assets)"
+                  f"({len(chaquopy_assets)} Chaquopy assets) with staged "
+                  f"homepot.agent runtime"
               )
 
           def web_text(apk_path: pathlib.Path) -> str:

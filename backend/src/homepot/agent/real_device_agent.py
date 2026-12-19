@@ -1,5 +1,7 @@
 """Real device agent runtime for registration, heartbeat, telemetry, and IPC."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
@@ -20,10 +22,19 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, cast
 
-from fastapi import FastAPI
 import httpx
-from uvicorn import Config, Server
 
+from homepot.agent.android_bridge import (
+    EVENT_LIFECYCLE_CHANGED,
+    EVENT_STATUS_CHANGED,
+    EVENT_TOKEN_REFRESH_NEEDED,
+    AgentLifecycleResult,
+    emit_agent_event,
+    get_android_config,
+    get_android_config_path,
+    get_android_files_dir,
+    get_android_release,
+)
 from homepot.agent.credential_storage import (
     CredentialStorage,
     create_credential_storage,
@@ -31,10 +42,9 @@ from homepot.agent.credential_storage import (
 from homepot.agent.utils.alerts import AlertEvaluator
 from homepot.agent.utils.command_poller import (
     RESTART_AGENT_EXIT_CODE,
-    ROLLBACK_APP_MARKER,
     UNPAIRED_EXIT_CODE,
     UNPAIRED_MARKER,
-    UPDATE_APP_MARKER,
+    _emit_app_action_request,
     build_status_report,
     build_status_update_payload,
     fetch_device_permissions,
@@ -58,12 +68,6 @@ from homepot.agent.utils.errors import (
 from homepot.agent.utils.heartbeat import build_heartbeat_payload, utc_now_iso
 from homepot.agent.utils.host_info import get_firmware_version
 from homepot.agent.utils.hostname_encoding import idna_encode_url
-from homepot.agent.utils.local_ipc import (
-    LocalAgentState,
-    create_local_ipc_app,
-    push_pending_command,
-    update_local_agent_state,
-)
 from homepot.agent.utils.log_setup import (
     configure_agent_logging,
     logging_config_from_config,
@@ -88,6 +92,24 @@ from homepot.agent.utils.telemetry import (
 from homepot.agent.utils.timeouts import agent_timeout, configure_timeouts
 
 logger = logging.getLogger(__name__)
+
+# Local IPC needs FastAPI/uvicorn/pydantic on desktop; Android embeds only the
+# runtime kernel and skips the loopback server entirely.
+_LOCAL_IPC_AVAILABLE = False
+if not is_android():
+    try:
+        from uvicorn import Config, Server
+
+        from homepot.agent.utils.local_ipc import (
+            LocalAgentState,
+            create_local_ipc_app,
+            push_pending_command,
+            update_local_agent_state,
+        )
+
+        _LOCAL_IPC_AVAILABLE = True
+    except ImportError:
+        logger.info("Local IPC dependencies unavailable; IPC server disabled")
 
 # Track agent process start time for uptime reporting
 _AGENT_START_TIME = time.monotonic()
@@ -333,9 +355,17 @@ _restart_requested = False
 def _clean_shutdown_marker_path(config: Optional[Dict[str, Any]] = None) -> str:
     r"""Return the path to the clean-shutdown marker file.
 
-    Stored in the centralized ProgramData\\Homepot directory on Windows so both
-    the agent and the support bundle can access it.
+    Stored in the centralized ProgramData\\Homepot directory on Windows and in
+    the app-private files directory on Android so both the agent and the
+    support bundle can access it.
     """
+    android_files_dir = get_android_files_dir()
+    if android_files_dir is not None:
+        return str(android_files_dir / "clean-shutdown.marker")
+    if is_android():
+        from homepot.agent.identity import identity_dir
+
+        return str(identity_dir() / "clean-shutdown.marker")
     if sys.platform == "win32":
         base = os.environ.get("PROGRAMDATA", r"C:\\ProgramData")
     else:
@@ -355,6 +385,15 @@ def _consume_restart_request() -> bool:
     requested = _restart_requested
     _restart_requested = False
     return requested
+
+
+def _resolve_lifecycle_result() -> AgentLifecycleResult:
+    """Return the typed reason the stopped runtime is ending."""
+    if _consume_restart_request():
+        return AgentLifecycleResult.RESTART_REQUESTED
+    if _consume_unpaired_stop():
+        return AgentLifecycleResult.UNPAIRED
+    return AgentLifecycleResult.STOPPED
 
 
 def _record_task_activity(task_name: str) -> None:
@@ -440,10 +479,17 @@ def load_agent_config() -> Dict[str, Any]:
     ``site_id``) so that provisioned settings always win. On Windows, when no
     env var is set, the machine-wide config under ``%PROGRAMDATA%`` is preferred
     over the bundled default so a service and the User App share one identity.
+    On Android, the native config path and overlay are used instead of
+    repo-checkout paths, and runtime state lives in the native app-private
+    files directory.
     """
+    android = is_android()
     config_path_str = os.environ.get("HOMEPOT_AGENT_CONFIG")
+    native_config_path = get_android_config_path() if android else None
     if config_path_str:
         config_path = Path(config_path_str)
+    elif native_config_path is not None:
+        config_path = native_config_path
     else:
         machine_config = _windows_machine_config_path()
         if machine_config is not None and machine_config.exists():
@@ -451,8 +497,19 @@ def load_agent_config() -> Dict[str, Any]:
         else:
             config_path = Path(__file__).parent / "agent-config.json"
 
-    with config_path.open("r", encoding="utf-8") as f:
-        data = cast(Dict[str, Any], json.load(f))
+    if config_path.exists():
+        with config_path.open("r", encoding="utf-8") as f:
+            data = cast(Dict[str, Any], json.load(f))
+    elif android:
+        data = {}
+    else:
+        with config_path.open("r", encoding="utf-8") as f:
+            data = cast(Dict[str, Any], json.load(f))
+
+    if android:
+        native_overlay = get_android_config()
+        if native_overlay:
+            data.update(native_overlay)
 
     # Overlay provisioned values from credential storage
     cred = create_credential_storage()
@@ -476,14 +533,22 @@ def load_agent_config() -> Dict[str, Any]:
         os_details = cred.get_metadata("os_details")
         if os_details:
             data["os_details"] = os_details
+        device_token = cred.get_metadata("device_token")
+        if device_token:
+            data["device_token"] = device_token
 
     # Python on Android/Termux reports Linux. Persisted non-Android details
     # would derive the Linux capability map (including root_access) and the
-    # wrong push channel, so correct the identity on Android hosts.
-    if is_android():
-        current_os_details = data.get("os_details")
-        if not looks_like_android(current_os_details):
-            data["os_details"] = ensure_android_os_details(current_os_details)
+    # wrong push channel, so correct the identity on Android hosts. When the
+    # native host supplies Build.VERSION.RELEASE it is authoritative even over
+    # an older persisted Android version string.
+    if android:
+        if get_android_release():
+            data["os_details"] = ensure_android_os_details(None)
+        else:
+            current_os_details = data.get("os_details")
+            if not looks_like_android(current_os_details):
+                data["os_details"] = ensure_android_os_details(current_os_details)
 
     # CLI --backend-url or HOMEPOT_BACKEND_URL env var trump everything
     env_backend_url = os.environ.get("HOMEPOT_BACKEND_URL")
@@ -501,7 +566,7 @@ def load_agent_config() -> Dict[str, Any]:
     data.setdefault("security_checks_enabled", True)
     data.setdefault("security_interval_seconds", 900)
     data.setdefault("security_slow_every_cycles", 4)
-    data.setdefault("ipc_enabled", True)
+    data.setdefault("ipc_enabled", not android)
     # Which consumer executes routed commands: "ipc" (standalone non-root agent
     # hands everything to the IPC/privileged consumer) or "app" (Windows service:
     # the SYSTEM agent runs OS commands itself and only hands update_app /
@@ -541,6 +606,19 @@ def load_agent_config() -> Dict[str, Any]:
             data["submission_log_path"] = str(
                 Path(_program_data) / "Homepot" / "submissions.jsonl"
             )
+
+    # On Android all runtime state stays under the app-private files directory
+    # supplied by the native host (never ~/.homepot or repo-relative paths).
+    if android:
+        files_dir = get_android_files_dir()
+        if files_dir is None:
+            from homepot.agent.identity import identity_dir
+
+            files_dir = identity_dir()
+        if not data.get("log_file"):
+            data["log_file"] = str(files_dir / "logs" / "agent.log")
+        if not data.get("submission_log_path"):
+            data["submission_log_path"] = str(files_dir / "submissions.jsonl")
 
     return data
 
@@ -933,13 +1011,14 @@ async def pending_commands_loop(
                 cached_permissions = fresh_perms
                 # Keep the local OS elevation layer in step with the backend
                 # grants: provisioned while root_access is granted, torn down
-                # autonomously once revoked.
-                from homepot.agent.utils.elevation import sync_os_elevation
+                # autonomously once revoked. Android has no elevation layer.
+                if not is_android():
+                    from homepot.agent.utils.elevation import sync_os_elevation
 
-                try:
-                    sync_os_elevation(cached_permissions)
-                except Exception as e:
-                    logger.warning("OS elevation sync failed: %s", e)
+                    try:
+                        sync_os_elevation(cached_permissions)
+                    except Exception as e:
+                        logger.warning("OS elevation sync failed: %s", e)
 
             _record_task_activity("command_poll")
             data = await get_json(client, url, headers)
@@ -1003,7 +1082,7 @@ async def pending_commands_loop(
                 if ipc_available and should_route_command_to_ipc(
                     str(command.get("command_type") or ""), command_consumer
                 ):
-                    app = cast("FastAPI", ipc_server.config.app)  # type: ignore[union-attr]
+                    app = cast(Any, ipc_server.config.app)  # type: ignore[union-attr]
                     push_pending_command(app, command)
                 else:
                     if command.get("command_type") == "status_request":
@@ -1153,28 +1232,28 @@ async def pending_commands_loop(
                         shutdown_event.set()
                         return
                     if command.get("command_type") == "update_app":
-                        # The result has been posted; signal the Electron
-                        # supervisor (via the reserved stdout marker) to run the
-                        # one-shot update. The agent stays alive through the
-                        # download; the supervisor restarts the whole app at the
-                        # end.
-                        logger.info(
-                            "update_app: acknowledged; signaling Electron supervisor"
-                        )
-                        print(
-                            f"{UPDATE_APP_MARKER} {command.get('command_id')}",
-                            flush=True,
-                        )
+                        # The result has been posted; signal the host
+                        # supervisor (native bridge on Android, reserved
+                        # stdout marker on desktop) to run the one-shot update.
+                        # Android reports unsupported until a native updater
+                        # exists, so never signal on a failed result.
+                        if result.get("status") == "completed":
+                            logger.info(
+                                "update_app: acknowledged; signaling host supervisor"
+                            )
+                            _emit_app_action_request(
+                                "update_app", command.get("command_id")
+                            )
                     if command.get("command_type") == "rollback_app":
                         # Same channel as update_app, but the supervisor switches
                         # to the `previous` update channel and allows a downgrade.
-                        logger.info(
-                            "rollback_app: acknowledged; signaling Electron supervisor"
-                        )
-                        print(
-                            f"{ROLLBACK_APP_MARKER} {command.get('command_id')}",
-                            flush=True,
-                        )
+                        if result.get("status") == "completed":
+                            logger.info(
+                                "rollback_app: acknowledged; signaling host supervisor"
+                            )
+                            _emit_app_action_request(
+                                "rollback_app", command.get("command_id")
+                            )
         except DeviceSuspendedError as e:
             logger.info("Pending commands paused: device suspended (%s)", e)
         except DeviceRemovedError as e:
@@ -1343,6 +1422,13 @@ async def _force_shutdown_after_timeout(
     """
     await shutdown_event.wait()
     await asyncio.sleep(timeout)
+    if is_android():
+        logger.warning(
+            "Shutdown timeout (%ss) reached; Kotlin supervisor owns process "
+            "lifecycle on Android",
+            timeout,
+        )
+        return
     logger.warning("Shutdown timeout (%ss) reached, forcing exit", timeout)
     os._exit(1)
 
@@ -1522,6 +1608,12 @@ async def heartbeat_loop(
                         status="ONLINE",
                         last_heartbeat=payload["timestamp"],
                     )
+                emit_agent_event(
+                    EVENT_STATUS_CHANGED,
+                    status="ONLINE",
+                    device_id=config["device_id"],
+                    last_heartbeat=payload["timestamp"],
+                )
                 if was_unreachable:
                     was_unreachable = False
                     try:
@@ -1545,6 +1637,12 @@ async def heartbeat_loop(
                         ipc_server.config.app,  # type: ignore[arg-type]
                         status="OFFLINE",
                     )
+                emit_agent_event(
+                    EVENT_STATUS_CHANGED,
+                    status="OFFLINE",
+                    device_id=config["device_id"],
+                    error="heartbeat_failed",
+                )
                 # Emit connectivity event
                 try:
                     from homepot.agent.utils.event_reporter import emit_log_event
@@ -1959,6 +2057,8 @@ async def retry_flush_loop(
 
 def start_local_ipc_server(config: Dict[str, Any]) -> Server | None:
     """Start local IPC server on localhost in a background thread."""
+    if is_android() or not _LOCAL_IPC_AVAILABLE:
+        return None
     if not bool(config.get("ipc_enabled", True)):
         return None
 
@@ -2146,6 +2246,8 @@ async def bootstrap_agent(
             }
             if wns_channel:
                 payload["device_token"] = wns_channel
+            elif config.get("device_token"):
+                payload["device_token"] = config["device_token"]
             dna_url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/device-dna"
             dna_resp = await client.post(
                 dna_url,
@@ -2163,7 +2265,7 @@ async def bootstrap_agent(
 
 async def run_agent(
     shutdown_event: Optional[asyncio.Event] = None,
-) -> None:
+) -> AgentLifecycleResult:
     """Run agent runtime tasks: registration, heartbeat, telemetry, job reporting, and retry.
 
     Parameters
@@ -2173,8 +2275,21 @@ async def run_agent(
         provided, the agent creates its own and wires it to SIGTERM/SIGINT.
         Used by the Windows service wrapper to translate SvcStop into
         an asyncio shutdown.
+
+    Returns
+    -------
+    AgentLifecycleResult
+        On Android the runtime returns a typed result instead of calling
+        ``sys.exit`` with desktop process codes. On desktop, restart/unpaired
+        still exit with the reserved codes so the Electron supervisor reacts
+        as before; a normal stop returns ``stopped``.
     """
     config = load_agent_config()
+    emit_agent_event(
+        EVENT_STATUS_CHANGED,
+        status="starting",
+        device_id=config.get("device_id"),
+    )
 
     # Detect unclean shutdown from a previous session: if the clean-shutdown
     # marker is absent the previous process did not exit gracefully (e.g.
@@ -2216,6 +2331,16 @@ async def run_agent(
     push_channel_uri: Optional[str] = None
     if push_listener.wns_channel_mgr is not None:
         push_channel_uri = push_listener.wns_channel_mgr.get_stored_uri()
+    if is_android() and not push_channel_uri:
+        native_token = config.get("device_token") or config.get("push_token")
+        if native_token:
+            push_channel_uri = str(native_token)
+        else:
+            emit_agent_event(
+                EVENT_TOKEN_REFRESH_NEEDED,
+                reason="device_token_missing",
+                device_id=config.get("device_id"),
+            )
 
     shutdown_timeout = int(config.get("shutdown_timeout_seconds", 30))
 
@@ -2228,13 +2353,21 @@ async def run_agent(
             logger.info("Shutdown signal received, stopping agent…")
             shutdown_event.set()
 
-        try:
-            loop.add_signal_handler(signal.SIGTERM, _handle_signal)
-            loop.add_signal_handler(signal.SIGINT, _handle_signal)
-        except NotImplementedError:
-            logger.warning("Signal handlers not supported on this platform")
+        if not is_android():
+            try:
+                loop.add_signal_handler(signal.SIGTERM, _handle_signal)
+                loop.add_signal_handler(signal.SIGINT, _handle_signal)
+            except (NotImplementedError, RuntimeError, ValueError):
+                logger.warning("Signal handlers not supported on this platform")
     else:
         loop = asyncio.get_running_loop()
+
+    emit_agent_event(
+        EVENT_LIFECYCLE_CHANGED,
+        state="running",
+        device_id=config.get("device_id"),
+        os_details=config.get("os_details"),
+    )
 
     # Force-exit backstop: waits for the shutdown event before starting its
     # countdown, so it never fires during normal operation.
@@ -2363,9 +2496,20 @@ async def run_agent(
     if ipc_server is not None:
         ipc_server.should_exit = True
 
-    # A `restart_agent` command exits with a reserved code so the Electron
-    # supervisor respawns the agent without counting it as a crash.
-    if _consume_restart_request():
+    # A `restart_agent` command ends with a reserved exit code on desktop so
+    # the Electron supervisor respawns without counting it as a crash; Android
+    # returns a typed lifecycle result for the Kotlin supervisor instead.
+    lifecycle_result = _resolve_lifecycle_result()
+    if is_android():
+        emit_agent_event(
+            EVENT_LIFECYCLE_CHANGED,
+            result=lifecycle_result.value,
+            device_id=config.get("device_id"),
+        )
+        logger.info("Android agent runtime stopped: %s", lifecycle_result.value)
+        return lifecycle_result
+
+    if lifecycle_result is AgentLifecycleResult.RESTART_REQUESTED:
         logger.info("Exiting with agent-restart code %d", RESTART_AGENT_EXIT_CODE)
         sys.exit(RESTART_AGENT_EXIT_CODE)
 
@@ -2373,10 +2517,12 @@ async def run_agent(
     # Electron supervisor stops the agent without counting it as a crash and
     # runs the same cleanup as a local unpair. Print a marker too so the
     # supervisor can react early (before the process exit lands).
-    if _consume_unpaired_stop():
+    if lifecycle_result is AgentLifecycleResult.UNPAIRED:
         print(UNPAIRED_MARKER, flush=True)
         logger.info("Exiting with unpaired code %d", UNPAIRED_EXIT_CODE)
         sys.exit(UNPAIRED_EXIT_CODE)
+
+    return lifecycle_result
 
 
 if __name__ == "__main__":

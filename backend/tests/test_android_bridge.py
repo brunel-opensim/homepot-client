@@ -1,0 +1,724 @@
+"""Tests for the embedded Android runtime bridge seams (slice 2A)."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import subprocess  # noqa: S404 - runs an isolated import verification
+import sys
+import threading
+from typing import Any, Dict, Mapping, Optional
+from unittest.mock import patch
+
+import pytest
+
+from homepot.agent import android_entry, identity
+from homepot.agent import real_device_agent as rda
+from homepot.agent.android_bridge import (
+    AGENT_IDENTITY_KEY,
+    AgentEvent,
+    AgentLifecycleResult,
+    configure_android_runtime,
+    emit_agent_event,
+    get_android_runtime_bridge,
+    native_key_for_write,
+    normalise_native_key,
+    reset_android_runtime,
+)
+from homepot.agent.credential_storage import (
+    AndroidNativeStorage,
+    SimulationStorage,
+    create_credential_storage,
+)
+from homepot.agent.utils import command_poller as cp
+from homepot.agent.utils import elevation, os_identity
+from homepot.agent.utils.push_listener import (
+    PushWakeupListener,
+    request_push_wake,
+    reset_push_wake_state,
+)
+
+
+class MemoryNativeStore:
+    """In-memory stand-in for the Android ``AgentConfigStore`` bridge."""
+
+    def __init__(self, data: Optional[Mapping[str, str]] = None) -> None:
+        """Initialise the store with optional raw key/value pairs."""
+        self.data: Dict[str, str] = dict(data or {})
+
+    def read_all(self) -> Mapping[str, str]:
+        """Return a copy of every persisted value."""
+        return dict(self.data)
+
+    def write_all(self, values: Mapping[str, str]) -> None:
+        """Replace the persisted map with string values."""
+        self.data = {str(key): str(value) for key, value in values.items()}
+
+    def clear(self) -> None:
+        """Remove every persisted value."""
+        self.data.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_bridge_state() -> Any:
+    """Isolate the process-wide bridge and wake hooks for every test."""
+    reset_android_runtime()
+    reset_push_wake_state()
+    android_entry.reset_runtime()
+    rda._consume_restart_request()
+    rda._consume_unpaired_stop()
+    yield
+    reset_android_runtime()
+    reset_push_wake_state()
+    android_entry.reset_runtime()
+    rda._consume_restart_request()
+    rda._consume_unpaired_stop()
+
+
+def _events_sink() -> tuple[list[str], Any]:
+    """Return a list and callback capturing serialized bridge event strings."""
+    events: list[str] = []
+
+    def callback(raw: str) -> None:
+        events.append(raw)
+
+    return events, callback
+
+
+def _decoded_events(events: list[str]) -> list[Dict[str, Any]]:
+    """Decode captured JSON bridge events."""
+    return [json.loads(item) for item in events]
+
+
+# ---------------------------------------------------------------------------
+# Event serialization and bridge helpers
+# ---------------------------------------------------------------------------
+
+
+def test_agent_event_serializes_sorted_json() -> None:
+    """Serialized AgentEvent JSON is deterministic with event and payload."""
+    event = AgentEvent("notify_user", {"message": "hi", "title": "Test"})
+    assert event.to_json() == (
+        '{"event":"notify_user","payload":{"message":"hi","title":"Test"}}'
+    )
+
+
+def test_event_bridge_swallows_callback_errors() -> None:
+    """A broken native callback cannot crash the runtime."""
+
+    def broken(_raw: str) -> None:
+        raise RuntimeError("bridge down")
+
+    configure_android_runtime(event_callback=broken)
+    assert emit_agent_event("status_changed", status="ONLINE") is True
+
+
+def test_unconfigured_bridge_returns_false() -> None:
+    """Without a callback, emitters fall back to legacy desktop behaviour."""
+    assert emit_agent_event("notify_user", message="hello") is False
+
+
+# ---------------------------------------------------------------------------
+# Native credential storage key reconciliation
+# ---------------------------------------------------------------------------
+
+
+def test_native_key_helpers_strip_prefix_and_fold_device_os() -> None:
+    """Capacitor Preferences keys map to logical Python field names."""
+    assert normalise_native_key("homepot_device_id") == "device_id"
+    assert normalise_native_key("homepot_device_os") == "os_details"
+    assert normalise_native_key("device_os") == "os_details"
+    assert native_key_for_write("device_id", {}) == "homepot_device_id"
+    assert native_key_for_write("os_details", {}) == "homepot_device_os"
+    assert native_key_for_write(AGENT_IDENTITY_KEY, {}) == AGENT_IDENTITY_KEY
+
+
+def test_android_storage_reads_capacitor_prefixed_credentials() -> None:
+    """Values written by the web onboarding flow are visible to Python."""
+    store = MemoryNativeStore(
+        {
+            "homepot_device_id": "device-123",
+            "homepot_api_key": "secret-key",
+            "homepot_site_id": "site-1",
+            "homepot_backend_url": "https://api.example.com",
+            "homepot_device_name": "Front POS",
+            "homepot_device_type": "pos_terminal",
+            "homepot_device_os": "Android 14",
+            "homepot_enrollment_method": "self-enrolled",
+        }
+    )
+    storage = AndroidNativeStorage(store)
+    assert storage.is_provisioned() is True
+    assert storage.get_device_id() == "device-123"
+    assert storage.get_api_key() == "secret-key"
+    assert storage.get_backend_url() == "https://api.example.com"
+    assert storage.get_metadata("site_id") == "site-1"
+    assert storage.get_metadata("device_name") == "Front POS"
+    assert storage.get_metadata("device_type") == "pos_terminal"
+    assert storage.get_metadata("device_os") == "Android 14"
+    assert storage.get_metadata("os_details") == "Android 14"
+
+
+def test_android_storage_writes_prefixed_keys_without_duplicates() -> None:
+    """Python writes into the shared Capacitor key namespace once per field."""
+    store = MemoryNativeStore()
+    storage = AndroidNativeStorage(store)
+    storage.save(
+        {
+            "device_id": "device-1",
+            "api_key": "key-1",
+            "site_id": "site-1",
+            "backend_url": "https://api.example.com",
+            "os_details": "Android 14",
+        }
+    )
+    assert store.data == {
+        "homepot_device_id": "device-1",
+        "homepot_api_key": "key-1",
+        "homepot_site_id": "site-1",
+        "homepot_backend_url": "https://api.example.com",
+        "homepot_device_os": "Android 14",
+    }
+    storage.save({"api_key": "key-2"})
+    assert len(store.data) == 5
+    assert store.data["homepot_api_key"] == "key-2"
+
+
+def test_android_storage_reuses_existing_unprefixed_keys() -> None:
+    """Legacy/native logical keys are updated in place, never duplicated."""
+    store = MemoryNativeStore({"device_id": "device-legacy", "device_os": "Android 13"})
+    storage = AndroidNativeStorage(store)
+    assert storage.get_device_id() == "device-legacy"
+    assert storage.get_metadata("os_details") == "Android 13"
+    storage.save({"os_details": "Android 14"})
+    assert store.data == {"device_id": "device-legacy", "device_os": "Android 14"}
+
+
+def test_android_storage_clear_preserves_agent_identity() -> None:
+    """Unpair cleanup removes credentials but keeps the stable agent identity."""
+    store = MemoryNativeStore(
+        {
+            "homepot_device_id": "device-1",
+            "homepot_api_key": "secret",
+            AGENT_IDENTITY_KEY: "device-identity-1",
+        }
+    )
+    AndroidNativeStorage(store).clear()
+    assert store.data == {AGENT_IDENTITY_KEY: "device-identity-1"}
+
+
+def test_credential_factory_uses_native_store_and_simulation_fallback(
+    tmp_path: Path,
+) -> None:
+    """Native store wins on Android; no store degrades to memory with warning."""
+    store = MemoryNativeStore()
+    assert isinstance(
+        create_credential_storage(native_store=store), AndroidNativeStorage
+    )
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    assert isinstance(create_credential_storage(), SimulationStorage)
+
+
+# ---------------------------------------------------------------------------
+# Identity and OS details
+# ---------------------------------------------------------------------------
+
+
+def test_native_identity_round_trip_and_reset(tmp_path: Path) -> None:
+    """Identity lives in the native store and reset preserves credentials."""
+    store = MemoryNativeStore({"homepot_device_id": "cred-device"})
+    configure_android_runtime(
+        native_store=store,
+        files_dir=tmp_path,
+        android_release="14",
+    )
+    base_data = dict(store.data)
+    try:
+        assert identity.get_device_id() is None
+        created = identity.get_or_create_device_id()
+        assert created.startswith("device-")
+        assert store.data[AGENT_IDENTITY_KEY] == created
+        assert identity.get_or_create_device_id() == created
+        assert identity.get_device_id() == created
+        assert identity.identity_dir() == tmp_path
+        assert identity._platform_machine_id() is None
+        identity.reset_device_id()
+        assert identity.get_device_id() is None
+        assert store.data == base_data
+    finally:
+        store.write_all(base_data)
+
+
+def test_identity_never_probes_machine_id_on_android(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android identity never reads /etc/machine-id or POSIX data dirs."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+
+    def fail_machine_id() -> Optional[str]:
+        raise AssertionError("/etc/machine-id must not be probed on Android")
+
+    monkeypatch.setattr(identity, "_machine_id_identity", fail_machine_id)
+    assert identity._platform_machine_id() is None
+
+
+def test_android_release_drives_os_identity(tmp_path: Path) -> None:
+    """The native Build.VERSION.RELEASE is authoritative on Android."""
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+    )
+    assert os_identity.is_android() is True
+    assert os_identity.detect_os_details() == "Android 14"
+    assert os_identity.ensure_android_os_details("Linux 6.1") == "Android 14"
+
+
+def test_load_agent_config_uses_native_config_path_overlay_and_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android config overlays native file/config/store and app-private paths."""
+    monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+    monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+    native_config = tmp_path / "agent-config.json"
+    native_config.write_text(
+        json.dumps(
+            {
+                "command_poll_interval_seconds": 7,
+                "security_checks_enabled": False,
+                "os_details": "Linux 6.1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    files_dir = tmp_path / "files"
+    store = MemoryNativeStore(
+        {
+            "homepot_device_id": "device-android-1",
+            "homepot_api_key": "secret-key",
+            "homepot_site_id": "site-1",
+            "homepot_backend_url": "https://api.example.com",
+            "homepot_device_name": "Counter POS",
+            "homepot_device_type": "pos_terminal",
+            "homepot_device_os": "Android 12",
+        }
+    )
+    configure_android_runtime(
+        native_store=store,
+        files_dir=files_dir,
+        config_path=native_config,
+        config={"heartbeat_interval_seconds": 12, "alerts_enabled": False},
+        android_release="14",
+    )
+
+    config = rda.load_agent_config()
+
+    assert config["device_id"] == "device-android-1"
+    assert config["api_key"] == "secret-key"
+    assert config["site_id"] == "site-1"
+    assert config["backend_url"] == "https://api.example.com"
+    assert config["device_name"] == "Counter POS"
+    assert config["command_poll_interval_seconds"] == 7
+    assert config["heartbeat_interval_seconds"] == 12
+    assert config["alerts_enabled"] is False
+    assert config["security_checks_enabled"] is False
+    assert config["os_details"] == "Android 14"
+    assert config["ipc_enabled"] is False
+    assert config["log_file"] == str(files_dir / "logs" / "agent.log")
+    assert config["submission_log_path"] == str(files_dir / "submissions.jsonl")
+
+
+def test_load_agent_config_android_without_config_file_uses_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing native config path does not read a repo checkout path."""
+    monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+    monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+    configure_android_runtime(
+        native_store=MemoryNativeStore(),
+        files_dir=tmp_path / "files",
+        config_path=tmp_path / "missing.json",
+        config={
+            "backend_url": "https://api.example.com",
+            "device_id": "from-overlay",
+            "site_id": "site-1",
+            "api_key": "overlay-key",
+        },
+        android_release="15",
+    )
+
+    config = rda.load_agent_config()
+
+    assert config["device_id"] == "from-overlay"
+    assert config["api_key"] == "overlay-key"
+    assert config["os_details"] == "Android 15"
+    assert config["log_file"] == str(tmp_path / "files" / "logs" / "agent.log")
+
+
+# ---------------------------------------------------------------------------
+# Events, command routing, lifecycle, and elevation guards
+# ---------------------------------------------------------------------------
+
+
+def test_android_notify_and_update_events_replace_stdout_markers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android emits bridge events and never prints reserved desktop markers."""
+    events, callback = _events_sink()
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        event_callback=callback,
+    )
+    printed: list[Any] = []
+    monkeypatch.setattr(
+        "builtins.print", lambda *args, **kwargs: printed.append(args), raising=False
+    )
+
+    notify_result = cp._run_notify_user({"title": "Test", "message": "hello"})
+    assert notify_result["status"] == "completed"
+
+    update_result = cp._update_app({})
+    rollback_result = cp._rollback_app({})
+    assert update_result["status"] == "failed"
+    assert "not supported on Android" in update_result["result"]["error"]
+    assert rollback_result["status"] == "failed"
+    assert "not supported on Android" in rollback_result["result"]["error"]
+
+    cp._emit_app_action_request("update_app", "cmd-update")
+    cp._emit_app_action_request("rollback_app", "cmd-rollback")
+
+    decoded = _decoded_events(events)
+    assert decoded[0] == {
+        "event": "notify_user",
+        "payload": {"message": "hello", "title": "Test"},
+    }
+    assert {
+        "event": "update_app_requested",
+        "payload": {"command_id": "cmd-update"},
+    } in decoded
+    assert {
+        "event": "rollback_app_requested",
+        "payload": {"command_id": "cmd-rollback"},
+    } in decoded
+    assert printed == []
+
+
+def test_desktop_app_action_still_prints_marker() -> None:
+    """Without a bridge, update/rollback keep the Electron stdout contract."""
+    with patch("homepot.agent.utils.command_poller.print") as emit:
+        cp._emit_app_action_request("update_app", "cmd-1")
+    emit.assert_called_once_with(f"{cp.UPDATE_APP_MARKER} cmd-1", flush=True)
+
+
+def test_android_notify_without_callback_fails_explicitly(tmp_path: Path) -> None:
+    """Android notify_user never reports false success without the bridge."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    result = cp._run_notify_user({"message": "hello"})
+    assert result["status"] == "failed"
+    assert "native bridge callback" in result["result"]["error"]
+
+
+def test_android_elevation_and_service_commands_fail_without_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android never invokes POSIX/Windows elevation or service helpers."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+
+    assert elevation.is_elevation_supported() is False
+
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("elevation helper must not be called on Android")
+
+    with (
+        patch.object(cp.elevation_util, "is_elevation_supported", fail),
+        patch.object(cp.elevation_util, "elevated_command_argv", fail),
+        patch.object(cp.elevation_util, "run_elevated", fail),
+    ):
+        assert (
+            cp._execute_local({"payload": {"data": {"command": "id"}}}, script=False)[
+                "status"
+            ]
+            == "failed"
+        )
+        assert cp._system_control("restart")["status"] == "failed"
+        assert cp._restart_service({"service_name": "svc"})["status"] == "failed"
+        assert (
+            cp._set_service_state({"service_name": "svc", "action": "start"})["status"]
+            == "failed"
+        )
+
+    monkeypatch.setattr(
+        elevation,
+        "provision_elevation",
+        lambda: (_ for _ in ()).throw(AssertionError("must not provision")),
+    )
+    monkeypatch.setattr(
+        elevation,
+        "deprovision_elevation",
+        lambda: (_ for _ in ()).throw(AssertionError("must not deprovision")),
+    )
+    elevation.sync_os_elevation({"root_access": True})
+    elevation.sync_os_elevation({"root_access": False})
+
+
+def test_resolve_lifecycle_result_flags() -> None:
+    """Lifecycle flags map to typed results and are consumed once."""
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
+    rda._request_agent_restart()
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.RESTART_REQUESTED
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
+    rda._request_unpaired_stop()
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.UNPAIRED
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
+
+
+def test_run_agent_returns_typed_lifecycle_on_android(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android run_agent returns UNPAIRED and emits an event instead of exit."""
+    events, callback = _events_sink()
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        event_callback=callback,
+    )
+    config = {
+        "backend_url": "https://api.example.com",
+        "device_id": "device-android-1",
+        "api_key": "secret-key",
+        "site_id": "site-1",
+        "os_details": "Android 14",
+        "submission_log_path": str(tmp_path / "submissions.jsonl"),
+        "security_checks_enabled": False,
+        "watchdog_interval_seconds": 1,
+        "shutdown_timeout_seconds": 1,
+        "command_poll_interval_seconds": 1,
+    }
+
+    class FakePushListener:
+        """Minimal push listener double for run_agent lifecycle testing."""
+
+        def __init__(self) -> None:
+            """Create a fresh wake event for the running loop."""
+            self.wake_event = asyncio.Event()
+            self.wns_channel_mgr = None
+
+        async def start(self) -> None:
+            """No-op start."""
+            return None
+
+        async def stop(self) -> None:
+            """No-op stop."""
+            return None
+
+    class FakeAsyncClient:
+        """Async context manager standing in for httpx.AsyncClient."""
+
+        def __init__(self, **_kwargs: Any) -> None:
+            """Accept client kwargs."""
+
+        async def __aenter__(self) -> "FakeAsyncClient":
+            """Enter the client context."""
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            """Exit the client context."""
+            return None
+
+    async def noop_loop(*_args: Any, **_kwargs: Any) -> None:
+        """Return immediately so run_agent reaches its shutdown path."""
+        return None
+
+    async def noop_async(*_args: Any, **_kwargs: Any) -> None:
+        """No-op async lifecycle helper."""
+        return None
+
+    monkeypatch.setattr(rda, "load_agent_config", lambda: dict(config))
+    monkeypatch.setattr(rda, "configure_agent_logging", lambda **_kwargs: None)
+    monkeypatch.setattr(rda, "logging_config_from_config", lambda _cfg: {})
+    monkeypatch.setattr(rda, "create_credential_storage", SimulationStorage)
+    monkeypatch.setattr(rda, "start_local_ipc_server", lambda _cfg: None)
+    monkeypatch.setattr(
+        rda, "create_push_listener", lambda *_a, **_k: FakePushListener()
+    )
+    monkeypatch.setattr(rda, "send_registration", noop_async)
+    monkeypatch.setattr(rda, "send_final_offline_heartbeat", noop_async)
+    for loop_name in (
+        "heartbeat_loop",
+        "telemetry_loop",
+        "live_logs_loop",
+        "retry_flush_loop",
+        "alerts_loop",
+        "pending_commands_loop",
+        "command_result_loop",
+        "_watchdog_loop",
+        "security_loop",
+    ):
+        monkeypatch.setattr(rda, loop_name, noop_loop)
+    monkeypatch.setattr(rda.httpx, "AsyncClient", FakeAsyncClient)
+    import homepot.agent.utils.event_reporter as event_reporter
+
+    monkeypatch.setattr(event_reporter, "emit_audit_event", noop_async)
+    rda._request_unpaired_stop()
+
+    result = asyncio.run(rda.run_agent())
+
+    assert result is AgentLifecycleResult.UNPAIRED
+    lifecycle_events = [
+        item for item in _decoded_events(events) if item["event"] == "lifecycle_changed"
+    ]
+    assert any(item["payload"].get("result") == "unpaired" for item in lifecycle_events)
+
+
+# ---------------------------------------------------------------------------
+# Thread-safe wake hook
+# ---------------------------------------------------------------------------
+
+
+def test_wake_hook_applies_pending_wake_when_listener_starts() -> None:
+    """A wake-up arriving before start is applied once polling starts."""
+    listener = PushWakeupListener("dev-pending")
+    assert request_push_wake() is False
+
+    async def run() -> None:
+        await listener.start()
+        try:
+            await asyncio.wait_for(listener.wake_event.wait(), timeout=1.0)
+        finally:
+            await listener.stop()
+
+    asyncio.run(run())
+
+
+def test_wake_hook_is_thread_safe_while_listener_runs() -> None:
+    """A native callback thread can wake a listener running on the loop."""
+    results: list[bool] = []
+
+    async def run() -> None:
+        listener = PushWakeupListener("dev-thread")
+        await listener.start()
+        try:
+            worker = threading.Thread(
+                target=lambda: results.append(request_push_wake())
+            )
+            worker.start()
+            await asyncio.to_thread(worker.join, 2.0)
+            await asyncio.wait_for(listener.wake_event.wait(), timeout=1.0)
+        finally:
+            await listener.stop()
+
+    asyncio.run(run())
+    assert results == [True]
+
+
+# ---------------------------------------------------------------------------
+# Android entry point
+# ---------------------------------------------------------------------------
+
+
+def test_android_entry_configure_wake_refresh_and_runtime_info(
+    tmp_path: Path,
+) -> None:
+    """The entry configures the bridge, emits token events, and reports info."""
+    events, callback = _events_sink()
+    store = MemoryNativeStore({"homepot_device_id": "device-1"})
+    android_entry.configure_runtime(
+        native_store=store,
+        files_dir=tmp_path,
+        config='{"alerts_enabled": false}',
+        event_callback=callback,
+        android_release="14",
+    )
+    bridge = get_android_runtime_bridge()
+    assert bridge.store is store
+    assert bridge.files_dir == tmp_path
+    assert bridge.config == {"alerts_enabled": False}
+    assert get_android_runtime_bridge().android_release == "14"
+
+    assert android_entry.request_token_refresh("registration") is True
+    assert _decoded_events(events)[-1] == {
+        "event": "token_refresh_needed",
+        "payload": {"reason": "registration"},
+    }
+    assert android_entry.wake() is False
+
+    info = json.loads(android_entry.runtime_info())
+    assert info["implementation"] == "CPython"
+    assert set(info["modules"]) >= {"homepot.agent.android_entry"}
+    assert all(status["imported"] for status in info["modules"].values())
+    assert all(status["imported"] for status in info["packages"].values())
+
+
+def test_android_entry_run_runtime_returns_lifecycle_and_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Entry returns the typed result and supports cross-thread stop."""
+    started = threading.Event()
+    seen_shutdown = threading.Event()
+
+    async def fake_run_agent(
+        shutdown_event: Optional[asyncio.Event] = None,
+    ) -> AgentLifecycleResult:
+        assert shutdown_event is not None
+        started.set()
+        await shutdown_event.wait()
+        seen_shutdown.set()
+        return AgentLifecycleResult.STOPPED
+
+    monkeypatch.setattr(android_entry, "run_agent", fake_run_agent)
+    result_holder: list[str] = []
+    worker = threading.Thread(
+        target=lambda: result_holder.append(android_entry.run_runtime())
+    )
+    worker.start()
+    assert started.wait(2.0)
+    assert android_entry.request_stop() is True
+    worker.join(2.0)
+    assert not worker.is_alive()
+    assert seen_shutdown.is_set()
+    assert result_holder == ["stopped"]
+
+
+def test_runtime_imports_without_fastapi_or_uvicorn() -> None:
+    """Desktop-only IPC imports stay conditional for the Android APK."""
+    code = """
+import importlib
+import json
+import sys
+
+class BlockBackendStack:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in {"fastapi", "uvicorn", "pydantic"}:
+            raise ModuleNotFoundError(fullname)
+        return None
+
+sys.meta_path.insert(0, BlockBackendStack())
+import homepot.agent.real_device_agent as rda
+assert rda._LOCAL_IPC_AVAILABLE is False
+assert rda.start_local_ipc_server({"ipc_enabled": True}) is None
+import homepot.agent.android_entry as ae
+info = json.loads(ae.runtime_info())
+assert info["local_ipc_available"] is False
+assert all(status["imported"] for status in info["modules"].values())
+assert all(
+    info["excluded_packages_absent"][name]
+    for name in ("fastapi", "uvicorn", "pydantic")
+)
+print("ok")
+"""
+    workspace_root = Path(__file__).resolve().parents[2]
+    env = os.environ.copy()
+    backend_src = str(workspace_root / "backend" / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (backend_src, env.get("PYTHONPATH", "")) if part
+    )
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter argv
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"

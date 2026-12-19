@@ -13,15 +13,16 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /**
  * Capacitor bridge for the embedded Python agent runtime.
  *
- * <p>The build-proof slice exposes {@code pythonInfo} so the web layer and
- * emulator tests can confirm Chaquopy started and packaged the runtime
- * dependencies. Start, stop, status, and cleanup arrive with the foreground
- * service slice described in docs/android-embedded-agent.md.
+ * <p>The runtime-seams slice exposes {@code pythonInfo} so the web layer and
+ * emulator tests can confirm Chaquopy started and packaged the staged runtime
+ * modules without the FastAPI backend stack. Start, stop, status, and cleanup
+ * arrive with the foreground-service slice described in
+ * docs/android-embedded-agent.md.
  */
 @CapacitorPlugin(name = "HomepotAgent")
 public class HomepotAgentPlugin extends Plugin {
 
-    /** Returns the build-proof probe JSON from the embedded Python runtime. */
+    /** Returns runtime verification JSON from the embedded Python runtime. */
     @PluginMethod
     public void pythonInfo(PluginCall call) {
         try {
@@ -31,11 +32,11 @@ public class HomepotAgentPlugin extends Plugin {
                 return;
             }
             Python python = ensureStarted(context);
-            PyObject module = python.getModule("homepot_probe");
-            String info = module.callAttr("probe").toString();
+            PyObject module = python.getModule("homepot.agent.android_entry");
+            String info = module.callAttr("runtime_info").toString();
             call.resolve(new JSObject().put("info", info));
         } catch (RuntimeException error) {
-            call.reject("Embedded Python runtime probe failed", error);
+            call.reject("Embedded Python runtime verification failed", error);
         }
     }
 

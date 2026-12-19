@@ -41,6 +41,7 @@ import time
 from typing import Any, Dict, Optional
 import uuid
 
+from homepot.agent.utils.os_identity import is_android
 from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,8 @@ def allowlist_path() -> str:
 
 def is_elevation_supported() -> bool:
     """Whether this platform can host the scoped elevation layer."""
+    if is_android():
+        return False
     return platform.system().lower() in SUPPORTED_PLATFORMS
 
 
@@ -296,7 +299,7 @@ def sync_os_elevation(permissions: Optional[Dict[str, bool]]) -> None:
     down autonomously. Failures shorten to a warning — the backend permission
     gate still blocks dispatch independently of the OS state.
     """
-    if not is_elevation_supported():
+    if is_android() or not is_elevation_supported():
         return
     granted = bool((permissions or {}).get("root_access", False))
     try:
