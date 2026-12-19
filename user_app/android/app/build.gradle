@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'com.chaquo.python'
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
@@ -22,6 +23,12 @@ android {
         versionCode appVersionCode
         versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // Chaquopy packages a native CPython runtime per ABI, so only the
+            // ABIs we ship are kept: x86_64 for the API 37 CI emulator and
+            // arm64-v8a for real devices.
+            abiFilters "x86_64", "arm64-v8a"
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -36,6 +43,23 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+}
+
+// Embedded CPython for the on-device agent runtime. Chaquopy's pip step runs
+// with the build machine's Python, which must match the major.minor version
+// below (CI installs 3.13 via actions/setup-python). Only the runtime modules
+// needed by homepot.agent belong here; do not add the FastAPI backend stack.
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        pip {
+            // httpx and its pure-Python dependencies cover HTTP polling;
+            // psutil and platformdirs cover device telemetry and user paths.
+            install("httpx")
+            install("psutil")
+            install("platformdirs")
+        }
     }
 }
 
