@@ -59,6 +59,41 @@ class MemoryNativeStore:
         self.data.clear()
 
 
+class JavaJsonStore:
+    """Store double shaped like the Chaquopy ``AgentConfigStore`` methods."""
+
+    def __init__(self, data: Optional[Mapping[str, str]] = None) -> None:
+        """Initialise with raw key/value pairs."""
+        self.data: Dict[str, str] = dict(data or {})
+        self.clear_calls = 0
+
+    def readAllJson(self) -> str:
+        """Return persisted values as a JSON object string."""
+        return json.dumps(self.data)
+
+    def writeAllJson(self, payload: str) -> None:
+        """Replace persisted values from a JSON object string."""
+        parsed = json.loads(payload)
+        self.data = {str(key): str(value) for key, value in parsed.items()}
+
+    def clear(self) -> None:
+        """Clear persisted values."""
+        self.clear_calls += 1
+        self.data.clear()
+
+
+class JavaEventDelegate:
+    """Event delegate double shaped like ``PythonBridgeCallback``."""
+
+    def __init__(self) -> None:
+        """Capture every raw JSON event."""
+        self.events: list[str] = []
+
+    def onEvent(self, raw: str) -> None:
+        """Record one bridge event."""
+        self.events.append(raw)
+
+
 @pytest.fixture(autouse=True)
 def _reset_bridge_state() -> Any:
     """Isolate the process-wide bridge and wake hooks for every test."""
@@ -810,6 +845,52 @@ def test_android_entry_run_runtime_returns_lifecycle_and_stops(
     assert not worker.is_alive()
     assert seen_shutdown.is_set()
     assert result_holder == ["stopped"]
+
+
+def test_android_entry_configure_for_java_adapts_store_and_events(
+    tmp_path: Path,
+) -> None:
+    """Chaquopy can configure the bridge with Java-shaped store/callback."""
+    store = JavaJsonStore(
+        {
+            "homepot_device_id": "device-java-1",
+            "homepot_api_key": "secret-key",
+            "homepot_backend_url": "https://api.example.com",
+        }
+    )
+    delegate = JavaEventDelegate()
+    rda._request_unpaired_stop()
+
+    android_entry.configure_for_java(
+        store,
+        str(tmp_path),
+        '{"alerts_enabled": false}',
+        delegate,
+        "14",
+    )
+
+    bridge = get_android_runtime_bridge()
+    assert bridge.files_dir == tmp_path
+    assert bridge.config == {"alerts_enabled": False}
+    assert bridge.android_release == "14"
+    # Stale lifecycle flags from an earlier run are cleared on configure.
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
+
+    cred = create_credential_storage()
+    assert isinstance(cred, AndroidNativeStorage)
+    assert cred.get_device_id() == "device-java-1"
+    assert cred.get_api_key() == "secret-key"
+    cred.save({"site_id": "site-java-1"})
+    assert store.data["homepot_site_id"] == "site-java-1"
+
+    assert android_entry.request_token_refresh("java") is True
+    assert _decoded_events(delegate.events)[-1] == {
+        "event": "token_refresh_needed",
+        "payload": {"reason": "java"},
+    }
+    cred.clear()
+    assert store.data == {}
+    assert store.clear_calls == 1
 
 
 def test_runtime_imports_without_fastapi_or_uvicorn() -> None:

@@ -323,6 +323,9 @@ jobs:
           # dynamically registered broadcast receivers; it is not user-facing.
           allowed_permissions = {
               "android.permission.INTERNET",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+              "android.permission.POST_NOTIFICATIONS",
               "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
           }
           if permissions != allowed_permissions:
@@ -332,8 +335,9 @@ jobs:
               )
               sys.exit(1)
           print(
-              "  ok: permissions = android.permission.INTERNET, "
-              "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              "  ok: permissions = INTERNET, FOREGROUND_SERVICE, "
+              "FOREGROUND_SERVICE_SPECIAL_USE, POST_NOTIFICATIONS, "
+              "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           )
 
           with zipfile.ZipFile(debug_apk) as archive:
