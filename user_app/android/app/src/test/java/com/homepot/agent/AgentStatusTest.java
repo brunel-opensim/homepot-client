@@ -19,6 +19,9 @@ public class AgentStatusTest {
             null,
             2,
             false,
+            false,
+            "unavailable",
+            true,
             true,
             true,
             "device-1",
@@ -35,6 +38,9 @@ public class AgentStatusTest {
         assertTrue(json.contains("\"lastBackendError\":null"));
         assertTrue(json.contains("\"restartCount\":2"));
         assertTrue(json.contains("\"pushTokenPresent\":false"));
+        assertTrue(json.contains("\"pushAvailable\":false"));
+        assertTrue(json.contains("\"pushChannel\":\"unavailable\""));
+        assertTrue(json.contains("\"pollingFallback\":true"));
         assertTrue(json.contains("\"batteryOptimizationIgnored\":true"));
         assertTrue(json.contains("\"provisioned\":true"));
         assertTrue(json.contains("\"deviceId\":\"device-1\""));
@@ -56,6 +62,9 @@ public class AgentStatusTest {
             "line \"one\"\nline two",
             0,
             false,
+            false,
+            "unavailable",
+            true,
             false,
             false,
             null,

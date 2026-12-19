@@ -20,10 +20,14 @@ from homepot.agent.android_bridge import (
     AgentLifecycleResult,
     configure_android_runtime,
     emit_agent_event,
+    get_android_push_token,
     get_android_runtime_bridge,
     native_key_for_write,
     normalise_native_key,
+    notify_android_push_token,
+    register_push_token_listener,
     reset_android_runtime,
+    unregister_push_token_listener,
 )
 from homepot.agent.credential_storage import (
     AndroidNativeStorage,
@@ -37,6 +41,7 @@ from homepot.agent.utils.push_listener import (
     request_push_wake,
     reset_push_wake_state,
 )
+from homepot.agent.utils.retry_queue import RetryQueue
 
 
 class MemoryNativeStore:
@@ -185,6 +190,301 @@ def test_watchdog_emits_runtime_alive_bridge_event(tmp_path: Path) -> None:
 def test_unconfigured_bridge_returns_false() -> None:
     """Without a callback, emitters fall back to legacy desktop behaviour."""
     assert emit_agent_event("notify_user", message="hello") is False
+
+
+# ---------------------------------------------------------------------------
+# Native FCM push-token bridge
+# ---------------------------------------------------------------------------
+
+
+def test_push_token_bridge_replays_pending_and_notifies_listeners() -> None:
+    """A token arriving before registration is replayed once listeners attach."""
+    assert notify_android_push_token("  fcm-token-pending  ") == "fcm-token-pending"
+    assert get_android_push_token() == "fcm-token-pending"
+    assert notify_android_push_token("   ") is None
+
+    seen: list[str] = []
+
+    def _listener(token: str) -> None:
+        seen.append(token)
+
+    register_push_token_listener(_listener)
+    assert seen == ["fcm-token-pending"]
+
+    assert notify_android_push_token("fcm-token-live") == "fcm-token-live"
+    assert seen == ["fcm-token-pending", "fcm-token-live"]
+    assert notify_android_push_token("fcm-token-live") == "fcm-token-live"
+    assert seen == ["fcm-token-pending", "fcm-token-live"]
+    unregister_push_token_listener(_listener)
+    assert notify_android_push_token("fcm-token-after") == "fcm-token-after"
+    assert seen == ["fcm-token-pending", "fcm-token-live"]
+
+
+def test_android_entry_notify_push_token_changed_updates_bridge() -> None:
+    """The Java entry hook stores the latest token without logging it."""
+    android_entry.notify_push_token_changed("  fcm-entry-token  ")
+    assert get_android_push_token() == "fcm-entry-token"
+    android_entry.notify_push_token_changed("")
+    assert get_android_push_token() == "fcm-entry-token"
+
+
+def _patch_registration_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep registration payload construction offline and deterministic."""
+    monkeypatch.setattr(rda, "get_mac_address", lambda: "00:11:22:33:44:55")
+    monkeypatch.setattr(rda, "get_local_ip", lambda: "192.0.2.10")
+    monkeypatch.setattr(rda, "get_wan_ip", lambda: None)
+    monkeypatch.setattr(rda, "get_connected_peripherals", lambda: [])
+    monkeypatch.setattr(rda, "_firmware_version", lambda: "test-firmware")
+
+
+def test_push_token_refresh_loop_reregisters_device_dna(tmp_path: Path) -> None:
+    """A native token update re-registers device DNA with the new token."""
+    config: Dict[str, Any] = {
+        "device_id": "device-android-1",
+        "site_id": "site-1",
+        "backend_url": "https://api.example.com",
+    }
+    calls: list[Dict[str, Any]] = []
+    queue = RetryQueue(tmp_path / "retry.json")
+
+    async def run_refresh() -> None:
+        loop = asyncio.get_running_loop()
+        token_event = asyncio.Event()
+        registered = asyncio.Event()
+
+        def _on_token(_token: str) -> None:
+            loop.call_soon_threadsafe(token_event.set)
+
+        async def fake_send_registration(
+            _client: Any,
+            changed_config: Dict[str, Any],
+            _retry_queue: Any,
+            push_channel_uri: Optional[str] = None,
+        ) -> None:
+            calls.append(
+                {
+                    "device_token": changed_config.get("device_token"),
+                    "push_channel_uri": push_channel_uri,
+                }
+            )
+            registered.set()
+
+        register_push_token_listener(_on_token)
+        task = asyncio.ensure_future(
+            rda._push_token_refresh_loop(
+                object(),  # type: ignore[arg-type]
+                config,
+                queue,
+                token_event,
+                asyncio.Lock(),
+            )
+        )
+        try:
+            with patch.object(rda, "send_registration", fake_send_registration):
+                assert notify_android_push_token("fcm-token-1") == "fcm-token-1"
+                await asyncio.wait_for(registered.wait(), timeout=1.0)
+        finally:
+            unregister_push_token_listener(_on_token)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run_refresh())
+
+    assert calls == [{"device_token": "fcm-token-1", "push_channel_uri": "fcm-token-1"}]
+    assert config["device_token"] == "fcm-token-1"
+
+
+def test_send_registration_success_discards_stale_device_dna_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A successful registration supersedes older queued DNA retries."""
+    _patch_registration_network(monkeypatch)
+    queue = RetryQueue(tmp_path / "retry.json")
+    dna_url = "https://api.example.com/api/v1/agent/device-dna"
+    heartbeat_url = "https://api.example.com/api/v1/agent/heartbeat"
+    queue.enqueue({"url": dna_url, "payload": {"device_token": "old-token"}})
+    queue.enqueue({"url": heartbeat_url, "payload": {"online": True}})
+    config: Dict[str, Any] = {
+        "device_id": "device-android-1",
+        "site_id": "site-1",
+        "backend_url": "https://api.example.com",
+        "api_key": "secret-key",
+    }
+    sent: list[Dict[str, Any]] = []
+
+    async def fake_post_json(
+        _client: Any,
+        url: str,
+        payload: Dict[str, Any],
+        _headers: Dict[str, str],
+    ) -> bool:
+        sent.append({"url": url, "payload": payload})
+        return True
+
+    monkeypatch.setattr(rda, "post_json", fake_post_json)
+    asyncio.run(
+        rda.send_registration(
+            object(),  # type: ignore[arg-type]
+            config,
+            queue,
+            push_channel_uri="new-token",
+        )
+    )
+
+    assert [item["url"] for item in queue.load()] == [heartbeat_url]
+    assert sent[0]["payload"]["device_token"] == "new-token"
+
+
+def test_retry_flush_drops_stale_device_dna_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Queued DNA retries for an old token are dropped before posting."""
+    queue = RetryQueue(tmp_path / "retry.json")
+    dna_url = "https://api.example.com/api/v1/agent/device-dna"
+    heartbeat_url = "https://api.example.com/api/v1/agent/heartbeat"
+    queue.save(
+        [
+            {
+                "url": dna_url,
+                "payload": {"device_token": "old-token"},
+                "retry_count": 0,
+            },
+            {
+                "url": heartbeat_url,
+                "payload": {"online": True},
+                "retry_count": 0,
+            },
+        ]
+    )
+    config: Dict[str, Any] = {
+        "device_id": "device-android-1",
+        "backend_url": "https://api.example.com",
+        "device_token": "new-token",
+        "retry_flush_interval_seconds": 1,
+        "api_key": "secret-key",
+    }
+    sent_urls: list[str] = []
+
+    async def fake_post_json(
+        _client: Any,
+        url: str,
+        _payload: Dict[str, Any],
+        _headers: Dict[str, str],
+        **_kwargs: Any,
+    ) -> bool:
+        sent_urls.append(url)
+        return True
+
+    async def run_flush_once() -> None:
+        task = asyncio.ensure_future(
+            rda.retry_flush_loop(
+                object(),  # type: ignore[arg-type]
+                config,
+                queue,
+                registration_lock=asyncio.Lock(),
+            )
+        )
+        try:
+            with patch.object(rda, "post_json", fake_post_json):
+                for _ in range(100):
+                    if sent_urls and not queue.load():
+                        break
+                    await asyncio.sleep(0.01)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run_flush_once())
+
+    assert sent_urls == [heartbeat_url]
+    assert queue.load() == []
+
+
+def test_token_refresh_replaces_stale_retry_when_new_registration_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed refresh queues only the new token, not the old retry."""
+    _patch_registration_network(monkeypatch)
+    queue = RetryQueue(tmp_path / "retry.json")
+    dna_url = "https://api.example.com/api/v1/agent/device-dna"
+    queue.save(
+        [
+            {
+                "url": dna_url,
+                "payload": {"device_token": "old-token"},
+                "retry_count": 0,
+            }
+        ]
+    )
+    config: Dict[str, Any] = {
+        "device_id": "device-android-1",
+        "site_id": "site-1",
+        "backend_url": "https://api.example.com",
+        "api_key": "secret-key",
+        "device_token": "old-token",
+    }
+    sent_tokens: list[Optional[str]] = []
+
+    async def run_refresh() -> None:
+        loop = asyncio.get_running_loop()
+        token_event = asyncio.Event()
+        attempted = asyncio.Event()
+
+        def _on_token(_token: str) -> None:
+            loop.call_soon_threadsafe(token_event.set)
+
+        async def fake_post_json(
+            _client: Any,
+            url: str,
+            payload: Dict[str, Any],
+            _headers: Dict[str, str],
+        ) -> bool:
+            if url == dna_url:
+                sent_tokens.append(payload.get("device_token"))
+                attempted.set()
+            return False
+
+        register_push_token_listener(_on_token)
+        task = asyncio.ensure_future(
+            rda._push_token_refresh_loop(
+                object(),  # type: ignore[arg-type]
+                config,
+                queue,
+                token_event,
+                asyncio.Lock(),
+            )
+        )
+        try:
+            with patch.object(rda, "post_json", fake_post_json):
+                assert notify_android_push_token("new-token") == "new-token"
+                await asyncio.wait_for(attempted.wait(), timeout=1.0)
+                for _ in range(100):
+                    dna_items = [
+                        item
+                        for item in queue.load()
+                        if rda._is_device_dna_url(item.get("url", ""))
+                    ]
+                    if any(
+                        item["payload"].get("device_token") == "new-token"
+                        for item in dna_items
+                    ):
+                        break
+                    await asyncio.sleep(0.01)
+        finally:
+            unregister_push_token_listener(_on_token)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run_refresh())
+
+    assert sent_tokens == ["new-token"]
+    dna_items = [
+        item for item in queue.load() if rda._is_device_dna_url(item.get("url", ""))
+    ]
+    assert [item["payload"]["device_token"] for item in dna_items] == ["new-token"]
 
 
 # ---------------------------------------------------------------------------
@@ -494,6 +794,42 @@ def test_load_agent_config_uses_native_config_path_overlay_and_paths(
     assert config["submission_log_path"] == str(files_dir / "submissions.jsonl")
 
 
+@pytest.mark.parametrize(
+    "token_key",
+    [
+        "homepot_device_token",
+        "homepot_push_token",
+        "homepot_fcm_token",
+    ],
+)
+def test_load_agent_config_reads_native_push_token_aliases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    token_key: str,
+) -> None:
+    """Native FCM token keys are all supplied to runtime registration."""
+    monkeypatch.delenv("HOMEPOT_AGENT_CONFIG", raising=False)
+    monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+    store = MemoryNativeStore(
+        {
+            "homepot_device_id": "device-android-1",
+            "homepot_api_key": "secret-key",
+            "homepot_site_id": "site-1",
+            "homepot_backend_url": "https://api.example.com",
+            token_key: "fcm-token-from-store",
+        }
+    )
+    configure_android_runtime(
+        native_store=store,
+        files_dir=tmp_path / "files",
+        android_release="14",
+    )
+
+    config = rda.load_agent_config()
+
+    assert config["device_token"] == "fcm-token-from-store"
+
+
 def test_load_agent_config_android_without_config_file_uses_overlay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -754,6 +1090,7 @@ def test_run_agent_returns_typed_lifecycle_on_android(
         "pending_commands_loop",
         "command_result_loop",
         "_watchdog_loop",
+        "_push_token_refresh_loop",
         "security_loop",
     ):
         monkeypatch.setattr(rda, loop_name, noop_loop)

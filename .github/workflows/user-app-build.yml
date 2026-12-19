@@ -323,9 +323,12 @@ jobs:
           # dynamically registered broadcast receivers; it is not user-facing.
           allowed_permissions = {
               "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
               "android.permission.POST_NOTIFICATIONS",
+              "android.permission.WAKE_LOCK",
+              "com.google.android.c2dm.permission.RECEIVE",
               "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
           }
           if permissions != allowed_permissions:
@@ -335,8 +338,9 @@ jobs:
               )
               sys.exit(1)
           print(
-              "  ok: permissions = INTERNET, FOREGROUND_SERVICE, "
-              "FOREGROUND_SERVICE_SPECIAL_USE, POST_NOTIFICATIONS, "
+              "  ok: permissions = INTERNET, ACCESS_NETWORK_STATE, "
+              "FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE, "
+              "POST_NOTIFICATIONS, WAKE_LOCK, c2dm.RECEIVE, "
               "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           )
 

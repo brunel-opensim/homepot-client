@@ -185,9 +185,39 @@ public class AgentConfigStore {
     }
 
     public boolean hasPushToken() {
-        return hasValue(
-            getLogical("device_token", "push_token", "fcm_token")
-        );
+        return hasValue(getPushToken());
+    }
+
+    public String getPushToken() {
+        return getLogical("device_token", "push_token", "fcm_token");
+    }
+
+    /** Persist the FCM token in the shared native namespace without logging it. */
+    public void savePushToken(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return;
+        }
+        String value = token.trim();
+        synchronized (lock) {
+            String targetKey = null;
+            for (String candidate : new String[] {
+                "device_token",
+                KEY_PREFIX + "device_token",
+                "push_token",
+                KEY_PREFIX + "push_token",
+                "fcm_token",
+                KEY_PREFIX + "fcm_token",
+            }) {
+                if (preferences.contains(candidate)) {
+                    targetKey = candidate;
+                    break;
+                }
+            }
+            if (targetKey == null) {
+                targetKey = KEY_PREFIX + "device_token";
+            }
+            preferences.edit().putString(targetKey, value).commit();
+        }
     }
 
     /** Return the optional native config overlay JSON, or an empty object. */

@@ -34,7 +34,10 @@ from homepot.agent.android_bridge import (
     get_android_config,
     get_android_config_path,
     get_android_files_dir,
+    get_android_push_token,
     get_android_release,
+    register_push_token_listener,
+    unregister_push_token_listener,
 )
 from homepot.agent.credential_storage import (
     CredentialStorage,
@@ -542,7 +545,11 @@ def load_agent_config() -> Dict[str, Any]:
         os_details = cred.get_metadata("os_details")
         if os_details:
             data["os_details"] = os_details
-        device_token = cred.get_metadata("device_token")
+        device_token = (
+            cred.get_metadata("device_token")
+            or cred.get_metadata("push_token")
+            or cred.get_metadata("fcm_token")
+        )
         if device_token:
             data["device_token"] = device_token
 
@@ -1471,6 +1478,39 @@ def _firmware_version() -> str:
     return get_firmware_version()
 
 
+_DEVICE_DNA_PATH_SUFFIX = "/api/v1/agent/device-dna"
+
+
+def _is_device_dna_url(url: object) -> bool:
+    """Return True when a queued URL targets device-DNA registration."""
+    path = str(url).split("?", 1)[0].rstrip("/")
+    return path.endswith(_DEVICE_DNA_PATH_SUFFIX)
+
+
+def _registration_token(value: Any) -> Optional[str]:
+    """Normalise an optional push token for retry staleness checks."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _discard_queued_device_dna(retry_queue: RetryQueue) -> None:
+    """Drop queued device-DNA retries superseded by a newer registration."""
+    items = retry_queue.load()
+    kept = [item for item in items if not _is_device_dna_url(item.get("url", ""))]
+    if len(kept) != len(items):
+        retry_queue.save(kept)
+
+
+def _device_dna_retry_is_current(item: Dict[str, Any], config: Dict[str, Any]) -> bool:
+    """Return True when a queued device-DNA retry matches the active token."""
+    payload = item.get("payload")
+    item_token = payload.get("device_token") if isinstance(payload, dict) else None
+    expected_token = config.get("device_token") or config.get("push_token")
+    return _registration_token(item_token) == _registration_token(expected_token)
+
+
 async def send_registration(
     client: httpx.AsyncClient,
     config: Dict[str, Any],
@@ -1524,8 +1564,11 @@ async def send_registration(
         }
         if push_channel_uri:
             payload["device_token"] = push_channel_uri
+            config["device_token"] = push_channel_uri
         register_url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/device-dna"
-        if not await post_json(client, register_url, payload, get_auth_headers(config)):
+        if await post_json(client, register_url, payload, get_auth_headers(config)):
+            _discard_queued_device_dna(retry_queue)
+        else:
             retry_queue.enqueue({"url": register_url, "payload": payload})
     except DeviceRemovedError as e:
         logger.error("Registration: device removed from backend (%s)", e)
@@ -1536,6 +1579,27 @@ async def send_registration(
         logger.error("Registration permanently failed (%s)", e)
     except Exception as e:
         logger.error("Registration payload build/send failed: %s", e, exc_info=True)
+
+
+async def _push_token_refresh_loop(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    retry_queue: RetryQueue,
+    token_event: asyncio.Event,
+    registration_lock: asyncio.Lock,
+) -> None:
+    """Re-register device DNA when the native Android FCM token changes."""
+    while True:
+        await token_event.wait()
+        token_event.clear()
+        token = get_android_push_token()
+        if not token:
+            continue
+        logger.info("Push token updated; re-registering device DNA")
+        async with registration_lock:
+            config["device_token"] = token
+            _discard_queued_device_dna(retry_queue)
+            await send_registration(client, config, retry_queue, push_channel_uri=token)
 
 
 async def send_final_offline_heartbeat(
@@ -2021,17 +2085,79 @@ async def live_logs_loop(
         await asyncio.sleep(interval)
 
 
+async def _post_queued_retry(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    item: Dict[str, Any],
+    submission_log: Optional[SubmissionLog],
+) -> bool:
+    """Post one queued payload and return True when accepted."""
+    return await post_json(
+        client,
+        item["url"],
+        item["payload"],
+        get_auth_headers(config),
+        submission_log=submission_log,
+        method=str(item.get("method", "POST")),
+    )
+
+
+async def _flush_device_dna_retry(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    retry_queue: RetryQueue,
+    item: Dict[str, Any],
+    submission_log: Optional[SubmissionLog],
+) -> None:
+    """Flush a device-DNA retry unless a newer token superseded it."""
+    if not _device_dna_retry_is_current(item, config):
+        logger.info("Dropping stale queued device-DNA retry")
+        return
+    if await _post_queued_retry(client, config, item, submission_log):
+        _discard_queued_device_dna(retry_queue)
+    else:
+        retry_queue.requeue(item)
+
+
+async def _flush_queued_retry(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    retry_queue: RetryQueue,
+    item: Dict[str, Any],
+    submission_log: Optional[SubmissionLog],
+    registration_lock: Optional[asyncio.Lock],
+) -> None:
+    """Flush one queued item, serializing device-DNA retries with refreshes."""
+    if _is_device_dna_url(item.get("url", "")):
+        if registration_lock is None:
+            await _flush_device_dna_retry(
+                client, config, retry_queue, item, submission_log
+            )
+            return
+        async with registration_lock:
+            await _flush_device_dna_retry(
+                client, config, retry_queue, item, submission_log
+            )
+        return
+    if not await _post_queued_retry(client, config, item, submission_log):
+        retry_queue.requeue(item)
+
+
 async def retry_flush_loop(
     client: httpx.AsyncClient,
     config: Dict[str, Any],
     retry_queue: RetryQueue,
     submission_log: Optional[SubmissionLog] = None,
+    *,
+    registration_lock: Optional[asyncio.Lock] = None,
 ) -> None:
     """Flush queued failed payloads to backend at a fixed interval.
 
     Uses :meth:`~RetryQueue.dequeue_ready` so that each item respects
     exponential backoff.  Items that still fail are re-enqueued with an
-    incremented retry count via :meth:`~RetryQueue.requeue`.
+    incremented retry count via :meth:`~RetryQueue.requeue`.  Device-DNA
+    retries are serialized with token refreshes and dropped when their token
+    is stale.
     """
     interval = int(config["retry_flush_interval_seconds"])
     while True:
@@ -2039,16 +2165,14 @@ async def retry_flush_loop(
             queued_items = retry_queue.dequeue_ready()
             for item in queued_items:
                 try:
-                    ok = await post_json(
+                    await _flush_queued_retry(
                         client,
-                        item["url"],
-                        item["payload"],
-                        get_auth_headers(config),
-                        submission_log=submission_log,
-                        method=str(item.get("method", "POST")),
+                        config,
+                        retry_queue,
+                        item,
+                        submission_log,
+                        registration_lock,
                     )
-                    if not ok:
-                        retry_queue.requeue(item)
                 except DeviceSuspendedError:
                     # Suspension is temporary; keep the payload queued so it
                     # flushes once the device is resumed.
@@ -2379,6 +2503,21 @@ async def run_agent(
     else:
         loop = asyncio.get_running_loop()
 
+    push_token_listener: Optional[Any] = None
+    push_token_event: Optional[asyncio.Event] = None
+    if is_android():
+        event = asyncio.Event()
+        push_token_event = event
+
+        def _handle_push_token_update(_token: str) -> None:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
+
+        push_token_listener = _handle_push_token_update
+        register_push_token_listener(push_token_listener)
+
     emit_agent_event(
         EVENT_LIFECYCLE_CHANGED,
         state="running",
@@ -2398,10 +2537,12 @@ async def run_agent(
         for t in tasks:
             t.cancel()
 
+    device_registration_lock = asyncio.Lock()
     async with httpx.AsyncClient(**client_kw) as client:
-        await send_registration(
-            client, config, retry_queue, push_channel_uri=push_channel_uri
-        )
+        async with device_registration_lock:
+            await send_registration(
+                client, config, retry_queue, push_channel_uri=push_channel_uri
+            )
 
         # Emit agent lifecycle audit event
         from homepot.agent.utils.event_reporter import emit_audit_event
@@ -2438,7 +2579,13 @@ async def run_agent(
             ),
             asyncio.ensure_future(live_logs_loop(client, config)),
             asyncio.ensure_future(
-                retry_flush_loop(client, config, retry_queue, submission_log)
+                retry_flush_loop(
+                    client,
+                    config,
+                    retry_queue,
+                    submission_log,
+                    registration_lock=device_registration_lock,
+                )
             ),
             asyncio.ensure_future(
                 alerts_loop(client, config, agent_state, submission_log)
@@ -2467,6 +2614,18 @@ async def run_agent(
         ]
         if bool(config.get("security_checks_enabled", True)):
             tasks.append(asyncio.ensure_future(security_loop(config, agent_state)))
+        if push_token_event is not None:
+            tasks.append(
+                asyncio.ensure_future(
+                    _push_token_refresh_loop(
+                        client,
+                        config,
+                        retry_queue,
+                        push_token_event,
+                        device_registration_lock,
+                    )
+                )
+            )
         asyncio.ensure_future(_cancel_on_shutdown(tasks))
 
         try:
@@ -2510,6 +2669,8 @@ async def run_agent(
 
     # Cleanup
     await push_listener.stop()
+    if push_token_listener is not None:
+        unregister_push_token_listener(push_token_listener)
     if ipc_server is not None:
         ipc_server.should_exit = True
 

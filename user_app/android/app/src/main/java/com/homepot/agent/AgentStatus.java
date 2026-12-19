@@ -17,6 +17,9 @@ final class AgentStatus {
     final String lastBackendError;
     final int restartCount;
     final boolean pushTokenPresent;
+    final boolean pushAvailable;
+    final String pushChannel;
+    final boolean pollingFallback;
     final boolean batteryOptimizationIgnored;
     final boolean provisioned;
     final String deviceId;
@@ -33,6 +36,9 @@ final class AgentStatus {
         String lastBackendError,
         int restartCount,
         boolean pushTokenPresent,
+        boolean pushAvailable,
+        String pushChannel,
+        boolean pollingFallback,
         boolean batteryOptimizationIgnored,
         boolean provisioned,
         String deviceId,
@@ -48,6 +54,9 @@ final class AgentStatus {
         this.lastBackendError = lastBackendError;
         this.restartCount = restartCount;
         this.pushTokenPresent = pushTokenPresent;
+        this.pushAvailable = pushAvailable;
+        this.pushChannel = pushChannel;
+        this.pollingFallback = pollingFallback;
         this.batteryOptimizationIgnored = batteryOptimizationIgnored;
         this.provisioned = provisioned;
         this.deviceId = deviceId;
@@ -68,6 +77,9 @@ final class AgentStatus {
         appendString(out, "lastBackendError", lastBackendError, false);
         appendInt(out, "restartCount", restartCount, false);
         appendBoolean(out, "pushTokenPresent", pushTokenPresent, false);
+        appendBoolean(out, "pushAvailable", pushAvailable, false);
+        appendString(out, "pushChannel", pushChannel, false);
+        appendBoolean(out, "pollingFallback", pollingFallback, false);
         appendBoolean(
             out,
             "batteryOptimizationIgnored",

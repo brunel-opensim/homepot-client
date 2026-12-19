@@ -31,6 +31,7 @@ from homepot.agent.android_bridge import (
     NativeAgentStore,
     configure_android_runtime,
     emit_agent_event,
+    notify_android_push_token,
     reset_android_runtime,
 )
 from homepot.agent.real_device_agent import run_agent
@@ -305,6 +306,13 @@ def wake() -> bool:
 def request_token_refresh(reason: str = "requested") -> bool:
     """Emit the bridge event asking the native host for a fresh push token."""
     return emit_agent_event(EVENT_TOKEN_REFRESH_NEEDED, reason=reason)
+
+
+def notify_push_token_changed(token: str) -> None:
+    """Accept an FCM token update from the native host while running."""
+    value = notify_android_push_token(token)
+    if value:
+        logger.info("Native push token update received")
 
 
 def _package_status() -> Dict[str, Dict[str, object]]:

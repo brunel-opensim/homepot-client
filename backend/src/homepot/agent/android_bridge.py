@@ -351,6 +351,7 @@ def configure_android_runtime(
 
 def reset_android_runtime() -> None:
     """Reset all Android bridge seams to desktop-inert defaults."""
+    reset_android_push_token_state()
     _BRIDGE.reset()
 
 
@@ -397,3 +398,72 @@ def emit_agent_event(event: str, **payload: Any) -> bool:
     marker instead.
     """
     return _BRIDGE.events.emit(event, payload)
+
+
+# FCM token state and listener hooks. Java persists the token in the shared
+# native store and pushes updates here so the running Python runtime can
+# re-register device DNA without waiting for a process restart.
+_PUSH_TOKEN_LOCK = threading.Lock()
+_ANDROID_PUSH_TOKEN: Optional[str] = None
+_PENDING_PUSH_TOKEN: Optional[str] = None
+_PUSH_TOKEN_LISTENERS: list[Callable[[str], None]] = []
+
+
+def reset_android_push_token_state() -> None:
+    """Clear push-token listeners and pending token values (tests/reset)."""
+    global _ANDROID_PUSH_TOKEN, _PENDING_PUSH_TOKEN
+    with _PUSH_TOKEN_LOCK:
+        _ANDROID_PUSH_TOKEN = None
+        _PENDING_PUSH_TOKEN = None
+        _PUSH_TOKEN_LISTENERS.clear()
+
+
+def get_android_push_token() -> Optional[str]:
+    """Return the latest native push token, if one has been supplied."""
+    with _PUSH_TOKEN_LOCK:
+        return _ANDROID_PUSH_TOKEN
+
+
+def register_push_token_listener(listener: Callable[[str], None]) -> None:
+    """Register a runtime listener and replay any pending token update."""
+    global _PENDING_PUSH_TOKEN
+    pending: Optional[str] = None
+    with _PUSH_TOKEN_LOCK:
+        if listener not in _PUSH_TOKEN_LISTENERS:
+            _PUSH_TOKEN_LISTENERS.append(listener)
+        if _PENDING_PUSH_TOKEN is not None:
+            pending = _PENDING_PUSH_TOKEN
+            _PENDING_PUSH_TOKEN = None
+    if pending is not None:
+        try:
+            listener(pending)
+        except Exception as exc:  # noqa: BLE001 - listener must not break bridge
+            logger.warning("Push token listener replay failed: %s", exc)
+
+
+def unregister_push_token_listener(listener: Callable[[str], None]) -> None:
+    """Remove a previously registered push-token listener."""
+    with _PUSH_TOKEN_LOCK:
+        if listener in _PUSH_TOKEN_LISTENERS:
+            _PUSH_TOKEN_LISTENERS.remove(listener)
+
+
+def notify_android_push_token(token: str) -> Optional[str]:
+    """Record a native FCM token update and notify active runtime listeners."""
+    value = str(token).strip() if token is not None else ""
+    if not value:
+        return None
+    global _ANDROID_PUSH_TOKEN, _PENDING_PUSH_TOKEN
+    with _PUSH_TOKEN_LOCK:
+        if value == _ANDROID_PUSH_TOKEN:
+            return value
+        _ANDROID_PUSH_TOKEN = value
+        listeners = list(_PUSH_TOKEN_LISTENERS)
+        if not listeners:
+            _PENDING_PUSH_TOKEN = value
+    for listener in listeners:
+        try:
+            listener(value)
+        except Exception as exc:  # noqa: BLE001 - listener must not break bridge
+            logger.warning("Push token listener failed: %s", exc)
+    return value

@@ -123,12 +123,26 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 supervisor.clearUnpaired();
             }
             supervisor.start();
+            AgentPushTokens.requestTokenAsync(appContext);
             return true;
         }
     }
 
     void stop() {
         supervisor.stop();
+    }
+
+    void onPushWakeup() {
+        supervisor.wake();
+        dispatchEvent("pushWakeup", "{}");
+    }
+
+    void onPushTokenChanged(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return;
+        }
+        host.notifyPushTokenChanged(token);
+        notifyStatusChanged();
     }
 
     void cleanup(CleanupCallback callback) {
@@ -194,6 +208,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         if (osDetails == null || osDetails.trim().isEmpty()) {
             osDetails = "Android " + Build.VERSION.RELEASE;
         }
+        boolean pushAvailable = AgentPushTokens.isAvailable(appContext);
         return new AgentStatus(
             supervisor.getState(),
             supervisor.isRunning(),
@@ -203,6 +218,11 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             supervisor.getLastBackendError(),
             supervisor.getRestartCount(),
             store.hasPushToken(),
+            pushAvailable,
+            pushAvailable
+                ? AgentPushTokens.CHANNEL_FCM
+                : AgentPushTokens.CHANNEL_UNAVAILABLE,
+            !pushAvailable,
             isIgnoringBatteryOptimizations(),
             store.isProvisioned(),
             store.getDeviceId(),

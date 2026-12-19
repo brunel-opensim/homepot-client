@@ -6,6 +6,8 @@ import android.util.Log;
 import com.chaquo.python.PyObject;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -24,6 +26,12 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
     private final Context appContext;
     private final AgentConfigStore store;
     private final Object lock = new Object();
+    private final ExecutorService pushTokenForwarder =
+        Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "homepot-agent-push-token");
+            thread.setDaemon(true);
+            return thread;
+        });
 
     private volatile Thread workerThread;
     private volatile Thread ownerThread;
@@ -77,6 +85,49 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
         } catch (Throwable error) {
             Log.w(TAG, "Forwarding wake to Python failed: " + error.getMessage());
         }
+    }
+
+    /** Forward a refreshed FCM token to an active Python runtime. */
+    void notifyPushTokenChanged(String token) {
+        if (token == null || token.trim().isEmpty()) {
+            return;
+        }
+        synchronized (lock) {
+            // During bridge configuration a token event could be wiped by the
+            // upcoming reset; the persisted native value is loaded by
+            // run_runtime instead, so skip forwarding while configuring.
+            if (configuring || entryModule == null) {
+                return;
+            }
+        }
+        // A single worker preserves delivery order; each delivery reads the
+        // latest persisted token so a delayed task cannot send an older value.
+        pushTokenForwarder.execute(() -> {
+            PyObject entry;
+            synchronized (lock) {
+                if (configuring) {
+                    return;
+                }
+                entry = entryModule;
+            }
+            if (entry == null) {
+                return;
+            }
+            String latest = store.getPushToken();
+            if (latest == null || latest.trim().isEmpty()) {
+                return;
+            }
+            String value = latest.trim();
+            try {
+                entry.callAttr("notify_push_token_changed", value);
+            } catch (Throwable error) {
+                Log.w(
+                    TAG,
+                    "Forwarding push token to Python failed: " +
+                    error.getMessage()
+                );
+            }
+        });
     }
 
     private void requestStop(boolean interrupt) {

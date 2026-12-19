@@ -273,6 +273,9 @@ public class HomepotAgentPlugin extends Plugin {
         );
         data.put("restartCount", status.restartCount);
         data.put("pushTokenPresent", status.pushTokenPresent);
+        data.put("pushAvailable", status.pushAvailable);
+        data.put("pushChannel", status.pushChannel);
+        data.put("pollingFallback", status.pollingFallback);
         data.put(
             "batteryOptimizationIgnored",
             status.batteryOptimizationIgnored
@@ -309,6 +312,8 @@ public class HomepotAgentPlugin extends Plugin {
             pluginEvent = "tokenRefreshNeeded";
         } else if ("agentError".equals(event)) {
             pluginEvent = "agentError";
+        } else if ("pushWakeup".equals(event)) {
+            pluginEvent = "pushWakeup";
         }
         JSObject data = new JSObject();
         data.put("event", event);
