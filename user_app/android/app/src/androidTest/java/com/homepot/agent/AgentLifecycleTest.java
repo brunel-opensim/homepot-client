@@ -17,6 +17,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -115,7 +118,6 @@ public class AgentLifecycleTest {
 
     @Test
     public void startShowsForegroundNotificationAndTypedPluginStatus() throws Exception {
-        provisionTestDevice();
         try (
             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(
                 MainActivity.class
@@ -125,6 +127,11 @@ public class AgentLifecycleTest {
                 // Keep the app foreground while starting the on-device service.
                 assertNotNull(activity);
             });
+            waitForWebAppLoaded(scenario);
+            // Let AppProvider's initial credential check finish while prefs are
+            // empty so it cannot clear the test credentials after we seed them.
+            Thread.sleep(1_000L);
+            provisionTestDevice();
             JSObject started = HomepotAgentPlugin.startAgent(context);
             assertTrue(started.getBoolean("provisioned"));
             assertTrue(started.getBoolean("running"));
@@ -146,15 +153,22 @@ public class AgentLifecycleTest {
                 )
             );
             assertTrue(
-                "Agent runtime did not report an active state",
+                "Agent runtime did not reach a healthy state",
                 waitUntil(
                     () -> {
-                        String state = HomepotAgentPlugin.statusAgent(context)
-                            .getString("state");
+                        JSObject current = HomepotAgentPlugin.statusAgent(
+                            context
+                        );
+                        String state = current.getString("state");
+                        Integer restarts = current.getInteger("restartCount");
                         return (
-                            AgentSupervisor.STATE_STARTING.equals(state) ||
-                            AgentSupervisor.STATE_RUNNING.equals(state) ||
-                            AgentSupervisor.STATE_RECONNECTING.equals(state)
+                            (restarts == null || restarts == 0) &&
+                            (
+                                AgentSupervisor.STATE_RUNNING.equals(state) ||
+                                AgentSupervisor.STATE_RECONNECTING.equals(
+                                    state
+                                )
+                            )
                         );
                     },
                     15_000L
@@ -339,5 +353,43 @@ public class AgentLifecycleTest {
             Thread.sleep(100L);
         }
         return condition.getAsBoolean();
+    }
+
+    private static void waitForWebAppLoaded(
+        ActivityScenario<MainActivity> scenario
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < deadline) {
+            String[] title = new String[1];
+            scenario.onActivity(activity -> {
+                WebView webView = findWebView(
+                    activity.getWindow().getDecorView()
+                );
+                if (webView != null) {
+                    title[0] = webView.getTitle();
+                }
+            });
+            if ("HOMEPOT USER APP".equals(title[0])) {
+                return;
+            }
+            Thread.sleep(200L);
+        }
+        throw new AssertionError("Bundled WebView app did not finish loading");
+    }
+
+    private static WebView findWebView(View root) {
+        if (root instanceof WebView) {
+            return (WebView) root;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWebView(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 }
