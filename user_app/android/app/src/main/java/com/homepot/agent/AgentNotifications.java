@@ -89,6 +89,20 @@ final class AgentNotifications {
         if (manager == null) {
             return false;
         }
+        if (!manager.areNotificationsEnabled()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel userChannel = manager.getNotificationChannel(
+                USER_CHANNEL_ID
+            );
+            if (
+                userChannel == null ||
+                userChannel.getImportance() == NotificationManager.IMPORTANCE_NONE
+            ) {
+                return false;
+            }
+        }
         Intent launch = new Intent(context, MainActivity.class);
         launch.setFlags(
             Intent.FLAG_ACTIVITY_SINGLE_TOP |

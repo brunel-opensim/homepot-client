@@ -26,6 +26,7 @@ import httpx
 
 from homepot.agent.android_bridge import (
     EVENT_LIFECYCLE_CHANGED,
+    EVENT_RUNTIME_ALIVE,
     EVENT_STATUS_CHANGED,
     EVENT_TOKEN_REFRESH_NEEDED,
     AgentLifecycleResult,
@@ -1372,6 +1373,14 @@ async def _watchdog_loop(
                 sd_notify("WATCHDOG=1")
         except Exception as exc:
             logger.warning("systemd watchdog notification failed: %s", exc)
+
+        # Dedicated liveness signal for the Android supervisor: it must not
+        # depend on backend heartbeat delivery, which can pause for suspension
+        # or long configured intervals without the event loop being hung.
+        emit_agent_event(
+            EVENT_RUNTIME_ALIVE,
+            device_id=(config or {}).get("device_id"),
+        )
 
         # Liveness heartbeat for the Electron supervisor: when the app spawns us
         # with HOMEPOT_AGENT_HEARTBEAT set, emit a reserved line each cycle so

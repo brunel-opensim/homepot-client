@@ -3,6 +3,8 @@ package com.homepot.agent;
 import android.Manifest;
 import android.content.Context;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
@@ -14,6 +16,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -158,11 +162,22 @@ public class HomepotAgentPlugin extends Plugin {
             call.reject("Capacitor context is not available");
             return;
         }
-        try {
-            call.resolve(cleanupAgent(context));
-        } catch (RuntimeException error) {
-            call.reject("Unable to clean up embedded agent", error);
-        }
+        AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        HomepotAgentService.stop(context);
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        manager.cleanup((success, errorMessage) -> {
+            mainHandler.post(() -> {
+                if (success) {
+                    call.resolve(statusToJSObject(manager.getStatus()));
+                } else {
+                    call.reject(
+                        errorMessage != null
+                            ? errorMessage
+                            : "Unable to clean up embedded agent"
+                    );
+                }
+            });
+        });
     }
 
     /** Returns runtime verification JSON from the embedded Python runtime. */
@@ -210,8 +225,33 @@ public class HomepotAgentPlugin extends Plugin {
 
     static JSObject cleanupAgent(Context context) {
         AgentRuntimeManager manager = AgentRuntimeManager.get(context);
-        manager.cleanup();
         HomepotAgentService.stop(context);
+        CountDownLatch latch = new CountDownLatch(1);
+        boolean[] success = new boolean[] { false };
+        String[] errorMessage = new String[] { null };
+        manager.cleanup((cleaned, message) -> {
+            success[0] = cleaned;
+            errorMessage[0] = message;
+            latch.countDown();
+        });
+        try {
+            if (!latch.await(15_000L, TimeUnit.MILLISECONDS)) {
+                throw new IllegalStateException("Agent cleanup timed out");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(
+                "Agent cleanup was interrupted",
+                interrupted
+            );
+        }
+        if (!success[0]) {
+            throw new IllegalStateException(
+                errorMessage[0] != null
+                    ? errorMessage[0]
+                    : "Agent cleanup failed"
+            );
+        }
         return statusToJSObject(manager.getStatus());
     }
 

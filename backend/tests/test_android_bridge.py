@@ -148,6 +148,40 @@ def test_event_bridge_swallows_callback_errors() -> None:
     assert emit_agent_event("status_changed", status="ONLINE") is False
 
 
+def test_request_stop_before_run_runtime_is_latched() -> None:
+    """A stop during startup is not lost before run_runtime becomes active."""
+    android_entry.reset_runtime()
+    assert android_entry.request_stop() is False
+    assert android_entry.run_runtime() == "stopped"
+
+
+def test_watchdog_emits_runtime_alive_bridge_event(tmp_path: Path) -> None:
+    """Python watchdog emits dedicated liveness independently of heartbeat."""
+    events, callback = _events_sink()
+    configure_android_runtime(
+        files_dir=tmp_path, android_release="14", event_callback=callback
+    )
+    shutdown_event = asyncio.Event()
+
+    async def _wait_once(_interval: int, event: asyncio.Event) -> None:
+        event.set()
+
+    with patch.object(rda, "_wait_with_shutdown", _wait_once):
+        asyncio.run(
+            rda._watchdog_loop(
+                shutdown_event,
+                1,
+                config={"device_id": "device-alive-1"},
+            )
+        )
+
+    alive = [
+        item for item in _decoded_events(events) if item["event"] == "runtime_alive"
+    ]
+    assert alive
+    assert alive[0]["payload"]["device_id"] == "device-alive-1"
+
+
 def test_unconfigured_bridge_returns_false() -> None:
     """Without a callback, emitters fall back to legacy desktop behaviour."""
     assert emit_agent_event("notify_user", message="hello") is False

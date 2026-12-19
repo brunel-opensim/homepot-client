@@ -28,6 +28,12 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         void onUnpaired();
     }
 
+    interface CleanupCallback {
+        void onComplete(boolean success, String errorMessage);
+    }
+
+    private static final long CLEANUP_SHUTDOWN_TIMEOUT_MS = 10_000L;
+
     private static volatile AgentRuntimeManager instance = null;
 
     static synchronized AgentRuntimeManager get(Context context) {
@@ -43,6 +49,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private final PythonRuntimeHost host;
     private final AgentSupervisor supervisor;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final Object stateLock = new Object();
+    private boolean cleaningUp = false;
 
     private AgentRuntimeManager(Context context) {
         this.appContext = context;
@@ -102,26 +110,60 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     boolean start() {
-        if (!store.isProvisioned()) {
-            return false;
+        synchronized (stateLock) {
+            if (cleaningUp) {
+                return false;
+            }
+            if (!store.isProvisioned()) {
+                return false;
+            }
+            // Fresh credentials written after a remote unpair mean the device
+            // was re-enrolled; reset the stale unpaired flag before starting.
+            if (supervisor.isUnpaired()) {
+                supervisor.clearUnpaired();
+            }
+            supervisor.start();
+            return true;
         }
-        // Fresh credentials written after a remote unpair mean the device was
-        // re-enrolled; reset the stale unpaired flag before starting again.
-        if (supervisor.isUnpaired()) {
-            supervisor.clearUnpaired();
-        }
-        supervisor.start();
-        return true;
     }
 
     void stop() {
         supervisor.stop();
     }
 
-    void cleanup() {
+    void cleanup(CleanupCallback callback) {
+        synchronized (stateLock) {
+            if (cleaningUp) {
+                if (callback != null) {
+                    callback.onComplete(false, "Agent cleanup already in progress");
+                }
+                return;
+            }
+            cleaningUp = true;
+        }
         supervisor.stop();
-        cleanupLocalState();
-        notifyStatusChanged();
+        executor.execute(() -> {
+            boolean stopped = host.awaitStopped(CLEANUP_SHUTDOWN_TIMEOUT_MS);
+            if (stopped) {
+                cleanupLocalState();
+            } else {
+                // Revoke credentials even if the worker is still stuck, but
+                // do not delete state files it could recreate after cleanup.
+                store.clearCredentials();
+            }
+            notifyStatusChanged();
+            synchronized (stateLock) {
+                cleaningUp = false;
+            }
+            if (callback != null) {
+                callback.onComplete(
+                    stopped,
+                    stopped
+                        ? null
+                        : "Agent runtime did not stop within timeout"
+                );
+            }
+        });
     }
 
     boolean wake() {

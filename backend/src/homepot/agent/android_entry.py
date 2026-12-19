@@ -58,6 +58,7 @@ _STOP_LOCK = threading.Lock()
 _RUNTIME_LOOP: Optional[asyncio.AbstractEventLoop] = None
 _SHUTDOWN_EVENT: Optional[asyncio.Event] = None
 _RUNTIME_ACTIVE = False
+_STOP_LATCH = False
 
 
 def _coerce_config(
@@ -221,11 +222,12 @@ def configure_for_java(
 
 def reset_runtime() -> None:
     """Clear all configured native bridge seams and runtime hooks."""
-    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE
+    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE, _STOP_LATCH
     with _STOP_LOCK:
         _RUNTIME_LOOP = None
         _SHUTDOWN_EVENT = None
         _RUNTIME_ACTIVE = False
+        _STOP_LATCH = False
     reset_push_wake_state()
     reset_android_runtime()
 
@@ -236,10 +238,15 @@ def run_runtime() -> str:
     Returns the typed lifecycle result value as a string so Kotlin can switch
     on ``restart_requested``, ``unpaired``, or ``stopped``.
     """
-    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE
+    global _RUNTIME_LOOP, _SHUTDOWN_EVENT, _RUNTIME_ACTIVE, _STOP_LATCH
     loop = asyncio.new_event_loop()
     shutdown_event = asyncio.Event()
     with _STOP_LOCK:
+        if _STOP_LATCH:
+            _STOP_LATCH = False
+            loop.close()
+            logger.info("Embedded runtime stopped before startup completed")
+            return "stopped"
         _RUNTIME_LOOP = loop
         _SHUTDOWN_EVENT = shutdown_event
         _RUNTIME_ACTIVE = True
@@ -268,14 +275,18 @@ def run_runtime() -> str:
 def request_stop() -> bool:
     """Request graceful runtime shutdown from any thread.
 
-    Returns ``True`` when a running runtime received the stop request.
+    Returns ``True`` when a running runtime received the stop request.  A stop
+    arriving before the runtime starts is latched and applied when
+    :func:`run_runtime` begins, preventing a lost shutdown race.
     """
+    global _STOP_LATCH
     with _STOP_LOCK:
         loop = _RUNTIME_LOOP
         event = _SHUTDOWN_EVENT
         active = _RUNTIME_ACTIVE
-    if not active or event is None:
-        return False
+        if not active or event is None:
+            _STOP_LATCH = True
+            return False
     if loop is not None and not loop.is_closed():
         try:
             loop.call_soon_threadsafe(event.set)

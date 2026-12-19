@@ -35,6 +35,7 @@ final class AgentSupervisor {
 
     interface RuntimeCallbacks {
         void onRuntimeRunning(int generation);
+        void onRuntimeAlive(int generation);
         void onStatusEvent(
             int generation,
             String status,
@@ -204,6 +205,11 @@ final class AgentSupervisor {
             }
 
             @Override
+            public void onRuntimeAlive(int generation) {
+                handleRuntimeAlive(generation);
+            }
+
+            @Override
             public void onStatusEvent(
                 int generation,
                 String status,
@@ -245,11 +251,13 @@ final class AgentSupervisor {
             lastActivityMs = runtimeStartMs;
             listener.onStatusChanged();
             scheduleWatchdog(targetGeneration);
-        }
-        try {
-            host.start(targetGeneration, callbacks);
-        } catch (Throwable error) {
-            handleRuntimeEnded(targetGeneration, null, error);
+            // Keep host startup inside the supervisor lock so an intentional
+            // stop cannot slip between the generation check and host.start().
+            try {
+                host.start(targetGeneration, callbacks);
+            } catch (Throwable error) {
+                handleRuntimeEnded(targetGeneration, null, error);
+            }
         }
     }
 
@@ -292,6 +300,15 @@ final class AgentSupervisor {
         }
     }
 
+    private void handleRuntimeAlive(int targetGeneration) {
+        synchronized (lock) {
+            if (targetGeneration != generation || intentionalStop) {
+                return;
+            }
+            lastActivityMs = clock.now();
+        }
+    }
+
     private void handleStatusEvent(
         int targetGeneration,
         String status,
@@ -305,8 +322,13 @@ final class AgentSupervisor {
             lastActivityMs = clock.now();
             boolean changed = false;
             if ("ONLINE".equals(status)) {
-                if (timestamp != null && !timestamp.isEmpty()) {
+                if (
+                    timestamp != null &&
+                    !timestamp.isEmpty() &&
+                    !timestamp.equals(lastHeartbeat)
+                ) {
                     lastHeartbeat = timestamp;
+                    changed = true;
                 }
                 if (lastBackendError != null) {
                     lastBackendError = null;
@@ -404,11 +426,10 @@ final class AgentSupervisor {
                 scheduleRestartLocked(policy.restartRequestedDelayMs);
                 return;
             }
-            if ("stopped".equals(lifecycleResult) && error == null) {
-                state = STATE_STOPPED;
-                listener.onStatusChanged();
-                return;
-            }
+            // An unsolicited "stopped" result means a background task ended
+            // the runtime (run_agent catches task exceptions and still
+            // returns stopped). Intentional stops were handled above; treat
+            // this as an unexpected exit and recover through the crash path.
             String message = "Agent runtime exited unexpectedly";
             if (
                 error != null &&

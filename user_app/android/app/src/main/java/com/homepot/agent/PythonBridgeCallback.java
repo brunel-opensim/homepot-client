@@ -49,6 +49,9 @@ public final class PythonBridgeCallback {
             if ("running".equals(payload.optString("state", ""))) {
                 callbacks.onRuntimeRunning(generation);
             }
+        } else if ("runtime_alive".equals(event)) {
+            callbacks.onRuntimeAlive(generation);
+            return;
         } else if ("notify_user".equals(event)) {
             String title = payload.optString(
                 "title",
@@ -62,7 +65,7 @@ public final class PythonBridgeCallback {
             );
             if (!shown) {
                 throw new IllegalStateException(
-                    "Notification permission is not granted"
+                    "Notifications are disabled or permission is not granted"
                 );
             }
         }

@@ -341,6 +341,7 @@ public class AgentSupervisorTest {
     public void statusEventsTrackHeartbeatAndBackendHealth() {
         AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
         startRunning(supervisor);
+        int beforeFirst = listener.statusChanges;
         host.callbacks.onStatusEvent(
             host.lastGeneration,
             "ONLINE",
@@ -350,6 +351,24 @@ public class AgentSupervisorTest {
         assertEquals(AgentSupervisor.STATE_RUNNING, supervisor.getState());
         assertEquals("2026-12-19T12:00:00Z", supervisor.getLastHeartbeat());
         assertNull(supervisor.getLastBackendError());
+        assertTrue(listener.statusChanges > beforeFirst);
+
+        int afterFirst = listener.statusChanges;
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "ONLINE",
+            "2026-12-19T12:00:00Z",
+            null
+        );
+        assertEquals(afterFirst, listener.statusChanges);
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "ONLINE",
+            "2026-12-19T12:00:30Z",
+            null
+        );
+        assertEquals("2026-12-19T12:00:30Z", supervisor.getLastHeartbeat());
+        assertTrue(listener.statusChanges > afterFirst);
 
         host.callbacks.onStatusEvent(
             host.lastGeneration,
@@ -359,6 +378,41 @@ public class AgentSupervisorTest {
         );
         assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
         assertEquals("heartbeat_failed", supervisor.getLastBackendError());
+    }
+
+    @Test
+    public void unsolicitedStoppedResultUsesCrashRecovery() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            "stopped",
+            null
+        );
+        assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
+        assertEquals(1, supervisor.getRestartCount());
+        assertEquals(2_000L, scheduler.lastDelay());
+        assertTrue(
+            listener.errors.get(listener.errors.size() - 1).contains(
+                "unexpectedly"
+            )
+        );
+    }
+
+    @Test
+    public void runtimeAliveEventResetsHangTimer() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        clock.now = 95_000L;
+        host.callbacks.onRuntimeAlive(host.lastGeneration);
+        clock.now = 130_000L;
+        scheduler.runDelay(5_000L);
+        assertEquals(0, host.forceStops);
+        assertEquals(AgentSupervisor.STATE_RUNNING, supervisor.getState());
+        clock.now = 230_000L;
+        scheduler.runDelay(5_000L);
+        assertEquals(1, host.forceStops);
+        assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
     }
 
     @Test
