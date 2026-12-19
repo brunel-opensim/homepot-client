@@ -11,10 +11,12 @@ import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
@@ -244,6 +246,16 @@ public class AgentLifecycleTest {
         double percent = batteryResult.getDouble("percent");
         assertTrue(percent >= 0.0 && percent <= 100.0);
         assertEquals("android", batteryResult.getString("source"));
+
+        Intent absentBattery = new Intent(Intent.ACTION_BATTERY_CHANGED);
+        absentBattery.putExtra(BatteryManager.EXTRA_PRESENT, false);
+        absentBattery.putExtra(BatteryManager.EXTRA_LEVEL, 88);
+        absentBattery.putExtra(BatteryManager.EXTRA_SCALE, 100);
+        JSONObject absentResult =
+            NativeActionExecutor.batteryStatusFromIntent(absentBattery, null);
+        assertFalse(absentResult.getBoolean("has_battery"));
+        assertTrue(absentResult.isNull("percent"));
+        assertTrue(absentResult.isNull("charging"));
 
         PythonBridgeCallback bridgeCallback = new PythonBridgeCallback(
             context,

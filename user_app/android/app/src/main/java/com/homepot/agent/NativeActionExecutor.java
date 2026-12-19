@@ -85,16 +85,43 @@ final class NativeActionExecutor {
 
     private static JSONObject batteryStatus(Context context)
         throws JSONException {
-        Double percent = null;
-        Boolean charging = null;
+        Intent batteryIntent = null;
         try {
-            Intent batteryIntent = ContextCompat.registerReceiver(
+            batteryIntent = ContextCompat.registerReceiver(
                 context,
                 null,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED
             );
-            if (batteryIntent != null) {
+        } catch (Throwable failure) {
+            Log.w(
+                TAG,
+                "Battery sticky probe failed: " + failure.getMessage()
+            );
+        }
+        BatteryManager manager = context.getSystemService(
+            BatteryManager.class
+        );
+        return batteryStatusFromIntent(batteryIntent, manager);
+    }
+
+    static JSONObject batteryStatusFromIntent(
+        Intent batteryIntent,
+        BatteryManager manager
+    ) throws JSONException {
+        Double percent = null;
+        Boolean charging = null;
+        boolean present = true;
+        if (batteryIntent != null) {
+            if (
+                batteryIntent.hasExtra(BatteryManager.EXTRA_PRESENT) &&
+                !batteryIntent.getBooleanExtra(
+                    BatteryManager.EXTRA_PRESENT,
+                    true
+                )
+            ) {
+                present = false;
+            } else {
                 int level = batteryIntent.getIntExtra(
                     BatteryManager.EXTRA_LEVEL,
                     -1
@@ -116,16 +143,8 @@ final class NativeActionExecutor {
                         status == BatteryManager.BATTERY_STATUS_FULL;
                 }
             }
-        } catch (Throwable failure) {
-            Log.w(
-                TAG,
-                "Battery sticky probe failed: " + failure.getMessage()
-            );
         }
-        BatteryManager manager = context.getSystemService(
-            BatteryManager.class
-        );
-        if (manager != null) {
+        if (present && manager != null) {
             if (percent == null) {
                 int capacity = manager.getIntProperty(
                     BatteryManager.BATTERY_PROPERTY_CAPACITY
@@ -147,7 +166,7 @@ final class NativeActionExecutor {
             }
         }
         JSONObject result = new JSONObject();
-        result.put("has_battery", percent != null);
+        result.put("has_battery", present && percent != null);
         result.put(
             "percent",
             percent == null ? JSONObject.NULL : percent

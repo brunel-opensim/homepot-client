@@ -1823,6 +1823,13 @@ def _run_set_battery_alert(data: Dict[str, Any]) -> Dict[str, Any]:
     # Check current battery status
     current_battery = None
     battery_snapshot = get_battery_snapshot()
+    if is_android():
+        battery_error = battery_snapshot.get("error")
+        if battery_error:
+            return {
+                "status": "failed",
+                "result": {"error": str(battery_error)},
+            }
     battery_percent = battery_snapshot.get("percent")
     if isinstance(battery_percent, (int, float)) and not isinstance(
         battery_percent, bool

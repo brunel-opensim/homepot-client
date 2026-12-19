@@ -1373,6 +1373,17 @@ def test_android_set_battery_alert_uses_native_battery_and_app_files_dir(
     assert policy_path.exists()
 
 
+def test_android_set_battery_alert_fails_when_native_battery_unavailable(
+    tmp_path: Path,
+) -> None:
+    """Battery alert policy is not persisted when native battery read fails."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    result = cp._run_set_battery_alert({"threshold_percent": 30, "action": "log"})
+    assert result["status"] == "failed"
+    assert "native bridge callback" in result["result"]["error"]
+    assert not (tmp_path / "battery_alert_policy.json").exists()
+
+
 def test_runtime_imports_without_fastapi_or_uvicorn() -> None:
     """Desktop-only IPC imports stay conditional for the Android APK."""
     code = """
