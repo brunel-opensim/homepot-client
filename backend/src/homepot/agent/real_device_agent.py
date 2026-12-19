@@ -54,6 +54,7 @@ from homepot.agent.utils.command_poller import (
     fetch_device_permissions,
     get_active_connections,
     get_battery_health,
+    get_battery_snapshot,
     get_cpu_max_speed_mhz,
     get_cpu_speed,
     get_device_temperature,
@@ -1785,18 +1786,9 @@ async def telemetry_loop(
             )
             payload["site_id"] = config["site_id"]
             # Battery (best-effort; None when no battery present)
-            battery_percent = None
-            battery_charging = None
-            try:
-                if psutil is not None:
-                    bat = psutil.sensors_battery()
-                    if bat is not None:
-                        battery_percent = round(float(bat.percent), 1)
-                        battery_charging = bool(bat.power_plugged)
-            except Exception:  # noqa: BLE001
-                pass
-            payload["battery_percent"] = battery_percent
-            payload["battery_charging"] = battery_charging
+            battery = get_battery_snapshot()
+            payload["battery_percent"] = battery.get("percent")
+            payload["battery_charging"] = battery.get("charging")
             # Battery health (SOH + cycle count; best-effort, OS-specific)
             battery_health = get_battery_health()
             payload["battery_soh_percent"] = battery_health.get("battery_soh_percent")

@@ -28,6 +28,7 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -202,6 +203,75 @@ public class AgentLifecycleTest {
             "Visible push payload did not post a native notification",
             waitUntil(
                 () -> hasNotificationTitle(context, "Operator notice"),
+                5_000L
+            )
+        );
+        NotificationManager notificationManager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (notificationManager != null) {
+            notificationManager.cancelAll();
+        }
+    }
+
+    @Test
+    public void nativeActionExecutorReportsBatteryAndPostsNotifications()
+        throws Exception {
+        JSONObject unknown = NativeActionExecutor.execute(
+            context,
+            "missing_action",
+            "{}"
+        );
+        assertFalse(unknown.getBoolean("ok"));
+        assertTrue(
+            unknown.getString("error").contains("Unsupported native action")
+        );
+
+        JSONObject battery = NativeActionExecutor.execute(
+            context,
+            "get_battery_status",
+            "{}"
+        );
+        assertTrue(battery.getBoolean("ok"));
+        JSONObject batteryResult = battery.getJSONObject("result");
+        assertTrue(batteryResult.has("percent"));
+        assertTrue(batteryResult.has("charging"));
+        assertTrue(batteryResult.has("seconds_left"));
+        assertTrue(
+            "Emulator should expose battery capacity",
+            batteryResult.getBoolean("has_battery")
+        );
+        double percent = batteryResult.getDouble("percent");
+        assertTrue(percent >= 0.0 && percent <= 100.0);
+        assertEquals("android", batteryResult.getString("source"));
+
+        PythonBridgeCallback bridgeCallback = new PythonBridgeCallback(
+            context,
+            1,
+            null
+        );
+        JSONObject viaCallback = new JSONObject(
+            bridgeCallback.executeAction("get_battery_status", "{}")
+        );
+        assertTrue(viaCallback.getBoolean("ok"));
+
+        JSONObject emptyNotify = NativeActionExecutor.execute(
+            context,
+            "notify_user",
+            "{}"
+        );
+        assertFalse(emptyNotify.getBoolean("ok"));
+
+        JSONObject notify = NativeActionExecutor.execute(
+            context,
+            "notify_user",
+            "{\"title\":\"Native action notice\",\"message\":\"Hello from the agent\"}"
+        );
+        assertTrue(notify.getBoolean("ok"));
+        assertTrue(
+            "Native action notification was not posted",
+            waitUntil(
+                () -> hasNotificationTitle(context, "Native action notice"),
                 5_000L
             )
         );

@@ -22,7 +22,16 @@ import json
 import logging
 from pathlib import Path
 import threading
-from typing import Any, Callable, Dict, Mapping, Optional, Protocol, runtime_checkable
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Mapping,
+    Optional,
+    Protocol,
+    cast,
+    runtime_checkable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +245,7 @@ class AndroidRuntimeBridge:
         self._config_path: Optional[Path] = None
         self._android_release: Optional[str] = None
         self._events = AgentEventBridge()
+        self._action_callback: Optional[Callable[[str, str], str]] = None
 
     def configure(
         self,
@@ -246,6 +256,7 @@ class AndroidRuntimeBridge:
         config_path: Optional[Path] = None,
         event_callback: Optional[Callable[[str], None]] = None,
         android_release: Optional[str] = None,
+        native_action_callback: Optional[Callable[[str, str], str]] = None,
     ) -> None:
         """Update configured native bridge seams.
 
@@ -265,6 +276,8 @@ class AndroidRuntimeBridge:
                 self._android_release = str(android_release)
             if event_callback is not None:
                 self._events.set_callback(event_callback)
+            if native_action_callback is not None:
+                self._action_callback = native_action_callback
 
     def reset(self) -> None:
         """Clear all configured bridge seams and event callbacks."""
@@ -275,6 +288,7 @@ class AndroidRuntimeBridge:
             self._config_path = None
             self._android_release = None
             self._events.set_callback(None)
+            self._action_callback = None
 
     @property
     def store(self) -> Optional[NativeAgentStore]:
@@ -312,6 +326,12 @@ class AndroidRuntimeBridge:
         return self._events
 
     @property
+    def action_callback(self) -> Optional[Callable[[str, str], str]]:
+        """Return the configured native action callback, if any."""
+        with self._lock:
+            return self._action_callback
+
+    @property
     def configured(self) -> bool:
         """Return True when native Android runtime seams are configured."""
         with self._lock:
@@ -322,6 +342,7 @@ class AndroidRuntimeBridge:
                     bool(self._config),
                     self._config_path is not None,
                     self._android_release is not None,
+                    self._action_callback is not None,
                 )
             )
 
@@ -337,6 +358,7 @@ def configure_android_runtime(
     config_path: Optional[Path] = None,
     event_callback: Optional[Callable[[str], None]] = None,
     android_release: Optional[str] = None,
+    native_action_callback: Optional[Callable[[str, str], str]] = None,
 ) -> None:
     """Configure the process-wide Android runtime bridge seams."""
     _BRIDGE.configure(
@@ -346,6 +368,7 @@ def configure_android_runtime(
         config_path=config_path,
         event_callback=event_callback,
         android_release=android_release,
+        native_action_callback=native_action_callback,
     )
 
 
@@ -398,6 +421,54 @@ def emit_agent_event(event: str, **payload: Any) -> bool:
     marker instead.
     """
     return _BRIDGE.events.emit(event, payload)
+
+
+def execute_native_action(
+    action: str, payload: Optional[Mapping[str, Any]] = None
+) -> Optional[Dict[str, Any]]:
+    """Execute a native Android action through the configured callback.
+
+    Returns ``None`` when no native action handler is configured. Otherwise
+    returns the parsed result object from the native host, using
+    ``{"ok": False, "error": ...}`` for callback or response failures so
+    commands can report an explicit error instead of false success.
+    """
+    callback = _BRIDGE.action_callback
+    if callback is None:
+        return None
+    action_name = str(action).strip()
+    if not action_name:
+        return {"ok": False, "error": "Native action name is required"}
+    payload_json = json.dumps(
+        dict(payload or {}),
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    try:
+        raw = callback(action_name, payload_json)
+    except Exception as exc:  # noqa: BLE001 - bridge failures become errors
+        logger.warning("Native action %s failed in bridge: %s", action_name, exc)
+        return {"ok": False, "error": f"Native action bridge failed: {exc}"}
+    if raw is None or not str(raw).strip():
+        return {
+            "ok": False,
+            "error": f"Native action {action_name} returned no result",
+        }
+    try:
+        parsed = json.loads(str(raw))
+    except (TypeError, ValueError) as exc:
+        logger.warning("Native action %s returned invalid JSON: %s", action_name, exc)
+        return {
+            "ok": False,
+            "error": f"Native action {action_name} returned invalid JSON",
+        }
+    if not isinstance(parsed, dict):
+        return {
+            "ok": False,
+            "error": f"Native action {action_name} returned a non-object result",
+        }
+    return cast(Dict[str, Any], parsed)
 
 
 # FCM token state and listener hooks. Java persists the token in the shared

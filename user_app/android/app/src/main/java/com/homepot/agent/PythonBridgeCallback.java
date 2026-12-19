@@ -53,19 +53,17 @@ public final class PythonBridgeCallback {
             callbacks.onRuntimeAlive(generation);
             return;
         } else if ("notify_user".equals(event)) {
-            String title = payload.optString(
-                "title",
-                "Notification from HOMEPOT"
-            );
-            String message = payload.optString("message", "");
-            boolean shown = AgentNotifications.showUserNotification(
+            JSONObject actionResult = NativeActionExecutor.execute(
                 context,
-                title,
-                message
+                "notify_user",
+                payload.toString()
             );
-            if (!shown) {
+            if (!actionResult.optBoolean("ok", false)) {
                 throw new IllegalStateException(
-                    "Notifications are disabled or permission is not granted"
+                    actionResult.optString(
+                        "error",
+                        "Notifications are disabled or permission is not granted"
+                    )
                 );
             }
         }
@@ -75,6 +73,20 @@ public final class PythonBridgeCallback {
     /** Snake-case alias for Python attribute access compatibility. */
     public void on_event(String rawJson) {
         onEvent(rawJson);
+    }
+
+    /** Execute a request-response native action for the Python runtime. */
+    public String executeAction(String action, String payloadJson) {
+        return NativeActionExecutor.execute(
+            context,
+            action,
+            payloadJson
+        ).toString();
+    }
+
+    /** Snake-case alias for Python attribute access compatibility. */
+    public String execute_action(String action, String payloadJson) {
+        return executeAction(action, payloadJson);
     }
 
     private static String optionalString(JSONObject object, String key) {

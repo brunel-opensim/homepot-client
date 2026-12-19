@@ -22,6 +22,8 @@
 -keepclassmembers class com.homepot.agent.PythonBridgeCallback {
     public void onEvent(java.lang.String);
     public void on_event(java.lang.String);
+    public java.lang.String executeAction(java.lang.String, java.lang.String);
+    public java.lang.String execute_action(java.lang.String, java.lang.String);
 }
 -keepclassmembers class com.homepot.agent.HomepotAgentPlugin {
     @com.getcapacitor.PluginMethod <methods>;

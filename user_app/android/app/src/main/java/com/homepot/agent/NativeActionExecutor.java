@@ -1,0 +1,196 @@
+package com.homepot.agent;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.util.Log;
+import androidx.core.content.ContextCompat;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Executes Android-specific actions requested by the embedded Python runtime.
+ *
+ * <p>Every action returns a JSON envelope with {@code ok=true} plus a
+ * {@code result} object, or {@code ok=false} plus an explicit error message.
+ * Failures never throw across the Chaquopy bridge so Python can report an
+ * honest command result instead of a false success.
+ */
+final class NativeActionExecutor {
+
+    private static final String TAG = "HomepotNativeAction";
+    private static final String DEFAULT_NOTIFY_TITLE = "Notification from HOMEPOT";
+
+    private NativeActionExecutor() {}
+
+    /** Execute one action requested by Python and return a JSON result string. */
+    static JSONObject execute(
+        Context context,
+        String action,
+        String payloadJson
+    ) {
+        try {
+            String name = action == null ? "" : action.trim();
+            JSONObject payload = new JSONObject(
+                payloadJson == null || payloadJson.trim().isEmpty()
+                    ? "{}"
+                    : payloadJson
+            );
+            if ("notify_user".equals(name)) {
+                return notifyUser(context, payload);
+            }
+            if ("get_battery_status".equals(name)) {
+                return ok(batteryStatus(context));
+            }
+            return error("Unsupported native action: " + name);
+        } catch (Throwable failure) {
+            Log.w(
+                TAG,
+                "Native action failed: " + failure.getMessage()
+            );
+            String detail = failure.getMessage();
+            return error(
+                "Native action failed: " +
+                (
+                    detail == null || detail.trim().isEmpty()
+                        ? "unknown error"
+                        : detail
+                )
+            );
+        }
+    }
+
+    private static JSONObject notifyUser(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        String message = stringValue(payload, "message", "").trim();
+        if (message.isEmpty()) {
+            return error("A 'message' value is required");
+        }
+        String title = stringValue(payload, "title", "").trim();
+        if (title.isEmpty()) {
+            title = DEFAULT_NOTIFY_TITLE;
+        }
+        if (!AgentNotifications.showUserNotification(context, title, message)) {
+            return error(
+                "Notifications are disabled or permission is not granted"
+            );
+        }
+        JSONObject result = new JSONObject();
+        result.put("message", "notification sent");
+        return ok(result);
+    }
+
+    private static JSONObject batteryStatus(Context context)
+        throws JSONException {
+        Double percent = null;
+        Boolean charging = null;
+        try {
+            Intent batteryIntent = ContextCompat.registerReceiver(
+                context,
+                null,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+            if (batteryIntent != null) {
+                int level = batteryIntent.getIntExtra(
+                    BatteryManager.EXTRA_LEVEL,
+                    -1
+                );
+                int scale = batteryIntent.getIntExtra(
+                    BatteryManager.EXTRA_SCALE,
+                    -1
+                );
+                if (level >= 0 && scale > 0) {
+                    percent = Math.round((level * 1000.0) / scale) / 10.0;
+                }
+                int status = batteryIntent.getIntExtra(
+                    BatteryManager.EXTRA_STATUS,
+                    -1
+                );
+                if (status != -1) {
+                    charging =
+                        status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == BatteryManager.BATTERY_STATUS_FULL;
+                }
+            }
+        } catch (Throwable failure) {
+            Log.w(
+                TAG,
+                "Battery sticky probe failed: " + failure.getMessage()
+            );
+        }
+        BatteryManager manager = context.getSystemService(
+            BatteryManager.class
+        );
+        if (manager != null) {
+            if (percent == null) {
+                int capacity = manager.getIntProperty(
+                    BatteryManager.BATTERY_PROPERTY_CAPACITY
+                );
+                if (capacity >= 0 && capacity <= 100) {
+                    percent = (double) capacity;
+                }
+            }
+            if (charging == null) {
+                try {
+                    charging = manager.isCharging();
+                } catch (Throwable failure) {
+                    Log.w(
+                        TAG,
+                        "Battery charging probe failed: " +
+                        failure.getMessage()
+                    );
+                }
+            }
+        }
+        JSONObject result = new JSONObject();
+        result.put("has_battery", percent != null);
+        result.put(
+            "percent",
+            percent == null ? JSONObject.NULL : percent
+        );
+        result.put(
+            "charging",
+            charging == null ? JSONObject.NULL : charging
+        );
+        result.put("seconds_left", JSONObject.NULL);
+        result.put("source", "android");
+        return result;
+    }
+
+    private static String stringValue(
+        JSONObject object,
+        String key,
+        String fallback
+    ) {
+        if (object == null || !object.has(key) || object.isNull(key)) {
+            return fallback;
+        }
+        return object.optString(key, fallback);
+    }
+
+    private static JSONObject ok(JSONObject result) {
+        JSONObject envelope = new JSONObject();
+        try {
+            envelope.put("ok", true);
+            envelope.put("result", result);
+        } catch (JSONException ignored) {
+            // Fixed non-null keys cannot fail JSON encoding.
+        }
+        return envelope;
+    }
+
+    private static JSONObject error(String message) {
+        JSONObject envelope = new JSONObject();
+        try {
+            envelope.put("ok", false);
+            envelope.put("error", message);
+        } catch (JSONException ignored) {
+            // Fixed non-null keys cannot fail JSON encoding.
+        }
+        return envelope;
+    }
+}
