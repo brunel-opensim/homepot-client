@@ -104,13 +104,13 @@ def test_agent_event_serializes_sorted_json() -> None:
 
 
 def test_event_bridge_swallows_callback_errors() -> None:
-    """A broken native callback cannot crash the runtime."""
+    """A broken native callback cannot crash the runtime and reports failure."""
 
     def broken(_raw: str) -> None:
         raise RuntimeError("bridge down")
 
     configure_android_runtime(event_callback=broken)
-    assert emit_agent_event("status_changed", status="ONLINE") is True
+    assert emit_agent_event("status_changed", status="ONLINE") is False
 
 
 def test_unconfigured_bridge_returns_false() -> None:
@@ -207,6 +207,69 @@ def test_android_storage_clear_preserves_agent_identity() -> None:
     assert store.data == {AGENT_IDENTITY_KEY: "device-identity-1"}
 
 
+class FailingReadStore(MemoryNativeStore):
+    """Store double whose reads fail while writes would still succeed."""
+
+    def __init__(self, data: Optional[Mapping[str, str]] = None) -> None:
+        """Initialise with read failures enabled and mutation counters."""
+        super().__init__(data)
+        self.fail_reads = True
+        self.write_calls = 0
+        self.clear_calls = 0
+
+    def read_all(self) -> Mapping[str, str]:
+        """Raise while reads are configured to fail."""
+        if self.fail_reads:
+            raise RuntimeError("native bridge read failed")
+        return super().read_all()
+
+    def write_all(self, values: Mapping[str, str]) -> None:
+        """Record a mutation attempt before writing."""
+        self.write_calls += 1
+        super().write_all(values)
+
+    def clear(self) -> None:
+        """Record a clear attempt before clearing."""
+        self.clear_calls += 1
+        super().clear()
+
+
+def test_android_storage_mutations_abort_on_read_failure() -> None:
+    """Failed native reads must not turn save/clear into destructive writes."""
+    initial = {
+        "homepot_device_id": "device-1",
+        "homepot_api_key": "secret",
+        AGENT_IDENTITY_KEY: "device-identity-1",
+    }
+    store = FailingReadStore(initial)
+    storage = AndroidNativeStorage(store)
+
+    storage.save({"api_key": "rotated"})
+    storage.clear()
+
+    assert store.write_calls == 0
+    assert store.clear_calls == 0
+    assert store.data == initial
+
+
+def test_android_storage_read_precedence_matches_write() -> None:
+    """Read precedence follows the same key order used for writes."""
+    store = MemoryNativeStore(
+        {
+            "homepot_api_key": "old-prefixed",
+            "api_key": "rotated-logical",
+            "homepot_device_os": "Android 12",
+            "device_os": "Android 14",
+        }
+    )
+    storage = AndroidNativeStorage(store)
+    assert storage.get_api_key() == "rotated-logical"
+    assert storage.get_metadata("os_details") == "Android 14"
+    storage.save({"api_key": "rotated-again"})
+    assert store.data["api_key"] == "rotated-again"
+    assert storage.get_api_key() == "rotated-again"
+
+
 def test_credential_factory_uses_native_store_and_simulation_fallback(
     tmp_path: Path,
 ) -> None:
@@ -247,6 +310,29 @@ def test_native_identity_round_trip_and_reset(tmp_path: Path) -> None:
         assert store.data == base_data
     finally:
         store.write_all(base_data)
+
+
+def test_native_identity_read_error_is_not_treated_as_absent(tmp_path: Path) -> None:
+    """A bridge read failure must not overwrite an existing agent identity."""
+    initial = {
+        "homepot_device_id": "cred-device",
+        AGENT_IDENTITY_KEY: "device-existing-identity",
+    }
+    store = FailingReadStore(initial)
+    configure_android_runtime(
+        native_store=store,
+        files_dir=tmp_path,
+        android_release="14",
+    )
+
+    with pytest.raises(RuntimeError, match="native bridge read failed"):
+        identity.get_or_create_device_id()
+    with pytest.raises(RuntimeError, match="native bridge read failed"):
+        identity.get_device_id()
+
+    assert store.write_calls == 0
+    assert store.clear_calls == 0
+    assert store.data == initial
 
 
 def test_identity_never_probes_machine_id_on_android(
@@ -512,6 +598,10 @@ def test_resolve_lifecycle_result_flags() -> None:
     assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
     rda._request_unpaired_stop()
     assert rda._resolve_lifecycle_result() is AgentLifecycleResult.UNPAIRED
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
+    rda._request_agent_restart()
+    rda._request_unpaired_stop()
+    assert rda._resolve_lifecycle_result() is AgentLifecycleResult.RESTART_REQUESTED
     assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
 
 

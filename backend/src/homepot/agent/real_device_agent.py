@@ -389,9 +389,11 @@ def _consume_restart_request() -> bool:
 
 def _resolve_lifecycle_result() -> AgentLifecycleResult:
     """Return the typed reason the stopped runtime is ending."""
-    if _consume_restart_request():
+    restart_requested = _consume_restart_request()
+    unpaired_detected = _consume_unpaired_stop()
+    if restart_requested:
         return AgentLifecycleResult.RESTART_REQUESTED
-    if _consume_unpaired_stop():
+    if unpaired_detected:
         return AgentLifecycleResult.UNPAIRED
     return AgentLifecycleResult.STOPPED
 

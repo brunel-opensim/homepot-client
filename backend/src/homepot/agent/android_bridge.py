@@ -100,6 +100,15 @@ def normalise_native_key(raw_key: object) -> str:
     return key
 
 
+def _native_key_candidates(logical_key: str) -> tuple[str, ...]:
+    """Return physical key candidates in read/write precedence order."""
+    logical = normalise_native_key(logical_key)
+    candidates = [logical, f"{NATIVE_KEY_PREFIX}{logical}"]
+    for alias in _KEY_ALIASES.get(logical, ()):
+        candidates.extend([alias, f"{NATIVE_KEY_PREFIX}{alias}"])
+    return tuple(candidates)
+
+
 def native_key_for_write(logical_key: str, raw_data: Mapping[str, str]) -> str:
     """Choose the physical key to update without duplicating credentials.
 
@@ -111,10 +120,7 @@ def native_key_for_write(logical_key: str, raw_data: Mapping[str, str]) -> str:
     UI credential clear that removes ``homepot_*`` keys cannot destroy it.
     """
     logical = normalise_native_key(logical_key)
-    candidates = [logical, f"{NATIVE_KEY_PREFIX}{logical}"]
-    for alias in _KEY_ALIASES.get(logical, ()):
-        candidates.extend([alias, f"{NATIVE_KEY_PREFIX}{alias}"])
-    for candidate in candidates:
+    for candidate in _native_key_candidates(logical):
         if candidate in raw_data:
             return candidate
     if logical == AGENT_IDENTITY_KEY:
@@ -134,15 +140,27 @@ def read_native_store_map(store: NativeAgentStore) -> Dict[str, str]:
     return result
 
 
+def _native_key_rank(logical: str, raw_key: str) -> int:
+    """Return the candidate precedence rank for a physical native key."""
+    candidates = _native_key_candidates(logical)
+    try:
+        return len(candidates) - candidates.index(raw_key)
+    except ValueError:
+        return 0
+
+
 def read_native_logical_values(store: NativeAgentStore) -> Dict[str, str]:
-    """Return native store contents keyed by logical Python field names."""
+    """Return native store contents keyed by logical Python field names.
+
+    When duplicate canonical/alias keys exist, the highest-precedence key
+    matches the order used by :func:`native_key_for_write`.
+    """
     values: Dict[str, str] = {}
     ranks: Dict[str, int] = {}
     for raw_key, value in read_native_store_map(store).items():
         logical = normalise_native_key(raw_key)
-        canonical = raw_key == logical or raw_key == f"{NATIVE_KEY_PREFIX}{logical}"
-        rank = 2 if canonical else 1
-        if logical not in values or rank > ranks.get(logical, 0):
+        rank = _native_key_rank(logical, raw_key)
+        if logical not in values or rank > ranks.get(logical, -1):
             values[logical] = value
             ranks[logical] = rank
     return values
@@ -189,7 +207,8 @@ class AgentEventBridge:
         """Emit an event, returning True when a native callback handled it.
 
         Callback failures are logged and swallowed so a broken native bridge
-        can never crash the agent runtime.
+        can never crash the agent runtime; they return ``False`` so callers do
+        not report false success.
         """
         with self._lock:
             callback = self._callback
@@ -200,6 +219,7 @@ class AgentEventBridge:
             callback(serialized)
         except Exception as exc:  # noqa: BLE001 - bridge must not kill runtime
             logger.warning("Native agent event callback failed for %s: %s", event, exc)
+            return False
         return True
 
 

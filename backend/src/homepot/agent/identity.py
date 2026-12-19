@@ -195,12 +195,16 @@ def _platform_machine_id() -> Optional[str]:
 
 
 def _read_native_identity(store: NativeAgentStore) -> Optional[str]:
-    """Read the stable identity from the Android native store."""
+    """Read the stable identity from the Android native store.
+
+    Raises on bridge read failures so callers never mistake a temporary read
+    error for an absent identity and overwrite it with a new UUID.
+    """
     try:
         raw = read_native_logical_values(store).get(AGENT_IDENTITY_KEY)
-    except Exception as exc:  # noqa: BLE001 - bridge errors degrade cleanly
+    except Exception as exc:  # noqa: BLE001 - re-raised after logging
         logger.warning("Cannot read Android agent identity: %s", exc)
-        return None
+        raise
     if raw is None:
         return None
     value = str(raw).strip()

@@ -284,13 +284,13 @@ class AndroidNativeStorage(CredentialStorage):
         """Wrap a native key/value store exposed by the Android host."""
         self._store = native_store
 
-    def _raw(self) -> Dict[str, str]:
-        """Return a string-only copy of the raw native store contents."""
+    def _try_raw(self) -> Optional[Dict[str, str]]:
+        """Return raw native contents, or None when the read fails."""
         try:
             return read_native_store_map(self._store)
         except Exception as exc:  # noqa: BLE001 - match other backends
             logger.warning("Failed to read Android native store: %s", exc)
-            return {}
+            return None
 
     def _read(self) -> Dict[str, str]:
         """Return native values keyed by logical Python field names."""
@@ -302,7 +302,10 @@ class AndroidNativeStorage(CredentialStorage):
 
     def save(self, creds: DeviceCredentials) -> None:
         """Merge credentials into the native store without duplicating keys."""
-        data = self._raw()
+        data = self._try_raw()
+        if data is None:
+            logger.warning("Aborting credential save after Android store read failure")
+            return
         for key, value in creds.items():
             logical = normalise_native_key(key)
             raw_key = native_key_for_write(logical, data)
@@ -323,7 +326,10 @@ class AndroidNativeStorage(CredentialStorage):
 
     def clear(self) -> None:
         """Remove credential values while preserving the agent identity."""
-        data = self._raw()
+        data = self._try_raw()
+        if data is None:
+            logger.warning("Aborting credential clear after Android store read failure")
+            return
         remaining = {
             key: value
             for key, value in data.items()
