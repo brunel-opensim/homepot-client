@@ -262,6 +262,18 @@ def test_identity_never_probes_machine_id_on_android(
     assert identity._platform_machine_id() is None
 
 
+def test_os_identity_tolerates_simulated_windows_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows-simulating tests must not crash is_android() on POSIX hosts."""
+    monkeypatch.setattr(
+        os_identity,
+        "_build_prop_path",
+        lambda: (_ for _ in ()).throw(NotImplementedError("WindowsPath")),
+    )
+    assert os_identity.is_android() is False
+
+
 def test_android_release_drives_os_identity(tmp_path: Path) -> None:
     """The native Build.VERSION.RELEASE is authoritative on Android."""
     configure_android_runtime(
@@ -693,6 +705,21 @@ class BlockBackendStack:
         return None
 
 sys.meta_path.insert(0, BlockBackendStack())
+import psutil
+
+def denied(*_args, **_kwargs):
+    raise PermissionError("/proc/stat")
+
+for attr in (
+    "cpu_percent",
+    "virtual_memory",
+    "disk_usage",
+    "disk_io_counters",
+    "net_io_counters",
+    "boot_time",
+):
+    setattr(psutil, attr, denied)
+
 import homepot.agent.real_device_agent as rda
 assert rda._LOCAL_IPC_AVAILABLE is False
 assert rda.start_local_ipc_server({"ipc_enabled": True}) is None
@@ -704,6 +731,11 @@ assert all(
     info["excluded_packages_absent"][name]
     for name in ("fastapi", "uvicorn", "pydantic")
 )
+from homepot.agent.utils import telemetry
+metrics = telemetry.collect_system_telemetry()
+assert metrics["cpu_usage"] == 0.0, metrics
+assert metrics["memory_usage"] == 0.0, metrics
+assert metrics["disk_usage"] == 0.0, metrics
 print("ok")
 """
     workspace_root = Path(__file__).resolve().parents[2]

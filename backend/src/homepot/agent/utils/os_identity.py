@@ -45,7 +45,9 @@ def is_android() -> bool:
         return True
     try:
         return _build_prop_path().is_file()
-    except OSError:
+    except (OSError, NotImplementedError):
+        # Some unit tests simulate Windows by patching os.name to "nt", which
+        # makes pathlib refuse to construct a POSIX Path on non-Windows hosts.
         return False
 
 
