@@ -21,8 +21,8 @@ HOMEPOT_PATH="${HOMEPOT_PATH:-$REPO_ROOT}"
 STUDY_DIR_ARG="${1:-}"
 if [ -z "$STUDY_DIR_ARG" ]; then
     echo "Usage: $0 <study_dir> [study_script]" >&2
-    echo "  study_dir:   e.g. study1_anomaly, study2_simulator, study3_push, study4_extended" >&2
-    echo "  study_script: defaults to run_<name>_uq.py" >&2
+    echo "  study_dir:   one of the uq/study* folders, e.g. study1_anomaly ... study9_security_posture" >&2
+    echo "  study_script: optional; known studies pick their own run_*_uq.py" >&2
     exit 1
 fi
 
@@ -42,6 +42,10 @@ else
         study2_simulator) RUNNER="run_simulator_uq.py" ;;
         study3_push) RUNNER="run_push_uq.py" ;;
         study4_extended) RUNNER="run_extended_uq.py" ;;
+        study5_gates) RUNNER="run_gates_uq.py" ;;
+        study6_failure_predictor) RUNNER="run_failure_predictor_uq.py" ;;
+        study7_context_budget) RUNNER="run_context_budget_uq.py" ;;
+        study8_llm_sensitivity) RUNNER="run_llm_sensitivity_uq.py" ;;
         study9_security_posture) RUNNER="run_security_uq.py" ;;
         *) echo "Error: unknown study '$STUDY_DIR_ARG'; pass the script name as arg 2" >&2; exit 1 ;;
     esac

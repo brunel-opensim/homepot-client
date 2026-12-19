@@ -93,27 +93,60 @@ works correctly.
 
 ---
 
+### 2.5 A second issue: the first-order estimator is not shift-invariant
+
+Re-running Studies 2, 4 and 5 with Latin hypercube (#1260) showed a second,
+separate problem. EasyVVUQ's `QMCAnalysis._first_order` computes
+
+$$S_1^{(i)} = \frac{\operatorname{mean}\big(f_B\,(f_{AB_i} - f_A)\big)}{\operatorname{Var}(f)}$$
+
+on the raw output. Adding a constant $c$ to the output adds
+$c\,\operatorname{mean}(f_{AB_i} - f_A)/\operatorname{Var}(f)$, which is zero
+only with infinite samples. When the output's mean is large compared with its
+spread, this term dominates. Examples from the Latin hypercube re-run before the
+fix:
+
+| Case | Mean / std of output | S1 from EasyVVUQ | Correct value |
+|---|---|---|---|
+| Gate B, `gappy` (only `continuity_gap_seconds` matters) | 0.99 / 0.035 | −1.39 [−4.69, 1.77] | 1 (exact) |
+| Gate B, `degraded` (`freshness_max_age_seconds`) | 0.62 / 0.073 | 1.35 [0.28, 2.34] | 0.86 (exact) |
+| Ishigami + 100, N = 4096 | 103.5 / 3.7 | −0.56, 0.12, 0.02 | 0.31, 0.44, 0 |
+
+The fix is to centre the output on its sample mean before applying the same
+formula (Saltelli et al. 2010). `uq/common/sobol.py` provides
+`centred_qmc_analysis()`, a `QMCAnalysis` with only `_first_order` replaced, so
+descriptive statistics and bootstrap confidence intervals work as before. The
+total-order (Jansen) estimator uses only differences and is unaffected. All
+`MCSampler` studies (2, 3, 4, 5, 9) now use it, and Study 9's Ishigami check
+also runs on Ishigami + 100 so that a non-centred estimator fails the check.
+`backend/tests/test_uq_sobol_estimator.py` pins both properties.
+
 ## 3. Impact on existing studies
 
-Studies 2, 4, and 5 currently use `rule="sobol"` and may have **incorrect
-Sobol indices**. Their findings and recommendations should be re-verified.
+Only studies that use `MCSampler` together with `QMCAnalysis` (the Saltelli
+estimator) can be affected. Studies that use `PCESampler` get their Sobol indices
+analytically from the polynomial coefficients, so they never split a sample into
+A and B matrices and are not affected.
 
-| Study | Current rule | Status | Action needed |
-|---|---|---|---|
-| Study 1 (Anomaly) | Sobol | Verified (uses PCE, not Saltelli Sobol) | None |
-| Study 2 (Simulator) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 3 (Push) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 4 (Extended) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 5 (Gates) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 6 (Failure Predictor) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 7 (Context Budget) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 8 (Real LLM) | Sobol | May be affected | Re-run with Latin hypercube |
-| Study 9 (Security Posture) | Latin hypercube | Correct | None |
+| Study | Sampler | Rule before #1260 | Affected by the rule? | Action |
+|---|---|---|---|---|
+| Study 1 (Anomaly) | `PCESampler` (order 2) | n/a | No | None |
+| Study 2 (Simulator) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
+| Study 3 (Push) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | None |
+| Study 4 (Extended) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
+| Study 5 (Gates) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
+| Study 6 (Failure Predictor) | `PCESampler` (order 2) | n/a | No | None |
+| Study 7 (Context Budget) | `PCESampler` (order 2) | n/a | No | None |
+| Study 8 (Real LLM) | `PCESampler` (order 2) | n/a | No | None |
+| Study 9 (Security Posture) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | None (has its own Ishigami check) |
 
-**Note**: Studies that use PCE (Polynomial Chaos Expansion) analysis rather than
-Sobol indices may be less affected, since PCE doesn't rely on the Saltelli
-estimator. However, the Sobol indices extracted from PCE results would still
-be affected.
+The shift problem in Section 2.5 affects every `MCSampler` study, including
+Studies 3 and 9, so all five were re-run with the centred estimator in #1260.
+
+The correlation between the two halves at each affected study's own sample size
+(largest absolute correlation over its inputs, `rule="sobol"`) was 0.79 for
+Study 2 (d=7, N=300), 0.79 for Study 4 (d=11, N=300) and 0.69 for Study 5
+(d=4, N=500). The before/after indices are in each study page.
 
 ### How to check
 
@@ -142,10 +175,12 @@ unreliable.
 
 ## 4. Recommendation
 
-1. **All studies using Sobol indices should be re-run with `rule="latin_hypercube"`**
-   and their published indices updated.
-2. **Studies that only report PCE coefficients (not Sobol indices) are likely
-   unaffected**, but the Sobol indices extracted from PCE should be re-checked.
+1. **Studies that use `MCSampler` must use `rule="latin_hypercube"` and
+   `centred_qmc_analysis()` from `uq/common/sobol.py`.** Studies 2, 4 and 5 were
+   switched to Latin hypercube in #1260 (3 and 9 already used it), and all five
+   now use the centred estimator.
+2. **Studies that use `PCESampler` (1, 6, 7, 8) are not affected**, because their
+   Sobol indices come from the polynomial coefficients, not from a Saltelli split.
 3. **New studies should default to `rule="latin_hypercube"`** until the EasyVVUQ
    Sobol sequence issue is resolved upstream.
 4. **Always include a sampler check** (step 2 of Study 9) that verifies the

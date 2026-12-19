@@ -11,9 +11,9 @@ each scenario.
 Sampling plan
 -------------
 ``MCSampler`` uses a Saltelli plan: total samples per scenario is
-``N_MC_PER_SCENARIO × (n_params + 2) = N_MC_PER_SCENARIO × 11``.  With
-``N_MC_PER_SCENARIO = 300`` each scenario gets **3 300 samples**.  Six
-scenarios → **19 800 model evaluations** total.
+``N_MC_PER_SCENARIO × (n_params + 2) = N_MC_PER_SCENARIO × 13``.  With
+``N_MC_PER_SCENARIO = 300`` each scenario gets **3 900 samples**.  Six
+scenarios → **23 400 model evaluations** total.
 
 Run
 ---
@@ -56,6 +56,7 @@ _hp = os.environ.get(
 if _hp not in _sys.path:
     _sys.path.insert(0, _hp)
 from uq.common.results_export import save_results_json  # noqa: E402
+from uq.common.sobol import centred_qmc_analysis  # noqa: E402
 
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
@@ -273,7 +274,7 @@ for scenario_name in SCENARIO_ORDER:
     sampler = uq.sampling.MCSampler(
         vary=vary,
         n_mc_samples=N_MC_PER_SCENARIO,
-        rule="sobol",
+        rule="latin_hypercube",
         seed=42,
     )
     campaign.set_sampler(sampler)
@@ -288,7 +289,7 @@ for scenario_name in SCENARIO_ORDER:
     with ThreadPoolExecutor(max_workers=4) as pool:
         campaign.execute(pool=pool).collate()
 
-    analysis = uq.analysis.QMCAnalysis(
+    analysis = centred_qmc_analysis(
         sampler=sampler,
         qoi_cols=["anomaly_score"],
     )
@@ -342,7 +343,7 @@ print("\n" + "=" * 90)
 print("SCENARIO SCORE DISTRIBUTIONS  (EasyVVUQ MCSampler / QMCAnalysis)")
 print("=" * 90)
 print(
-    f"  N_MC={N_MC_PER_SCENARIO} per scenario → {N_MC_PER_SCENARIO * 11} Saltelli samples each\n"
+    f"  N_MC={N_MC_PER_SCENARIO} per scenario → {N_MC_PER_SCENARIO * 13} Saltelli samples each\n"
 )
 
 print(
@@ -474,7 +475,7 @@ try:
     ax.set_ylabel("Anomaly score")
     ax.set_title(
         f"Anomaly score by simulator scenario  "
-        f"(EasyVVUQ MCSampler, {N_MC_PER_SCENARIO * 11:,} Saltelli samples each)"
+        f"(EasyVVUQ MCSampler, {N_MC_PER_SCENARIO * 13:,} Saltelli samples each)"
     )
     ax.set_ylim(-0.05, 1.10)
     ax.legend(fontsize=9)

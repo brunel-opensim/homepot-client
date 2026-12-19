@@ -74,6 +74,7 @@ _hp = os.environ.get(
 if _hp not in _sys.path:
     _sys.path.insert(0, _hp)
 from uq.common.results_export import save_results_json  # noqa: E402
+from uq.common.sobol import centred_qmc_analysis  # noqa: E402
 
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
@@ -170,7 +171,7 @@ def run_campaign(vary: dict, n_mc: int, seed: int, name: str) -> tuple:
     with ThreadPoolExecutor(max_workers=4) as pool:
         campaign.execute(pool=pool).collate()
 
-    analysis = uq.analysis.QMCAnalysis(sampler=sampler, qoi_cols=QOI_COLS)
+    analysis = centred_qmc_analysis(sampler=sampler, qoi_cols=QOI_COLS)
     campaign.apply_analysis(analysis)
     res = campaign.get_last_analysis()
     df = campaign.get_collation_result()
