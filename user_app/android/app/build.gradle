@@ -14,6 +14,35 @@ def appPackage = new groovy.json.JsonSlurper().parse(file("../../package.json"))
 def appVersionName = appPackage.version
 def appVersionCode = appVersionName.tokenize('.').collect { it.toInteger() }.inject(0) { acc, part -> acc * 100 + part }
 
+// Minimal embedded runtime staged from backend/src/homepot. Only the runtime
+// kernel is packaged: no FastAPI backend routers, SQLAlchemy models, CLI, or
+// tests. Keep this list aligned with docs/android-embedded-agent.md.
+def stagedPythonDir = layout.buildDirectory.dir("generated/python").get().asFile
+
+tasks.register("stageAgentPython", Sync) {
+    into(stagedPythonDir)
+    from("../../../backend/src/homepot") {
+        include "__init__.py"
+        into("homepot")
+    }
+    from("../../../backend/src/homepot/agent") {
+        include(
+            "__init__.py",
+            "android_bridge.py",
+            "android_entry.py",
+            "credential_storage.py",
+            "identity.py",
+            "real_device_agent.py"
+        )
+        into("homepot/agent")
+    }
+    from("../../../backend/src/homepot/agent/utils") {
+        include "*.py"
+        exclude "__pycache__/**"
+        into("homepot/agent/utils")
+    }
+}
+
 android {
     namespace = "com.homepot.agent"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -51,6 +80,11 @@ android {
 // below (CI installs 3.13 via actions/setup-python). Only the runtime modules
 // needed by homepot.agent belong here; do not add the FastAPI backend stack.
 chaquopy {
+    sourceSets {
+        getByName("main") {
+            srcDir(stagedPythonDir)
+        }
+    }
     defaultConfig {
         version = "3.13"
         pip {
@@ -60,6 +94,16 @@ chaquopy {
             install("psutil")
             install("platformdirs")
         }
+    }
+}
+
+// The staging task must run before Chaquopy collects Python sources/assets.
+tasks.named("preBuild").configure { dependsOn("stageAgentPython") }
+tasks.configureEach { task ->
+    def collectsAssets = task.name.startsWith("merge") && task.name.endsWith("Assets")
+    if (task.name != "stageAgentPython" &&
+        (task.name.contains("Python") || collectsAssets)) {
+        task.dependsOn("stageAgentPython")
     }
 }
 

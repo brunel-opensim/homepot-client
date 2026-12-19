@@ -30,7 +30,12 @@ _DISK_IO_MAX_SAMPLES = 10_000
 
 # Seed psutil's blocked-CPU baseline at import so the first interval-average
 # sample reflects utilization since process start instead of returning 0.0.
-psutil.cpu_percent(interval=None)
+# Android app sandboxes commonly deny /proc/stat; telemetry collection must
+# still import and degrade to 0.0 instead of crashing the runtime.
+try:
+    psutil.cpu_percent(interval=None)
+except Exception:  # noqa: BLE001 - restricted /proc permissions on Android
+    pass
 
 # Sliding history of (wall-clock, (read_bytes, write_bytes)) snapshots. The
 # stored baseline behind a window-sized ``dt`` is used to report throughput
@@ -98,7 +103,10 @@ def _disk_io_bytes_per_second() -> float:
     global _disk_io_samples
     with _disk_io_baseline_lock:
         now_ts = time.time()
-        now_io = psutil.disk_io_counters()
+        try:
+            now_io = psutil.disk_io_counters()
+        except Exception:  # noqa: BLE001 - unreadable counters degrade to zero rate
+            return 0.0
         if now_io is None:
             return 0.0
         now_sample: DiskIoSample = (
@@ -148,7 +156,10 @@ def _network_io_bytes_per_second() -> Tuple[float, float]:
     global _net_io_samples
     with _net_io_baseline_lock:
         now_ts = time.time()
-        now_io = psutil.net_io_counters()
+        try:
+            now_io = psutil.net_io_counters()
+        except Exception:  # noqa: BLE001 - restricted /proc/net on Android
+            return (0.0, 0.0)
         if now_io is None:
             return (0.0, 0.0)
         now_sample: NetIoSample = (
@@ -195,10 +206,22 @@ def collect_system_telemetry() -> Dict[str, float]:
     sample metrics in between.
     """
     download, upload = _network_io_bytes_per_second()
+    try:
+        cpu_usage = round(max(0.0, psutil.cpu_percent(interval=None)), 1)
+    except Exception:  # noqa: BLE001 - restricted /proc/stat on Android
+        cpu_usage = 0.0
+    try:
+        memory_usage = psutil.virtual_memory().percent
+    except Exception:  # noqa: BLE001 - restricted /proc/meminfo on Android
+        memory_usage = 0.0
+    try:
+        disk_usage = psutil.disk_usage("/").percent
+    except Exception:  # noqa: BLE001 - storage stat may be denied on Android
+        disk_usage = 0.0
     return {
-        "cpu_usage": float(round(max(0.0, psutil.cpu_percent(interval=None)), 1)),
-        "memory_usage": float(psutil.virtual_memory().percent),
-        "disk_usage": float(psutil.disk_usage("/").percent),
+        "cpu_usage": float(cpu_usage),
+        "memory_usage": float(memory_usage),
+        "disk_usage": float(disk_usage),
         "disk_io_bytes_s": float(round(_disk_io_bytes_per_second(), 1)),
         "network_download_bytes_s": float(round(download, 1)),
         "network_upload_bytes_s": float(round(upload, 1)),

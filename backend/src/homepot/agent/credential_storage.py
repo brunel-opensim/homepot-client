@@ -14,7 +14,7 @@ Implementations:
 - ``KeyringCredentialStorage`` — OS keyring via the ``keyring`` library
 - ``WindowsCredManager`` — Windows Credential Manager via ``keyring``
 - ``WindowsFileStorage`` — file fallback on Windows (``%PROGRAMDATA%``)
-- ``AndroidKeystore`` — placeholder for Android Keystore
+- ``AndroidNativeStorage`` — native app-private ``AgentConfigStore`` bridge
 """
 
 from abc import ABC, abstractmethod
@@ -27,6 +27,16 @@ import subprocess  # noqa: S404 - used only for a fixed icacls ACL command
 import sys
 from typing import Dict, Optional
 
+from homepot.agent.android_bridge import (
+    AGENT_IDENTITY_KEY,
+    NativeAgentStore,
+    get_native_store,
+    native_key_for_write,
+    normalise_native_key,
+    read_native_logical_values,
+    read_native_store_map,
+)
+from homepot.agent.utils.os_identity import is_android
 from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
@@ -254,6 +264,85 @@ class MacOSFileStorage(LinuxFileStorage):
             base = Path.home() / "Library" / "Application Support" / "Homepot"
             file_path = base / "credentials"
         super().__init__(file_path=file_path)
+
+
+# ---------------------------------------------------------------------------
+# Android native storage (app-private AgentConfigStore bridge)
+# ---------------------------------------------------------------------------
+
+
+class AndroidNativeStorage(CredentialStorage):
+    """Persist credentials through the Android app's native store bridge.
+
+    No POSIX identity or credential files are created on Android.  Writes are
+    merged with the values returned by the native store so updating one field
+    never drops the others, and :meth:`clear` removes credential fields while
+    preserving the stable :data:`~homepot.agent.android_bridge.AGENT_IDENTITY_KEY`.
+    """
+
+    def __init__(self, native_store: NativeAgentStore) -> None:
+        """Wrap a native key/value store exposed by the Android host."""
+        self._store = native_store
+
+    def _try_raw(self) -> Optional[Dict[str, str]]:
+        """Return raw native contents, or None when the read fails."""
+        try:
+            return read_native_store_map(self._store)
+        except Exception as exc:  # noqa: BLE001 - match other backends
+            logger.warning("Failed to read Android native store: %s", exc)
+            return None
+
+    def _read(self) -> Dict[str, str]:
+        """Return native values keyed by logical Python field names."""
+        try:
+            return read_native_logical_values(self._store)
+        except Exception as exc:  # noqa: BLE001 - match other backends
+            logger.warning("Failed to read Android native store: %s", exc)
+            return {}
+
+    def save(self, creds: DeviceCredentials) -> None:
+        """Merge credentials into the native store without duplicating keys."""
+        data = self._try_raw()
+        if data is None:
+            logger.warning("Aborting credential save after Android store read failure")
+            return
+        for key, value in creds.items():
+            logical = normalise_native_key(key)
+            raw_key = native_key_for_write(logical, data)
+            data[raw_key] = str(value)
+        self._store.write_all(data)
+
+    def get_api_key(self) -> Optional[str]:
+        """Return the stored API key or None."""
+        return self._read().get("api_key")
+
+    def get_device_id(self) -> Optional[str]:
+        """Return the stored device ID or None."""
+        return self._read().get("device_id")
+
+    def get_metadata(self, key: str) -> Optional[str]:
+        """Return a stored metadata value or None."""
+        return self._read().get(normalise_native_key(key))
+
+    def clear(self) -> None:
+        """Remove credential values while preserving the agent identity."""
+        data = self._try_raw()
+        if data is None:
+            logger.warning("Aborting credential clear after Android store read failure")
+            return
+        remaining = {
+            key: value
+            for key, value in data.items()
+            if normalise_native_key(key) == AGENT_IDENTITY_KEY
+        }
+        if remaining:
+            self._store.write_all(remaining)
+        else:
+            self._store.clear()
+
+    def is_provisioned(self) -> bool:
+        """Return True when the native store contains a device ID."""
+        return self._read().get("device_id") is not None
 
 
 # ---------------------------------------------------------------------------
@@ -561,10 +650,15 @@ class WindowsFileStorage(CredentialStorage):
 
 def create_credential_storage(
     storage_path: Optional[Path] = None,
+    native_store: Optional[NativeAgentStore] = None,
 ) -> CredentialStorage:
     """Return the most appropriate ``CredentialStorage`` for the current platform.
 
     Priority:
+    **Android:**
+    1. **AndroidNativeStorage** — app-private native ``AgentConfigStore`` bridge
+    2. **SimulationStorage** — in-memory fallback when no bridge is configured
+
     **Windows:**
     1. **WindowsCredManager** — Windows Credential Manager via ``keyring``
     2. **WindowsFileStorage** — JSON file under ``%PROGRAMDATA%``
@@ -580,6 +674,17 @@ def create_credential_storage(
     2. **LinuxFileStorage** — file on disk with ``0o600`` permissions
     3. **SimulationStorage** — in-memory fallback (dev / testing)
     """
+    active_native_store = native_store or get_native_store()
+    if active_native_store is not None:
+        return AndroidNativeStorage(active_native_store)
+
+    if is_android():
+        logger.warning(
+            "Android runtime detected without a native credential store; "
+            "using SimulationStorage"
+        )
+        return SimulationStorage()
+
     if sys.platform == "win32":
         try:
             from importlib import import_module

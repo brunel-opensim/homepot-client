@@ -13,6 +13,11 @@ import shutil
 import subprocess  # noqa: S404 - read-only Android property lookup
 from typing import Optional, Tuple
 
+from homepot.agent.android_bridge import (
+    get_android_release,
+    is_android_runtime_configured,
+)
+
 _ANDROID_BUILD_PROP = "/system/build.prop"
 _ANDROID_ENV_SIGNALS = (
     "ANDROID_ROOT",
@@ -30,6 +35,8 @@ def _build_prop_path() -> Path:
 
 def is_android() -> bool:
     """Return True when running on Android, including inside Termux."""
+    if is_android_runtime_configured():
+        return True
     if platform.system().lower() == "android":
         return True
     if any(os.environ.get(signal) for signal in _ANDROID_ENV_SIGNALS):
@@ -38,7 +45,9 @@ def is_android() -> bool:
         return True
     try:
         return _build_prop_path().is_file()
-    except OSError:
+    except (OSError, NotImplementedError):
+        # Some unit tests simulate Windows by patching os.name to "nt", which
+        # makes pathlib refuse to construct a POSIX Path on non-Windows hosts.
         return False
 
 
@@ -91,10 +100,16 @@ def android_version_from_getprop() -> Optional[str]:
     return _normalise_android_version(result.stdout)
 
 
+def android_version_from_native() -> Optional[str]:
+    """Return the Android release supplied by the native runtime bridge."""
+    return _normalise_android_version(get_android_release())
+
+
 def android_version() -> Optional[str]:
     """Return the detected Android version, or ``None`` when unknown."""
     return (
-        android_version_from_env()
+        android_version_from_native()
+        or android_version_from_env()
         or android_version_from_build_prop()
         or android_version_from_getprop()
     )
