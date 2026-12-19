@@ -9,6 +9,10 @@ buildscript {
     dependencies {
         classpath 'com.android.tools.build:gradle:9.4.1'
         classpath 'com.google.gms:google-services:4.5.0'
+        // Chaquopy embeds CPython in the APK so the agent runtime can run
+        // without Termux or a device-side Python install. See
+        // docs/android-embedded-agent.md for the delivery plan.
+        classpath 'com.chaquo.python:gradle:17.2.0'
 
         // NOTE: Do not place your application dependencies here; they belong
         // in the individual module build.gradle files
