@@ -7,6 +7,7 @@ on the API 37 emulator. The runtime slice replaces it with the staged
 ``homepot.agent`` modules.
 """
 
+import importlib
 import importlib.metadata
 import json
 import platform
@@ -15,15 +16,29 @@ import sys
 REQUIRED_PACKAGES = ("httpx", "psutil", "platformdirs")
 
 
-def _package_versions() -> dict[str, str]:
-    """Return installed versions for the runtime packages, or ``missing``."""
-    versions: dict[str, str] = {}
+def _package_status() -> dict[str, dict[str, object]]:
+    """Import each runtime package and report whether it loaded.
+
+    Importing is the point of the probe: a package with intact ``.dist-info``
+    metadata can still fail at import when its native extension is missing or
+    built for the wrong ABI, which is exactly the risk this proof must catch.
+    """
+    status: dict[str, dict[str, object]] = {}
     for name in REQUIRED_PACKAGES:
         try:
-            versions[name] = importlib.metadata.version(name)
+            importlib.import_module(name)
+        except Exception as error:  # report any import failure to the caller
+            status[name] = {
+                "imported": False,
+                "error": f"{type(error).__name__}: {error}",
+            }
+            continue
+        try:
+            version = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
-            versions[name] = "missing"
-    return versions
+            version = "unknown"
+        status[name] = {"imported": True, "version": version}
+    return status
 
 
 def probe() -> str:
@@ -39,7 +54,7 @@ def probe() -> str:
             "implementation": platform.python_implementation(),
             "abi": platform.machine(),
             "platform_system": platform.system(),
-            "packages": _package_versions(),
+            "packages": _package_status(),
         },
         sort_keys=True,
     )

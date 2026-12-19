@@ -2,6 +2,7 @@ package com.homepot.agent;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -36,9 +37,15 @@ public class PythonRuntimeProbeTest {
 
         JSONObject packages = info.getJSONObject("packages");
         for (String name : new String[] {"httpx", "psutil", "platformdirs"}) {
+            JSONObject entry = packages.optJSONObject(name);
+            assertNotNull("Package status missing: " + name, entry);
             assertTrue(
-                "Packaged module missing: " + name,
-                packages.has(name) && !"missing".equals(packages.optString(name))
+                "Packaged module failed to import: " + name + " -> " + entry,
+                entry.optBoolean("imported")
+            );
+            assertFalse(
+                "Package did not report a version: " + name + " -> " + entry,
+                entry.optString("version").isEmpty()
             );
         }
     }
