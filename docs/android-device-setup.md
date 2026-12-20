@@ -84,11 +84,14 @@ adb install homepot-agent-<version>-android.apk
 The `android` CI job also runs Android lint and validates the APK package name,
 version name/code, launchable activity, and debug signature before staging it.
 
-The APK now embeds CPython (Chaquopy) and packages `httpx`, `psutil`, and
-`platformdirs` as the build proof for the on-device agent. The app still does
-not start an agent runtime or send heartbeats or telemetry. Local Android builds
-therefore need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is
-3.13) because Chaquopy runs `pip` on the build machine; CI installs 3.13 with
+The APK embeds CPython (Chaquopy), packages `httpx`, `psutil`, and
+`platformdirs`, and includes the on-device agent runtime, foreground service,
+supervisor, `HomepotAgent` Capacitor plugin, FCM wake-up service, native action
+bridge, Keystore-encrypted credential store, and gated boot receiver. The
+current React UI still shows the Android shell note and does not yet call the
+plugin start/stop flow; that UI wiring is a follow-up step. Local Android builds
+need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is 3.13) because
+Chaquopy runs `pip` on the build machine; CI installs 3.13 with
 `actions/setup-python`.
 
 The launcher icon and splash screen are generated from
@@ -107,19 +110,18 @@ VITE_API_BASE_URL=https://homepot.cabera.com/api/v1 npm run electron:preview
 Then choose the simulated-device path (desktop app only) and select the
 `Android POS` profile.
 
-The Android shell currently provides onboarding, device provisioning, and
-credential storage. It does not run the Python agent, so a provisioned device
-will not send heartbeats or telemetry until an agent connects. The planned
-packaged runtime (embedded CPython plus the agent in the Capacitor app, owned
-by a foreground service) is described in `docs/android-embedded-agent.md`; it
-is not implemented in the current build.
-
-The setup wizard and dashboard show this limitation explicitly on Android:
+The Android shell provides onboarding, device provisioning, and Keystore-backed
+credential storage. The packaged embedded runtime is described in
+`docs/android-embedded-agent.md`: a foreground service owns the staged Python
+runtime, and the `HomepotAgent` plugin exposes start, stop, status, cleanup,
+native actions, FCM wake-ups, boot gating, and battery-settings help. Because
+the React UI has not yet been wired to the plugin start/stop flow, the setup
+wizard and dashboard still show the factual Android shell note:
 
 - The desktop-only option is labelled **Launch simulated device (desktop app)**
   and is blocked outside the Electron app.
-- The setup method and review steps display a note that the Android app shell
-  does not run an on-device agent yet and does not send heartbeats or telemetry.
+- The setup method and review steps display a note that the Android shell does
+  not yet start an on-device agent from the UI.
 - The dashboard repeats the note while the Android device is connecting or
   offline, so `First heartbeat — waiting` is not mistaken for a transient
   network issue.
@@ -170,7 +172,7 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 
 ## Related documentation
 
-- `docs/android-embedded-agent.md` (design for packaging the agent inside the
+- `docs/android-embedded-agent.md` (as-built architecture for packaging the agent inside the
   Android User App)
 - `docs/android-review-guide.md`
 - `docs/test-results/android-device-template.md`

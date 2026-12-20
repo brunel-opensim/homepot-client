@@ -247,11 +247,14 @@ page. The CI debug keystore is ephemeral, so reinstalling over a differently
 signed build requires `adb uninstall com.homepot.agent` first. The backend
 classifies Android as its own OS family with `root_access` unsupported and `fcm`
 as the push channel; a Python agent running under Termux is detected as Android
-rather than Linux. Credential storage uses Capacitor Preferences. The Android
-shell provisions the device and acts as a credential proxy; it does not yet run
-the Python agent or send heartbeats/telemetry, so a provisioned Android device
-stays offline until an agent connects. Android Keystore encryption remains a
-placeholder. Real-device validation follows `docs/android-review-guide.md` and
+rather than Linux. Credential storage uses the Keystore-encrypted
+`AgentConfigStore` (AES-GCM key in Android Keystore; legacy values migrate on
+access). The APK embeds the staged Python agent runtime with a foreground
+service, supervisor, FCM wake-up/token bridge, native action bridge, boot
+gating, and battery-settings help; the React UI still shows the shell note until
+plugin start/stop wiring is completed. APK self-update/rollback and the optional
+separate `:agent` process remain follow-up work. Real-device validation follows
+`docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include
 `https://localhost`.
 

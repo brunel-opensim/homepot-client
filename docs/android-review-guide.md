@@ -8,8 +8,8 @@ real device using `docs/test-results/android-device-template.md`.
 > **Status:** Draft for the first Android test.
 > **Companion:** `docs/test-results/android-device-template.md`.
 > **Setup:** `docs/android-device-setup.md`.
-> **Embedded runtime plan:** `docs/android-embedded-agent.md` (proposed; no
-> runtime ships in the shell yet).
+> **Embedded runtime:** `docs/android-embedded-agent.md` (implemented slices
+> 1-4C; UI start/stop wiring and APK update/rollback remain follow-up work).
 
 ## 1. What can and cannot be reviewed without Android hardware
 
@@ -19,11 +19,11 @@ real device using `docs/test-results/android-device-template.md`.
 | Device enrollment, heartbeat, telemetry, commands | Yes (Android POS emulator) | Yes |
 | Permission gating (including `root_access` being unsupported) | Yes (emulator and unit tests) | Yes |
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
-| Android native OS actions (volume, brightness, lock, battery) | No | Yes |
-| Push delivery over FCM | No (simulated pending-queue wake-up) | Yes |
+| Android native OS actions (volume, brightness, lock, battery) | Yes (native action bridge and battery tests on emulator) | Yes |
+| Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
 | Background execution, Doze, notifications | No | Yes |
-| Credential storage (Capacitor Preferences) | Yes (storage abstraction unit tests) | Yes, verify persistence across app restart |
-| Android Keystore encryption | No (still a placeholder) | No, recorded as a gap |
+| Credential storage (Keystore-backed native store) | Yes (storage and encryption instrumented tests) | Yes, verify persistence across app restart |
+| Android Keystore encryption | Yes (AES-GCM key in Android Keystore; legacy migration tested) | Yes, verify app-upgrade migration on a real device |
 | APK build | Yes (CI runs lint, unit tests, metadata/signature checks, and builds a debug-signed APK) | Yes |
 | APK install, update, and packaging on device | No | Yes |
 
@@ -68,17 +68,22 @@ real device using `docs/test-results/android-device-template.md`.
   `https://localhost`; a deployed `.env` that sets `CORS_ORIGINS` must include
   it too.
 - **Credential storage:** `user_app/src/services/credentialStorage.ts` selects
-  `AndroidPreferencesStorage` on native Android, persisting credentials through
-  `@capacitor/preferences` (Android SharedPreferences) so the API key survives
-  app restarts. Android Keystore encryption is still a placeholder.
-- **No on-device agent in the Android shell:** the User App provisions the
-  device and acts as a credential proxy for dashboard data, but it does not run
-  the Python agent or send heartbeats/telemetry on Android yet. The device is
-  created in the backend but will not appear online until an agent (or native
-  Android agent) connects. The setup wizard labels the desktop-only path
-  **Launch simulated device (desktop app)**, and the setup and dashboard screens
-  show an Android-specific note explaining that the shell does not send
-  heartbeats or telemetry yet.
+  `AndroidKeystoreStorage` on native Android. Values share the existing
+  `CapacitorStorage` / `homepot_*` namespace and are encrypted at rest with an
+  AES-GCM key in Android Keystore; the `HomepotAgent` plugin exposes secure
+  get/set/remove/list methods and legacy plaintext values migrate on first
+  access. `agent_identity` stays plaintext and unrelated preferences are left
+  untouched.
+- **Embedded Android runtime:** the APK embeds CPython/Chaquopy, the staged
+  `homepot.agent` runtime, a foreground service (`HomepotAgentService`), Java
+  supervisor, `HomepotAgent` Capacitor plugin, FCM messaging service, native
+  action executor, encrypted `AgentConfigStore`, and a gated `BootReceiver`.
+  The runtime supports start/stop/status/cleanup, heartbeat/telemetry/command
+  polling, FCM wake-ups with polling fallback, native notifications/battery
+  status, and boot start when explicitly enabled. The React UI still shows the
+  existing Android shell note and does not yet call the plugin start/stop flow;
+  UI wiring and removal of the shell note remain follow-up work. The setup
+  wizard labels the desktop-only path **Launch simulated device (desktop app)**.
 - **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
   provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
   It reuses the FCM HTTP v1 transport and service-account authentication from
@@ -193,10 +198,11 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 ### 3.5 Storage and logs
 
 - [ ] Verify credentials persist across app restarts. Native Capacitor Android
-      uses `AndroidPreferencesStorage` (SharedPreferences via
-      `@capacitor/preferences`); the stored key is `homepot_api_key`. This is
-      app-private storage but not encrypted or hardware-backed, which remains a
-      security review item.
+      uses `AndroidKeystoreStorage` backed by `AgentConfigStore`; managed values
+      (`homepot_*`) are encrypted at rest with an Android Keystore AES-GCM key
+      in the shared `CapacitorStorage` namespace. Verify legacy plaintext values
+      migrate during an upgrade install and that `agent_identity` and unrelated
+      preferences remain plaintext.
 - [ ] Confirm no Windows paths (`%PROGRAMDATA%`, `homepot-ctl.ps1`, service
       registration) appear or are attempted on Android.
 
@@ -336,7 +342,7 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 |---|---|---|
 | Capacitor shell has no on-device agent or heartbeat | Device is provisioned but shows offline/no telemetry | Whether device appears online; note agent gap |
 | FCM service-account credentials may not be configured on the server | Native FCM wake-up is skipped; command arrives via polling or pending queue | Whether command arrives via polling or pending queue |
-| Android Keystore is a placeholder (SharedPreferences in use) | Credentials persist in app-private but unencrypted storage | Persistence across restarts and storage finding |
+| Keystore migration edge cases (legacy plaintext values, key invalidation) | Encrypted values persist and legacy values migrate on access | Verify persistence across restart and legacy migration on a real device |
 | Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |
 | Python `platform.system()` reports `Linux` on Android | Mitigated by the Android identity helper; verify `os_details` is still `Android <version>` when a Python agent runs under Termux | `os_details`, `os_family`, and capabilities in the device record |
 | Android 13 is past its listed EOL date | Dashboard may show an EOL warning | Device Android version |
