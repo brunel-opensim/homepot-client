@@ -569,7 +569,7 @@ public class AgentLifecycleTest {
 
             assertTrue(
                 "Agent service did not start",
-                waitUntil(HomepotAgentService::isServiceRunning, 10_000L)
+                waitUntil(() -> HomepotAgentService.isServiceRunning(context), 10_000L)
             );
             AgentRuntimeManager manager = AgentRuntimeManager.get(context);
             assertTrue(
