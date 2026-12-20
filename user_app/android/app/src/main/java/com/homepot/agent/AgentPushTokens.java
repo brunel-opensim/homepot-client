@@ -35,6 +35,12 @@ final class AgentPushTokens {
         try {
             List<FirebaseApp> apps = FirebaseApp.getApps(appContext);
             if (apps == null || apps.isEmpty()) {
+                // Provider initialization only runs in the main process, so
+                // the :agent process initializes its own FirebaseApp lazily.
+                FirebaseApp.initializeApp(appContext);
+                apps = FirebaseApp.getApps(appContext);
+            }
+            if (apps == null || apps.isEmpty()) {
                 return false;
             }
             FirebaseApp defaultApp = FirebaseApp.getInstance();

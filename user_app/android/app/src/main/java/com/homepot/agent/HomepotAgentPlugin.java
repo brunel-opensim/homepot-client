@@ -7,9 +7,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -60,6 +57,24 @@ public class HomepotAgentPlugin extends Plugin {
         listenerManager = null;
         runtimeListener = null;
         super.handleOnDestroy();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        Context context = getContext();
+        if (context != null) {
+            AgentRuntimeManager.get(context).setAppForeground(true);
+        }
+    }
+
+    @Override
+    protected void handleOnPause() {
+        Context context = getContext();
+        if (context != null) {
+            AgentRuntimeManager.get(context).setAppForeground(false);
+        }
+        super.handleOnPause();
     }
 
     private void registerRuntimeListener() {
@@ -357,13 +372,16 @@ public class HomepotAgentPlugin extends Plugin {
                 call.reject("Capacitor context is not available");
                 return;
             }
-            Python python = ensureStarted(context);
-            PyObject module = python.getModule("homepot.agent.android_entry");
-            String info = module.callAttr("runtime_info").toString();
+            String info = AgentRuntimeManager.get(context).pythonInfo();
             call.resolve(new JSObject().put("info", info));
         } catch (RuntimeException error) {
             call.reject("Embedded Python runtime verification failed", error);
         }
+    }
+
+    /** Runtime verification JSON for tests/status without loading Python in the UI process. */
+    static String pythonInfoJson(Context context) {
+        return AgentRuntimeManager.get(context).pythonInfo();
     }
 
     static JSObject startAgent(Context context) {
@@ -511,15 +529,4 @@ public class HomepotAgentPlugin extends Plugin {
         notifyListeners(pluginEvent, data);
     }
 
-    /**
-     * Returns the embedded Python runtime, starting it at most once per process.
-     *
-     * @param context an Activity, Service, or Application context from this app
-     */
-    static synchronized Python ensureStarted(Context context) {
-        if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(context));
-        }
-        return Python.getInstance();
-    }
 }

@@ -35,9 +35,11 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
     private boolean foregroundStarted = false;
 
     static void start(Context context) {
-        Intent intent = new Intent(context, HomepotAgentService.class);
+        Context appContext = context.getApplicationContext();
+        Intent intent = new Intent(appContext, HomepotAgentService.class);
         intent.setAction(ACTION_START);
-        ContextCompat.startForegroundService(context, intent);
+        ContextCompat.startForegroundService(appContext, intent);
+        AgentPushTokens.requestTokenAsync(appContext);
     }
 
     static void stop(Context context) {
@@ -46,6 +48,11 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
 
     static boolean isServiceRunning() {
         return serviceRunning;
+    }
+
+    /** Cross-process query used by the plugin/tests in the main process. */
+    static boolean isServiceRunning(Context context) {
+        return AgentRuntimeManager.get(context).isServiceRunning();
     }
 
     @Override

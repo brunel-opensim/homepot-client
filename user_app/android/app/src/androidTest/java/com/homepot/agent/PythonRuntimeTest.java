@@ -7,7 +7,6 @@ import static org.junit.Assert.assertTrue;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
-import com.chaquo.python.Python;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -20,15 +19,11 @@ public class PythonRuntimeTest {
 
     @Test
     public void embeddedPythonRuntimeReportsStagedModulesAndPackages() throws Exception {
-        Python python = HomepotAgentPlugin.ensureStarted(
+        String raw = HomepotAgentPlugin.pythonInfoJson(
             InstrumentationRegistry.getInstrumentation()
                 .getTargetContext()
                 .getApplicationContext()
         );
-        String raw = python
-            .getModule("homepot.agent.android_entry")
-            .callAttr("runtime_info")
-            .toString();
         JSONObject info = new JSONObject(raw);
 
         assertTrue(

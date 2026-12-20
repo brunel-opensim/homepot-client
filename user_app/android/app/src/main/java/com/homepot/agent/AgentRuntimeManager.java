@@ -1,9 +1,14 @@
 package com.homepot.agent;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.PowerManager;
 import android.util.Log;
+import androidx.core.content.ContextCompat;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -11,18 +16,31 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Process-wide owner of the embedded agent runtime and its status snapshot.
+ * Owner of the embedded agent runtime and its status snapshot.
  *
- * <p>The foreground service and the Capacitor plugin share this manager so a
- * start, stop, cleanup, or status call always points at the same supervisor.
+ * <p>In the dedicated {@code :agent} process this owns the supervisor, Python
+ * runtime host, and APK updater. In the main app process it is a proxy that
+ * calls the non-exported control provider and receives status/event broadcasts,
+ * so the WebView never loads or shares memory with Chaquopy/Python.
  */
 final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     private static final String TAG = "HomepotAgentManager";
+
+    static final String ACTION_AGENT_EVENT =
+        "com.homepot.agent.action.AGENT_EVENT";
+    private static final String EXTRA_KIND = "kind";
+    private static final String EXTRA_STATUS_JSON = "status_json";
+    private static final String EXTRA_EVENT = "event";
+    private static final String EXTRA_PAYLOAD = "payload";
+    private static final String KIND_STATUS = "status";
+    private static final String KIND_EVENT = "event";
+    private static final String KIND_UNPAIRED = "unpaired";
 
     interface Listener {
         void onStatusChanged(AgentStatus status);
@@ -47,17 +65,29 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     private final Context appContext;
     private final AgentConfigStore store;
+    private final boolean remote;
     private final ScheduledExecutorService executor;
     private final PythonRuntimeHost host;
     private final AgentSupervisor supervisor;
     private final ApkUpdateManager apkUpdateManager;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final Object stateLock = new Object();
+    private final AtomicBoolean appForeground = new AtomicBoolean(false);
     private boolean cleaningUp = false;
+    private BroadcastReceiver eventReceiver;
 
     private AgentRuntimeManager(Context context) {
         this.appContext = context;
         this.store = new AgentConfigStore(appContext);
+        this.remote = AgentProcess.isAgentProcess(appContext);
+        if (remote) {
+            this.executor = null;
+            this.host = null;
+            this.supervisor = null;
+            this.apkUpdateManager = null;
+            registerRemoteEventReceiver();
+            return;
+        }
         this.executor = Executors.newSingleThreadScheduledExecutor(
             new ThreadFactory() {
                 @Override
@@ -109,6 +139,53 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         );
     }
 
+    private void registerRemoteEventReceiver() {
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null) return;
+                String kind = intent.getStringExtra(EXTRA_KIND);
+                if (KIND_STATUS.equals(kind)) {
+                    String json = intent.getStringExtra(EXTRA_STATUS_JSON);
+                    if (json == null) return;
+                    try {
+                        dispatchLocalStatus(AgentStatusJson.fromJson(json));
+                    } catch (JSONException error) {
+                        Log.w(TAG, "Invalid status broadcast payload");
+                    }
+                    return;
+                }
+                if (KIND_EVENT.equals(kind)) {
+                    String event = intent.getStringExtra(EXTRA_EVENT);
+                    String payload = intent.getStringExtra(EXTRA_PAYLOAD);
+                    dispatchLocalEvent(
+                        event == null ? "" : event,
+                        payload == null ? "{}" : payload
+                    );
+                    return;
+                }
+                if (KIND_UNPAIRED.equals(kind)) {
+                    dispatchLocalUnpaired();
+                }
+            }
+        };
+        eventReceiver = receiver;
+        try {
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                new IntentFilter(ACTION_AGENT_EVENT),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to register agent event receiver: " +
+                error.getMessage()
+            );
+        }
+    }
+
     AgentConfigStore getStore() {
         return store;
     }
@@ -118,6 +195,15 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     boolean start() {
+        if (remote) {
+            if (!store.isProvisioned()) return false;
+            return AgentControlClient.booleanCall(
+                appContext,
+                AgentControlProvider.METHOD_START,
+                null,
+                null
+            );
+        }
         synchronized (stateLock) {
             if (cleaningUp) {
                 return false;
@@ -131,12 +217,20 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 supervisor.clearUnpaired();
             }
             supervisor.start();
-            AgentPushTokens.requestTokenAsync(appContext);
             return true;
         }
     }
 
     void stop() {
+        if (remote) {
+            AgentControlClient.call(
+                appContext,
+                AgentControlProvider.METHOD_STOP,
+                null,
+                null
+            );
+            return;
+        }
         supervisor.stop();
     }
 
@@ -165,6 +259,16 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     void onPushWakeup() {
+        if (remote) {
+            dispatchLocalEvent("pushWakeup", "{}");
+            AgentControlClient.callBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_WAKE,
+                null,
+                null
+            );
+            return;
+        }
         supervisor.wake();
         dispatchEvent("pushWakeup", "{}");
     }
@@ -173,11 +277,46 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         if (token == null || token.trim().isEmpty()) {
             return;
         }
+        if (remote) {
+            AgentControlClient.callBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_PUSH_TOKEN_CHANGED,
+                token,
+                null
+            );
+            return;
+        }
         host.notifyPushTokenChanged(token);
         notifyStatusChanged();
     }
 
     void cleanup(CleanupCallback callback) {
+        if (remote) {
+            Thread worker = new Thread(
+                () -> {
+                    boolean success = false;
+                    String errorMessage = null;
+                    try {
+                        AgentControlClient.call(
+                            appContext,
+                            AgentControlProvider.METHOD_CLEANUP,
+                            null,
+                            null
+                        );
+                        success = true;
+                    } catch (RuntimeException error) {
+                        errorMessage = error.getMessage();
+                    }
+                    if (callback != null) {
+                        callback.onComplete(success, errorMessage);
+                    }
+                },
+                "homepot-agent-cleanup"
+            );
+            worker.setDaemon(true);
+            worker.start();
+            return;
+        }
         synchronized (stateLock) {
             if (cleaningUp) {
                 if (callback != null) {
@@ -229,10 +368,32 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     boolean startApkUpdate(boolean rollback, String commandId) {
+        if (remote) {
+            Bundle extras = new Bundle();
+            extras.putBoolean("rollback", rollback);
+            extras.putString("command_id", commandId == null ? "" : commandId);
+            return AgentControlClient.booleanCall(
+                appContext,
+                AgentControlProvider.METHOD_START_APK_UPDATE,
+                null,
+                extras
+            );
+        }
         return apkUpdateManager.start(rollback, commandId);
     }
 
     void onApkInstallFinished(int sessionId) {
+        if (remote) {
+            Bundle extras = new Bundle();
+            extras.putInt("session_id", sessionId);
+            AgentControlClient.callBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_ON_APK_FINISHED,
+                null,
+                extras
+            );
+            return;
+        }
         apkUpdateManager.onSessionFinished(sessionId);
     }
 
@@ -242,23 +403,100 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             payload.put("status", status == null ? "" : status);
             payload.put("version", version == null ? JSONObject.NULL : version);
             payload.put("message", message == null ? "" : message);
-            dispatchEvent("appUpdateStatus", payload.toString());
+            if (remote) {
+                dispatchLocalEvent("appUpdateStatus", payload.toString());
+            } else {
+                dispatchEvent("appUpdateStatus", payload.toString());
+            }
         } catch (JSONException error) {
             Log.w(TAG, "Unable to encode app update status");
         }
     }
 
     boolean wake() {
+        if (remote) {
+            return AgentControlClient.booleanBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_WAKE,
+                null,
+                null
+            );
+        }
         supervisor.wake();
         return true;
     }
 
     boolean isUnpaired() {
+        if (remote) {
+            return getStatus().unpaired;
+        }
         return supervisor.isUnpaired();
     }
 
     boolean isRuntimeThreadAlive() {
+        if (remote) {
+            return AgentControlClient.booleanCall(
+                appContext,
+                AgentControlProvider.METHOD_RUNTIME_ALIVE,
+                null,
+                null
+            );
+        }
         return host.isRuntimeThreadAlive();
+    }
+
+    boolean isServiceRunning() {
+        if (remote) {
+            return AgentControlClient.booleanBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_SERVICE_RUNNING,
+                null,
+                null
+            );
+        }
+        return HomepotAgentService.isServiceRunning();
+    }
+
+    void setAppForeground(boolean visible) {
+        appForeground.set(visible);
+        if (remote) {
+            Bundle extras = new Bundle();
+            extras.putBoolean("visible", visible);
+            AgentControlClient.callBestEffort(
+                appContext,
+                AgentControlProvider.METHOD_SET_FOREGROUND,
+                null,
+                extras
+            );
+        }
+    }
+
+    boolean isAppForeground() {
+        return appForeground.get();
+    }
+
+    String pythonInfo() {
+        if (remote) {
+            try {
+                Bundle result = AgentControlClient.call(
+                    appContext,
+                    AgentControlProvider.METHOD_PYTHON_INFO,
+                    null,
+                    null
+                );
+                return result.getString(
+                    AgentControlProvider.KEY_VALUE,
+                    "{}"
+                );
+            } catch (RuntimeException error) {
+                throw new IllegalStateException(
+                    "Embedded Python runtime verification failed: " +
+                    error.getMessage(),
+                    error
+                );
+            }
+        }
+        return AgentPython.runtimeInfo(appContext);
     }
 
     void addListener(Listener listener) {
@@ -272,6 +510,33 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     AgentStatus getStatus() {
+        if (remote) {
+            try {
+                Bundle result = AgentControlClient.call(
+                    appContext,
+                    AgentControlProvider.METHOD_STATUS,
+                    null,
+                    null
+                );
+                String json = result.getString(
+                    AgentControlProvider.KEY_STATUS
+                );
+                if (json != null) {
+                    return AgentStatusJson.fromJson(json);
+                }
+            } catch (RuntimeException error) {
+                Log.w(
+                    TAG,
+                    "Unable to read remote agent status: " +
+                    error.getMessage()
+                );
+                return errorStatus(error.getMessage());
+            } catch (JSONException error) {
+                Log.w(TAG, "Invalid remote agent status payload");
+                return errorStatus("Invalid agent status payload");
+            }
+            return errorStatus("Agent status unavailable");
+        }
         boolean pushAvailable = AgentPushTokens.isAvailable(appContext);
         String osDetails = "Android " + Build.VERSION.RELEASE;
         String state = supervisor.getState();
@@ -326,6 +591,38 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             supervisor.isUnpaired(),
             AgentNotifications.canPostNotifications(appContext)
         );
+    }
+
+    private AgentStatus errorStatus(String detail) {
+        return new AgentStatus(
+            AgentSupervisor.STATE_ERROR,
+            false,
+            BuildConfig.VERSION_NAME,
+            "Android " + Build.VERSION.RELEASE,
+            null,
+            detail == null || detail.trim().isEmpty()
+                ? "Agent service unavailable"
+                : detail,
+            0,
+            false,
+            false,
+            AgentPushTokens.CHANNEL_UNAVAILABLE,
+            true,
+            false,
+            safeProvisioned(),
+            null,
+            null,
+            false,
+            AgentNotifications.canPostNotifications(appContext)
+        );
+    }
+
+    private boolean safeProvisioned() {
+        try {
+            return store.isProvisioned();
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     private boolean isIgnoringBatteryOptimizations() {
@@ -387,7 +684,13 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     private void notifyStatusChanged() {
+        if (remote) return;
         AgentStatus status = getStatus();
+        dispatchLocalStatus(status);
+        broadcastStatus(status);
+    }
+
+    private void dispatchLocalStatus(AgentStatus status) {
         for (Listener listener : listeners) {
             try {
                 listener.onStatusChanged(status);
@@ -398,12 +701,65 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     private void dispatchEvent(String event, String payloadJson) {
+        dispatchLocalEvent(event, payloadJson);
+        broadcastEvent(event, payloadJson);
+    }
+
+    private void dispatchLocalEvent(String event, String payloadJson) {
         for (Listener listener : listeners) {
             try {
                 listener.onEvent(event, payloadJson);
             } catch (Throwable error) {
                 Log.w(TAG, "Event listener failed: " + error.getMessage());
             }
+        }
+    }
+
+    private void dispatchLocalUnpaired() {
+        for (Listener listener : listeners) {
+            try {
+                listener.onUnpaired();
+            } catch (Throwable error) {
+                Log.w(TAG, "Unpaired listener failed: " + error.getMessage());
+            }
+        }
+    }
+
+    private void broadcastStatus(AgentStatus status) {
+        if (remote) return;
+        Intent intent = new Intent(ACTION_AGENT_EVENT);
+        intent.setPackage(appContext.getPackageName());
+        intent.putExtra(EXTRA_KIND, KIND_STATUS);
+        intent.putExtra(EXTRA_STATUS_JSON, status.toJson());
+        sendEventBroadcast(intent);
+    }
+
+    private void broadcastEvent(String event, String payloadJson) {
+        if (remote) return;
+        Intent intent = new Intent(ACTION_AGENT_EVENT);
+        intent.setPackage(appContext.getPackageName());
+        intent.putExtra(EXTRA_KIND, KIND_EVENT);
+        intent.putExtra(EXTRA_EVENT, event);
+        intent.putExtra(EXTRA_PAYLOAD, payloadJson == null ? "{}" : payloadJson);
+        sendEventBroadcast(intent);
+    }
+
+    private void broadcastUnpaired() {
+        if (remote) return;
+        Intent intent = new Intent(ACTION_AGENT_EVENT);
+        intent.setPackage(appContext.getPackageName());
+        intent.putExtra(EXTRA_KIND, KIND_UNPAIRED);
+        sendEventBroadcast(intent);
+    }
+
+    private void sendEventBroadcast(Intent intent) {
+        try {
+            appContext.sendBroadcast(intent);
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to broadcast agent event: " + error.getMessage()
+            );
         }
     }
 
@@ -433,13 +789,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             Log.w(TAG, "Credential cleanup failed: " + error.getMessage());
         }
         notifyStatusChanged();
-        for (Listener listener : listeners) {
-            try {
-                listener.onUnpaired();
-            } catch (Throwable error) {
-                Log.w(TAG, "Unpaired listener failed: " + error.getMessage());
-            }
-        }
+        dispatchLocalUnpaired();
+        broadcastUnpaired();
     }
 
     @Override

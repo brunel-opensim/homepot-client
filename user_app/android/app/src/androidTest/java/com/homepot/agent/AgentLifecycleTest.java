@@ -71,7 +71,8 @@ public class AgentLifecycleTest {
             PACKAGE_NAME,
             PackageManager.GET_PERMISSIONS |
             PackageManager.GET_SERVICES |
-            PackageManager.GET_RECEIVERS
+            PackageManager.GET_RECEIVERS |
+            PackageManager.GET_PROVIDERS
         );
         List<String> requested = Arrays.asList(info.requestedPermissions);
         for (String permission : new String[] {
@@ -116,6 +117,11 @@ public class AgentLifecycleTest {
         }
         assertNotNull("HomepotAgentService not declared", service);
         assertFalse("Agent service must not be exported", service.exported);
+        assertEquals(
+            "Agent service must run in the :agent process",
+            PACKAGE_NAME + ":agent",
+            service.processName
+        );
         assertNotNull(
             "HomepotFirebaseMessagingService not declared",
             messagingService
@@ -132,6 +138,11 @@ public class AgentLifecycleTest {
             "JobService must be protected by BIND_JOB_SERVICE",
             "android.permission.BIND_JOB_SERVICE",
             retryService.permission
+        );
+        assertEquals(
+            "ApkResultRetryService must run in the :agent process",
+            PACKAGE_NAME + ":agent",
+            retryService.processName
         );
         ActivityInfo bootReceiver = null;
         ActivityInfo installReceiver = null;
@@ -159,6 +170,42 @@ public class AgentLifecycleTest {
             "ApkInstallReceiver must not be exported",
             installReceiver.exported
         );
+        assertEquals(
+            "ApkInstallReceiver must run in the :agent process",
+            PACKAGE_NAME + ":agent",
+            installReceiver.processName
+        );
+        assertNotNull("Providers not declared", info.providers);
+        boolean storeProvider = false;
+        boolean controlProvider = false;
+        for (android.content.pm.ProviderInfo provider : info.providers) {
+            if (
+                AgentStoreProvider.class.getName().equals(provider.name)
+            ) {
+                storeProvider = true;
+                assertEquals(
+                    PACKAGE_NAME,
+                    provider.processName
+                );
+            }
+            if (
+                AgentControlProvider.class.getName().equals(provider.name)
+            ) {
+                controlProvider = true;
+                assertEquals(
+                    PACKAGE_NAME + ":agent",
+                    provider.processName
+                );
+            }
+        }
+        assertTrue(
+            "AgentStoreProvider not declared",
+            storeProvider
+        );
+        assertTrue(
+            "AgentControlProvider not declared",
+            controlProvider
+        );
         if (Build.VERSION.SDK_INT >= 34) {
             assertTrue(
                 "Agent service must declare specialUse foreground type",
@@ -184,7 +231,7 @@ public class AgentLifecycleTest {
         } catch (IllegalStateException expected) {
             assertTrue(expected.getMessage().contains("not provisioned"));
         }
-        assertFalse(HomepotAgentService.isServiceRunning());
+        assertFalse(HomepotAgentService.isServiceRunning(context));
     }
 
     @Test
@@ -586,7 +633,7 @@ public class AgentLifecycleTest {
             );
             assertTrue(
                 "Agent service did not stop",
-                waitUntil(() -> !HomepotAgentService.isServiceRunning(), 10_000L)
+                waitUntil(() -> !HomepotAgentService.isServiceRunning(context), 10_000L)
             );
             assertTrue(
                 "Foreground notification was not removed",
@@ -626,7 +673,7 @@ public class AgentLifecycleTest {
         assertEquals(AgentSupervisor.STATE_STOPPED, cleaned.getString("state"));
         assertFalse(cleaned.getBoolean("running"));
         assertFalse(cleaned.getBoolean("provisioned"));
-        assertFalse(HomepotAgentService.isServiceRunning());
+        assertFalse(HomepotAgentService.isServiceRunning(context));
         assertFalse(retry.exists());
         assertFalse(marker.exists());
         assertFalse(logFile.exists());
@@ -681,7 +728,7 @@ public class AgentLifecycleTest {
 
     private void stopAndWait() throws Exception {
         HomepotAgentPlugin.stopAgent(context);
-        waitUntil(() -> !HomepotAgentService.isServiceRunning(), 5_000L);
+        waitUntil(() -> !HomepotAgentService.isServiceRunning(context), 5_000L);
         waitUntil(
             () -> !AgentRuntimeManager.get(context).isRuntimeThreadAlive(),
             10_000L
