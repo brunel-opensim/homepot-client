@@ -11,7 +11,13 @@ import type { UpdateState, UpdateStatePayload } from '../services/credentialStor
 import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
 import AndroidAgentCard from '../components/AndroidAgentCard'
-import { cleanupAndroidAgent, isAndroidNativeAgentAvailable, stopAndroidAgent } from '../services/androidAgent'
+import {
+  addAndroidAgentListener,
+  cleanupAndroidAgent,
+  isAndroidNativeAgentAvailable,
+  startAndroidAppUpdate,
+  stopAndroidAgent,
+} from '../services/androidAgent'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -157,6 +163,38 @@ export default function DeviceInfo() {
   }, [])
 
   async function handleUpdateNow() {
+    if (isAndroidNativeAgentAvailable()) {
+      setUpdateState({ kind: 'checking' })
+      try {
+        const started = await startAndroidAppUpdate()
+        if (!started) {
+          setUpdateState((prev) =>
+            prev.kind === 'checking'
+              ? { kind: 'error', message: 'Update did not start' }
+              : prev,
+          )
+        } else {
+          setUpdateState((prev) =>
+            prev.kind === 'checking'
+              ? {
+                  kind: 'updating',
+                  detail: 'Downloading update; confirm installation when prompted',
+                }
+              : prev,
+          )
+        }
+      } catch (err) {
+        setUpdateState((prev) =>
+          prev.kind === 'checking'
+            ? {
+                kind: 'error',
+                message: err instanceof Error ? err.message : 'Update failed',
+              }
+            : prev,
+        )
+      }
+      return
+    }
     if (!window.electronAPI) {
       setUpdateState({ kind: 'disabled', reason: 'No update service is available in this context' })
       return
@@ -168,6 +206,54 @@ export default function DeviceInfo() {
     // "not-available" state arrive via app:update:status events from the main
     // process; this call just arms and starts the one-shot.
   }
+
+  useEffect(() => {
+    let cancelled = false
+    let handle: { remove: () => Promise<void> } | null = null
+    void addAndroidAgentListener('appUpdateStatus', (data) => {
+      if (cancelled) return
+      const envelope = data as {
+        payload?: { status?: string; version?: string; message?: string }
+        status?: string
+        version?: string
+        message?: string
+      }
+      const payload = envelope.payload ?? envelope
+      if (payload.status === 'downloading') {
+        setUpdateState({ kind: 'downloading', percent: 0 })
+      } else if (
+        payload.status === 'installing' ||
+        payload.status === 'awaiting_confirmation'
+      ) {
+        setUpdateState({
+          kind: 'updating',
+          detail: payload.message || 'Confirm installation when prompted',
+        })
+      } else if (payload.status === 'error') {
+        setUpdateState({
+          kind: 'error',
+          message: payload.message || 'Update failed',
+        })
+      } else if (payload.status === 'installed') {
+        setUpdateState({
+          kind: 'not-available',
+          detail: payload.message || `Installed ${payload.version ?? ''}`.trim(),
+        })
+      }
+    })
+      .then((listener) => {
+        if (!listener) return
+        if (cancelled) void listener.remove()
+        else handle = listener
+      })
+      .catch(() => {
+        // Native update status listener is best-effort.
+      })
+    return () => {
+      cancelled = true
+      if (handle) void handle.remove()
+    }
+  }, [])
 
   // Subscribe to authoritative update-status events pushed from the main
   // process (electron-updater lifecycle), and seed with the current state.

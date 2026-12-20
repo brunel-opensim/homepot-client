@@ -32,6 +32,8 @@ export interface AndroidAgentPlugin {
   stop(): Promise<AndroidAgentStatus>
   status(): Promise<AndroidAgentStatus>
   cleanup(): Promise<AndroidAgentStatus>
+  startAppUpdate(): Promise<{ started: boolean; mode: string }>
+  startAppRollback(): Promise<{ started: boolean; mode: string }>
   openBatteryOptimizationSettings(): Promise<{ opened: boolean }>
   secureGet(options: { key: string }): Promise<{ value: string | null }>
   secureSetMany(options: { values: Record<string, string> }): Promise<void>

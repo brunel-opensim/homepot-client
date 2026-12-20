@@ -278,6 +278,50 @@ public class HomepotAgentPlugin extends Plugin {
         }
     }
 
+    /** Start a native Android APK update (download, verify, confirm install). */
+    @PluginMethod
+    public void startAppUpdate(PluginCall call) {
+        startNativeAppUpdate(call, false);
+    }
+
+    /** Start a native Android rollback through the previous feed. */
+    @PluginMethod
+    public void startAppRollback(PluginCall call) {
+        startNativeAppUpdate(call, true);
+    }
+
+    private void startNativeAppUpdate(PluginCall call, boolean rollback) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        if (!context.getPackageManager().canRequestPackageInstalls()) {
+            call.reject(
+                "Allow Install unknown apps for HOMEPOT Agent before " +
+                (rollback ? "rolling back" : "updating")
+            );
+            return;
+        }
+        if (rollback) {
+            String unsupported = ApkUpdateManager.rollbackUnsupportedReason(
+                context
+            );
+            if (unsupported != null) {
+                call.reject(unsupported);
+                return;
+            }
+        }
+        if (!AgentRuntimeManager.get(context).startApkUpdate(rollback, "")) {
+            call.reject("An app update is already in progress");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("started", true);
+        result.put("mode", rollback ? "rollback" : "update");
+        call.resolve(result);
+    }
+
     /** Open the system battery-optimization settings list for user choice. */
     @PluginMethod
     public void openBatteryOptimizationSettings(PluginCall call) {
@@ -452,6 +496,8 @@ public class HomepotAgentPlugin extends Plugin {
             pluginEvent = "agentError";
         } else if ("pushWakeup".equals(event)) {
             pluginEvent = "pushWakeup";
+        } else if ("appUpdateStatus".equals(event)) {
+            pluginEvent = "appUpdateStatus";
         }
         JSObject data = new JSObject();
         data.put("event", event);

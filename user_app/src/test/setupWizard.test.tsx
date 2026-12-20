@@ -13,6 +13,9 @@ const mockAndroidAgent = vi.hoisted(() => ({
   status: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
+  cleanup: vi.fn(),
+  startAppUpdate: vi.fn(),
+  startAppRollback: vi.fn(),
   openBattery: vi.fn(),
   addListener: vi.fn(),
 }))
@@ -22,6 +25,9 @@ vi.mock('../services/androidAgent', () => ({
   getAndroidAgentStatus: (...args: unknown[]) => mockAndroidAgent.status(...args),
   startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
   stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
+  cleanupAndroidAgent: (...args: unknown[]) => mockAndroidAgent.cleanup(...args),
+  startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
+  startAndroidAppRollback: (...args: unknown[]) => mockAndroidAgent.startAppRollback(...args),
   openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
     mockAndroidAgent.openBattery(...args),
   addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
@@ -95,6 +101,9 @@ beforeEach(() => {
   mockAndroidAgent.status.mockReset()
   mockAndroidAgent.start.mockReset()
   mockAndroidAgent.stop.mockReset()
+  mockAndroidAgent.cleanup.mockReset()
+  mockAndroidAgent.startAppUpdate.mockReset()
+  mockAndroidAgent.startAppRollback.mockReset()
   mockAndroidAgent.openBattery.mockReset()
   mockAndroidAgent.addListener.mockReset()
   mockAndroidAgent.addListener.mockResolvedValue(null)

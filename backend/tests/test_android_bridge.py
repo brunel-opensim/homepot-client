@@ -921,9 +921,9 @@ def test_android_notify_and_update_events_replace_stdout_markers(
     update_result = cp._update_app({})
     rollback_result = cp._rollback_app({})
     assert update_result["status"] == "failed"
-    assert "not supported on Android" in update_result["result"]["error"]
+    assert "native bridge callback" in update_result["result"]["error"]
     assert rollback_result["status"] == "failed"
-    assert "not supported on Android" in rollback_result["result"]["error"]
+    assert "native bridge callback" in rollback_result["result"]["error"]
 
     cp._emit_app_action_request("update_app", "cmd-update")
     cp._emit_app_action_request("rollback_app", "cmd-rollback")
@@ -1289,6 +1289,65 @@ def test_execute_native_action_reports_bridge_failures(tmp_path: Path) -> None:
     assert result is not None
     assert result["ok"] is False
     assert "native bridge down" in result["error"]
+
+
+def test_android_update_commands_start_native_updater(tmp_path: Path) -> None:
+    """Android update/rollback commands start the native updater action."""
+    calls: list[tuple[str, Dict[str, Any]]] = []
+
+    def native_action(action: str, payload_json: str) -> str:
+        calls.append((action, json.loads(payload_json)))
+        return json.dumps(
+            {
+                "ok": True,
+                "result": {
+                    "message": (
+                        "rollback initiated"
+                        if action == "rollback_app"
+                        else "update initiated"
+                    )
+                },
+            }
+        )
+
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=native_action,
+    )
+    update = cp.process_command(
+        {"command_id": "cmd-update", "command_type": "update_app"},
+        {"command_execution": True, "root_access": False},
+    )
+    rollback = cp.process_command(
+        {"command_id": "cmd-rollback", "command_type": "rollback_app"},
+        {"command_execution": True, "root_access": False},
+    )
+
+    assert update["status"] == "sent"
+    assert update["deferred"] is True
+    assert update["result"]["message"] == "update initiated"
+    assert rollback["status"] == "sent"
+    assert rollback["deferred"] is True
+    assert rollback["result"]["message"] == "rollback initiated"
+    assert calls == [
+        ("update_app", {"command_id": "cmd-update"}),
+        ("rollback_app", {"command_id": "cmd-rollback"}),
+    ]
+
+
+def test_android_update_command_reports_native_error(tmp_path: Path) -> None:
+    """Native updater errors fail the command instead of reporting success."""
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=lambda _a, _p: json.dumps(
+            {"ok": False, "error": "An app update is already in progress"}
+        ),
+    )
+    result = cp._update_app({"command_id": "cmd-update"})
+    assert result["status"] == "failed"
+    assert "already in progress" in result["result"]["error"]
 
 
 def test_android_battery_status_uses_native_action(tmp_path: Path) -> None:

@@ -43,6 +43,12 @@ final class NativeActionExecutor {
             if ("get_battery_status".equals(name)) {
                 return ok(batteryStatus(context));
             }
+            if ("update_app".equals(name)) {
+                return startAppUpdate(context, false, payload);
+            }
+            if ("rollback_app".equals(name)) {
+                return startAppUpdate(context, true, payload);
+            }
             return error("Unsupported native action: " + name);
         } catch (Throwable failure) {
             Log.w(
@@ -59,6 +65,35 @@ final class NativeActionExecutor {
                 )
             );
         }
+    }
+
+    private static JSONObject startAppUpdate(
+        Context context,
+        boolean rollback,
+        JSONObject payload
+    ) throws JSONException {
+        if (!context.getPackageManager().canRequestPackageInstalls()) {
+            return error(
+                "Allow Install unknown apps for HOMEPOT Agent before " +
+                (rollback ? "rollback" : "updating")
+            );
+        }
+        if (rollback) {
+            String unsupported = ApkUpdateManager.rollbackUnsupportedReason(
+                context
+            );
+            if (unsupported != null) {
+                return error(unsupported);
+            }
+        }
+        String commandId = stringValue(payload, "command_id", "");
+        if (!AgentRuntimeManager.get(context).startApkUpdate(rollback, commandId)) {
+            return error("An app update is already in progress");
+        }
+        JSONObject result = new JSONObject();
+        result.put("message", rollback ? "rollback initiated" : "update initiated");
+        result.put("mode", rollback ? "rollback" : "update");
+        return ok(result);
     }
 
     private static JSONObject notifyUser(
