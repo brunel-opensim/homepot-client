@@ -1174,59 +1174,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find android/app/build/outputs/apk -type f -name '*.apk' -print || true
-          TEST_APK="$(find android/app/build/outputs/apk/androidTest/release -type f -name '*.apk' | head -1 || true)"
-          if [ -n "$TEST_APK" ]; then
-            echo "Test APK: $TEST_APK"
-            unzip -l "$TEST_APK" | head -20
-            unzip -p "$TEST_APK" classes.dex | strings | grep -E "ReleaseSmokeTest|AndroidJUnitRunner|releaseBuild|releaseProviders|org/junit/Test|RunWith|ActivityScenario|Startup" | head -60 || true
-            echo "--- test R8 config ---"
-            grep -n -E "keepattributes|ReleaseSmokeTest|proguard-test-rules|junit" android/app/build/outputs/mapping/releaseAndroidTest/configuration.txt | head -80 || true
-            echo "--- test R8 config tail ---"
-            tail -80 android/app/build/outputs/mapping/releaseAndroidTest/configuration.txt || true
-            echo "--- test mapping ReleaseSmokeTest ---"
-            grep -n -A120 "ReleaseSmokeTest" android/app/build/outputs/mapping/releaseAndroidTest/mapping.txt | head -150 || true
-            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-            DEXDUMP="$SDK_ROOT/build-tools/37.0.0/dexdump"
-            if [ -x "$DEXDUMP" ]; then
-              unzip -p "$TEST_APK" classes.dex > /tmp/release-test-classes.dex
-              "$DEXDUMP" /tmp/release-test-classes.dex > /tmp/release-test-dexdump.txt
-              python3 - <<'PY2'
-              import pathlib
-              lines = pathlib.Path("/tmp/release-test-dexdump.txt").read_text().splitlines()
-              for i, line in enumerate(lines):
-                  if "Lcom/homepot/agent/ReleaseSmokeTest;" in line:
-                      print("line", i + 1, line)
-              start = next(
-                  i for i, line in enumerate(lines)
-                  if "Class descriptor" in line and "ReleaseSmokeTest" in line
-              )
-              end = next(
-                  (i for i in range(start + 1, len(lines)) if lines[i].startswith("Class #")),
-                  len(lines),
-              )
-              print("--- ReleaseSmokeTest annotations and methods ---")
-              for line in lines[start:end]:
-                  if any(
-                      key in line
-                      for key in (
-                          "Annotations",
-                          "VISIBILITY",
-                          "name          :",
-                          "type          :",
-                          "ReleaseSmokeTest",
-                          "org/junit",
-                          "RunWith",
-                          "AndroidJUnit4",
-                          "Test",
-                      )
-                  ):
-                      print(line)
-              PY2
-            else
-              echo "dexdump not found at $DEXDUMP"
-            fi
-          fi
           python3 - <<'PY'
           import pathlib
           import sys
@@ -1260,6 +1207,8 @@ jobs:
           path: |
             user_app/android/app/build/reports/androidTests/connected/**
             user_app/android/app/build/outputs/androidTest-results/connected/**
+            user_app/android/app/build/outputs/apk/androidTest/release/*.apk
+            user_app/android/app/build/outputs/mapping/releaseAndroidTest/**
           if-no-files-found: ignore
           retention-days: 14
 
