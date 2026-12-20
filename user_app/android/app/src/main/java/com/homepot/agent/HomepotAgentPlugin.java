@@ -8,6 +8,7 @@ import android.os.Looper;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -16,6 +17,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONException;
@@ -178,6 +181,99 @@ public class HomepotAgentPlugin extends Plugin {
                 }
             });
         });
+    }
+
+    /** Read one decrypted value from the Keystore-backed native store. */
+    @PluginMethod
+    public void secureGet(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        String key = call.getString("key");
+        if (key == null || key.trim().isEmpty()) {
+            call.reject("key is required");
+            return;
+        }
+        try {
+            String value = new AgentConfigStore(context).getValue(key);
+            JSObject result = new JSObject();
+            result.put("value", value == null ? JSONObject.NULL : value);
+            call.resolve(result);
+        } catch (RuntimeException error) {
+            call.reject("Unable to read secure storage", error);
+        }
+    }
+
+    /** Write one or more plaintext values; native storage encrypts at rest. */
+    @PluginMethod
+    public void secureSetMany(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        JSObject values = call.getObject("values");
+        if (values == null) {
+            call.reject("values is required");
+            return;
+        }
+        try {
+            new AgentConfigStore(context).setValues(values);
+            call.resolve();
+        } catch (RuntimeException error) {
+            call.reject("Unable to write secure storage", error);
+        }
+    }
+
+    /** Remove stored keys from the Keystore-backed native store. */
+    @PluginMethod
+    public void secureRemove(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        JSArray keysArray = call.getArray("keys");
+        if (keysArray == null) {
+            call.reject("keys is required");
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < keysArray.length(); i++) {
+            Object item = keysArray.opt(i);
+            if (item instanceof String && !((String) item).isEmpty()) {
+                keys.add((String) item);
+            }
+        }
+        try {
+            new AgentConfigStore(context).removeKeys(keys);
+            call.resolve();
+        } catch (RuntimeException error) {
+            call.reject("Unable to remove secure storage keys", error);
+        }
+    }
+
+    /** Return every key name persisted in the native store. */
+    @PluginMethod
+    public void secureKeys(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        try {
+            JSArray keysArray = new JSArray();
+            for (String key : new AgentConfigStore(context).getKeys()) {
+                keysArray.put(key);
+            }
+            JSObject result = new JSObject();
+            result.put("keys", keysArray);
+            call.resolve(result);
+        } catch (RuntimeException error) {
+            call.reject("Unable to list secure storage keys", error);
+        }
     }
 
     /** Returns runtime verification JSON from the embedded Python runtime. */

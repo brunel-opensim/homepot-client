@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
@@ -26,6 +27,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
     static final String ACTION_START = "com.homepot.agent.action.START_AGENT";
     static final String ACTION_STOP = "com.homepot.agent.action.STOP_AGENT";
     static final int NOTIFICATION_ID = 4101;
+    private static final String TAG = "HomepotAgentService";
 
     private static volatile boolean serviceRunning = false;
 
@@ -64,7 +66,14 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!manager.start()) {
+        boolean started;
+        try {
+            started = manager.start();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to start embedded agent: " + error.getMessage());
+            started = false;
+        }
+        if (!started) {
             // The service may have been launched with startForegroundService;
             // enter foreground briefly before stopping so Android's 5-second
             // contract is always satisfied even when credentials were cleared.
