@@ -13,29 +13,10 @@ final class AgentProcess {
 
     private AgentProcess() {}
 
-    /** Return the current process name on API 28+ or via a safe fallback. */
+    /** Return the current process name from /proc with API fallbacks. */
     static String currentProcessName(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                String name = Application.getProcessName();
-                if (name != null && !name.isEmpty()) return name;
-            } catch (Throwable ignored) {
-                // Fall through to the reflection/proc fallbacks.
-            }
-        }
-        try {
-            Class<?> activityThread = Class.forName(
-                "android.app.ActivityThread"
-            );
-            Object name = activityThread
-                .getMethod("currentProcessName")
-                .invoke(null);
-            if (name instanceof String && !((String) name).isEmpty()) {
-                return (String) name;
-            }
-        } catch (Throwable ignored) {
-            // Hidden API blocked or unavailable; fall back to proc.
-        }
+        // /proc/self/cmdline is the authoritative per-process name even on
+        // releases where Application.getProcessName() reports the package.
         try (
             FileInputStream input = new FileInputStream("/proc/self/cmdline")
         ) {
@@ -54,7 +35,28 @@ final class AgentProcess {
                 }
             }
         } catch (Throwable ignored) {
-            // Last resort: assume the main process.
+            // Fall through to the platform API.
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                String name = Application.getProcessName();
+                if (name != null && !name.isEmpty()) return name;
+            } catch (Throwable ignored) {
+                // Fall through to the reflection fallback.
+            }
+        }
+        try {
+            Class<?> activityThread = Class.forName(
+                "android.app.ActivityThread"
+            );
+            Object name = activityThread
+                .getMethod("currentProcessName")
+                .invoke(null);
+            if (name instanceof String && !((String) name).isEmpty()) {
+                return (String) name;
+            }
+        } catch (Throwable ignored) {
+            // Hidden API blocked or unavailable; assume the main process.
         }
         return context.getApplicationContext().getPackageName();
     }

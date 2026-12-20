@@ -48,7 +48,15 @@ public class AgentControlProvider extends ContentProvider {
         if (context == null) {
             throw new IllegalStateException("Agent control context unavailable");
         }
-        return AgentRuntimeManager.get(context);
+        AgentRuntimeManager current = AgentRuntimeManager.get(context);
+        if (!current.isLocalProcess()) {
+            // The provider is declared in :agent; a remote manager here would
+            // recurse back into this provider via ContentResolver.
+            throw new IllegalStateException(
+                "Agent control provider must run in the :agent process"
+            );
+        }
+        return current;
     }
 
     @Override

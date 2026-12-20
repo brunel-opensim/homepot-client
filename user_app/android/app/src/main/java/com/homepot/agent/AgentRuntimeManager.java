@@ -186,6 +186,10 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         }
     }
 
+    boolean isLocalProcess() {
+        return !remote;
+    }
+
     AgentConfigStore getStore() {
         return store;
     }
