@@ -83,7 +83,19 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         // real supervisor, Python host, and APK updater.
         this.remote = !AgentProcess.isAgentProcess(appContext);
         if (remote) {
-            this.executor = null;
+            this.executor = Executors.newSingleThreadScheduledExecutor(
+                new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable runnable) {
+                        Thread thread = new Thread(
+                            runnable,
+                            "homepot-agent-ipc"
+                        );
+                        thread.setDaemon(true);
+                        return thread;
+                    }
+                }
+            );
             this.host = null;
             this.supervisor = null;
             this.apkUpdateManager = null;
@@ -267,11 +279,14 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     void onPushWakeup() {
         if (remote) {
             dispatchLocalEvent("pushWakeup", "{}");
-            AgentControlClient.callBestEffort(
-                appContext,
-                AgentControlProvider.METHOD_WAKE,
-                null,
-                null
+            final Context context = appContext;
+            executor.execute(() ->
+                AgentControlClient.callBestEffort(
+                    context,
+                    AgentControlProvider.METHOD_WAKE,
+                    null,
+                    null
+                )
             );
             return;
         }
@@ -284,11 +299,15 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             return;
         }
         if (remote) {
-            AgentControlClient.callBestEffort(
-                appContext,
-                AgentControlProvider.METHOD_PUSH_TOKEN_CHANGED,
-                token,
-                null
+            final Context context = appContext;
+            final String value = token;
+            executor.execute(() ->
+                AgentControlClient.callBestEffort(
+                    context,
+                    AgentControlProvider.METHOD_PUSH_TOKEN_CHANGED,
+                    value,
+                    null
+                )
             );
             return;
         }
@@ -390,14 +409,18 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     void onApkInstallFinished(int sessionId) {
         if (remote) {
-            Bundle extras = new Bundle();
-            extras.putInt("session_id", sessionId);
-            AgentControlClient.callBestEffort(
-                appContext,
-                AgentControlProvider.METHOD_ON_APK_FINISHED,
-                null,
-                extras
-            );
+            final Context context = appContext;
+            final int finishedSessionId = sessionId;
+            executor.execute(() -> {
+                Bundle extras = new Bundle();
+                extras.putInt("session_id", finishedSessionId);
+                AgentControlClient.callBestEffort(
+                    context,
+                    AgentControlProvider.METHOD_ON_APK_FINISHED,
+                    null,
+                    extras
+                );
+            });
             return;
         }
         apkUpdateManager.onSessionFinished(sessionId);
@@ -466,14 +489,18 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     void setAppForeground(boolean visible) {
         appForeground.set(visible);
         if (remote) {
-            Bundle extras = new Bundle();
-            extras.putBoolean("visible", visible);
-            AgentControlClient.callBestEffort(
-                appContext,
-                AgentControlProvider.METHOD_SET_FOREGROUND,
-                null,
-                extras
-            );
+            final Context context = appContext;
+            final boolean value = visible;
+            executor.execute(() -> {
+                Bundle extras = new Bundle();
+                extras.putBoolean("visible", value);
+                AgentControlClient.callBestEffort(
+                    context,
+                    AgentControlProvider.METHOD_SET_FOREGROUND,
+                    null,
+                    extras
+                );
+            });
         }
     }
 

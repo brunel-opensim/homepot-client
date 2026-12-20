@@ -50,31 +50,21 @@ public class AgentStoreProvider extends ContentProvider {
     static final String METHOD_SET_AGENT_ENABLED = "setAgentEnabled";
     static final String METHOD_GET_CONFIG_JSON = "getConfigJson";
 
-    private volatile AgentConfigStore store;
-
     @Override
     public boolean onCreate() {
         return true;
     }
 
     private AgentConfigStore store() {
-        AgentConfigStore current = store;
-        if (current == null) {
-            synchronized (this) {
-                current = store;
-                if (current == null) {
-                    Context context = getContext();
-                    if (context == null) {
-                        throw new IllegalStateException(
-                            "Credential storage context unavailable"
-                        );
-                    }
-                    current = new AgentConfigStore(context);
-                    store = current;
-                }
-            }
+        Context context = getContext();
+        if (context == null) {
+            throw new IllegalStateException(
+                "Credential storage context unavailable"
+            );
         }
-        return current;
+        // Construct per call so a transient migration failure can be retried
+        // on the next request instead of sticking to a cached error state.
+        return new AgentConfigStore(context);
     }
 
     @Override
