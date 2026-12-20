@@ -38,10 +38,13 @@ Implemented runtime features:
 - opt-in boot start and a helper that opens the system battery-optimization
   settings list.
 
-The React UI still shows the existing Android shell note and does not yet call
-the `HomepotAgent` start/stop UI flow. The runtime and plugin are implemented
-and tested through Java/Python/instrumented tests; UI wiring and removal of the
-shell note remain a later step.
+The React UI is wired to the plugin on native Android: SetupWizard starts the
+agent after provisioning, HomeDashboard and DeviceInfo show runtime state,
+heartbeat, backend reachability, restart count, push availability, and battery
+optimization guidance, and DeviceInfo can start/stop the runtime and open
+battery settings. The old "no agent yet" note is replaced by factual runtime
+guidance and remains visible until real-device heartbeat/telemetry evidence is
+recorded.
 
 ## 2. Architecture
 
@@ -298,15 +301,28 @@ silently downgraded.
   until this is tested.
 - **Optional `:agent` process:** move service/Python into a separate process
   with IPC; same-process Chaquopy remains the current design.
-- **UI wiring:** connect start/stop/status/battery-guidance UI to the
-  `HomepotAgent` plugin and remove the Android shell note only after runtime
-  heartbeat/telemetry evidence; keep the desktop-only simulator label.
+- **Real-device UI/telemetry evidence:** validate the wired start/stop/status,
+  battery guidance, and remote-unpair flows on a real device, then remove the
+  remaining Android shell guidance after heartbeat/telemetry evidence; keep the
+  desktop-only simulator label.
 - **Release signing and distribution:** release keystore signing, update
   authenticity, Play policy review for `specialUse`, and arm64 emulator
   automation remain deferred.
 - **Non-goals:** no root/elevation on Android, no Termux dependency, no
   service-account keys in the APK or repository, and no direct push of secrets
   into logs or WebView status.
+
+UI integration notes:
+
+- SetupWizard starts the embedded agent immediately after successful
+  provisioning and shows a `Continue to Dashboard` path if the persisted agent
+  start fails.
+- HomeDashboard and DeviceInfo poll status and subscribe to `statusChanged`
+  events through the shared `HomepotAgent` plugin proxy.
+- DeviceInfo provides explicit Start/Stop controls and opens the system battery
+  optimization list when Android reports restricted background behavior.
+- AppProvider listens for the native `deviceUnpaired` event, clears local
+  credentials, and returns to Setup.
 
 ## 11. Delivery history
 
@@ -320,5 +336,6 @@ silently downgraded.
 | 4A | Native action bridge and native battery status | Done |
 | 4B | Keystore-backed encrypted credential storage | Done |
 | 4C | Boot-start gating and battery optimization settings helper | Done |
-| 4D | APK update/rollback | Open |
-| 4E | Optional separate `:agent` process | Open |
+| 4D | React UI integration for start/stop/status/battery guidance | Done |
+| 4E | APK update/rollback | Open |
+| 4F | Optional separate `:agent` process | Open |

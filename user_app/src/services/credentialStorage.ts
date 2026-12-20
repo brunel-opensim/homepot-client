@@ -13,16 +13,8 @@
  * - `WindowsCredManager` — placeholder for Windows Credential Manager / DPAPI
  */
 
-import { Capacitor, registerPlugin } from '@capacitor/core'
-
-interface HomepotSecureStorePlugin {
-  secureGet(options: { key: string }): Promise<{ value: string | null }>
-  secureSetMany(options: { values: Record<string, string> }): Promise<void>
-  secureRemove(options: { keys: string[] }): Promise<void>
-  secureKeys(): Promise<{ keys: string[] }>
-}
-
-const SecureStore = registerPlugin<HomepotSecureStorePlugin>('HomepotAgent')
+import { Capacitor } from '@capacitor/core'
+import { HomepotAgent } from './homepotAgentPlugin'
 
 // ---------------------------------------------------------------------------
 // Electron API type declaration
@@ -267,7 +259,7 @@ export class AndroidKeystoreStorage implements CredentialStorage {
     }
     if (creds.siteId) values[this.prefKey('site_id')] = creds.siteId
     if (creds.backendUrl) values[this.prefKey('backend_url')] = creds.backendUrl
-    await SecureStore.secureSetMany({ values })
+    await HomepotAgent.secureSetMany({ values })
   }
 
   async getApiKey(): Promise<string | null> {
@@ -283,10 +275,10 @@ export class AndroidKeystoreStorage implements CredentialStorage {
   }
 
   async clear(): Promise<void> {
-    const { keys } = await SecureStore.secureKeys()
+    const { keys } = await HomepotAgent.secureKeys()
     const homepotKeys = keys.filter((key) => key.startsWith(LS_PREFIX))
     if (homepotKeys.length > 0) {
-      await SecureStore.secureRemove({ keys: homepotKeys })
+      await HomepotAgent.secureRemove({ keys: homepotKeys })
     }
   }
 
@@ -295,7 +287,7 @@ export class AndroidKeystoreStorage implements CredentialStorage {
   }
 
   private async getPref(key: string): Promise<string | null> {
-    const { value } = await SecureStore.secureGet({ key: this.prefKey(key) })
+    const { value } = await HomepotAgent.secureGet({ key: this.prefKey(key) })
     return value ?? null
   }
 }

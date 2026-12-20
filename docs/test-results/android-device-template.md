@@ -175,10 +175,11 @@ Root-gated commands (expected denied on Android without device-owner privileges)
   delivery requires server-side FCM service-account credentials; pending-queue
   and HTTP polling delivery are valid fallbacks when credentials are absent.
 - The Capacitor Android shell (`user_app/android/`, app id `com.homepot.agent`)
-  provides the UI, enrollment, and credential-proxy flows. The APK also embeds
-  the staged Python agent runtime and `HomepotAgent` foreground service/plugin;
-  the React UI still shows the shell note until plugin start/stop wiring is
-  completed. Verify heartbeats/telemetry after starting the runtime.
+  provides the UI, enrollment, and credential-proxy flows. The APK embeds the
+  staged Python agent runtime and `HomepotAgent` foreground service/plugin; the
+  React UI starts it after provisioning and shows runtime status/battery
+  guidance on the Dashboard and Settings pages. Verify heartbeats/telemetry and
+  the runtime status card on the device.
 - Credential storage uses the Keystore-backed `AgentConfigStore` (AES-GCM key in
   Android Keystore, values in the shared `CapacitorStorage` namespace) so
   credentials survive app restarts; verify legacy plaintext migration on an

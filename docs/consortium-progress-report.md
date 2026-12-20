@@ -251,8 +251,8 @@ rather than Linux. Credential storage uses the Keystore-encrypted
 `AgentConfigStore` (AES-GCM key in Android Keystore; legacy values migrate on
 access). The APK embeds the staged Python agent runtime with a foreground
 service, supervisor, FCM wake-up/token bridge, native action bridge, boot
-gating, and battery-settings help; the React UI still shows the shell note until
-plugin start/stop wiring is completed. APK self-update/rollback and the optional
+gating, and battery-settings help; the React UI starts the agent after
+provisioning and shows runtime status/battery guidance. APK self-update/rollback and the optional
 separate `:agent` process remain follow-up work. Real-device validation follows
 `docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include

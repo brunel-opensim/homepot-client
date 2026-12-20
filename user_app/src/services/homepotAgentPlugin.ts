@@ -1,0 +1,48 @@
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
+
+export type AndroidAgentState =
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'reconnecting'
+  | 'error'
+
+export interface AndroidAgentStatus {
+  state: AndroidAgentState | string
+  running: boolean
+  runtimeVersion: string
+  osDetails: string
+  lastHeartbeat: string | null
+  lastBackendError: string | null
+  restartCount: number
+  pushTokenPresent: boolean
+  pushAvailable: boolean
+  pushChannel: string
+  pollingFallback: boolean
+  batteryOptimizationIgnored: boolean
+  provisioned: boolean
+  deviceId: string | null
+  siteId: string | null
+  unpaired: boolean
+  notificationPermission: boolean
+}
+
+export interface AndroidAgentPlugin {
+  start(): Promise<AndroidAgentStatus>
+  stop(): Promise<AndroidAgentStatus>
+  status(): Promise<AndroidAgentStatus>
+  cleanup(): Promise<AndroidAgentStatus>
+  openBatteryOptimizationSettings(): Promise<{ opened: boolean }>
+  secureGet(options: { key: string }): Promise<{ value: string | null }>
+  secureSetMany(options: { values: Record<string, string> }): Promise<void>
+  secureRemove(options: { keys: string[] }): Promise<void>
+  secureKeys(): Promise<{ keys: string[] }>
+  addListener(
+    eventName: string,
+    listenerFunc: (data: AndroidAgentStatus | Record<string, unknown>) => void,
+  ): Promise<PluginListenerHandle>
+  removeAllListeners(): Promise<void>
+}
+
+/** Shared Capacitor proxy for the HomepotAgent native plugin. */
+export const HomepotAgent = registerPlugin<AndroidAgentPlugin>('HomepotAgent')

@@ -10,6 +10,7 @@ import type { DeviceRecord } from '../services/api'
 import type { UpdateState, UpdateStatePayload } from '../services/credentialStorage'
 import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
+import AndroidAgentCard from '../components/AndroidAgentCard'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -372,6 +373,8 @@ export default function DeviceInfo() {
             ))}
           </div>
         </div>
+
+        <AndroidAgentCard showControls />
 
         {/* Launch Settings */}
         {loginItemSupported && (

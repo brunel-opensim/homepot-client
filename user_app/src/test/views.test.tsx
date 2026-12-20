@@ -10,10 +10,36 @@ import Permissions from '../views/Permissions'
 const mockFetch = vi.fn()
 globalThis.fetch = mockFetch
 
+const mockAndroidAgent = vi.hoisted(() => ({
+  available: false,
+  status: vi.fn(),
+  start: vi.fn(),
+  stop: vi.fn(),
+  openBattery: vi.fn(),
+  addListener: vi.fn(),
+}))
+
+vi.mock('../services/androidAgent', () => ({
+  isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+  getAndroidAgentStatus: (...args: unknown[]) => mockAndroidAgent.status(...args),
+  startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
+  stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
+  openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
+    mockAndroidAgent.openBattery(...args),
+  addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
+}))
+
 beforeEach(() => {
   // The telemetry cache is module-level (persists across renders); clear it so
   // tests are isolated from each other.
   clearAllCachedTelemetry()
+  mockAndroidAgent.available = false
+  mockAndroidAgent.status.mockReset()
+  mockAndroidAgent.start.mockReset()
+  mockAndroidAgent.stop.mockReset()
+  mockAndroidAgent.openBattery.mockReset()
+  mockAndroidAgent.addListener.mockReset()
+  mockAndroidAgent.addListener.mockResolvedValue(null)
 })
 
 vi.mock('../services/credentialStorage', () => ({
@@ -130,7 +156,7 @@ describe('HomeDashboard', () => {
     expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
   })
 
-  it('explains the Android shell has no heartbeat or telemetry agent yet', async () => {
+  it('shows Android shell runtime guidance when offline', async () => {
     const originalUserAgent = navigator.userAgent
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
@@ -139,11 +165,44 @@ describe('HomeDashboard', () => {
     try {
       routeDeviceApi(statusOk({ connectivity_state: 'offline', last_heartbeat_at: null }))
       renderWithProviders(<HomeDashboard />)
-      expect(await screen.findByText(/does not run an on-device agent yet/i)).toBeInTheDocument()
-      expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
+      expect(await screen.findByText(/embedded agent runtime is included/i)).toBeInTheDocument()
+      expect(screen.getByText(/Check Agent Runtime status/i)).toBeInTheDocument()
     } finally {
       Object.defineProperty(navigator, 'userAgent', { value: originalUserAgent, configurable: true })
     }
+  })
+
+  it('shows embedded Android agent runtime status and battery guidance', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.status.mockResolvedValue({
+      state: 'running',
+      running: true,
+      runtimeVersion: '0.3.58',
+      osDetails: 'Android 14',
+      lastHeartbeat: '2026-12-20T10:00:00Z',
+      lastBackendError: null,
+      restartCount: 2,
+      pushTokenPresent: false,
+      pushAvailable: false,
+      pushChannel: 'unavailable',
+      pollingFallback: true,
+      batteryOptimizationIgnored: false,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+    })
+    mockAndroidAgent.openBattery.mockResolvedValue(true)
+    routeDeviceApi(statusOk())
+    renderWithProviders(<HomeDashboard />)
+
+    expect(await screen.findByText('Agent Runtime')).toBeInTheDocument()
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    expect(screen.getByText('Unavailable - polling fallback')).toBeInTheDocument()
+    expect(screen.getByText('May pause background work')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open battery settings' }))
+    await waitFor(() => expect(mockAndroidAgent.openBattery).toHaveBeenCalledTimes(1))
   })
 
   it('shows connecting while a resumed device reconnects', async () => {
@@ -347,6 +406,56 @@ describe('DeviceInfo', () => {
     renderWithProviders(<DeviceInfo />)
     expect(await screen.findByText('HOMEPOT Agent')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /Disconnect & Unpair Device$/ })).toBeInTheDocument()
+  })
+
+  it('starts and stops the embedded Android agent from settings', async () => {
+    mockAndroidAgent.available = true
+    let agentStatus = {
+      state: 'stopped',
+      running: false,
+      runtimeVersion: '0.3.58',
+      osDetails: 'Android 14',
+      lastHeartbeat: null,
+      lastBackendError: null,
+      restartCount: 0,
+      pushTokenPresent: false,
+      pushAvailable: false,
+      pushChannel: 'unavailable',
+      pollingFallback: true,
+      batteryOptimizationIgnored: true,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+    }
+    mockAndroidAgent.status.mockImplementation(() => Promise.resolve(agentStatus))
+    mockAndroidAgent.start.mockImplementation(() => {
+      agentStatus = { ...agentStatus, state: 'starting', running: true }
+      return Promise.resolve(agentStatus)
+    })
+    mockAndroidAgent.stop.mockImplementation(() => {
+      agentStatus = { ...agentStatus, state: 'stopped', running: false }
+      return Promise.resolve(agentStatus)
+    })
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+
+    expect(await screen.findByText('Agent Runtime')).toBeInTheDocument()
+    expect(await screen.findByText('Stopped')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Start agent' }))
+    await waitFor(() => expect(mockAndroidAgent.start).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('Starting')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop agent' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop agent' }))
+    await waitFor(() => expect(mockAndroidAgent.stop).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('Stopped')).toBeInTheDocument()
   })
 
   it('stops the emulator and agent on unpair', async () => {
