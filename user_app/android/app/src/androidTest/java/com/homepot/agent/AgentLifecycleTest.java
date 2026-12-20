@@ -20,6 +20,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
@@ -32,6 +33,8 @@ import com.getcapacitor.JSObject;
 import java.io.File;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 import org.junit.After;
@@ -557,9 +560,11 @@ public class AgentLifecycleTest {
                 assertNotNull(activity);
             });
             waitForWebAppLoaded(scenario);
-            // Let AppProvider's initial credential check finish while prefs are
-            // empty so it cannot clear the test credentials after we seed them.
-            Thread.sleep(1_000L);
+            // Wait for AppProvider's initial credential check to render the
+            // Setup screen while prefs are empty, so it cannot clear the test
+            // credentials after we seed them (important on slow ARM
+            // translation emulators).
+            waitForSetupScreen(scenario);
             provisionTestDevice();
             JSObject started = HomepotAgentPlugin.startAgent(context);
             assertTrue(started.getBoolean("provisioned"));
@@ -580,7 +585,9 @@ public class AgentLifecycleTest {
                 "Foreground notification was not posted",
                 waitUntil(
                     () -> hasAgentNotification(context),
-                    10_000L
+                    // Android 12+ can defer the foreground notification for
+                    // up to 10 seconds while the app is visible.
+                    20_000L
                 )
             );
             assertTrue(
@@ -708,6 +715,7 @@ public class AgentLifecycleTest {
         if (Build.VERSION.SDK_INT < 33) {
             return;
         }
+        if (AgentNotifications.canPostNotifications(context)) return;
         try {
             InstrumentationRegistry.getInstrumentation()
                 .getUiAutomation()
@@ -716,6 +724,25 @@ public class AgentLifecycleTest {
                     Manifest.permission.POST_NOTIFICATIONS
                 );
         } catch (RuntimeException ignored) {
+            // Some emulator images deny shell-side grants; fall back to pm.
+        }
+        if (AgentNotifications.canPostNotifications(context)) return;
+        try (
+            ParcelFileDescriptor descriptor = InstrumentationRegistry
+                .getInstrumentation()
+                .getUiAutomation()
+                .executeShellCommand(
+                    "pm grant " +
+                    PACKAGE_NAME +
+                    " " +
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+        ) {
+            if (descriptor != null) {
+                // Wait for the shell command to be accepted by the framework.
+                Thread.sleep(200L);
+            }
+        } catch (Exception ignored) {
             // Some emulator images deny shell-side grants; start still works
             // and status reports notificationPermission=false.
         }
@@ -827,6 +854,39 @@ public class AgentLifecycleTest {
             Thread.sleep(200L);
         }
         throw new AssertionError("Bundled WebView app did not finish loading");
+    }
+
+    private static void waitForSetupScreen(
+        ActivityScenario<MainActivity> scenario
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < deadline) {
+            String[] text = new String[1];
+            CountDownLatch latch = new CountDownLatch(1);
+            scenario.onActivity(activity -> {
+                WebView webView = findWebView(
+                    activity.getWindow().getDecorView()
+                );
+                if (webView == null) {
+                    latch.countDown();
+                    return;
+                }
+                webView.evaluateJavascript(
+                    "(document.body && document.body.innerText) || ''",
+                    value -> {
+                        text[0] = value;
+                        latch.countDown();
+                    }
+                );
+            });
+            if (latch.await(2, TimeUnit.SECONDS)) {
+                if (text[0] != null && text[0].contains("Site ID")) {
+                    return;
+                }
+            }
+            Thread.sleep(200L);
+        }
+        throw new AssertionError("Setup screen did not finish rendering");
     }
 
     private static WebView findWebView(View root) {
