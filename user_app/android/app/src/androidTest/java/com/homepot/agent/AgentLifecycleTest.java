@@ -585,7 +585,9 @@ public class AgentLifecycleTest {
                 "Foreground notification was not posted",
                 waitUntil(
                     () -> hasAgentNotification(context),
-                    10_000L
+                    // Android 12+ can defer the foreground notification for
+                    // up to 10 seconds while the app is visible.
+                    20_000L
                 )
             );
             assertTrue(
