@@ -79,7 +79,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private AgentRuntimeManager(Context context) {
         this.appContext = context;
         this.store = new AgentConfigStore(appContext);
-        this.remote = AgentProcess.isAgentProcess(appContext);
+        // The main UI process uses the proxy; the :agent process owns the
+        // real supervisor, Python host, and APK updater.
+        this.remote = !AgentProcess.isAgentProcess(appContext);
         if (remote) {
             this.executor = null;
             this.host = null;
