@@ -2,7 +2,6 @@ package com.homepot.agent;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Bundle;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -113,26 +112,14 @@ public class AgentConfigStore {
                 "Credential storage context unavailable"
             );
         }
-        Bundle result = appContext.getContentResolver().call(
-            Uri.parse(
-                "content://" +
-                appContext.getPackageName() +
-                AgentStoreProvider.AUTHORITY_SUFFIX
-            ),
+        return AgentProviderClient.call(
+            appContext,
+            AgentStoreProvider.AUTHORITY_SUFFIX,
+            "Credential storage",
             method,
             arg,
             extras
         );
-        if (result == null) {
-            throw new IllegalStateException(
-                "Credential storage provider unavailable"
-            );
-        }
-        String error = result.getString(AgentStoreProvider.KEY_ERROR);
-        if (error != null) {
-            throw new IllegalStateException(error);
-        }
-        return result;
     }
 
     private String providerString(

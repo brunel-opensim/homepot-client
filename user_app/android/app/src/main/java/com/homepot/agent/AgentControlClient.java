@@ -1,7 +1,6 @@
 package com.homepot.agent;
 
 import android.content.Context;
-import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -18,29 +17,14 @@ final class AgentControlClient {
         String arg,
         Bundle extras
     ) {
-        Context appContext = context.getApplicationContext();
-        Bundle result = appContext.getContentResolver().call(
-            Uri.parse(
-                "content://" +
-                appContext.getPackageName() +
-                AgentControlProvider.AUTHORITY_SUFFIX
-            ),
+        return AgentProviderClient.call(
+            context,
+            AgentControlProvider.AUTHORITY_SUFFIX,
+            "Agent control",
             method,
             arg,
             extras
         );
-        if (result == null) {
-            throw new IllegalStateException(
-                "Agent control provider unavailable"
-            );
-        }
-        String error = result.getString(
-            AgentControlProvider.KEY_ERROR
-        );
-        if (error != null) {
-            throw new IllegalStateException(error);
-        }
-        return result;
     }
 
     static Bundle callBestEffort(

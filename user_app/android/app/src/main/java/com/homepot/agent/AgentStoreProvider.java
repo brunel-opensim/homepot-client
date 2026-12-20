@@ -49,6 +49,7 @@ public class AgentStoreProvider extends ContentProvider {
     static final String METHOD_IS_AGENT_ENABLED = "isAgentEnabled";
     static final String METHOD_SET_AGENT_ENABLED = "setAgentEnabled";
     static final String METHOD_GET_CONFIG_JSON = "getConfigJson";
+    static final String METHOD_IS_APP_FOREGROUND = "isAppForeground";
 
     @Override
     public boolean onCreate() {
@@ -92,6 +93,15 @@ public class AgentStoreProvider extends ContentProvider {
     private void dispatch(Bundle result, String method, String arg)
         throws JSONException {
         String name = method == null ? "" : method;
+        if (METHOD_IS_APP_FOREGROUND.equals(name)) {
+            // This lives in the main provider so :agent can resynchronize
+            // authoritative activity visibility after a process restart.
+            result.putBoolean(
+                KEY_VALUE,
+                AgentAppVisibility.isMainForeground()
+            );
+            return;
+        }
         AgentConfigStore current = store();
         switch (name) {
             case METHOD_READ_ALL_JSON:

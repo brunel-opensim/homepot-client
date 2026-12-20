@@ -88,7 +88,14 @@ storage provider. `AgentConfigStore` detects the `:agent` process and routes
 reads/writes through the non-exported `AgentStoreProvider` so SharedPreferences
 and Keystore access stay in one process. Status/event updates flow back to the
 main process as package-scoped broadcasts; push wake-ups/tokens and control
-calls flow to `:agent` through `AgentControlProvider`.
+calls flow to `:agent` through `AgentControlProvider`. Both directions use
+unstable `ContentProviderClient` calls closed per request so a provider process
+crash is reported explicitly instead of killing the caller process. Firebase
+initialization and push availability probing stay in the main process; the
+proxy stamps the main-process push capability onto agent status snapshots.
+`:agent` queries the main-process provider for authoritative activity
+visibility before showing an APK install confirmation, so a recreated agent
+process sees the resumed activity correctly.
 
 Trade-offs: the split isolates the WebView/UI process from Python/Chaquopy
 memory and native crashes and keeps the service alive independently of the

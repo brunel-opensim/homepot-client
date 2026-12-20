@@ -163,7 +163,11 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                     String json = intent.getStringExtra(EXTRA_STATUS_JSON);
                     if (json == null) return;
                     try {
-                        dispatchLocalStatus(AgentStatusJson.fromJson(json));
+                        dispatchLocalStatus(
+                            applyMainPushCapability(
+                                AgentStatusJson.fromJson(json)
+                            )
+                        );
                     } catch (JSONException error) {
                         Log.w(TAG, "Invalid status broadcast payload");
                     }
@@ -489,6 +493,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     void setAppForeground(boolean visible) {
         appForeground.set(visible);
         if (remote) {
+            AgentAppVisibility.setMainForeground(visible);
             final Context context = appContext;
             final boolean value = visible;
             executor.execute(() -> {
@@ -505,6 +510,17 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     boolean isAppForeground() {
+        if (!remote) {
+            // :agent may have been recreated while the activity stayed
+            // resumed, so prefer the authoritative main-process provider state.
+            Boolean mainVisible = AgentAppVisibility.queryMainForeground(
+                appContext
+            );
+            if (mainVisible != null) {
+                appForeground.set(mainVisible);
+                return mainVisible;
+            }
+        }
         return appForeground.get();
     }
 
@@ -555,7 +571,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                     AgentControlProvider.KEY_STATUS
                 );
                 if (json != null) {
-                    return AgentStatusJson.fromJson(json);
+                    return applyMainPushCapability(
+                        AgentStatusJson.fromJson(json)
+                    );
                 }
             } catch (RuntimeException error) {
                 Log.w(
@@ -570,7 +588,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             }
             return errorStatus("Agent status unavailable");
         }
-        boolean pushAvailable = AgentPushTokens.isAvailable(appContext);
+        // Firebase ownership stays in the main process; the proxy stamps
+        // push capability onto status snapshots before exposing them.
+        boolean pushAvailable = false;
         String osDetails = "Android " + Build.VERSION.RELEASE;
         String state = supervisor.getState();
         boolean running = supervisor.isRunning();
@@ -627,26 +647,63 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     private AgentStatus errorStatus(String detail) {
+        return applyMainPushCapability(
+            new AgentStatus(
+                AgentSupervisor.STATE_ERROR,
+                false,
+                BuildConfig.VERSION_NAME,
+                "Android " + Build.VERSION.RELEASE,
+                null,
+                detail == null || detail.trim().isEmpty()
+                    ? "Agent service unavailable"
+                    : detail,
+                0,
+                false,
+                false,
+                AgentPushTokens.CHANNEL_UNAVAILABLE,
+                true,
+                false,
+                safeProvisioned(),
+                null,
+                null,
+                false,
+                AgentNotifications.canPostNotifications(appContext)
+            )
+        );
+    }
+
+    /** Probe Firebase only in the main process and stamp status snapshots. */
+    private AgentStatus applyMainPushCapability(AgentStatus status) {
+        if (!remote) return status;
+        boolean pushAvailable = AgentPushTokens.isAvailable(appContext);
+        String channel = pushAvailable
+            ? AgentPushTokens.CHANNEL_FCM
+            : AgentPushTokens.CHANNEL_UNAVAILABLE;
+        if (
+            status.pushAvailable == pushAvailable &&
+            status.pushChannel.equals(channel) &&
+            status.pollingFallback == !pushAvailable
+        ) {
+            return status;
+        }
         return new AgentStatus(
-            AgentSupervisor.STATE_ERROR,
-            false,
-            BuildConfig.VERSION_NAME,
-            "Android " + Build.VERSION.RELEASE,
-            null,
-            detail == null || detail.trim().isEmpty()
-                ? "Agent service unavailable"
-                : detail,
-            0,
-            false,
-            false,
-            AgentPushTokens.CHANNEL_UNAVAILABLE,
-            true,
-            false,
-            safeProvisioned(),
-            null,
-            null,
-            false,
-            AgentNotifications.canPostNotifications(appContext)
+            status.state,
+            status.running,
+            status.runtimeVersion,
+            status.osDetails,
+            status.lastHeartbeat,
+            status.lastBackendError,
+            status.restartCount,
+            status.pushTokenPresent,
+            pushAvailable,
+            channel,
+            !pushAvailable,
+            status.batteryOptimizationIgnored,
+            status.provisioned,
+            status.deviceId,
+            status.siteId,
+            status.unpaired,
+            status.notificationPermission
         );
     }
 

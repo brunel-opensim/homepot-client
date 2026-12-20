@@ -7,7 +7,6 @@ import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Native FCM token bridge.
@@ -24,8 +23,6 @@ final class AgentPushTokens {
     private static final String TAG = "HomepotAgentPush";
     static final String CHANNEL_FCM = "fcm";
     static final String CHANNEL_UNAVAILABLE = "unavailable";
-    private static final AtomicBoolean FIREBASE_INIT_ATTEMPTED =
-        new AtomicBoolean(false);
 
     private AgentPushTokens() {}
 
@@ -37,14 +34,6 @@ final class AgentPushTokens {
         Context appContext = context.getApplicationContext();
         try {
             List<FirebaseApp> apps = FirebaseApp.getApps(appContext);
-            if (apps == null || apps.isEmpty()) {
-                // Provider initialization only runs in the main process, so
-                // the :agent process initializes its own FirebaseApp once.
-                if (FIREBASE_INIT_ATTEMPTED.compareAndSet(false, true)) {
-                    FirebaseApp.initializeApp(appContext);
-                }
-                apps = FirebaseApp.getApps(appContext);
-            }
             if (apps == null || apps.isEmpty()) {
                 return false;
             }
