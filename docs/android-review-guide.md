@@ -21,7 +21,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Permission gating (including `root_access` being unsupported) | Yes (emulator and unit tests) | Yes |
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
 | Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery, feed parsing, same-origin redirect, Base64 checksum, and durable outbox logic tests; install confirmation notification covered by manifest/instrumented checks where permission allows) | Yes |
-| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI event handling, and outbox persistence tested; PackageInstaller install requires real-device signing test) | Yes |
+| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, and outbox persistence tested; PackageInstaller install requires real-device signing test; release builds reject lower-versionCode rollback) | Yes |
 | Separate `:agent` process and IPC | Yes (manifest/provider process assertions, instrumented lifecycle/status/cleanup and Python probes over ContentProvider IPC) | Yes, verify process isolation and boot-start behavior on OEM firmware |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
 | Background execution, Doze, notifications | No | Yes |

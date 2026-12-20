@@ -619,6 +619,7 @@ public class AgentLifecycleTest {
             assertFalse(status.getBoolean("pushTokenPresent"));
             assertEquals(0, status.getInt("restartCount"));
             assertTrue(status.getBoolean("notificationPermission"));
+            assertTrue(status.getBoolean("rollbackSupported"));
             assertTrue(status.has("batteryOptimizationIgnored"));
             assertTrue(status.has("lastBackendError"));
 

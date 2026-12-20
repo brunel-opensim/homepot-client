@@ -27,7 +27,8 @@ final class AgentStatusJson {
             optionalString(json, "deviceId"),
             optionalString(json, "siteId"),
             json.optBoolean("unpaired", false),
-            json.optBoolean("notificationPermission", false)
+            json.optBoolean("notificationPermission", false),
+            json.optBoolean("rollbackSupported", false)
         );
     }
 

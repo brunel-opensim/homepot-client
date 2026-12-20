@@ -25,6 +25,7 @@ export interface AndroidAgentStatus {
   siteId: string | null
   unpaired: boolean
   notificationPermission: boolean
+  rollbackSupported?: boolean
 }
 
 export interface AndroidAgentPlugin {

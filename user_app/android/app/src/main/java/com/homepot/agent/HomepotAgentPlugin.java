@@ -491,6 +491,7 @@ public class HomepotAgentPlugin extends Plugin {
         );
         data.put("unpaired", status.unpaired);
         data.put("notificationPermission", status.notificationPermission);
+        data.put("rollbackSupported", status.rollbackSupported);
         return data;
     }
 
