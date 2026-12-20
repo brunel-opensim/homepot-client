@@ -29,10 +29,12 @@ function formatHeartbeat(iso: string | null): string {
 function backendLabel(status: {
   state: string
   running: boolean
+  lastHeartbeat: string | null
   lastBackendError: string | null
 }): string {
   if (status.lastBackendError) return `Unreachable: ${status.lastBackendError}`
-  if (status.state === 'running') return 'Reachable'
+  if (status.state === 'running' && status.lastHeartbeat) return 'Reachable'
+  if (status.state === 'running') return 'Waiting for first heartbeat'
   if (status.running) return 'Connecting'
   return 'Inactive'
 }

@@ -5,7 +5,7 @@ import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
-import { ANDROID_SHELL_NOTE } from '../config/platformNotes'
+import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import { isAndroidNativeAgentAvailable, startAndroidAgent } from '../services/androidAgent'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
@@ -326,16 +326,19 @@ function Step1() {
 
 function ReviewStep({ onBack }: { onBack: () => void }) {
   const navigate = useNavigate()
-  const { setupState, useEmulator, emulatorType, setIsProvisioned, setIsEmulatorRunning } = useApp()
+  const { setupState, setSetupState, useEmulator, emulatorType, setIsProvisioned, setIsEmulatorRunning } = useApp()
   const { siteId, deviceName, deviceType, deviceOs, bootstrapKey } = setupState
   const [loading, setLoading] = useState(false)
-  const [provisionedLocally, setProvisionedLocally] = useState(false)
+  const [provisionedLocally, setProvisionedLocally] = useState(Boolean(setupState.credentialsSaved))
   const [error, setError] = useState('')
   const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
   const isDev = import.meta.env.DEV
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
   const androidShell = isAndroidAppShell()
+  const androidNote = isAndroidNativeAgentAvailable()
+    ? ANDROID_SHELL_NOTE
+    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   useEffect(() => {
     let cancelled = false
@@ -350,6 +353,11 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   }, [])
 
   const legacyType = roleToLegacyType(deviceType, catalog)
+
+  function markCredentialsSaved() {
+    setProvisionedLocally(true)
+    setSetupState({ ...setupState, credentialsSaved: true })
+  }
 
   async function startProvisionedAgent(): Promise<boolean> {
     if (!isAndroidNativeAgentAvailable()) return true
@@ -419,6 +427,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           deviceOs,
           enrollmentMethod: 'self-enrolled',
         })
+        markCredentialsSaved()
         if (!(await startProvisionedAgent())) return
         setLoading(false)
         setIsProvisioned(true)
@@ -437,6 +446,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       if (!d?.device_id || !d?.api_key) throw new Error('Provisioning response did not include device credentials.')
 
       await credentialStorage.save({ deviceId: d.device_id, apiKey: d.api_key, siteId, deviceName: deviceName || 'My Device', deviceType, deviceOs, enrollmentMethod: 'self-enrolled', backendUrl: setupState.backendUrl || backendBaseUrl })
+      markCredentialsSaved()
       if (!(await startProvisionedAgent())) return
       await window.electronAPI?.agent.start()
       setLoading(false)
@@ -522,7 +532,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       )}
       {androidShell && (
         <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {ANDROID_SHELL_NOTE}
+          {androidNote}
         </p>
       )}
       {error && <p className="w-full text-left text-xs text-red-400">{error}</p>}
@@ -619,6 +629,9 @@ function ModeStep() {
   const navigate = useNavigate()
   const { useEmulator, setUseEmulator, emulatorType, setEmulatorType } = useApp()
   const androidShell = isAndroidAppShell()
+  const androidNote = isAndroidNativeAgentAvailable()
+    ? ANDROID_SHELL_NOTE
+    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   const handleNext = () => {
     if (useEmulator === null) return
@@ -671,7 +684,7 @@ function ModeStep() {
 
       {androidShell && (
         <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {ANDROID_SHELL_NOTE}
+          {androidNote}
         </p>
       )}
 

@@ -275,14 +275,14 @@ describe('SetupWizard Method', () => {
     await proceedToMethod()
     expect(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })).toBeInTheDocument()
     expect(screen.getByText(/requires the Electron desktop app/i)).toBeInTheDocument()
-    expect(screen.getByText(/embedded agent runtime is included/i)).toBeInTheDocument()
-    expect(screen.getByText(/Check Agent Runtime status/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not include the embedded agent runtime/i)).toBeInTheDocument()
+    expect(screen.getByText(/Install the Android APK/i)).toBeInTheDocument()
   })
 
   it('does not show the Android shell note on desktop', async () => {
     renderSetup()
     await proceedToMethod()
-    expect(screen.queryByText(/embedded agent runtime is included/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/does not include the embedded agent runtime/i)).not.toBeInTheDocument()
   })
 
   it('routes emulator selection to emulator configuration', async () => {
@@ -321,7 +321,8 @@ describe('SetupWizard Emulator Review', () => {
     expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
   })
 
-  it('shows the Android runtime guidance on the physical-device review step', async () => {
+  it('shows the native Android runtime guidance on the physical-device review step', async () => {
+    mockAndroidAgent.available = true
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
       configurable: true,
@@ -410,6 +411,15 @@ describe('SetupWizard Emulator Review', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
       expect(await screen.findByText(/embedded agent could not start/i)).toBeInTheDocument()
       expect(await screen.findByRole('button', { name: 'Continue to Dashboard' })).toBeInTheDocument()
+      const provisionCalls = () =>
+        mockFetch.mock.calls.filter(([url]) => String(url).includes('/bootstrap-provision')).length
+      expect(provisionCalls()).toBe(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      expect(await screen.findByText('Setup Method')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue to Dashboard' })).toBeInTheDocument()
+      expect(provisionCalls()).toBe(1)
     } finally {
       vi.unstubAllEnvs()
     }

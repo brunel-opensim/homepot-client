@@ -16,6 +16,8 @@ export interface SetupState {
   /** Override for the backend URL used by emulator launches (LAN IP for Mac
    *  testing); empty means fall back to the configured apiBaseUrl. */
   backendUrl: string
+  /** True once this wizard saved provisioned credentials; survives navigation. */
+  credentialsSaved?: boolean
 }
 
 export interface AppContextType {

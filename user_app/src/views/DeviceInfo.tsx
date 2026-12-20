@@ -11,6 +11,7 @@ import type { UpdateState, UpdateStatePayload } from '../services/credentialStor
 import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
 import AndroidAgentCard from '../components/AndroidAgentCard'
+import { cleanupAndroidAgent, isAndroidNativeAgentAvailable, stopAndroidAgent } from '../services/androidAgent'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -240,76 +241,84 @@ export default function DeviceInfo() {
     } catch {
       /* best-effort */
     }
+    if (isAndroidNativeAgentAvailable()) {
+      await stopAndroidAgent()
+    }
   }
 
   async function handleUnpair() {
     setUnpairStatus('disconnecting')
     setUnpairError('')
     setShowConfirm(false)
-    const deviceId = await credentialStorage.getDeviceId()
-    const apiKey = await credentialStorage.getApiKey()
-
-    // Mock/absent device: local-only reset — nothing to coordinate with the server.
-    if (!deviceId || deviceId.startsWith('mock-token-')) {
-      await completeLocalTeardown()
-      navigate('/setup')
-      return
-    }
-
     try {
-      // Detect whether the boot-time service owns the agent. In that mode the
-      // agent cannot be stopped from the app (it is a SYSTEM service) and it
-      // will not go offline until the server revokes credentials, so the
-      // disconnect/offline steps below are skipped to keep unpair responsive.
-      let serviceMode = false
+      const deviceId = await credentialStorage.getDeviceId()
+      const apiKey = await credentialStorage.getApiKey()
+
+      // Mock/absent device: local-only reset — nothing to coordinate with the server.
+      if (!deviceId || deviceId.startsWith('mock-token-')) {
+        await completeLocalTeardown()
+        navigate('/setup')
+        return
+      }
+
       try {
-        const status = await window.electronAPI?.agent?.status() as { mode?: string } | undefined
-        serviceMode = status?.mode === 'service'
-      } catch {
-        /* fall back to the child-process flow */
-      }
+        // Detect whether the boot-time service owns the agent. In that mode the
+        // agent cannot be stopped from the app (it is a SYSTEM service) and it
+        // will not go offline until the server revokes credentials, so the
+        // disconnect/offline steps below are skipped to keep unpair responsive.
+        let serviceMode = false
+        try {
+          const status = await window.electronAPI?.agent?.status() as { mode?: string } | undefined
+          serviceMode = status?.mode === 'service'
+        } catch {
+          /* fall back to the child-process flow */
+        }
 
-      if (!serviceMode) {
-        // 1) Disconnect: stop the emulator/agent so telemetry stops. The agent
-        //    posts a final OFFLINE heartbeat on graceful shutdown.
-        await stopDeviceProcesses()
+        if (!serviceMode) {
+          // 1) Disconnect: stop the emulator/agent so telemetry stops. The agent
+          //    posts a final OFFLINE heartbeat on graceful shutdown.
+          await stopDeviceProcesses()
 
-        // 2) Check: ask the Dashboard whether the device is now OFFLINE.
-        //    Best-effort and bounded — unpair below re-confirms the server-side
-        //    state authoritatively, so a timeout here still proceeds.
-        await waitForOffline(deviceId, apiKey ?? '')
-      }
+          // 2) Check: ask the Dashboard whether the device is now OFFLINE.
+          //    Best-effort and bounded — unpair below re-confirms the server-side
+          //    state authoritatively, so a timeout here still proceeds.
+          await waitForOffline(deviceId, apiKey ?? '')
+        }
 
-      // 3) Unpair: the server revokes credentials, marks the device unpaired and
-      //    returns an acknowledgement describing the confirmed end state.
-      const ack = await unpairDevice(deviceId, apiKey ?? '', {
-        reason: 'User-initiated unpair from device settings',
-        idempotencyKey: `unpair-${deviceId}`,
-      })
+        // 3) Unpair: the server revokes credentials, marks the device unpaired and
+        //    returns an acknowledgement describing the confirmed end state.
+        const ack = await unpairDevice(deviceId, apiKey ?? '', {
+          reason: 'User-initiated unpair from device settings',
+          idempotencyKey: `unpair-${deviceId}`,
+        })
 
-      // 4) Acknowledge: only show "Disconnected" once the Dashboard has
-      //    confirmed the lifecycle is unpaired.
-      if (!ack.confirmed) {
-        throw new ApiError(
-          'The Dashboard could not confirm the disconnect. Please retry.',
-          202,
-        )
-      }
+        // 4) Acknowledge: only show "Disconnected" once the Dashboard has
+        //    confirmed the lifecycle is unpaired.
+        if (!ack.confirmed) {
+          throw new ApiError(
+            'The Dashboard could not confirm the disconnect. Please retry.',
+            202,
+          )
+        }
 
-      clearCachedTelemetry(deviceId)
-      await completeLocalTeardown()
-      setUnpairStatus('disconnected')
-      window.setTimeout(() => navigate('/setup'), 1800)
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setUnpairError(err.message)
-        setUnpairStatus('error')
-      } else {
-        // Network failure — perform local-only reset
         clearCachedTelemetry(deviceId)
         await completeLocalTeardown()
-        setUnpairStatus('pending-revocation')
+        setUnpairStatus('disconnected')
+        window.setTimeout(() => navigate('/setup'), 1800)
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setUnpairError(err.message)
+          setUnpairStatus('error')
+        } else {
+          // Network failure — perform local-only reset
+          clearCachedTelemetry(deviceId)
+          await completeLocalTeardown()
+          setUnpairStatus('pending-revocation')
+        }
       }
+    } catch (err) {
+      setUnpairError(err instanceof Error ? err.message : 'Unable to complete local reset')
+      setUnpairStatus('error')
     }
   }
 
@@ -327,6 +336,9 @@ export default function DeviceInfo() {
       await window.electronAPI?.agent?.cleanup()
     } catch {
       /* best-effort */
+    }
+    if (isAndroidNativeAgentAvailable()) {
+      await cleanupAndroidAgent()
     }
     await credentialStorage.clear()
     setIsEmulatorRunning(false)

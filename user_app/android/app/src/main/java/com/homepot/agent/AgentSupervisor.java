@@ -155,6 +155,7 @@ final class AgentSupervisor {
             restartTimestamps.clear();
             consecutiveCrashes = 0;
             restartCount = 0;
+            lastHeartbeat = null;
             lastBackendError = null;
             int nextGeneration = ++generation;
             state = STATE_STARTING;
@@ -249,6 +250,9 @@ final class AgentSupervisor {
             state = STATE_STARTING;
             runtimeStartMs = clock.now();
             lastActivityMs = runtimeStartMs;
+            // A new runtime must confirm backend reachability with a fresh
+            // heartbeat before the UI labels the backend reachable.
+            lastHeartbeat = null;
             listener.onStatusChanged();
             scheduleWatchdog(targetGeneration);
             // Keep host startup inside the supervisor lock so an intentional
