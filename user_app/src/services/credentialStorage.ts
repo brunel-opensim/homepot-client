@@ -9,13 +9,20 @@
  * - `SimulationStorage`  — sessionStorage/localStorage (for dev/testing)
  * - `LinuxFileStorage`   — file on disk with strict permissions (0600)
  * - `ElectronStorage`    — Electron main-process credentials store
- * - `AndroidPreferencesStorage` — Capacitor Preferences (SharedPreferences)
+ * - `AndroidKeystoreStorage` — Android Keystore-backed encrypted native store
  * - `WindowsCredManager` — placeholder for Windows Credential Manager / DPAPI
- * - `AndroidKeystore`    — placeholder for encrypted Android Keystore storage
  */
 
-import { Capacitor } from '@capacitor/core'
-import { Preferences } from '@capacitor/preferences'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+interface HomepotSecureStorePlugin {
+  secureGet(options: { key: string }): Promise<{ value: string | null }>
+  secureSetMany(options: { values: Record<string, string> }): Promise<void>
+  secureRemove(options: { keys: string[] }): Promise<void>
+  secureKeys(): Promise<{ keys: string[] }>
+}
+
+const SecureStore = registerPlugin<HomepotSecureStorePlugin>('HomepotAgent')
 
 // ---------------------------------------------------------------------------
 // Electron API type declaration
@@ -235,62 +242,61 @@ export class SimulationStorage implements CredentialStorage {
 }
 
 // ---------------------------------------------------------------------------
-// Android Preferences storage (Capacitor SharedPreferences)
+// Android Keystore-backed storage
 // ---------------------------------------------------------------------------
 
 /**
- * AndroidPreferencesStorage persists credentials through the Capacitor
- * Preferences plugin (Android SharedPreferences) so the API key survives app
- * restarts. SharedPreferences is app-private but not hardware-backed or
- * encrypted; replace it with Android Keystore once the encrypted-storage
- * plugin is wired in.
+ * AndroidKeystoreStorage persists credentials through the HomepotAgent native
+ * plugin. Values use the existing Capacitor Preferences key namespace so
+ * Python and legacy onboarding data remain one copy, but the native store
+ * encrypts values at rest with an Android Keystore AES-GCM key.
  */
-export class AndroidPreferencesStorage implements CredentialStorage {
+export class AndroidKeystoreStorage implements CredentialStorage {
   private prefKey(key: string): string {
     return `${LS_PREFIX}${key}`
   }
 
-  private async setPref(key: string, value: string): Promise<void> {
-    await Preferences.set({ key: this.prefKey(key), value })
-  }
-
   async save(creds: DeviceCredentials): Promise<void> {
-    await this.setPref('device_id', creds.deviceId)
-    await this.setPref('api_key', creds.apiKey)
-    await this.setPref('device_name', creds.deviceName ?? '')
-    await this.setPref('device_type', creds.deviceType ?? '')
-    await this.setPref('device_os', creds.deviceOs ?? '')
-    await this.setPref('enrollment_method', creds.enrollmentMethod ?? 'self-enrolled')
-    if (creds.siteId) await this.setPref('site_id', creds.siteId)
-    if (creds.backendUrl) await this.setPref('backend_url', creds.backendUrl)
+    const values: Record<string, string> = {
+      [this.prefKey('device_id')]: creds.deviceId,
+      [this.prefKey('api_key')]: creds.apiKey,
+      [this.prefKey('device_name')]: creds.deviceName ?? '',
+      [this.prefKey('device_type')]: creds.deviceType ?? '',
+      [this.prefKey('device_os')]: creds.deviceOs ?? '',
+      [this.prefKey('enrollment_method')]: creds.enrollmentMethod ?? 'self-enrolled',
+    }
+    if (creds.siteId) values[this.prefKey('site_id')] = creds.siteId
+    if (creds.backendUrl) values[this.prefKey('backend_url')] = creds.backendUrl
+    await SecureStore.secureSetMany({ values })
   }
 
   async getApiKey(): Promise<string | null> {
-    const { value } = await Preferences.get({ key: this.prefKey('api_key') })
-    return value
+    return this.getPref('api_key')
   }
 
   async getDeviceId(): Promise<string | null> {
-    const { value } = await Preferences.get({ key: this.prefKey('device_id') })
-    return value
+    return this.getPref('device_id')
   }
 
   async getMetadata(key: string): Promise<string | null> {
-    const { value } = await Preferences.get({ key: this.prefKey(key) })
-    return value
+    return this.getPref(key)
   }
 
   async clear(): Promise<void> {
-    const { keys } = await Preferences.keys()
-    await Promise.all(
-      keys
-        .filter((key) => key.startsWith(LS_PREFIX))
-        .map((key) => Preferences.remove({ key })),
-    )
+    const { keys } = await SecureStore.secureKeys()
+    const homepotKeys = keys.filter((key) => key.startsWith(LS_PREFIX))
+    if (homepotKeys.length > 0) {
+      await SecureStore.secureRemove({ keys: homepotKeys })
+    }
   }
 
   async isProvisioned(): Promise<boolean> {
     return (await this.getDeviceId()) !== null
+  }
+
+  private async getPref(key: string): Promise<string | null> {
+    const { value } = await SecureStore.secureGet({ key: this.prefKey(key) })
+    return value ?? null
   }
 }
 
@@ -485,7 +491,7 @@ export class ElectronStorage implements CredentialStorage {
  * current platform.
  *
  * - **Linux** (Node/Electron/Tauri) → ``LinuxFileStorage``
- * - **Capacitor Android** → ``AndroidPreferencesStorage``
+ * - **Capacitor Android** → ``AndroidKeystoreStorage``
  * - **Browser** → ``SimulationStorage``
  * - **Windows** → ``WindowsCredManager`` *(placeholder, falls back to simulation)*
  * - **Android browser** → ``SimulationStorage`` *(no native persistent store)*
@@ -496,9 +502,9 @@ export function createCredentialStorage(): CredentialStorage {
     return new ElectronStorage()
   }
 
-  // Capacitor Android shell — persist across app restarts via Preferences.
+  // Capacitor Android shell — persist across app restarts via Keystore.
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-    return new AndroidPreferencesStorage()
+    return new AndroidKeystoreStorage()
   }
 
   // In a browser context (no Node.js access), use simulation

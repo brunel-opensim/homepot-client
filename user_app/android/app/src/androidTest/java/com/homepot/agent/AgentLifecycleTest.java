@@ -138,6 +138,75 @@ public class AgentLifecycleTest {
     }
 
     @Test
+    public void keystoreEncryptsCredentialsAndMigratesLegacyPlaintext()
+        throws Exception {
+        SharedPreferences prefs = context.getSharedPreferences(
+            PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        prefs
+            .edit()
+            .putString("homepot_device_id", TEST_DEVICE_ID)
+            .putString("homepot_api_key", "plaintext-api-key")
+            .putString("homepot_site_id", TEST_SITE_ID)
+            .putString("homepot_backend_url", "https://api.example.com")
+            .putString("homepot_push_token", "plaintext-push-token")
+            .putString("agent_identity", "device-existing-identity")
+            .putString("unrelated_pref", "keep-plaintext")
+            .commit();
+
+        AgentConfigStore store = new AgentConfigStore(context);
+        assertTrue(
+            "Device ID must be encrypted at rest",
+            prefs.getString("homepot_device_id", "").startsWith(
+                AgentConfigStore.CIPHER_PREFIX
+            )
+        );
+        assertTrue(
+            "API key must be encrypted at rest",
+            prefs.getString("homepot_api_key", "").startsWith(
+                AgentConfigStore.CIPHER_PREFIX
+            )
+        );
+        assertTrue(
+            "Push token must be encrypted at rest",
+            prefs.getString("homepot_push_token", "").startsWith(
+                AgentConfigStore.CIPHER_PREFIX
+            )
+        );
+        assertFalse(
+            prefs.getString("homepot_api_key", "").contains(
+                "plaintext-api-key"
+            )
+        );
+        assertEquals(
+            "device-existing-identity",
+            prefs.getString("agent_identity", null)
+        );
+        assertEquals(
+            "keep-plaintext",
+            prefs.getString("unrelated_pref", null)
+        );
+        assertEquals(TEST_DEVICE_ID, store.getDeviceId());
+        assertEquals("plaintext-api-key", store.getApiKey());
+        assertEquals("plaintext-push-token", store.getPushToken());
+        assertEquals(
+            "plaintext-api-key",
+            new AgentConfigStore(context).getApiKey()
+        );
+
+        JSONObject update = new JSONObject();
+        update.put("homepot_site_id", "site-updated");
+        store.setValues(update);
+        assertTrue(
+            prefs.getString("homepot_site_id", "").startsWith(
+                AgentConfigStore.CIPHER_PREFIX
+            )
+        );
+        assertEquals("site-updated", store.getSiteId());
+    }
+
+    @Test
     public void pushFallbackAndFakeWakeupAreReported() throws Exception {
         JSObject status = HomepotAgentPlugin.statusAgent(context);
         assertFalse(status.getBoolean("pushAvailable"));
@@ -159,10 +228,10 @@ public class AgentLifecycleTest {
             fakeToken,
             new AgentConfigStore(context).getPushToken()
         );
-        assertEquals(
-            fakeToken,
-            prefs.getString("homepot_push_token", null)
-        );
+        String storedToken = prefs.getString("homepot_push_token", null);
+        assertNotNull(storedToken);
+        assertTrue(storedToken.startsWith(AgentConfigStore.CIPHER_PREFIX));
+        assertFalse(storedToken.contains(fakeToken));
         assertNull(prefs.getString("homepot_device_token", null));
         JSObject withToken = HomepotAgentPlugin.statusAgent(context);
         assertTrue(withToken.getBoolean("pushTokenPresent"));
@@ -431,24 +500,16 @@ public class AgentLifecycleTest {
         assertFalse(AgentRuntimeManager.get(context).getStore().isProvisioned());
     }
 
-    private void provisionTestDevice() {
-        SharedPreferences prefs = context.getSharedPreferences(
-            PREFS_NAME,
-            Context.MODE_PRIVATE
-        );
-        prefs
-            .edit()
-            .putString("homepot_device_id", TEST_DEVICE_ID)
-            .putString("homepot_api_key", "test-api-key-not-logged")
-            .putString("homepot_site_id", TEST_SITE_ID)
-            .putString(
-                "homepot_backend_url",
-                "http://127.0.0.1:9/api/v1"
-            )
-            .putString("homepot_device_name", "Test Android POS")
-            .putString("homepot_device_type", "pos_terminal")
-            .putString("homepot_device_os", "Android 14")
-            .commit();
+    private void provisionTestDevice() throws Exception {
+        JSONObject values = new JSONObject();
+        values.put("homepot_device_id", TEST_DEVICE_ID);
+        values.put("homepot_api_key", "test-api-key-not-logged");
+        values.put("homepot_site_id", TEST_SITE_ID);
+        values.put("homepot_backend_url", "http://127.0.0.1:9/api/v1");
+        values.put("homepot_device_name", "Test Android POS");
+        values.put("homepot_device_type", "pos_terminal");
+        values.put("homepot_device_os", "Android 14");
+        new AgentConfigStore(context).writeAllJson(values.toString());
     }
 
     private void clearAllPrefs() {

@@ -1,22 +1,20 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-const mockPrefs = vi.hoisted(() => {
+const mockSecureStore = vi.hoisted(() => {
   const values = new Map<string, string>()
-  return {
-    values,
-    Preferences: {
-      set: vi.fn(async ({ key, value }: { key: string; value: string }) => {
-        values.set(key, value)
-      }),
-      get: vi.fn(async ({ key }: { key: string }) => ({
-        value: values.has(key) ? values.get(key)! : null,
-      })),
-      remove: vi.fn(async ({ key }: { key: string }) => {
-        values.delete(key)
-      }),
-      keys: vi.fn(async () => ({ keys: Array.from(values.keys()) })),
-    },
+  const plugin = {
+    secureSetMany: vi.fn(async ({ values: updates }: { values: Record<string, string> }) => {
+      Object.entries(updates).forEach(([key, value]) => values.set(key, value))
+    }),
+    secureGet: vi.fn(async ({ key }: { key: string }) => ({
+      value: values.has(key) ? values.get(key)! : null,
+    })),
+    secureRemove: vi.fn(async ({ keys }: { keys: string[] }) => {
+      keys.forEach((key) => values.delete(key))
+    }),
+    secureKeys: vi.fn(async () => ({ keys: Array.from(values.keys()) })),
   }
+  return { values, plugin }
 })
 
 const mockCapacitor = vi.hoisted(() => ({
@@ -24,16 +22,16 @@ const mockCapacitor = vi.hoisted(() => ({
   platform: 'web',
 }))
 
-vi.mock('@capacitor/preferences', () => ({ Preferences: mockPrefs.Preferences }))
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: () => mockCapacitor.native,
     getPlatform: () => mockCapacitor.platform,
   },
+  registerPlugin: vi.fn(() => mockSecureStore.plugin),
 }))
 
 import {
-  AndroidPreferencesStorage,
+  AndroidKeystoreStorage,
   SimulationStorage,
   createCredentialStorage,
 } from '../services/credentialStorage'
@@ -142,15 +140,16 @@ describe('SimulationStorage', () => {
   })
 })
 
-describe('AndroidPreferencesStorage', () => {
-  let storage: AndroidPreferencesStorage
+describe('AndroidKeystoreStorage', () => {
+  let storage: AndroidKeystoreStorage
 
   beforeEach(() => {
-    mockPrefs.values.clear()
-    storage = new AndroidPreferencesStorage()
+    mockSecureStore.values.clear()
+    vi.clearAllMocks()
+    storage = new AndroidKeystoreStorage()
   })
 
-  it('persists credentials and metadata in Preferences', async () => {
+  it('persists credentials and metadata through secure native storage', async () => {
     await storage.save({
       deviceId: 'android-1',
       apiKey: 'android-key',
@@ -166,6 +165,12 @@ describe('AndroidPreferencesStorage', () => {
     expect(await storage.getApiKey()).toBe('android-key')
     expect(await storage.getMetadata('site_id')).toBe('site-1')
     expect(await storage.getMetadata('device_os')).toBe('Android 14')
+    expect(mockSecureStore.plugin.secureSetMany).toHaveBeenCalledWith({
+      values: expect.objectContaining({
+        homepot_device_id: 'android-1',
+        homepot_api_key: 'android-key',
+      }),
+    })
   })
 
   it('returns null when no credentials are stored', async () => {
@@ -174,21 +179,21 @@ describe('AndroidPreferencesStorage', () => {
     expect(await storage.getMetadata('device_name')).toBeNull()
   })
 
-  it('clears homepot keys but preserves unrelated preferences', async () => {
+  it('clears homepot keys but preserves unrelated secure values', async () => {
     await storage.save({ deviceId: 'android-2', apiKey: 'key-2' })
-    mockPrefs.values.set('unrelated', 'keep-me')
+    mockSecureStore.values.set('unrelated', 'keep-me')
     await storage.clear()
     expect(await storage.isProvisioned()).toBe(false)
     expect(await storage.getApiKey()).toBeNull()
-    expect(mockPrefs.values.get('unrelated')).toBe('keep-me')
+    expect(mockSecureStore.values.get('unrelated')).toBe('keep-me')
   })
 })
 
 describe('createCredentialStorage on Capacitor Android', () => {
-  it('selects AndroidPreferencesStorage on native Android', () => {
+  it('selects AndroidKeystoreStorage on native Android', () => {
     mockCapacitor.native = true
     mockCapacitor.platform = 'android'
-    expect(createCredentialStorage()).toBeInstanceOf(AndroidPreferencesStorage)
+    expect(createCredentialStorage()).toBeInstanceOf(AndroidKeystoreStorage)
     mockCapacitor.native = false
     mockCapacitor.platform = 'web'
   })
