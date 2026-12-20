@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import TabBar from '../components/TabBar'
 import Icon from '../components/Icon'
@@ -52,6 +52,7 @@ export default function DeviceInfo() {
   const { setIsProvisioned, setIsEmulatorRunning } = useApp()
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: 'idle' })
   const [androidStatus, setAndroidStatus] = useState<AndroidAgentStatus | null>(null)
+  const lastAndroidActionRef = useRef<'update' | 'rollback' | null>(null)
   const [appVersion, setAppVersion] = useState('0.1.0')
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -166,6 +167,7 @@ export default function DeviceInfo() {
   }, [])
 
   async function startAndroidAppAction(rollback: boolean) {
+    lastAndroidActionRef.current = rollback ? 'rollback' : 'update'
     setUpdateState({ kind: 'checking' })
     try {
       const started = rollback ? await startAndroidAppRollback() : await startAndroidAppUpdate()
@@ -205,6 +207,17 @@ export default function DeviceInfo() {
   async function handleRollbackNow() {
     if (!isAndroidNativeAgentAvailable()) return
     await startAndroidAppAction(true)
+  }
+
+  async function handleUpdateRetry() {
+    if (
+      isAndroidNativeAgentAvailable() &&
+      lastAndroidActionRef.current === 'rollback'
+    ) {
+      await handleRollbackNow()
+      return
+    }
+    await handleUpdateNow()
   }
 
   async function handleUpdateNow() {
@@ -249,7 +262,11 @@ export default function DeviceInfo() {
       } else if (payload.status === 'error') {
         setUpdateState({
           kind: 'error',
-          message: payload.message || 'Update failed',
+          message:
+            payload.message ||
+            (lastAndroidActionRef.current === 'rollback'
+              ? 'Rollback failed'
+              : 'Update failed'),
         })
       } else if (payload.status === 'installed') {
         setUpdateState({
@@ -538,7 +555,7 @@ export default function DeviceInfo() {
               )}
               <p className="text-slate-400 text-xs text-center">Current version {appVersion ? `v${appVersion}` : 'unknown'}</p>
               <button
-                onClick={handleUpdateNow}
+                onClick={handleUpdateRetry}
                 className="w-full py-2 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors"
               >
                 Retry
