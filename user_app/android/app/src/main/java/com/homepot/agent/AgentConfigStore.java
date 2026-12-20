@@ -275,6 +275,21 @@ public class AgentConfigStore {
                 preferences.getString(MIGRATION_VERSION_KEY, null)
             )
         ) {
+            try {
+                migratePlaintextValues();
+            } catch (RuntimeException error) {
+                migrationFailure = error;
+                throw new IllegalStateException(
+                    "Credential storage migration failed",
+                    error
+                );
+            }
+        }
+        if (
+            !MIGRATION_VERSION.equals(
+                preferences.getString(MIGRATION_VERSION_KEY, null)
+            )
+        ) {
             throw new IllegalStateException(
                 "Credential storage migration is not complete"
             );
