@@ -60,21 +60,26 @@ the device is no longer needed.
 Use this to test the Capacitor Android app, setup wizard, credential
 persistence, and dashboard connectivity.
 
-1. Build or download the debug-signed APK:
+1. Build or download the APK:
    - CI artifact: `release-android`
    - Published release: Dashboard Downloads page
      (`homepot-agent-<version>-android.apk`; v0.3.58 used the legacy
      `homepot-agent-0.3.58-android-debug.apk` name)
+   - CI publishes a release-signed APK when the `ANDROID_KEYSTORE_BASE64`,
+     `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and
+     `ANDROID_KEY_PASSWORD` secrets are configured in the protected
+     `android-release-signing` environment; otherwise it publishes the
+     debug-signed fallback
 2. Install on an Android device or emulator:
 
 ```bash
 adb install -r homepot-agent-<version>-android.apk
 ```
 
-The CI APK is debug-signed with the runner's ephemeral Android debug keystore.
-If an already-installed build was signed with a different key, `adb install -r`
-fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; remove the old app and install
-again:
+The fallback APK is debug-signed with the runner's ephemeral Android debug
+keystore. If an already-installed build was signed with a different key,
+`adb install -r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; remove the old
+app and install again:
 
 ```bash
 adb uninstall com.homepot.agent
@@ -82,7 +87,8 @@ adb install homepot-agent-<version>-android.apk
 ```
 
 The `android` CI job also runs Android lint and validates the APK package name,
-version name/code, launchable activity, and debug signature before staging it.
+version name/code, launchable activity, debug fallback signature, and release
+signing configuration before staging it.
 
 The APK embeds CPython (Chaquopy), packages `httpx`, `psutil`, and
 `platformdirs`, and includes the on-device agent runtime, foreground service,

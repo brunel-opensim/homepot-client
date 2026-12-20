@@ -252,8 +252,10 @@ rather than Linux. Credential storage uses the Keystore-encrypted
 access). The APK embeds the staged Python agent runtime with a foreground
 service, supervisor, FCM wake-up/token bridge, native action bridge, boot
 gating, and battery-settings help; the React UI starts the agent after
-provisioning and shows runtime status/battery guidance. APK self-update/rollback and the optional
-separate `:agent` process remain follow-up work. Real-device validation follows
+provisioning and shows runtime status/battery guidance. APK self-update/rollback, the
+separate `:agent` process with cross-process IPC, and optional CI release
+signing configuration (with debug-signed fallback until production signing
+secrets are provisioned) are implemented. Real-device validation follows
 `docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include
 `https://localhost`.
