@@ -26,6 +26,7 @@ final class AgentStatus {
     final String siteId;
     final boolean unpaired;
     final boolean notificationPermission;
+    final boolean rollbackSupported;
 
     AgentStatus(
         String state,
@@ -44,7 +45,8 @@ final class AgentStatus {
         String deviceId,
         String siteId,
         boolean unpaired,
-        boolean notificationPermission
+        boolean notificationPermission,
+        boolean rollbackSupported
     ) {
         this.state = state;
         this.running = running;
@@ -63,6 +65,7 @@ final class AgentStatus {
         this.siteId = siteId;
         this.unpaired = unpaired;
         this.notificationPermission = notificationPermission;
+        this.rollbackSupported = rollbackSupported;
     }
 
     /** Build a deterministic JSON representation without Android dependencies. */
@@ -94,6 +97,12 @@ final class AgentStatus {
             out,
             "notificationPermission",
             notificationPermission,
+            false
+        );
+        appendBoolean(
+            out,
+            "rollbackSupported",
+            rollbackSupported,
             false
         );
         out.append('}');

@@ -642,7 +642,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             deviceId,
             siteId,
             supervisor.isUnpaired(),
-            AgentNotifications.canPostNotifications(appContext)
+            AgentNotifications.canPostNotifications(appContext),
+            ApkUpdateManager.rollbackUnsupportedReason(appContext) == null
         );
     }
 
@@ -667,7 +668,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 null,
                 null,
                 false,
-                AgentNotifications.canPostNotifications(appContext)
+                AgentNotifications.canPostNotifications(appContext),
+                ApkUpdateManager.rollbackUnsupportedReason(appContext) == null
             )
         );
     }
@@ -703,7 +705,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             status.deviceId,
             status.siteId,
             status.unpaired,
-            status.notificationPermission
+            status.notificationPermission,
+            status.rollbackSupported
         );
     }
 

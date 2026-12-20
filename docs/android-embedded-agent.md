@@ -1,9 +1,10 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4G. Keystore storage, native
+- **Status:** Implemented slices 1 through 4H. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
-  in-app APK update/rollback, the separate `:agent` process with IPC, and
-  optional Android release signing support are in place.
+  in-app APK update/rollback, the separate `:agent` process with IPC, optional
+  Android release signing support, and a debuggable-build rollback UI action
+  are in place.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-device-setup.md`,
@@ -383,10 +384,10 @@ silently downgraded.
 - **APK self-update and rollback validation:** the native feed/download/
   verification/PackageInstaller flow and command reporting are implemented;
   validate the full install on a real device with a stable signing key (the
-  debug-signed CI APK requires uninstall/reinstall when the key changes),
-  confirm the background notification path and durable result retry on-device,
-  and consider a dedicated rollback UI button alongside the existing Update
-  app action.
+  debug-signed CI APK requires uninstall/reinstall when the key changes), and
+  confirm the background notification path and durable result retry on-device.
+  A dedicated Roll back app action is shown in Settings when the native status
+  reports rollback support (debuggable builds).
 - **Real-device UI/telemetry evidence:** validate the wired start/stop/status,
   battery guidance, and remote-unpair flows on a real device, then remove the
   remaining Android shell guidance after heartbeat/telemetry evidence; keep the
@@ -410,8 +411,11 @@ UI integration notes:
 - DeviceInfo provides explicit Start/Stop controls and opens the system battery
   optimization list when Android reports restricted background behavior.
 - DeviceInfo's Update app action starts the native Android updater and listens
-  for `appUpdateStatus` progress; rollback is available through the
-  `rollback_app` command.
+  for `appUpdateStatus` progress. On debuggable builds where native status
+  reports `rollbackSupported=true`, DeviceInfo also shows a Roll back app action
+  that starts the previous release feed; release builds continue to reject
+  lower-versionCode rollbacks and can use the `rollback_app` command for the
+  same explicit unsupported error.
 - AppProvider listens for the native `deviceUnpaired` event, clears local
   credentials, and returns to Setup.
 
@@ -431,3 +435,4 @@ UI integration notes:
 | 4E | Native APK update/rollback engine, command routing, Update app UI action | Done |
 | 4F | Separate `:agent` process with control/store IPC, broadcasts, and `:agent` service/Python | Done |
 | 4G | Optional Android release signing config and CI signed-release staging with debug fallback | Done |
+| 4H | Dedicated Android rollback action in Device Info for debuggable builds | Done |

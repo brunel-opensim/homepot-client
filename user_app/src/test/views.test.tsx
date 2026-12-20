@@ -637,6 +637,133 @@ describe('DeviceInfo', () => {
     expect(await screen.findByText('Checksum mismatch')).toBeInTheDocument()
   })
 
+  it('starts a native Android rollback from debuggable builds', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.status.mockResolvedValue({
+      state: 'running',
+      running: true,
+      runtimeVersion: '0.3.58',
+      osDetails: 'Android 14',
+      lastHeartbeat: '2026-12-20T10:00:00Z',
+      lastBackendError: null,
+      restartCount: 0,
+      pushTokenPresent: false,
+      pushAvailable: false,
+      pushChannel: 'unavailable',
+      pollingFallback: true,
+      batteryOptimizationIgnored: true,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+      rollbackSupported: true,
+    })
+    mockAndroidAgent.startAppRollback.mockResolvedValue(true)
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    const rollbackButton = await screen.findByRole('button', { name: /Roll back app/ })
+    fireEvent.click(rollbackButton)
+    await waitFor(() => expect(mockAndroidAgent.startAppRollback).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByText(/Downloading previous version; confirm installation/),
+    ).toBeInTheDocument()
+  })
+
+  it('retries the attempted rollback after an appUpdateStatus failure', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.status.mockResolvedValue({
+      state: 'running',
+      running: true,
+      runtimeVersion: '0.3.58',
+      osDetails: 'Android 14',
+      lastHeartbeat: null,
+      lastBackendError: null,
+      restartCount: 0,
+      pushTokenPresent: false,
+      pushAvailable: false,
+      pushChannel: 'unavailable',
+      pollingFallback: true,
+      batteryOptimizationIgnored: true,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+      rollbackSupported: true,
+    })
+    let listener: ((data: unknown) => void) | undefined
+    mockAndroidAgent.addListener.mockImplementation(
+      (event: string, callback: (data: unknown) => void) => {
+        if (event === 'appUpdateStatus') listener = callback
+        return Promise.resolve({ remove: vi.fn() })
+      },
+    )
+    mockAndroidAgent.startAppRollback.mockResolvedValue(true)
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    await waitFor(() => expect(listener).toBeDefined())
+    fireEvent.click(await screen.findByRole('button', { name: /Roll back app/ }))
+    await waitFor(() => expect(mockAndroidAgent.startAppRollback).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      listener?.({
+        event: 'appUpdateStatus',
+        payload: { status: 'error', message: 'Rollback checksum mismatch' },
+      })
+    })
+    expect(await screen.findByText('Rollback checksum mismatch')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Retry/ }))
+    await waitFor(() => expect(mockAndroidAgent.startAppRollback).toHaveBeenCalledTimes(2))
+    expect(mockAndroidAgent.startAppUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not show rollback on Android builds that do not support it', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.status.mockResolvedValue({
+      state: 'running',
+      running: true,
+      runtimeVersion: '0.3.58',
+      osDetails: 'Android 14',
+      lastHeartbeat: null,
+      lastBackendError: null,
+      restartCount: 0,
+      pushTokenPresent: false,
+      pushAvailable: false,
+      pushChannel: 'unavailable',
+      pollingFallback: true,
+      batteryOptimizationIgnored: true,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+      rollbackSupported: false,
+    })
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Roll back app/ })).not.toBeInTheDocument()
+  })
+
   it('does not overwrite a newer native update status with the start acknowledgment', async () => {
     mockAndroidAgent.available = true
     let resolveStart: (value: boolean) => void = () => {}

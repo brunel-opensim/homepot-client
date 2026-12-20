@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import TabBar from '../components/TabBar'
 import Icon from '../components/Icon'
@@ -15,9 +15,11 @@ import {
   addAndroidAgentListener,
   cleanupAndroidAgent,
   isAndroidNativeAgentAvailable,
+  startAndroidAppRollback,
   startAndroidAppUpdate,
   stopAndroidAgent,
 } from '../services/androidAgent'
+import type { AndroidAgentStatus } from '../services/homepotAgentPlugin'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -49,6 +51,8 @@ export default function DeviceInfo() {
   const navigate = useNavigate()
   const { setIsProvisioned, setIsEmulatorRunning } = useApp()
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: 'idle' })
+  const [androidStatus, setAndroidStatus] = useState<AndroidAgentStatus | null>(null)
+  const lastAndroidActionRef = useRef<'update' | 'rollback' | null>(null)
   const [appVersion, setAppVersion] = useState('0.1.0')
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -162,37 +166,63 @@ export default function DeviceInfo() {
     loadDna()
   }, [])
 
-  async function handleUpdateNow() {
-    if (isAndroidNativeAgentAvailable()) {
-      setUpdateState({ kind: 'checking' })
-      try {
-        const started = await startAndroidAppUpdate()
-        if (!started) {
-          setUpdateState((prev) =>
-            prev.kind === 'checking'
-              ? { kind: 'error', message: 'Update did not start' }
-              : prev,
-          )
-        } else {
-          setUpdateState((prev) =>
-            prev.kind === 'checking'
-              ? {
-                  kind: 'updating',
-                  detail: 'Downloading update; confirm installation when prompted',
-                }
-              : prev,
-          )
-        }
-      } catch (err) {
+  async function startAndroidAppAction(rollback: boolean) {
+    lastAndroidActionRef.current = rollback ? 'rollback' : 'update'
+    setUpdateState({ kind: 'checking' })
+    try {
+      const started = rollback ? await startAndroidAppRollback() : await startAndroidAppUpdate()
+      if (!started) {
         setUpdateState((prev) =>
           prev.kind === 'checking'
             ? {
                 kind: 'error',
-                message: err instanceof Error ? err.message : 'Update failed',
+                message: rollback ? 'Rollback did not start' : 'Update did not start',
+              }
+            : prev,
+        )
+      } else {
+        setUpdateState((prev) =>
+          prev.kind === 'checking'
+            ? {
+                kind: 'updating',
+                detail: rollback
+                  ? 'Downloading previous version; confirm installation when prompted'
+                  : 'Downloading update; confirm installation when prompted',
               }
             : prev,
         )
       }
+    } catch (err) {
+      setUpdateState((prev) =>
+        prev.kind === 'checking'
+          ? {
+              kind: 'error',
+              message: err instanceof Error ? err.message : rollback ? 'Rollback failed' : 'Update failed',
+            }
+          : prev,
+      )
+    }
+  }
+
+  async function handleRollbackNow() {
+    if (!isAndroidNativeAgentAvailable()) return
+    await startAndroidAppAction(true)
+  }
+
+  async function handleUpdateRetry() {
+    if (
+      isAndroidNativeAgentAvailable() &&
+      lastAndroidActionRef.current === 'rollback'
+    ) {
+      await handleRollbackNow()
+      return
+    }
+    await handleUpdateNow()
+  }
+
+  async function handleUpdateNow() {
+    if (isAndroidNativeAgentAvailable()) {
+      await startAndroidAppAction(false)
       return
     }
     if (!window.electronAPI) {
@@ -232,7 +262,11 @@ export default function DeviceInfo() {
       } else if (payload.status === 'error') {
         setUpdateState({
           kind: 'error',
-          message: payload.message || 'Update failed',
+          message:
+            payload.message ||
+            (lastAndroidActionRef.current === 'rollback'
+              ? 'Rollback failed'
+              : 'Update failed'),
         })
       } else if (payload.status === 'installed') {
         setUpdateState({
@@ -472,7 +506,7 @@ export default function DeviceInfo() {
           </div>
         </div>
 
-        <AndroidAgentCard showControls />
+        <AndroidAgentCard showControls onStatusChange={setAndroidStatus} />
 
         {/* Launch Settings */}
         {loginItemSupported && (
@@ -521,7 +555,7 @@ export default function DeviceInfo() {
               )}
               <p className="text-slate-400 text-xs text-center">Current version {appVersion ? `v${appVersion}` : 'unknown'}</p>
               <button
-                onClick={handleUpdateNow}
+                onClick={handleUpdateRetry}
                 className="w-full py-2 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors"
               >
                 Retry
@@ -617,6 +651,22 @@ export default function DeviceInfo() {
               <>↺  Update app</>
             </button>
           )}
+          {isAndroidNativeAgentAvailable() &&
+            androidStatus?.rollbackSupported === true &&
+            !['checking', 'downloading', 'downloaded', 'updating'].includes(updateState.kind) && (
+              <div className="mt-2 flex flex-col gap-2 rounded-xl border border-amber-800/60 bg-amber-950/30 p-3">
+                <p className="text-amber-200 text-xs text-center">
+                  Install the previous release from the rollback feed. Available on debuggable builds.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleRollbackNow()}
+                  className="w-full py-2 rounded-lg border border-amber-700 bg-amber-900/40 hover:bg-amber-900/60 text-amber-200 text-xs font-medium transition-colors"
+                >
+                  Roll back app
+                </button>
+              </div>
+            )}
           {lastCheckedAt && (
             <p className="text-slate-500 text-[10px] text-center mt-1">
               Last checked: {new Date(lastCheckedAt).toLocaleString()}

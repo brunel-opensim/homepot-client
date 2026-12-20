@@ -27,6 +27,7 @@ public class AgentStatusTest {
             "device-1",
             "site-1",
             false,
+            true,
             true
         );
         String json = status.toJson();
@@ -47,6 +48,7 @@ public class AgentStatusTest {
         assertTrue(json.contains("\"siteId\":\"site-1\""));
         assertTrue(json.contains("\"unpaired\":false"));
         assertTrue(json.contains("\"notificationPermission\":true"));
+        assertTrue(json.contains("\"rollbackSupported\":true"));
         assertFalse(json.contains("api_key"));
         assertFalse(json.contains("apiKey"));
     }
@@ -69,6 +71,7 @@ public class AgentStatusTest {
             false,
             null,
             null,
+            false,
             false,
             false
         );

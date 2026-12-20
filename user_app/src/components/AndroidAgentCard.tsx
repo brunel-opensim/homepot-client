@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { useAndroidAgent } from '../hooks/useAndroidAgent'
+import type { AndroidAgentStatus } from '../services/homepotAgentPlugin'
 
 const STATE_LABELS: Record<string, string> = {
   stopped: 'Stopped',
@@ -39,7 +41,13 @@ function backendLabel(status: {
   return 'Inactive'
 }
 
-export default function AndroidAgentCard({ showControls = false }: { showControls?: boolean }) {
+export default function AndroidAgentCard({
+  showControls = false,
+  onStatusChange,
+}: {
+  showControls?: boolean
+  onStatusChange?: (status: AndroidAgentStatus | null) => void
+}) {
   const {
     available,
     status,
@@ -51,6 +59,10 @@ export default function AndroidAgentCard({ showControls = false }: { showControl
     stop,
     openBatterySettings,
   } = useAndroidAgent()
+
+  useEffect(() => {
+    onStatusChange?.(status)
+  }, [status, onStatusChange])
 
   if (!available) return null
 
