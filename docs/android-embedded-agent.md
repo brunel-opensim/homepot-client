@@ -36,7 +36,10 @@ Implemented runtime features:
 - Keystore-backed AES-GCM encryption for managed credentials and configuration
   in the native store shared by the WebView and Python;
 - opt-in boot start and a helper that opens the system battery-optimization
-  settings list.
+  settings list;
+- native APK update/rollback: feed check, SHA-512/size verification, package
+  metadata check, PackageInstaller confirmation, and terminal command reporting
+  (requires Android's "Install unknown apps" permission for this app).
 
 The React UI is wired to the plugin on native Android: SetupWizard starts the
 agent after provisioning, HomeDashboard and DeviceInfo show runtime state,
@@ -134,8 +137,10 @@ Events are one-way notifications:
 - `runtime_alive`: Python watchdog liveness for hang detection;
 - `token_refresh_needed`: native host should request a fresh FCM token;
 - `notify_user`: operator notification event;
-- `update_app_requested` / `rollback_app_requested`: reserved app action events
-  for the future APK updater.
+- `update_app_requested` / `rollback_app_requested`: app action events emitted
+  after an update/rollback starts;
+- `appUpdateStatus`: native updater progress (`downloading`, `installing`,
+  `awaiting_confirmation`, `installed`, `error`) for UI listeners.
 
 Native actions are request-response calls through
 `PythonBridgeCallback.executeAction(action, payloadJson)`. The native side
@@ -150,7 +155,10 @@ never claim false success.
   reports disabled notifications/permission denial;
 - `get_battery_status`: reads Android battery state, honoring
   `BatteryManager.EXTRA_PRESENT=false` so batteryless terminals return
-  `has_battery=false` and null readings without a capacity fallback.
+  `has_battery=false` and null readings without a capacity fallback;
+- `update_app` / `rollback_app`: starts the native APK updater via
+  `ApkUpdateManager` (requires the Install unknown apps permission and reports
+  explicit errors when unavailable or busy).
 
 ## 4. Credentials, identity, and encryption
 
@@ -226,9 +234,15 @@ silently downgraded.
   use the native Android battery read. Battery alert policy files live in the
   app-private files directory; a missing/failing native battery bridge makes
   `set_battery_alert` fail before persisting policy.
-- `update_app` and `rollback_app` remain explicitly unsupported on Android
-  until the native APK installer flow lands; failed results never emit a
-  success app-action signal.
+- `update_app` and `rollback_app` route through the native action bridge to
+  `ApkUpdateManager`: it fetches `<backend>/downloads/latest-android.yml` or
+  `previous-android.yml`, verifies version direction (update newer, rollback
+  older), downloads the APK, checks size + SHA-512 + package name/version,
+  copies it to a PackageInstaller session, and opens the system confirmation
+  flow. The app must have the operator's "Install unknown apps" permission for
+  `com.homepot.agent`; failures (including debug-signing mismatches) are
+  reported explicitly to the command log. Only one update/rollback runs at a
+  time. Final install results are reported by `ApkInstallReceiver`.
 - Windows/POSIX elevation and service helpers are never invoked on Android.
 
 ## 7. Boot start and battery optimization
@@ -266,7 +280,7 @@ silently downgraded.
 - Expected APK permissions are asserted exactly:
   `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`,
-  `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`,
+  `RECEIVE_BOOT_COMPLETED`, `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`,
   `com.google.android.c2dm.permission.RECEIVE`, and
   `com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 - CI runs Android lint, JVM unit tests, debug/release APK builds, APK content
@@ -294,11 +308,12 @@ silently downgraded.
 
 ## 10. Remaining work and non-goals
 
-- **APK self-update and rollback:** `PackageInstaller`/install-confirmation
-  flow, download + SHA-512 verification against `latest-android.yml` /
-  `previous-android.yml`, signing/debug-key reinstall behavior, and command
-  result reporting. `update_app`/`rollback_app` stay explicitly unsupported
-  until this is tested.
+- **APK self-update and rollback validation:** the native feed/download/
+  verification/PackageInstaller flow and command reporting are implemented;
+  validate the full install on a real device with a stable signing key (the
+  debug-signed CI APK requires uninstall/reinstall when the key changes) and
+  consider a dedicated rollback UI button alongside the existing Update app
+  action.
 - **Optional `:agent` process:** move service/Python into a separate process
   with IPC; same-process Chaquopy remains the current design.
 - **Real-device UI/telemetry evidence:** validate the wired start/stop/status,
@@ -321,6 +336,9 @@ UI integration notes:
   events through the shared `HomepotAgent` plugin proxy.
 - DeviceInfo provides explicit Start/Stop controls and opens the system battery
   optimization list when Android reports restricted background behavior.
+- DeviceInfo's Update app action starts the native Android updater and listens
+  for `appUpdateStatus` progress; rollback is available through the
+  `rollback_app` command.
 - AppProvider listens for the native `deviceUnpaired` event, clears local
   credentials, and returns to Setup.
 
@@ -337,5 +355,5 @@ UI integration notes:
 | 4B | Keystore-backed encrypted credential storage | Done |
 | 4C | Boot-start gating and battery optimization settings helper | Done |
 | 4D | React UI integration for start/stop/status/battery guidance | Done |
-| 4E | APK update/rollback | Open |
+| 4E | Native APK update/rollback engine, command routing, Update app UI action | Done |
 | 4F | Optional separate `:agent` process | Open |

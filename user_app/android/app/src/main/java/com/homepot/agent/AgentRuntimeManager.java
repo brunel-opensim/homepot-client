@@ -11,6 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Process-wide owner of the embedded agent runtime and its status snapshot.
@@ -48,6 +50,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private final ScheduledExecutorService executor;
     private final PythonRuntimeHost host;
     private final AgentSupervisor supervisor;
+    private final ApkUpdateManager apkUpdateManager;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final Object stateLock = new Object();
     private boolean cleaningUp = false;
@@ -69,6 +72,10 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             }
         );
         this.host = new PythonRuntimeHost(appContext, store);
+        this.apkUpdateManager = new ApkUpdateManager(appContext);
+        this.apkUpdateManager.setListener((status, version, message) ->
+            dispatchAppUpdateStatus(status, version, message)
+        );
         AgentSupervisor.Scheduler scheduler = new AgentSupervisor.Scheduler() {
             @Override
             public void schedule(Runnable task, long delayMs) {
@@ -218,6 +225,22 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 callback.onComplete(stopped && errorMessage == null, errorMessage);
             }
         });
+    }
+
+    boolean startApkUpdate(boolean rollback, String commandId) {
+        return apkUpdateManager.start(rollback, commandId);
+    }
+
+    void dispatchAppUpdateStatus(String status, String version, String message) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("status", status == null ? "" : status);
+            payload.put("version", version == null ? JSONObject.NULL : version);
+            payload.put("message", message == null ? "" : message);
+            dispatchEvent("appUpdateStatus", payload.toString());
+        } catch (JSONException error) {
+            Log.w(TAG, "Unable to encode app update status");
+        }
     }
 
     boolean wake() {

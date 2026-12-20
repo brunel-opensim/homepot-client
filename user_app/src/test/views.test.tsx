@@ -16,6 +16,8 @@ const mockAndroidAgent = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
   cleanup: vi.fn(),
+  startAppUpdate: vi.fn(),
+  startAppRollback: vi.fn(),
   openBattery: vi.fn(),
   addListener: vi.fn(),
 }))
@@ -26,6 +28,8 @@ vi.mock('../services/androidAgent', () => ({
   startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
   stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
   cleanupAndroidAgent: (...args: unknown[]) => mockAndroidAgent.cleanup(...args),
+  startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
+  startAndroidAppRollback: (...args: unknown[]) => mockAndroidAgent.startAppRollback(...args),
   openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
     mockAndroidAgent.openBattery(...args),
   addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
@@ -40,6 +44,8 @@ beforeEach(() => {
   mockAndroidAgent.start.mockReset()
   mockAndroidAgent.stop.mockReset()
   mockAndroidAgent.cleanup.mockReset()
+  mockAndroidAgent.startAppUpdate.mockReset()
+  mockAndroidAgent.startAppRollback.mockReset()
   mockAndroidAgent.openBattery.mockReset()
   mockAndroidAgent.addListener.mockReset()
   mockAndroidAgent.addListener.mockResolvedValue(null)
@@ -581,6 +587,22 @@ describe('DeviceInfo', () => {
     routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
     renderWithProviders(<DeviceInfo />)
     expect(await screen.findByRole('button', { name: /Update app/ })).toBeInTheDocument()
+  })
+
+  it('starts a native Android update from settings', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.startAppUpdate.mockResolvedValue(true)
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    fireEvent.click(await screen.findByRole('button', { name: /Update app/ }))
+    await waitFor(() => expect(mockAndroidAgent.startAppUpdate).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/Downloading update; confirm installation/)).toBeInTheDocument()
   })
 
   it('refreshes the update state when Settings opens', async () => {

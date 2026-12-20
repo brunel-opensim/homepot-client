@@ -80,6 +80,7 @@ public class AgentLifecycleTest {
             Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
             Manifest.permission.POST_NOTIFICATIONS,
             Manifest.permission.RECEIVE_BOOT_COMPLETED,
+            Manifest.permission.REQUEST_INSTALL_PACKAGES,
             Manifest.permission.WAKE_LOCK,
             "com.google.android.c2dm.permission.RECEIVE",
         }) {

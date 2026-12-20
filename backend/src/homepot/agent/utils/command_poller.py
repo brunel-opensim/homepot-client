@@ -3861,6 +3861,41 @@ def _emit_app_action_request(command_type: str, command_id: Any) -> None:
     print(f"{marker} {cid}", flush=True)
 
 
+def _emitted_app_action_error(command_type: str) -> str:
+    """Return an explicit error for a missing Android action callback."""
+    return (
+        f"{command_type} is unavailable on Android without a native " "bridge callback"
+    )
+
+
+def _start_android_app_action(command_type: str, command_id: Any) -> Dict[str, Any]:
+    """Start a native Android update/rollback action and return command result."""
+    response = execute_native_action(
+        command_type, {"command_id": str(command_id or "")}
+    )
+    if response is None:
+        return {
+            "status": "failed",
+            "result": {"error": _emitted_app_action_error(command_type)},
+        }
+    if not response.get("ok"):
+        return {
+            "status": "failed",
+            "result": {
+                "error": str(
+                    response.get("error") or f"{command_type} is unavailable on Android"
+                )
+            },
+        }
+    native_result = response.get("result")
+    message = (
+        "update initiated" if command_type == "update_app" else "rollback initiated"
+    )
+    if isinstance(native_result, dict) and native_result.get("message"):
+        message = str(native_result["message"])
+    return {"status": "completed", "result": {"message": message}}
+
+
 def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:
     """Acknowledge a request to update the User App itself.
 
@@ -3870,19 +3905,11 @@ def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:
     reserved :data:`UPDATE_APP_MARKER` to stdout. The agent stays alive through
     the download; the supervisor restarts the whole app at the end.
 
-    Android has no native APK updater yet, so report unsupported instead of a
-    false success.
+    On Android the native updater starts asynchronously through the action
+    bridge and reports terminal install outcomes back to the command log.
     """
     if is_android():
-        return {
-            "status": "failed",
-            "result": {
-                "error": (
-                    "update_app is not supported on Android until the native "
-                    "APK update flow is implemented."
-                )
-            },
-        }
+        return _start_android_app_action("update_app", data.get("command_id"))
     return {"status": "completed", "result": {"message": "update initiated"}}
 
 
@@ -3894,19 +3921,11 @@ def _rollback_app(data: Dict[str, Any]) -> Dict[str, Any]:
     triggered by the Electron supervisor after the agent's command-polling loop
     prints the reserved :data:`ROLLBACK_APP_MARKER` to stdout.
 
-    Android has no native APK rollback flow yet, so report unsupported instead
-    of a false success.
+    On Android the native updater checks ``previous-android.yml`` through the
+    action bridge and reports terminal install outcomes back to the command log.
     """
     if is_android():
-        return {
-            "status": "failed",
-            "result": {
-                "error": (
-                    "rollback_app is not supported on Android until the native "
-                    "APK update flow is implemented."
-                )
-            },
-        }
+        return _start_android_app_action("rollback_app", data.get("command_id"))
     return {"status": "completed", "result": {"message": "rollback initiated"}}
 
 
@@ -4024,10 +4043,10 @@ def _process_command_impl(
         return _restart_agent(_command_data(command))
 
     if command_type == "update_app":
-        return _update_app(_command_data(command))
+        return _update_app({**_command_data(command), "command_id": command_id})
 
     if command_type == "rollback_app":
-        return _rollback_app(_command_data(command))
+        return _rollback_app({**_command_data(command), "command_id": command_id})
 
     if command_type == "restart_service":
         return _restart_service(_command_data(command))

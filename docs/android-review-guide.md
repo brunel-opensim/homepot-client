@@ -19,7 +19,8 @@ real device using `docs/test-results/android-device-template.md`.
 | Device enrollment, heartbeat, telemetry, commands | Yes (Android POS emulator) | Yes |
 | Permission gating (including `root_access` being unsupported) | Yes (emulator and unit tests) | Yes |
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
-| Android native OS actions (volume, brightness, lock, battery) | Yes (native action bridge and battery tests on emulator) | Yes |
+| Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery and feed verification tests; install confirmation needs device/emulator permission) | Yes |
+| Android APK self-update/rollback | Partial (feed parsing, checksum verification, command/UI hooks tested; PackageInstaller install requires real-device signing test) | Yes |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
 | Background execution, Doze, notifications | No | Yes |
 | Credential storage (Keystore-backed native store) | Yes (storage and encryption instrumented tests) | Yes, verify persistence across app restart |
