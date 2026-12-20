@@ -29,6 +29,8 @@ from homepot.agent.android_bridge import (
     EVENT_ROLLBACK_APP_REQUESTED,
     EVENT_UPDATE_APP_REQUESTED,
     emit_agent_event,
+    execute_native_action,
+    get_android_files_dir,
 )
 from homepot.agent.utils import elevation as elevation_util
 from homepot.agent.utils.errors import classify_status
@@ -1136,12 +1138,39 @@ def _run_get_system_info(data: Dict[str, Any]) -> Dict[str, Any]:
 # --- get_battery_status -----------------------------------------------------
 
 
-def _run_get_battery_status(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Return battery charge and charging state (read-only, cross-platform).
+def _android_battery_error(error: str) -> Dict[str, Any]:
+    """Return a battery snapshot carrying an explicit Android bridge error."""
+    return {
+        "has_battery": None,
+        "percent": None,
+        "charging": None,
+        "seconds_left": None,
+        "error": error,
+    }
 
-    Uses ``psutil.sensors_battery()`` for the portable core. On Windows, also
-    queries WMI for battery status when available.
+
+def get_battery_snapshot() -> Dict[str, Any]:
+    """Return battery charge/charging state for telemetry and status.
+
+    On Android this uses the native ``get_battery_status`` action backed by
+    BatteryManager; desktop platforms use ``psutil.sensors_battery()``.
     """
+    if is_android():
+        response = execute_native_action("get_battery_status", {})
+        if response is None:
+            return _android_battery_error(
+                "get_battery_status is unavailable on Android without a "
+                "native bridge callback"
+            )
+        if not response.get("ok"):
+            return _android_battery_error(
+                str(response.get("error") or "native battery status unavailable")
+            )
+        native_result = response.get("result")
+        if not isinstance(native_result, dict):
+            return _android_battery_error("native battery status returned no result")
+        return dict(native_result)
+
     result: Dict[str, Any] = {}
     try:
         battery = psutil.sensors_battery()
@@ -1165,6 +1194,22 @@ def _run_get_battery_status(data: Dict[str, Any]) -> Dict[str, Any]:
         result["charging"] = None
         result["seconds_left"] = None
         result["error"] = "battery sensor unavailable"
+    return result
+
+
+def _run_get_battery_status(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Return battery charge and charging state (read-only, cross-platform).
+
+    Uses the native Android BatteryManager bridge on Android and
+    ``psutil.sensors_battery()`` elsewhere. On Windows, also queries WMI for
+    battery status when available.
+    """
+    result = get_battery_snapshot()
+    if is_android():
+        error = result.get("error")
+        if error:
+            return {"status": "failed", "result": {"error": str(error)}}
+        return {"status": "completed", "result": result}
 
     if _is_windows_platform():
         try:
@@ -1777,12 +1822,19 @@ def _run_set_battery_alert(data: Dict[str, Any]) -> Dict[str, Any]:
 
     # Check current battery status
     current_battery = None
-    try:
-        battery = psutil.sensors_battery()
-        if battery is not None:
-            current_battery = round(float(battery.percent), 1)
-    except Exception:  # noqa: BLE001
-        pass
+    battery_snapshot = get_battery_snapshot()
+    if is_android():
+        battery_error = battery_snapshot.get("error")
+        if battery_error:
+            return {
+                "status": "failed",
+                "result": {"error": str(battery_error)},
+            }
+    battery_percent = battery_snapshot.get("percent")
+    if isinstance(battery_percent, (int, float)) and not isinstance(
+        battery_percent, bool
+    ):
+        current_battery = round(float(battery_percent), 1)
 
     alert_triggered = False
     if current_battery is not None and current_battery <= threshold:
@@ -1839,6 +1891,10 @@ def _run_set_battery_alert(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def _homepot_data_dir() -> str:
     r"""Return the Homepot data directory path."""
+    if is_android():
+        android_files_dir = get_android_files_dir()
+        if android_files_dir is not None:
+            return str(android_files_dir)
     if _is_windows_platform():
         return os.path.join(
             os.environ.get("PROGRAMDATA", r"C:\\ProgramData"), "Homepot"
@@ -4847,15 +4903,9 @@ def build_status_report(config: Dict[str, Any]) -> Dict[str, Any]:
 
     metrics = collect_system_telemetry()
     # Battery snapshot (best-effort; None when no battery present)
-    battery_percent = None
-    battery_charging = None
-    try:
-        bat = psutil.sensors_battery()
-        if bat is not None:
-            battery_percent = round(float(bat.percent), 1)
-            battery_charging = bool(bat.power_plugged)
-    except Exception:  # noqa: BLE001
-        pass
+    battery = get_battery_snapshot()
+    battery_percent = battery.get("percent")
+    battery_charging = battery.get("charging")
 
     # Network connection info (best-effort)
     net_info = get_network_connection_info()

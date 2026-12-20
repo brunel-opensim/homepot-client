@@ -20,6 +20,7 @@ from homepot.agent.android_bridge import (
     AgentLifecycleResult,
     configure_android_runtime,
     emit_agent_event,
+    execute_native_action,
     get_android_push_token,
     get_android_runtime_bridge,
     native_key_for_write,
@@ -91,12 +92,18 @@ class JavaEventDelegate:
     """Event delegate double shaped like ``PythonBridgeCallback``."""
 
     def __init__(self) -> None:
-        """Capture every raw JSON event."""
+        """Capture every raw JSON event and native action request."""
         self.events: list[str] = []
+        self.actions: list[tuple[str, Dict[str, Any]]] = []
 
     def onEvent(self, raw: str) -> None:
         """Record one bridge event."""
         self.events.append(raw)
+
+    def executeAction(self, action: str, payload_json: str) -> str:
+        """Record one native action request and return a success envelope."""
+        self.actions.append((action, json.loads(payload_json)))
+        return json.dumps({"ok": True, "result": {"action": action}})
 
 
 @pytest.fixture(autouse=True)
@@ -1259,9 +1266,122 @@ def test_android_entry_configure_for_java_adapts_store_and_events(
         "event": "token_refresh_needed",
         "payload": {"reason": "java"},
     }
+    assert execute_native_action("get_battery_status", {"probe": True}) == {
+        "ok": True,
+        "result": {"action": "get_battery_status"},
+    }
+    assert delegate.actions == [("get_battery_status", {"probe": True})]
     cred.clear()
     assert store.data == {}
     assert store.clear_calls == 1
+
+
+def test_execute_native_action_reports_bridge_failures(tmp_path: Path) -> None:
+    """Missing and failing native action callbacks produce explicit errors."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    assert execute_native_action("get_battery_status") is None
+
+    def broken(_action: str, _payload: str) -> str:
+        raise RuntimeError("native bridge down")
+
+    configure_android_runtime(native_action_callback=broken)
+    result = execute_native_action("get_battery_status")
+    assert result is not None
+    assert result["ok"] is False
+    assert "native bridge down" in result["error"]
+
+
+def test_android_battery_status_uses_native_action(tmp_path: Path) -> None:
+    """Android battery commands and status snapshots use BatteryManager."""
+
+    def native_action(action: str, payload: str) -> str:
+        assert action == "get_battery_status"
+        assert json.loads(payload) == {}
+        return json.dumps(
+            {
+                "ok": True,
+                "result": {
+                    "has_battery": True,
+                    "percent": 73.5,
+                    "charging": True,
+                    "seconds_left": None,
+                    "source": "android",
+                },
+            }
+        )
+
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=native_action,
+    )
+    result = cp._run_get_battery_status({})
+    assert result == {
+        "status": "completed",
+        "result": {
+            "has_battery": True,
+            "percent": 73.5,
+            "charging": True,
+            "seconds_left": None,
+            "source": "android",
+        },
+    }
+    snapshot = cp.get_battery_snapshot()
+    assert snapshot["percent"] == 73.5
+    assert snapshot["charging"] is True
+
+
+def test_android_battery_status_without_native_bridge_fails_explicitly(
+    tmp_path: Path,
+) -> None:
+    """Android never fabricates battery status without the native bridge."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    result = cp._run_get_battery_status({})
+    assert result["status"] == "failed"
+    assert "native bridge callback" in result["result"]["error"]
+
+
+def test_android_set_battery_alert_uses_native_battery_and_app_files_dir(
+    tmp_path: Path,
+) -> None:
+    """Battery alert policy persists inside the app files directory."""
+
+    def native_action(_action: str, _payload: str) -> str:
+        return json.dumps(
+            {
+                "ok": True,
+                "result": {
+                    "has_battery": True,
+                    "percent": 80.0,
+                    "charging": False,
+                    "seconds_left": None,
+                    "source": "android",
+                },
+            }
+        )
+
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=native_action,
+    )
+    result = cp._run_set_battery_alert({"threshold_percent": 30, "action": "log"})
+    assert result["status"] == "completed"
+    assert result["result"]["current_battery_percent"] == 80.0
+    policy_path = tmp_path / "battery_alert_policy.json"
+    assert result["result"]["policy_path"] == str(policy_path)
+    assert policy_path.exists()
+
+
+def test_android_set_battery_alert_fails_when_native_battery_unavailable(
+    tmp_path: Path,
+) -> None:
+    """Battery alert policy is not persisted when native battery read fails."""
+    configure_android_runtime(files_dir=tmp_path, android_release="14")
+    result = cp._run_set_battery_alert({"threshold_percent": 30, "action": "log"})
+    assert result["status"] == "failed"
+    assert "native bridge callback" in result["result"]["error"]
+    assert not (tmp_path / "battery_alert_policy.json").exists()
 
 
 def test_runtime_imports_without_fastapi_or_uvicorn() -> None:

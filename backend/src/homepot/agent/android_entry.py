@@ -159,6 +159,7 @@ def configure_runtime(
     config_path: Optional[Union[str, Path]] = None,
     event_callback: Optional[Callable[[str], None]] = None,
     android_release: Optional[str] = None,
+    native_action_callback: Optional[Callable[[str, str], str]] = None,
 ) -> None:
     """Configure the process-wide native runtime bridge seams.
 
@@ -175,6 +176,7 @@ def configure_runtime(
         config_path=Path(config_path) if config_path is not None else None,
         event_callback=event_callback,
         android_release=android_release,
+        native_action_callback=native_action_callback,
     )
 
 
@@ -190,7 +192,9 @@ def configure_for_java(
     Java can only pass positional arguments through ``callAttr``.  The event
     delegate exposes ``onEvent(String)``/``on_event(String)``; exceptions from
     it propagate to :class:`AgentEventBridge`, which treats them as delivery
-    failure while still protecting the runtime from crashing.
+    failure while still protecting the runtime from crashing.  It may also
+    expose ``executeAction(String, String)``/``execute_action`` for
+    request-response native actions.
     """
     reset_runtime()
     try:
@@ -202,6 +206,7 @@ def configure_for_java(
     except Exception:  # noqa: BLE001 - best-effort cleanup before start
         logger.warning("Could not reset embedded lifecycle flags")
     java_callback: Optional[Callable[[str], None]] = None
+    action_callback: Optional[Callable[[str, str], str]] = None
     if event_delegate is not None:
         on_event = _get_callable(event_delegate, "onEvent", "on_event")
         if on_event is None:
@@ -211,6 +216,15 @@ def configure_for_java(
             on_event(str(raw))
 
         java_callback = _forward
+        execute_action = _get_callable(
+            event_delegate, "executeAction", "execute_action"
+        )
+        if execute_action is not None:
+
+            def _execute(action: str, payload_json: str) -> str:
+                return str(execute_action(str(action), str(payload_json)))
+
+            action_callback = _execute
 
     configure_runtime(
         native_store=native_store,
@@ -218,6 +232,7 @@ def configure_for_java(
         config=_coerce_config(config_json),
         event_callback=java_callback,
         android_release=str(android_release) if android_release else None,
+        native_action_callback=action_callback,
     )
 
 
