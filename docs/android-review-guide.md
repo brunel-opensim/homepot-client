@@ -333,9 +333,9 @@ value checks are:
 1. Device Details shows `Android <version>` and the dashboard derives the
    Android capability map (`root_access` not granted).
 2. SetupWizard detects Android and selects the POS device type.
-3. Enrollment succeeds; heartbeat, telemetry, and Live Logs are checked (the
-   Capacitor shell has no on-device agent yet, so record whether the device is
-   online or offline).
+3. Enrollment succeeds; the embedded agent starts and heartbeat, telemetry,
+   and Live Logs are checked. Record Agent Runtime state, whether the device
+   becomes online, and battery-optimization or FCM fallback details if not.
 4. Allowed commands complete and root-gated commands are denied cleanly.
 5. Offline/reconnect and background/Doze behaviour (heartbeat resumes after the
    screen is off).
@@ -359,7 +359,7 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 
 | Gap | Impact | What to record |
 |---|---|---|
-| Capacitor shell has no on-device agent or heartbeat | Device is provisioned but shows offline/no telemetry | Whether device appears online; note agent gap |
+| Embedded agent is not yet verified on physical Android hardware | Device may show offline/no telemetry if runtime startup, battery optimization, or FCM is restricted | Agent Runtime state, online/offline status, battery optimization, and FCM/polling path |
 | FCM service-account credentials may not be configured on the server | Native FCM wake-up is skipped; command arrives via polling or pending queue | Whether command arrives via polling or pending queue |
 | Keystore migration edge cases (legacy plaintext values, key invalidation) | Encrypted values persist and legacy values migrate on access | Verify persistence across restart and legacy migration on a real device |
 | Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |

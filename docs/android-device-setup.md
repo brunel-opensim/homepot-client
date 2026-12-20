@@ -157,16 +157,21 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    - `management_mode` is `agent` when an agent is connected
    - `root_access` is unsupported
    - push channel is `fcm` when registered
-5. If the device remains offline, check whether an agent is actually running on
-   the device. The User App shell alone does not send heartbeats.
+5. If the device remains offline, check Agent Runtime status on the Dashboard
+   and Settings, confirm the agent is started and not battery-restricted, and
+   review the app logs. The embedded Python runtime sends heartbeats and
+   telemetry after provisioning; FCM push is optional and falls back to HTTP
+   polling.
 6. For push testing, configure FCM credentials on the backend and register a
    device token.
 
 ## Troubleshooting
 
-- **Device stays offline:** Confirm a Python agent or emulator is running and
-  sending heartbeats. Telemetry alone does not mark a device online unless the
-  backend has been updated to refresh `last_seen` on telemetry.
+- **Device stays offline:** Confirm the embedded Android Agent Runtime is
+  running (or that a Python agent/emulator is running) and sending heartbeats.
+  Check battery optimization and backend connectivity; FCM may be unavailable
+  while HTTP polling still works. Telemetry alone does not mark a device online
+  unless the backend has been updated to refresh `last_seen` on telemetry.
 - **Wrong OS classification (`Linux` instead of `Android`):** Check Android
   identity detection and environment variables.
 - **CORS errors in the User App:** Add `https://localhost` to

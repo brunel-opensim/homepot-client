@@ -167,13 +167,18 @@ on an API 37 emulator in the `android-tests` job of the same workflow. The
 Google APIs emulator using ARM translation. Both instrumented jobs upload their
 test reports as artifacts.
 
-The Android shell currently provides the UI, enrollment, and device-credential
-proxy flows. The desktop-only setup path is labelled **Launch simulated device
-(desktop app)**, and the setup and dashboard screens explain that the Android
-shell does not send heartbeats or telemetry yet. The on-device Python agent,
-native FCM wake-ups, and hardware Keystore encryption are not part of this shell
-yet; see
-[`docs/android-review-guide.md`](../docs/android-review-guide.md).
+The Android app embeds the same React UI and on-device Python agent runtime
+described in
+[`docs/android-embedded-agent.md`](../docs/android-embedded-agent.md): after
+provisioning, the `HomepotAgent` plugin starts a foreground service in the
+`:agent` process that sends registration, heartbeats, telemetry, live logs, and
+polling/FCM wake-ups. Credential storage uses Android Keystore AES-GCM
+encryption, and Settings exposes Agent Runtime start/stop/status, battery
+guidance, remote unpair handling, APK update, and a debuggable-build rollback
+action. Native FCM delivery still depends on backend service-account
+configuration; polling and the pending wake-up queue remain the fallback. See
+[`docs/android-review-guide.md`](../docs/android-review-guide.md) for the
+real-device validation checklist.
 
 ## Roadmap
 

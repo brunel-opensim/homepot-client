@@ -47,8 +47,8 @@ export function browserOSDetails(): string {
 }
 
 // True when the bundled React UI is running inside the Android app shell (or
-// an Android browser). Used to explain that the shell has no on-device agent
-// yet instead of implying a local simulator can be started from the app.
+// an Android browser). Used to show Android runtime/browser guidance instead
+// of implying a local desktop simulator can be started from the app.
 export function isAndroidAppShell(): boolean {
   return osFamilyFromDetails(browserOSDetails()) === 'android'
 }
