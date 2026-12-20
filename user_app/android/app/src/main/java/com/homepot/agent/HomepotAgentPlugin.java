@@ -331,7 +331,7 @@ public class HomepotAgentPlugin extends Plugin {
             manager.setAgentEnabled(true);
             HomepotAgentService.start(context);
         } catch (RuntimeException error) {
-            manager.setAgentEnabled(false);
+            manager.setAgentEnabledBestEffort(false);
             manager.stop();
             throw error;
         }
@@ -340,9 +340,20 @@ public class HomepotAgentPlugin extends Plugin {
 
     static JSObject stopAgent(Context context) {
         AgentRuntimeManager manager = AgentRuntimeManager.get(context);
-        manager.setAgentEnabled(false);
+        RuntimeException persistenceError = null;
+        try {
+            manager.setAgentEnabled(false);
+        } catch (RuntimeException error) {
+            persistenceError = error;
+        }
         manager.stop();
         HomepotAgentService.stop(context);
+        if (persistenceError != null) {
+            throw new IllegalStateException(
+                "Unable to persist agent stop state",
+                persistenceError
+            );
+        }
         return statusToJSObject(manager.getStatus());
     }
 
