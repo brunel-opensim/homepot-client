@@ -126,6 +126,64 @@ jobs:
           # Google publishes API 37 as the minor-versioned package 37.0.
           packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
 
+      - name: Prepare Android release signing keystore
+        id: android_keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          signing_dir="$RUNNER_TEMP/homepot-android-signing"
+          mkdir -p "$signing_dir"
+          chmod 700 "$signing_dir"
+          keystore_path="$signing_dir/release.jks"
+          values=(
+            "${ANDROID_KEYSTORE_BASE64:-}"
+            "${ANDROID_KEYSTORE_PASSWORD:-}"
+            "${ANDROID_KEY_ALIAS:-}"
+            "${ANDROID_KEY_PASSWORD:-}"
+          )
+          has_any=false
+          has_all=true
+          for value in "${values[@]}"; do
+            if [ -n "$value" ]; then
+              has_any=true
+            else
+              has_all=false
+            fi
+          done
+          if [ "$has_any" = "true" ] && [ "$has_all" = "false" ]; then
+            echo "ERROR: set all four Android release signing secrets or none" >&2
+            exit 1
+          fi
+          if [ "$has_any" = "true" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            chmod 600 "$keystore_path"
+            if [ ! -s "$keystore_path" ]; then
+              echo "ERROR: decoded Android release keystore is empty" >&2
+              exit 1
+            fi
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Android release signing secrets detected; building signed release APK"
+          else
+            keytool -genkeypair -noprompt \
+              -keystore "$keystore_path" \
+              -storetype PKCS12 \
+              -storepass homepot-ci-test-password \
+              -keypass homepot-ci-test-password \
+              -alias homepot-ci-test \
+              -keyalg RSA -keysize 2048 -validity 2 \
+              -dname "CN=HOMEPOT CI Test,O=HOMEPOT,OU=CI,L=London,ST=London,C=GB" \
+              >/dev/null
+            chmod 600 "$keystore_path"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No Android release signing secrets; validating release signing with ephemeral CI test key and publishing debug-signed fallback"
+          fi
+          echo "keystore_path=$keystore_path" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: npm ci
 
@@ -149,6 +207,11 @@ jobs:
 
       - name: Run Android lint, unit tests, and build debug and release APKs
         working-directory: user_app/android
+        env:
+          HOMEPOT_ANDROID_KEYSTORE_PATH: ${{ steps.android_keystore.outputs.keystore_path }}
+          HOMEPOT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'homepot-ci-test-password' }}
+          HOMEPOT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'homepot-ci-test' }}
+          HOMEPOT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'homepot-ci-test-password' }}
         run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
       - name: Verify staged Python runtime imports without FastAPI
@@ -200,16 +263,18 @@ jobs:
         run: |
           set -euo pipefail
           ls -l android/app/build/outputs/apk/debug/app-debug.apk
-          ls -l android/app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -l android/app/build/outputs/apk/release/app-release.apk
 
-      - name: Verify APK metadata and signature
+      - name: Verify APK metadata and signatures
         working-directory: user_app
         shell: bash
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          test -f "$APK"
+          DEBUG_APK=android/app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$DEBUG_APK"
+          test -f "$RELEASE_APK"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -d "$SDK_ROOT/build-tools/37.0.0" || {
             echo "ERROR: Android build-tools 37.0.0 not found (ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT)" >&2
@@ -220,26 +285,18 @@ jobs:
             AAPT="$SDK_ROOT/build-tools/37.0.0/aapt2"
           fi
           test -x "$AAPT"
-          "$AAPT" dump badging "$APK" > /tmp/homepot-apk-badging.txt
-          python3 - "$VERSION" /tmp/homepot-apk-badging.txt <<'PY'
+          "$AAPT" dump badging "$DEBUG_APK" > /tmp/homepot-apk-badging-debug.txt
+          "$AAPT" dump badging "$RELEASE_APK" > /tmp/homepot-apk-badging-release.txt
+          python3 - "$VERSION" /tmp/homepot-apk-badging-debug.txt /tmp/homepot-apk-badging-release.txt <<'PY'
           import pathlib
           import re
           import sys
 
           version = sys.argv[1]
-          text = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
-          package_line = next(
-              (line for line in text.splitlines() if line.startswith("package:")), None
+          badging_paths = (
+              ("debug", pathlib.Path(sys.argv[2])),
+              ("release", pathlib.Path(sys.argv[3])),
           )
-          if package_line is None:
-              sys.exit("ERROR: APK badging has no package line")
-
-          def attr(name: str) -> str:
-              match = re.search(rf"\b{name}='([^']*)'", package_line)
-              if not match:
-                  sys.exit(f"ERROR: APK badging package line lacks {name}: {package_line}")
-              return match.group(1)
-
           parts = version.split(".")
           if len(parts) < 3 or not all(part.isdigit() for part in parts):
               sys.exit(f"ERROR: package.json version is not a numeric semver: {version}")
@@ -247,33 +304,76 @@ jobs:
           for part in parts:
               expected_code = expected_code * 100 + int(part)
 
-          checks = (
-              ("package name", attr("name"), "com.homepot.agent"),
-              ("versionName", attr("versionName"), version),
-              ("versionCode", attr("versionCode"), str(expected_code)),
-          )
           failed = False
-          for label, actual, expected in checks:
-              if actual != expected:
-                  print(f"ERROR: APK {label} is {actual!r}, expected {expected!r}")
+          for label, path in badging_paths:
+              text = path.read_text(encoding="utf-8")
+              package_line = next(
+                  (line for line in text.splitlines() if line.startswith("package:")),
+                  None,
+              )
+              if package_line is None:
+                  print(f"ERROR: {label} APK badging has no package line")
                   failed = True
-              else:
-                  print(f"  ok: {label} = {actual}")
-          if "launchable-activity: name='com.homepot.agent.MainActivity'" not in text:
-              print("ERROR: APK does not declare com.homepot.agent.MainActivity as launchable")
-              failed = True
+                  continue
+
+              def attr(name: str) -> str:
+                  match = re.search(rf"\b{name}='([^']*)'", package_line)
+                  if not match:
+                      sys.exit(
+                          f"ERROR: {label} APK badging package line lacks "
+                          f"{name}: {package_line}"
+                      )
+                  return match.group(1)
+
+              checks = (
+                  ("package name", attr("name"), "com.homepot.agent"),
+                  ("versionName", attr("versionName"), version),
+                  ("versionCode", attr("versionCode"), str(expected_code)),
+              )
+              for item, actual, expected in checks:
+                  if actual != expected:
+                      print(
+                          f"ERROR: {label} APK {item} is {actual!r}, "
+                          f"expected {expected!r}"
+                      )
+                      failed = True
+                  else:
+                      print(f"  ok: {label} {item} = {actual}")
+              if (
+                  "launchable-activity: name='com.homepot.agent.MainActivity'"
+                  not in text
+              ):
+                  print(
+                      f"ERROR: {label} APK does not declare "
+                      "com.homepot.agent.MainActivity as launchable"
+                  )
+                  failed = True
           if failed:
               sys.exit(1)
           PY
           APKSIGNER="$SDK_ROOT/build-tools/37.0.0/apksigner"
           test -x "$APKSIGNER"
-          SIGNER_INFO=$("$APKSIGNER" verify --verbose --print-certs "$APK")
-          printf '%s\n' "$SIGNER_INFO"
-          printf '%s\n' "$SIGNER_INFO" | grep -q "CN=Android Debug" || {
-            echo "ERROR: APK is not signed with the Android debug certificate" >&2
+          DEBUG_SIGNER_INFO=$("$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK")
+          printf '%s\n' "$DEBUG_SIGNER_INFO"
+          printf '%s\n' "$DEBUG_SIGNER_INFO" | grep -q "CN=Android Debug" || {
+            echo "ERROR: debug APK is not signed with the Android debug certificate" >&2
             exit 1
           }
-          echo "Android APK metadata and debug signature verified for $VERSION"
+          RELEASE_SIGNER_INFO=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
+          printf '%s\n' "$RELEASE_SIGNER_INFO"
+          if printf '%s\n' "$RELEASE_SIGNER_INFO" | grep -q "CN=Android Debug"; then
+            echo "ERROR: release APK must not use the Android debug certificate" >&2
+            exit 1
+          fi
+          if [ "${{ steps.android_keystore.outputs.enabled }}" = "true" ]; then
+            if printf '%s\n' "$RELEASE_SIGNER_INFO" | grep -q "CN=HOMEPOT CI Test"; then
+              echo "ERROR: release APK used the ephemeral CI test certificate" >&2
+              exit 1
+            fi
+            echo "Android APK metadata and release signature verified for $VERSION"
+          else
+            echo "Android APK metadata and release signing configuration verified for $VERSION (ephemeral CI test certificate; debug-signed APK will be published)"
+          fi
 
       - name: Verify APK contents, resources, and permissions
         working-directory: user_app
@@ -287,7 +387,7 @@ jobs:
           fi
           test -x "$AAPT"
           APK=android/app/build/outputs/apk/debug/app-debug.apk
-          RELEASE_APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          RELEASE_APK=android/app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           test -f "$RELEASE_APK"
           BADGING=/tmp/homepot-apk-badging-contents.txt
@@ -493,7 +593,15 @@ jobs:
           OUT_DIR=release
           rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
-          cp "android/app/build/outputs/apk/debug/app-debug.apk" "$OUT_DIR/$APK_NAME"
+          if [ "${{ steps.android_keystore.outputs.enabled }}" = "true" ]; then
+            SOURCE_APK="android/app/build/outputs/apk/release/app-release.apk"
+            SIGNING_LABEL="release-signed"
+          else
+            SOURCE_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            SIGNING_LABEL="debug-signed fallback"
+          fi
+          test -f "$SOURCE_APK"
+          cp "$SOURCE_APK" "$OUT_DIR/$APK_NAME"
           python3 - "$OUT_DIR" "$APK_NAME" "$VERSION" <<'PY'
           import base64
           import datetime
@@ -542,6 +650,7 @@ jobs:
               f"({len(data)} bytes, sha256 {sha256})"
           )
           PY
+          echo "Android release artifact source: $SIGNING_LABEL"
           ls -lh "$OUT_DIR"
 
       - name: Upload Android APK

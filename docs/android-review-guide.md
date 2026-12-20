@@ -148,10 +148,11 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 - [x] v0.3.58 is published and mirrored (legacy filename
       `homepot-agent-0.3.58-android-debug.apk`); later releases use
       `homepot-agent-<version>-android.apk` on the Dashboard Downloads page.
-- [ ] Confirm the tester will install the CI debug-signed APK or the mirrored
-      Downloads-page APK and record the build/version in the test-results
-      environment table (uninstalling a previous build if the debug signing key
-      differs).
+- [ ] Confirm the tester will install the CI APK (release-signed when signing
+      secrets are configured, otherwise the debug-signed fallback) or the
+      mirrored Downloads-page APK and record the build/version/signing type in
+      the test-results environment table (uninstalling a previous build if the
+      signing key differs).
 - [x] Backend `.env` `CORS_ORIGINS` includes `https://localhost` (verified).
 - [ ] Confirm the launcher/task-switcher icon shows the HOMEPOT shield without
       a white ring, and the launch splash shows the HOMEPOT icon (not the

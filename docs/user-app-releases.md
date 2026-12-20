@@ -410,9 +410,25 @@ non-zero — it is `(0, 0)` on every build published to date.
 
 ### Android APK signing
 
-Android test builds are **debug-signed**, not release-signed. The `android` CI
-job verifies that the built APK carries the Android debug certificate and fails
-if it is missing or mismatched. The debug keystore is generated on the CI runner
+Android release signing is optional and configured through repository secrets.
+When all four secrets are present, the `android` CI job decodes a temporary
+keystore and builds a **release-signed** APK, which is staged as the published
+`homepot-agent-<version>-android.apk`:
+
+- `ANDROID_KEYSTORE_BASE64` (base64-encoded PKCS12/JKS keystore)
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+The Gradle build reads these as temporary env vars
+`HOMEPOT_ANDROID_KEYSTORE_PATH`, `HOMEPOT_ANDROID_KEYSTORE_PASSWORD`,
+`HOMEPOT_ANDROID_KEY_ALIAS`, and `HOMEPOT_ANDROID_KEY_PASSWORD`; keystores and
+passwords are never committed. The CI job verifies the release APK signature
+and rejects debug/test certificates when real signing secrets are configured.
+
+When the signing secrets are not configured, CI validates the signing
+configuration with an ephemeral test certificate but publishes the
+**debug-signed** APK fallback. The debug keystore is generated on each runner
 and is therefore ephemeral: two builds can be signed with different keys, so
 `adb install -r` over an older install fails with
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Uninstall first when that happens:
@@ -422,5 +438,8 @@ adb uninstall com.homepot.agent
 adb install homepot-agent-<version>-android.apk
 ```
 
-A stable release signing key (and Play/enterprise distribution signing) is a
-future step; until then Android remains a sideloaded real-device test build.
+Keep the production release keystore and credentials backed up securely outside
+the repository: losing or rotating the key breaks upgrade installs across
+existing devices. Play/enterprise distribution signing and a signed-release
+real-device update test remain future steps; until then Android can still be
+distributed as a sideloaded real-device build.

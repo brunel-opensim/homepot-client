@@ -14,6 +14,44 @@ def appPackage = new groovy.json.JsonSlurper().parse(file("../../package.json"))
 def appVersionName = appPackage.version
 def appVersionCode = appVersionName.tokenize('.').collect { it.toInteger() }.inject(0) { acc, part -> acc * 100 + part }
 
+// Optional Android release signing. Secrets are supplied through environment
+// variables or Gradle properties and never checked into the repository.
+// Without all four values the release variant stays unsigned and CI publishes
+// the debug-signed fallback APK.
+def envOrProperty = { String name ->
+    def value = System.getenv(name)
+    if (value == null || value.trim().isEmpty()) {
+        value = findProperty(name)
+    }
+    return value == null || value.toString().trim().isEmpty()
+        ? null
+        : value.toString().trim()
+}
+def releaseKeystorePath = envOrProperty("HOMEPOT_ANDROID_KEYSTORE_PATH")
+def releaseKeystorePassword = envOrProperty("HOMEPOT_ANDROID_KEYSTORE_PASSWORD")
+def releaseKeyAlias = envOrProperty("HOMEPOT_ANDROID_KEY_ALIAS")
+def releaseKeyPassword = envOrProperty("HOMEPOT_ANDROID_KEY_PASSWORD")
+def releaseSigningValues = [
+    releaseKeystorePath,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword
+]
+def hasAnyReleaseSigning = releaseSigningValues.any { it != null }
+if (hasAnyReleaseSigning && releaseSigningValues.any { it == null }) {
+    throw new GradleException(
+        "Android release signing requires HOMEPOT_ANDROID_KEYSTORE_PATH, " +
+        "HOMEPOT_ANDROID_KEYSTORE_PASSWORD, HOMEPOT_ANDROID_KEY_ALIAS, and " +
+        "HOMEPOT_ANDROID_KEY_PASSWORD"
+    )
+}
+def releaseKeystoreFile = releaseKeystorePath ? file(releaseKeystorePath) : null
+if (hasAnyReleaseSigning && !releaseKeystoreFile.exists()) {
+    throw new GradleException(
+        "Android release keystore was not found at HOMEPOT_ANDROID_KEYSTORE_PATH"
+    )
+}
+
 // Minimal embedded runtime staged from backend/src/homepot. Only the runtime
 // kernel is packaged: no FastAPI backend routers, SQLAlchemy models, CLI, or
 // tests. Keep this list aligned with docs/android-embedded-agent.md.
@@ -64,10 +102,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasAnyReleaseSigning) {
+            release {
+                storeFile releaseKeystoreFile
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasAnyReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     buildFeatures {

@@ -29,7 +29,7 @@ Pair this with `docs/android-review-guide.md`. Copy this file to
 - [ ] Push channel shows `fcm`
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
 - [ ] APK installed from the Dashboard Downloads page (Android test build), the CI `release-android` artifact, or a partner build
-- [ ] If updating a previous debug-signed build whose signing key differs, uninstalled `com.homepot.agent` before reinstalling
+- [ ] If updating a previous build whose signing key differs (including the debug fallback), uninstalled `com.homepot.agent` before reinstalling
 - [ ] Backend `CORS_ORIGINS` includes `https://localhost`
 
 ---

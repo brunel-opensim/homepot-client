@@ -133,14 +133,18 @@ cd android && ./gradlew assembleDebug
 ```
 
 Local builds need JDK 21 and the Android SDK (API 37). CI runs Android lint and
-the same debug APK build in the `android` job of
-`.github/workflows/user-app-build.yml`, verifies the APK package name, version
-metadata, launchable activity, and debug signature, and uploads it as the
+the same debug/release APK builds in the `android` job of
+`.github/workflows/user-app-build.yml`, validates package/version metadata,
+launchable activity, debug and release signing, and uploads the APK as the
 `release-android` artifact with the `latest-android.yml` feed and
-`checksums.android.json` fragment. Published releases carry the APK on the
-Dashboard Downloads page as an Android test build named
-`homepot-agent-<version>-android.apk` (v0.3.58 retains the legacy
-`homepot-agent-0.3.58-android-debug.apk` name). The CI debug keystore is
+`checksums.android.json` fragment. If repository secrets
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+and `ANDROID_KEY_PASSWORD` are configured, the published APK is the
+release-signed variant; otherwise CI validates the signing configuration with
+an ephemeral test certificate and publishes the debug-signed fallback. Published
+releases carry the APK on the Dashboard Downloads page as an Android test build
+named `homepot-agent-<version>-android.apk` (v0.3.58 retains the legacy
+`homepot-agent-0.3.58-android-debug.apk` name). The fallback debug keystore is
 ephemeral, so uninstall `com.homepot.agent` before reinstalling if the signing
 key changed. The backend CORS allowlist must include `https://localhost`, the
 origin Capacitor serves the bundled web app from on Android.

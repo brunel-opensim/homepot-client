@@ -1,9 +1,9 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4F. Keystore storage, native
+- **Status:** Implemented slices 1 through 4G. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
-  in-app APK update/rollback, and the separate `:agent` process with IPC are in
-  place.
+  in-app APK update/rollback, the separate `:agent` process with IPC, and
+  optional Android release signing support are in place.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-device-setup.md`,
@@ -330,9 +330,20 @@ silently downgraded.
   and `homepot/agent/utils/*.py`; CI asserts backend/CLI/test modules are absent
   and that the embedded Python probes import cleanly without FastAPI.
 - APK metadata: package `com.homepot.agent`; debug/release build checks verify
-  package name, version name/code, launchable activity, and debug signature.
-  Release artifacts keep the published name
+  package name, version name/code, launchable activity, and signatures. Release
+  artifacts keep the published name
   `homepot-agent-<version>-android.apk` (v0.3.58 legacy filename unchanged).
+- Optional release signing: `app/build.gradle` reads
+  `HOMEPOT_ANDROID_KEYSTORE_PATH`, `HOMEPOT_ANDROID_KEYSTORE_PASSWORD`,
+  `HOMEPOT_ANDROID_KEY_ALIAS`, and `HOMEPOT_ANDROID_KEY_PASSWORD`. CI maps the
+  repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` into a temporary keystore and
+  publishes the signed release APK when all four are configured. Without those
+  secrets CI still validates the signing configuration with an ephemeral test
+  certificate but stages the debug-signed APK fallback, so updates across
+  different CI debug keys still require uninstall/reinstall. Stable release
+  signing continuity is required for real over-the-air APK updates; the same
+  key must be kept and backed up outside the repository.
 - Expected APK permissions are asserted exactly:
   `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`,
@@ -376,9 +387,11 @@ silently downgraded.
   battery guidance, and remote-unpair flows on a real device, then remove the
   remaining Android shell guidance after heartbeat/telemetry evidence; keep the
   desktop-only simulator label.
-- **Release signing and distribution:** release keystore signing, update
-  authenticity, Play policy review for `specialUse`, and arm64 emulator
-  automation remain deferred.
+- **Release signing and distribution:** optional Gradle/CI release signing
+  support is implemented, but provisioning the production release keystore and
+  secrets, validating signed-release updates end-to-end on a real device, Play
+  policy review for `specialUse`, and arm64 emulator automation remain
+  deferred.
 - **Non-goals:** no root/elevation on Android, no Termux dependency, no
   service-account keys in the APK or repository, and no direct push of secrets
   into logs or WebView status.
@@ -413,3 +426,4 @@ UI integration notes:
 | 4D | React UI integration for start/stop/status/battery guidance | Done |
 | 4E | Native APK update/rollback engine, command routing, Update app UI action | Done |
 | 4F | Separate `:agent` process with control/store IPC, broadcasts, and `:agent` service/Python | Done |
+| 4G | Optional Android release signing config and CI signed-release staging with debug fallback | Done |
