@@ -438,7 +438,7 @@ All backend endpoints are from PR #151 (`feature/user-app-preparations`).
 | Node v16 not supported — use Node 20.19+ via nvm | Known, documented |
 | Gauge bars show mock data until Dealdio IPC is running | Expected, Phase 3 |
 | Permission toggle persistence not yet decided (localStorage vs backend) | Pending client confirmation |
-| Android shell has no on-device agent yet (UI, enrollment, credential proxy only) | Phase 2 follow-up |
+| Android embedded agent runtime, foreground service, FCM wake-up, and Keystore storage are implemented; physical-device heartbeat/telemetry evidence is still pending | Real-device validation follow-up |
 | Test setup exists under `user_app/src/test/` | Done |
 
 ---
