@@ -55,9 +55,13 @@ if (hasAnyReleaseSigning && !releaseKeystoreFile.exists()) {
 
 // Default ships both ABIs. CI overrides this with -PhomepotAbis=arm64-v8a to
 // exercise the arm64-v8a-only build under the emulator's ARM translation.
-def packagedAbis = (findProperty("homepotAbis") ?: "x86_64,arm64-v8a")
-    .toString()
-    .split(",")
+def rawHomepotAbis = findProperty("homepotAbis")
+def packagedAbis = (
+    rawHomepotAbis == null
+        ? "x86_64,arm64-v8a"
+        : rawHomepotAbis.toString()
+)
+    .split(",", -1)
     .collect { it.trim() }
     .findAll { !it.isEmpty() }
 def supportedAbis = ["x86_64", "arm64-v8a"] as Set
