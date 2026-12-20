@@ -241,8 +241,14 @@ silently downgraded.
   copies it to a PackageInstaller session, and opens the system confirmation
   flow. The app must have the operator's "Install unknown apps" permission for
   `com.homepot.agent`; failures (including debug-signing mismatches) are
-  reported explicitly to the command log. Only one update/rollback runs at a
-  time. Final install results are reported by `ApkInstallReceiver`.
+  reported explicitly to the command log. On Android, update/rollback commands
+  require the Android-supported `command_execution` owner grant rather than
+  `root_access`. The command remains acknowledged (`sent`) while the native
+  updater downloads/installs, and `ApkInstallReceiver` is the terminal result
+  writer. Only one update/rollback runs at a time. Retail release builds cannot
+  downgrade to a lower versionCode without a managed-device mechanism, so
+  rollback is rejected up front unless the build is debuggable; use a
+  forward-versioned recovery APK for release rollback.
 - Windows/POSIX elevation and service helpers are never invoked on Android.
 
 ## 7. Boot start and battery optimization
@@ -313,7 +319,8 @@ silently downgraded.
   validate the full install on a real device with a stable signing key (the
   debug-signed CI APK requires uninstall/reinstall when the key changes) and
   consider a dedicated rollback UI button alongside the existing Update app
-  action.
+  action. Confirmation prompts triggered while no activity is visible still
+  need a foreground-resume/notification follow-up.
 - **Optional `:agent` process:** move service/Python into a separate process
   with IPC; same-process Chaquopy remains the current design.
 - **Real-device UI/telemetry evidence:** validate the wired start/stop/status,

@@ -171,7 +171,9 @@ async def queue_command(
         device.device_permissions if isinstance(device.device_permissions, dict) else {}
     )
     required_permissions = required_permissions_for_command(
-        command_type, command_request.payload
+        command_type,
+        command_request.payload,
+        is_android_device=str(device.os_details or "").lower().startswith("android"),
     )
     missing_permissions = [
         key for key in required_permissions if not permissions.get(key, False)

@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -124,11 +123,6 @@ final class ApkUpdateManager {
             installApk(downloaded, rollback, commandId, version);
             downloaded.delete();
             downloaded = null;
-            notifyStatus(
-                "awaiting_confirmation",
-                version,
-                "Confirm installation of version " + version
-            );
         } catch (Throwable error) {
             if (downloaded != null) {
                 //noinspection ResultOfMethodCallIgnored
@@ -151,13 +145,54 @@ final class ApkUpdateManager {
         return info.versionName != null ? info.versionName : BuildConfig.VERSION_NAME;
     }
 
+    private static HttpURLConnection openSameOrigin(
+        URL target,
+        URL allowedOrigin
+    ) throws IOException {
+        URL current = target;
+        for (int redirects = 0; redirects <= 3; redirects++) {
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(30_000);
+            connection.setReadTimeout(60_000);
+            int code = connection.getResponseCode();
+            if (
+                code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == 307 ||
+                code == 308
+            ) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new IOException("Redirect without a Location header");
+                }
+                URL next = new URL(current, location.trim());
+                if (
+                    !allowedOrigin.getProtocol().equalsIgnoreCase(next.getProtocol()) ||
+                    !allowedOrigin.getHost().equalsIgnoreCase(next.getHost()) ||
+                    allowedOrigin.getPort() != next.getPort()
+                ) {
+                    throw new IOException(
+                        "Update redirect left the configured feed origin"
+                    );
+                }
+                if (redirects == 3) {
+                    throw new IOException("Too many update request redirects");
+                }
+                current = next;
+                continue;
+            }
+            return connection;
+        }
+        throw new IOException("Too many update request redirects");
+    }
+
     private String fetchText(String feedUrl) throws IOException {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(feedUrl).openConnection();
-            connection.setConnectTimeout(15_000);
-            connection.setReadTimeout(30_000);
-            connection.setInstanceFollowRedirects(true);
+            URL feed = new URL(feedUrl);
+            connection = openSameOrigin(feed, feed);
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300) {
                 throw new IOException("Update feed request failed (HTTP " + code + ")");
@@ -190,10 +225,7 @@ final class ApkUpdateManager {
         part.delete();
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) feed.apkUrl.openConnection();
-            connection.setConnectTimeout(30_000);
-            connection.setReadTimeout(60_000);
-            connection.setInstanceFollowRedirects(true);
+            connection = openSameOrigin(feed.apkUrl, feed.apkUrl);
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300) {
                 throw new IOException("APK download failed (HTTP " + code + ")");
@@ -349,6 +381,22 @@ final class ApkUpdateManager {
         String version
     ) {
         if (commandId == null || commandId.trim().isEmpty()) return;
+        Context appContext = context.getApplicationContext();
+        Thread reporter = new Thread(
+            () -> reportResultBlocking(appContext, commandId, status, message, version),
+            "homepot-update-result"
+        );
+        reporter.setDaemon(true);
+        reporter.start();
+    }
+
+    private static void reportResultBlocking(
+        Context context,
+        String commandId,
+        String status,
+        String message,
+        String version
+    ) {
         HttpURLConnection connection = null;
         try {
             AgentConfigStore store = new AgentConfigStore(context);

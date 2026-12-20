@@ -1317,16 +1317,16 @@ def test_android_update_commands_start_native_updater(tmp_path: Path) -> None:
     )
     update = cp.process_command(
         {"command_id": "cmd-update", "command_type": "update_app"},
-        {"root_access": True},
+        {"command_execution": True, "root_access": False},
     )
     rollback = cp.process_command(
         {"command_id": "cmd-rollback", "command_type": "rollback_app"},
-        {"root_access": True},
+        {"command_execution": True, "root_access": False},
     )
 
-    assert update["status"] == "completed"
+    assert update["status"] == "sent"
     assert update["result"]["message"] == "update initiated"
-    assert rollback["status"] == "completed"
+    assert rollback["status"] == "sent"
     assert rollback["result"]["message"] == "rollback initiated"
     assert calls == [
         ("update_app", {"command_id": "cmd-update"}),

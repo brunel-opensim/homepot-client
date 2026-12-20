@@ -5,6 +5,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,7 +29,7 @@ final class ApkUpdateFeed {
         "^path:\\s*['\"]?([^'\"\\s]+)['\"]?\\s*$"
     );
     private static final Pattern SHA512_LINE = Pattern.compile(
-        "^[ \\t-]*sha512:\\s*['\"]?([0-9a-fA-F]{128})['\"]?\\s*$"
+        "^[ \\t-]*sha512:\\s*['\"]?([A-Za-z0-9+/=_-]+)['\"]?\\s*$"
     );
     private static final Pattern SIZE_LINE = Pattern.compile(
         "^[ \\t-]*size:\\s*(\\d+)\\s*$"
@@ -88,7 +89,7 @@ final class ApkUpdateFeed {
             }
             matcher = SHA512_LINE.matcher(line);
             if (matcher.matches()) {
-                if (sha512 == null) sha512 = matcher.group(1).toLowerCase(Locale.ROOT);
+                if (sha512 == null) sha512 = decodeSha512(matcher.group(1));
                 continue;
             }
             matcher = SIZE_LINE.matcher(line);
@@ -138,6 +139,31 @@ final class ApkUpdateFeed {
         } catch (Exception error) {
             throw new IllegalArgumentException(
                 "Update feed URL is invalid",
+                error
+            );
+        }
+    }
+
+    private static String decodeSha512(String raw) {
+        String value = raw.trim();
+        if (value.matches("^[0-9a-fA-F]{128}$")) {
+            return value.toLowerCase(Locale.ROOT);
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(value);
+            if (decoded.length != 64) {
+                throw new IllegalArgumentException(
+                    "Update feed SHA-512 checksum must decode to 64 bytes"
+                );
+            }
+            StringBuilder hex = new StringBuilder(128);
+            for (byte item : decoded) {
+                hex.append(String.format(Locale.ROOT, "%02x", item & 0xff));
+            }
+            return hex.toString();
+        } catch (IllegalArgumentException error) {
+            throw new IllegalArgumentException(
+                "Update feed has an invalid SHA-512 checksum",
                 error
             );
         }

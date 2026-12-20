@@ -268,9 +268,14 @@ def _command_data(command: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def required_permissions_for_command(
-    command_type: str, payload: Optional[Dict[str, Any]] = None
+    command_type: str,
+    payload: Optional[Dict[str, Any]] = None,
+    *,
+    is_android_device: bool = False,
 ) -> List[str]:
     """Return every user grant required to execute a command."""
+    if is_android_device and command_type in {"update_app", "rollback_app"}:
+        return ["command_execution"]
     required: List[str] = []
     base_permission = REQUIRED_PERMISSION.get(command_type)
     if base_permission:
@@ -339,7 +344,9 @@ def _check_permission(
 
     ``None`` means the command is allowed.
     """
-    required_keys = required_permissions_for_command(command_type, payload)
+    required_keys = required_permissions_for_command(
+        command_type, payload, is_android_device=is_android()
+    )
     if not required_keys:
         return None
     if permissions is None:
@@ -3893,7 +3900,9 @@ def _start_android_app_action(command_type: str, command_id: Any) -> Dict[str, A
     )
     if isinstance(native_result, dict) and native_result.get("message"):
         message = str(native_result["message"])
-    return {"status": "completed", "result": {"message": message}}
+    # Native work has only started; keep the command acknowledged until the
+    # installer receiver reports the terminal outcome.
+    return {"status": "sent", "result": {"message": message}}
 
 
 def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:

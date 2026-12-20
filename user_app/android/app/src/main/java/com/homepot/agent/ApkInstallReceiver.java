@@ -28,6 +28,11 @@ public class ApkInstallReceiver extends BroadcastReceiver {
         String version = intent.getStringExtra(EXTRA_VERSION);
         boolean rollback = intent.getBooleanExtra(EXTRA_ROLLBACK, false);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            AgentRuntimeManager.get(context).dispatchAppUpdateStatus(
+                "awaiting_confirmation",
+                version,
+                "Confirm installation of version " + version
+            );
             Intent confirm = parcelableIntent(intent);
             if (confirm == null) {
                 ApkUpdateManager.reportResult(

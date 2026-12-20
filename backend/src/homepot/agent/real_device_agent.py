@@ -1254,7 +1254,7 @@ async def pending_commands_loop(
                         # stdout marker on desktop) to run the one-shot update.
                         # Android reports unsupported until a native updater
                         # exists, so never signal on a failed result.
-                        if result.get("status") == "completed":
+                        if result.get("status") in {"completed", "sent"}:
                             logger.info(
                                 "update_app: acknowledged; signaling host supervisor"
                             )
@@ -1264,7 +1264,7 @@ async def pending_commands_loop(
                     if command.get("command_type") == "rollback_app":
                         # Same channel as update_app, but the supervisor switches
                         # to the `previous` update channel and allows a downgrade.
-                        if result.get("status") == "completed":
+                        if result.get("status") in {"completed", "sent"}:
                             logger.info(
                                 "rollback_app: acknowledged; signaling host supervisor"
                             )

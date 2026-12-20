@@ -168,12 +168,20 @@ export default function DeviceInfo() {
       try {
         const started = await startAndroidAppUpdate()
         if (!started) {
-          setUpdateState({ kind: 'error', message: 'Update did not start' })
+          setUpdateState((prev) =>
+            prev.kind === 'checking'
+              ? { kind: 'error', message: 'Update did not start' }
+              : prev,
+          )
         } else {
-          setUpdateState({
-            kind: 'updating',
-            detail: 'Downloading update; confirm installation when prompted',
-          })
+          setUpdateState((prev) =>
+            prev.kind === 'checking'
+              ? {
+                  kind: 'updating',
+                  detail: 'Downloading update; confirm installation when prompted',
+                }
+              : prev,
+          )
         }
       } catch (err) {
         setUpdateState({
@@ -200,11 +208,13 @@ export default function DeviceInfo() {
     let handle: { remove: () => Promise<void> } | null = null
     void addAndroidAgentListener('appUpdateStatus', (data) => {
       if (cancelled) return
-      const payload = data as {
+      const envelope = data as {
+        payload?: { status?: string; version?: string; message?: string }
         status?: string
         version?: string
         message?: string
       }
+      const payload = envelope.payload ?? envelope
       if (payload.status === 'downloading') {
         setUpdateState({ kind: 'downloading', percent: 0 })
       } else if (

@@ -14,17 +14,20 @@ import org.junit.Test;
 /** Host-side tests for Android APK update feed parsing and verification. */
 public class ApkUpdateFeedTest {
 
+    private static final String BASED64_SHA512 = java.util.Base64.getEncoder()
+        .encodeToString(new byte[64]);
+
     private static final String FEED =
         "version: 0.3.59\n" +
         "files:\n" +
         "  - url: homepot-agent-0.3.59-android.apk\n" +
         "    sha512: " +
-        "a".repeat(128) +
+        BASED64_SHA512 +
         "\n" +
         "    size: 12345\n" +
         "path: homepot-agent-0.3.59-android.apk\n" +
         "sha512: " +
-        "a".repeat(128) +
+        BASED64_SHA512 +
         "\n" +
         "releaseDate: '2026-12-20T00:00:00Z'\n";
 

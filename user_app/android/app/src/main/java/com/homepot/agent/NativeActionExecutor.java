@@ -3,6 +3,7 @@ package com.homepot.agent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
 import android.os.BatteryManager;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
@@ -76,6 +77,15 @@ final class NativeActionExecutor {
             return error(
                 "Allow Install unknown apps for HOMEPOT Agent before " +
                 (rollback ? "rollback" : "updating")
+            );
+        }
+        if (
+            rollback &&
+            (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0
+        ) {
+            return error(
+                "Rollback is not supported on release builds; use a " +
+                "forward-versioned recovery APK or managed-device rollback"
             );
         }
         String commandId = stringValue(payload, "command_id", "");
