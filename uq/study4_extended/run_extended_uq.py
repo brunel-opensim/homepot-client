@@ -11,9 +11,9 @@ each scenario.
 Sampling plan
 -------------
 ``MCSampler`` uses a Saltelli plan: total samples per scenario is
-``N_MC_PER_SCENARIO × (n_params + 2) = N_MC_PER_SCENARIO × 11``.  With
-``N_MC_PER_SCENARIO = 300`` each scenario gets **3 300 samples**.  Six
-scenarios → **19 800 model evaluations** total.
+``N_MC_PER_SCENARIO × (n_params + 2) = N_MC_PER_SCENARIO × 13``.  With
+``N_MC_PER_SCENARIO = 300`` each scenario gets **3 900 samples**.  Six
+scenarios → **23 400 model evaluations** total.
 
 Run
 ---
@@ -31,7 +31,6 @@ from shutil import rmtree
 import sys
 
 try:
-    import chaospy as cp
     import easyvvuq as uq
 except ImportError as exc:
     print(
@@ -56,6 +55,7 @@ _hp = os.environ.get(
 if _hp not in _sys.path:
     _sys.path.insert(0, _hp)
 from uq.common.results_export import save_results_json  # noqa: E402
+from uq.common.sobol import centred_qmc_analysis  # noqa: E402
 
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
@@ -98,110 +98,11 @@ params = {
 }
 
 # ---------------------------------------------------------------------------
-# Scenario definitions — chaospy distributions per input
+# Scenario definitions (chaospy distributions per input) live in scenarios.py
+# so the in-process reference check (uq/common/reference_sobol.py) uses the
+# same ranges.
 # ---------------------------------------------------------------------------
-# Ranges derived from _generate_metrics_for_scenario() in
-# DeviceSimulatorEndpoint.py for the original seven metrics, plus scenario-
-# appropriate ranges for the new device-health signals (battery, temperature,
-# CPU speed, Wi-Fi RSSI) so that each scenario exercises both sides of the
-# detector's new thresholds.
-#
-# For nominally-fixed-at-zero parameters (e.g. offline resource metrics) we
-# use cp.Uniform(0, _EPS) so the parameter participates in the Saltelli plan
-# but never crosses any detector threshold.  Its Sobol index will be ~0,
-# confirming it contributes no variance — as expected.
-
-_EPS = 0.001  # near-zero range for "always-off" parameters
-
-SCENARIOS: dict[str, dict[str, cp.Distribution]] = {
-    "healthy": {
-        "cpu_percent": cp.Uniform(50.0, 70.0),
-        "memory_percent": cp.Uniform(60.0, 75.0),
-        "disk_percent": cp.Uniform(50.0, 65.0),
-        "error_rate": cp.Uniform(0.000, 0.020),
-        "network_latency_ms": cp.Uniform(20.0, 50.0),
-        "flapping_count": cp.Uniform(0.0, 1.0),
-        "consecutive_failures": cp.Uniform(0.0, _EPS),
-        "battery_percent": cp.Uniform(80.0, 100.0),
-        "cpu_temp_c": cp.Uniform(40.0, 60.0),
-        "cpu_speed_mhz": cp.Uniform(2000.0, 2400.0),
-        "wifi_signal_dbm": cp.Uniform(-50.0, -30.0),
-    },
-    "high_cpu": {
-        "cpu_percent": cp.Uniform(85.0, 95.0),
-        "memory_percent": cp.Uniform(70.0, 80.0),
-        "disk_percent": cp.Uniform(55.0, 70.0),
-        "error_rate": cp.Uniform(0.012, 0.047),
-        "network_latency_ms": cp.Uniform(50.0, 100.0),
-        "flapping_count": cp.Uniform(1.0, 3.0),
-        "consecutive_failures": cp.Uniform(0.0, 1.0),
-        "battery_percent": cp.Uniform(60.0, 85.0),
-        "cpu_temp_c": cp.Uniform(70.0, 85.0),
-        "cpu_speed_mhz": cp.Uniform(1800.0, 2300.0),
-        "wifi_signal_dbm": cp.Uniform(-55.0, -40.0),
-    },
-    "low_memory": {
-        "cpu_percent": cp.Uniform(65.0, 80.0),
-        "memory_percent": cp.Uniform(90.0, 95.0),
-        "disk_percent": cp.Uniform(60.0, 75.0),
-        "error_rate": cp.Uniform(0.033, 0.125),
-        "network_latency_ms": cp.Uniform(40.0, 80.0),
-        "flapping_count": cp.Uniform(1.0, 3.0),
-        "consecutive_failures": cp.Uniform(0.0, 2.0),
-        "battery_percent": cp.Uniform(50.0, 75.0),
-        "cpu_temp_c": cp.Uniform(55.0, 70.0),
-        "cpu_speed_mhz": cp.Uniform(1900.0, 2300.0),
-        "wifi_signal_dbm": cp.Uniform(-60.0, -45.0),
-    },
-    "high_errors": {
-        "cpu_percent": cp.Uniform(60.0, 75.0),
-        "memory_percent": cp.Uniform(70.0, 85.0),
-        "disk_percent": cp.Uniform(65.0, 80.0),
-        "error_rate": cp.Uniform(0.125, 0.600),
-        "network_latency_ms": cp.Uniform(80.0, 150.0),
-        "flapping_count": cp.Uniform(2.0, 5.0),
-        "consecutive_failures": cp.Uniform(1.0, 4.0),
-        "battery_percent": cp.Uniform(40.0, 70.0),
-        "cpu_temp_c": cp.Uniform(60.0, 75.0),
-        "cpu_speed_mhz": cp.Uniform(1700.0, 2200.0),
-        "wifi_signal_dbm": cp.Uniform(-70.0, -50.0),
-    },
-    "degraded": {
-        "cpu_percent": cp.Uniform(85.0, 95.0),
-        "memory_percent": cp.Uniform(85.0, 92.0),
-        "disk_percent": cp.Uniform(75.0, 90.0),
-        "error_rate": cp.Uniform(0.125, 0.650),
-        "network_latency_ms": cp.Uniform(100.0, 200.0),
-        "flapping_count": cp.Uniform(3.0, 7.0),
-        "consecutive_failures": cp.Uniform(2.0, 6.0),
-        "battery_percent": cp.Uniform(20.0, 50.0),
-        "cpu_temp_c": cp.Uniform(80.0, 95.0),
-        "cpu_speed_mhz": cp.Uniform(800.0, 1400.0),
-        "wifi_signal_dbm": cp.Uniform(-95.0, -80.0),
-    },
-    "offline": {
-        "cpu_percent": cp.Uniform(0.0, _EPS),
-        "memory_percent": cp.Uniform(0.0, _EPS),
-        "disk_percent": cp.Uniform(0.0, _EPS),
-        "error_rate": cp.Uniform(0.0, _EPS),
-        "network_latency_ms": cp.Uniform(0.0, _EPS),
-        "flapping_count": cp.Uniform(5.0, 10.0),
-        "consecutive_failures": cp.Uniform(6.0, 15.0),
-        "battery_percent": cp.Uniform(0.0, _EPS),
-        "cpu_temp_c": cp.Uniform(0.0, _EPS),
-        "cpu_speed_mhz": cp.Uniform(0.0, _EPS),
-        "wifi_signal_dbm": cp.Uniform(-100.0, -99.0),
-    },
-}
-
-SCENARIO_ORDER = [
-    "healthy",
-    "high_cpu",
-    "low_memory",
-    "high_errors",
-    "degraded",
-    "offline",
-]
+from uq.study4_extended.scenarios import SCENARIO_ORDER, SCENARIOS  # noqa: E402
 
 ALERT_THRESHOLD = 0.3
 CRITICAL_THRESHOLD = 0.8
@@ -273,7 +174,7 @@ for scenario_name in SCENARIO_ORDER:
     sampler = uq.sampling.MCSampler(
         vary=vary,
         n_mc_samples=N_MC_PER_SCENARIO,
-        rule="sobol",
+        rule="latin_hypercube",
         seed=42,
     )
     campaign.set_sampler(sampler)
@@ -288,7 +189,7 @@ for scenario_name in SCENARIO_ORDER:
     with ThreadPoolExecutor(max_workers=4) as pool:
         campaign.execute(pool=pool).collate()
 
-    analysis = uq.analysis.QMCAnalysis(
+    analysis = centred_qmc_analysis(
         sampler=sampler,
         qoi_cols=["anomaly_score"],
     )
@@ -342,7 +243,7 @@ print("\n" + "=" * 90)
 print("SCENARIO SCORE DISTRIBUTIONS  (EasyVVUQ MCSampler / QMCAnalysis)")
 print("=" * 90)
 print(
-    f"  N_MC={N_MC_PER_SCENARIO} per scenario → {N_MC_PER_SCENARIO * 11} Saltelli samples each\n"
+    f"  N_MC={N_MC_PER_SCENARIO} per scenario → {N_MC_PER_SCENARIO * 13} Saltelli samples each\n"
 )
 
 print(
@@ -474,7 +375,7 @@ try:
     ax.set_ylabel("Anomaly score")
     ax.set_title(
         f"Anomaly score by simulator scenario  "
-        f"(EasyVVUQ MCSampler, {N_MC_PER_SCENARIO * 11:,} Saltelli samples each)"
+        f"(EasyVVUQ MCSampler, {N_MC_PER_SCENARIO * 13:,} Saltelli samples each)"
     )
     ax.set_ylim(-0.05, 1.10)
     ax.legend(fontsize=9)

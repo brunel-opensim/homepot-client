@@ -70,6 +70,7 @@ if HOMEPOT_ROOT not in sys.path:
 os.environ.setdefault("HOMEPOT_PATH", HOMEPOT_ROOT)
 
 from uq.common.results_export import save_results_json  # noqa: E402
+from uq.common.sobol import centred_qmc_analysis  # noqa: E402
 from uq.study9_security_posture.security_model import (  # noqa: E402
     PARAM_ORDER,
     PARAM_RANGES,
@@ -153,8 +154,15 @@ ISHIGAMI_TOLERANCE = 0.1
 
 
 def _ishigami_check(n_mc: int) -> dict:
-    """Run the study's sampler and estimator on Ishigami; return the errors."""
+    """Run the study's sampler and estimator on Ishigami; return the errors.
+
+    The function is also evaluated shifted by +100, which must not change the
+    indices: this catches both a bad sampling rule and a first-order estimator
+    that is not shift-invariant (see ``uq/common/sobol.py``).
+    """
     from easyvvuq.analysis.qmc_analysis import QMCAnalysis
+
+    from uq.common.sobol import first_order_centred, total_order_jansen
 
     ish_vary = {f"x{i}": cp.Uniform(-np.pi, np.pi) for i in range(3)}
     ish = uq.sampling.MCSampler(
@@ -166,13 +174,18 @@ def _ishigami_check(n_mc: int) -> dict:
         + 7.0 * np.sin(x[:, 1]) ** 2
         + 0.1 * x[:, 2] ** 4 * np.sin(x[:, 0])
     ).reshape(-1, 1)
-    f_m2, f_m1, f_ni = QMCAnalysis._separate_output_values(y, 3, n_mc)
-    s1 = [float(QMCAnalysis._first_order(f_m2, f_m1, f_ni[:, j])[0]) for j in range(3)]
-    st = [float(QMCAnalysis._total_order(f_m2, f_m1, f_ni[:, j])[0]) for j in range(3)]
-    error = max(
-        max(abs(a - b) for a, b in zip(s1, ISHIGAMI_S1)),
-        max(abs(a - b) for a, b in zip(st, ISHIGAMI_ST)),
-    )
+    error = 0.0
+    s1: list = []
+    st: list = []
+    for shift in (0.0, 100.0):
+        f_m2, f_m1, f_ni = QMCAnalysis._separate_output_values(y + shift, 3, n_mc)
+        s1 = [float(first_order_centred(f_m2, f_m1, f_ni[:, j])[0]) for j in range(3)]
+        st = [float(total_order_jansen(f_m2, f_m1, f_ni[:, j])[0]) for j in range(3)]
+        error = max(
+            error,
+            max(abs(a - b) for a, b in zip(s1, ISHIGAMI_S1)),
+            max(abs(a - b) for a, b in zip(st, ISHIGAMI_ST)),
+        )
     return {"rule": SAMPLING_RULE, "n_mc": n_mc, "s1": s1, "st": st, "max_error": error}
 
 
@@ -181,7 +194,8 @@ def _ishigami_check(n_mc: int) -> dict:
 ISHIGAMI_N_MC = 4096
 ishigami = _ishigami_check(ISHIGAMI_N_MC)
 print(
-    f"\n[CHECK] Ishigami with rule={SAMPLING_RULE}, N={ISHIGAMI_N_MC}: "
+    f"\n[CHECK] Ishigami (and Ishigami + 100) with rule={SAMPLING_RULE}, "
+    f"N={ISHIGAMI_N_MC}: "
     f"S1={[round(v, 2) for v in ishigami['s1']]} (exact {ISHIGAMI_S1}), "
     f"ST={[round(v, 2) for v in ishigami['st']]} (exact {ISHIGAMI_ST})"
 )
@@ -266,7 +280,7 @@ for scenario in CAMPAIGN_SCENARIOS:
         )
 
     qois = ANALYSED_QOIS[scenario]
-    analysis = uq.analysis.QMCAnalysis(sampler=sampler, qoi_cols=qois)
+    analysis = centred_qmc_analysis(sampler=sampler, qoi_cols=qois)
     campaign.apply_analysis(analysis)
     res = campaign.get_last_analysis()
 

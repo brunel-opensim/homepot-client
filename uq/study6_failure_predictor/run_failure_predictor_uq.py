@@ -92,7 +92,9 @@ print(f"[INFO] Homepot root:      {HOMEPOT_ROOT}")
 # Uniform distributions spanning [0, 1] so we can observe how the score
 # responds across the full range of each factor.
 #
-# Weights (from ai/failure_predictor.py):
+# Weights and risk bands are read by failure_predictor_runner.py from
+# ``failure_prediction`` in ai/config.yaml (the same values FailurePredictor
+# uses). Current values / fallbacks:
 #   resource_risk: 0.35, error_risk: 0.30, state_risk: 0.20, health_risk: 0.15
 #
 # Risk levels: low (<=0.2), medium (0.2-0.5), high (0.5-0.8), critical (>0.8)

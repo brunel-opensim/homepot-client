@@ -63,6 +63,7 @@ _hp = os.environ.get(
 if _hp not in _sys.path:
     _sys.path.insert(0, _hp)
 from uq.common.results_export import save_results_json  # noqa: E402
+from uq.common.sobol import centred_qmc_analysis  # noqa: E402
 
 STUDY_DIR = os.path.dirname(os.path.abspath(__file__))
 HOMEPOT_ROOT = os.environ.get(
@@ -226,7 +227,7 @@ for scenario_name in SCENARIO_ORDER:
     sampler = uq.sampling.MCSampler(
         vary=vary,
         n_mc_samples=N_MC_PER_SCENARIO,
-        rule="sobol",
+        rule="latin_hypercube",
         seed=42,
     )
     campaign.set_sampler(sampler)
@@ -241,7 +242,7 @@ for scenario_name in SCENARIO_ORDER:
     with ThreadPoolExecutor(max_workers=4) as pool:
         campaign.execute(pool=pool).collate()
 
-    analysis = uq.analysis.QMCAnalysis(
+    analysis = centred_qmc_analysis(
         sampler=sampler,
         qoi_cols=["gate_passed", "composite_score", "trust_score"],
     )

@@ -1,8 +1,10 @@
 # UQ Results and Recommendations
 
-**Status:** Re-run with higher Saltelli N_MC and `STUDY8_PROVIDER=anthropic`
-(December 2026).  
-**Studies:** 1–8 (all executed locally with EasyVVUQ).
+**Status:** Studies 1 and 6–8 from the December 2026 run (`STUDY8_PROVIDER=anthropic`).
+Studies 2, 3, 4, 5 and 9 re-run in December 2026 (#1260) at their default sample
+sizes with `rule="latin_hypercube"` and the centred first-order estimator; see
+[EasyVVUQ Sampling Methods](easyvvuq-sampling-methods.md).  
+**Studies:** 1–9 (all executed locally with EasyVVUQ).
 
 > For individual study methodology, see the per-study docs. For setup instructions,
 > see [UQ Overview](overview.md).
@@ -23,14 +25,19 @@
 
 ## Executive summary
 
-All 8 UQ studies ran successfully (EasyVVUQ, re-run with higher Saltelli N_MC and
-`STUDY8_PROVIDER=anthropic`). The analytical (PCE) studies were confirmed exactly.
+All 9 UQ studies ran successfully. The analytical (PCE) studies were confirmed
+exactly, and the Saltelli studies were checked against exact or large-sample
+reference values (Studies 2, 4, 5) and the Ishigami function (Study 9).
 
 The dominant finding is that **cloud providers cut latency ~10×** (Study 8: Anthropic
 ~6.6s vs the Ollama-CPU baseline ~70s). The second is that **the `context_budget` cap
 is binding** (Sobol 0.64 for the final context length) — raising it increases context
-and latency, so it is not a free knob. The third is that **failure predictor weights
-are well-calibrated** and need no re-tuning.
+and latency, so it is not a free knob. The third is that **the live security scan
+misses several stored posture signals** (Study 9: disk encryption off is never
+scored). The fourth is a method finding: EasyVVUQ's `rule="sobol"` and its first-order
+formula both give wrong Saltelli indices. With both fixed, several Study 2, 4 and 5
+conclusions changed (for example CPU fully explains the `high_cpu` scenario, which
+the earlier run reported as zero).
 
 ---
 
@@ -52,25 +59,30 @@ are well-calibrated** and need no re-tuning.
 (CPU, memory, disk) are effectively invisible (Sobol ≈ 0). The detector is primarily
 a **state-change detector**, not a resource monitor.
 
-### Study 2 — Simulator Scenario Validation (Saltelli, 7 params × 6 scenarios)
+### Study 2 — Simulator Scenario Validation (Saltelli, Latin hypercube, 7 params × 6 scenarios, 16 200 samples)
 
-Scenario-dependent dominance:
-- `degraded`: consecutive_failures (0.37) + flapping_count (0.19)
-- `low_memory`: error_rate (1.16)
-- `high_errors`: consecutive_failures (0.96)
-- `offline`: flapping_count (1.14)
-- `healthy` / `high_cpu`: no driver (score constant)
+| Scenario | Driver | S1 [95% CI] | ST | Earlier `sobol`-rule S1 |
+|----------|--------|-------------|----|-------------------------|
+| high_cpu | cpu_percent | 0.89 [0.78, 1.00] | 0.89 | 0.00 |
+| low_memory | error_rate | 0.90 [0.72, 1.07] | 0.92 | 1.16 |
+| high_errors | consecutive_failures | 0.96 [0.85, 1.07] | 0.96 | 0.96 |
+| degraded | consecutive_failures | 0.34 [0.12, 0.51] | 0.97 | 0.37 |
+| degraded | flapping_count | 0.08 [0.00, 0.13] | 0.46 | 0.19 |
+| offline | flapping_count | 1.17 [0.93, 1.41] | 1.11 | 1.14 |
+| healthy | — (score always 0) | 0 | 0 | 0 |
 
-**Finding:** Different scenarios stress different subsystems. No single parameter
-dominates globally.
+**Finding:** Different scenarios stress different subsystems. The earlier run said
+CPU has no effect in `high_cpu`; in fact CPU explains all of that scenario's variance,
+but its weight is too low to reach the alert threshold alone. In `degraded` the two
+stability signals act together (high ST, low S1) because the score is capped.
 
-### Study 3 — Push Notification Reliability (Saltelli, 5 params, 35 000 samples)
+### Study 3 — Push Notification Reliability (Saltelli, Latin hypercube, 5 params, 35 000 samples)
 
 | Parameter | Sobol (failure_rate) |
 |-----------|---------------------|
-| wifi_signal_dbm | 0.66 |
+| wifi_signal_dbm | 0.62 |
 | network_latency_ms | 0.32 |
-| success_rate | 0.09 |
+| success_rate | 0.08 |
 | num_devices | ~0.00 |
 | delivery_delay_ms | ~0.00 |
 
@@ -78,28 +90,34 @@ dominates globally.
 `failure_rate`, not the per-device success rate. The network-penalty model degrades
 the effective success rate, so weak Wi-Fi and high latency dominate.
 
-### Study 4 — Extended Anomaly Detector (Saltelli, 11 params × 6 scenarios)
+### Study 4 — Extended Anomaly Detector (Saltelli, Latin hypercube, 11 params × 6 scenarios, 23 400 samples)
 
-- `low_memory`: error_rate (1.11)
-- `high_errors`: consecutive_failures (0.24)
-- `degraded`: noise (near-constant score, std 0.016)
-- New device-health signals add no variance (degraded is saturated)
+| Scenario | Driver | S1 [95% CI] | ST | Earlier `sobol`-rule S1 |
+|----------|--------|-------------|----|-------------------------|
+| high_cpu | cpu_percent | 0.95 [0.83, 1.05] | 0.95 | ≈ 0 |
+| low_memory | error_rate | 1.06 [0.87, 1.25] | 0.98 | 1.11 |
+| high_errors | consecutive_failures | 0.99 [0.87, 1.10] | 0.99 | 0.24 |
+| degraded | (saturated: 0.8 in 99.6% of samples) | not resolved at N_MC = 300 | — | noise |
 
-**Finding:** The extended detector's stability drivers are unchanged. The new
-device-health signals do not drive variance in any scenario — `degraded` is already
-saturated by the stability signals.
+**Finding:** The extended detector's stability drivers are the same as in Study 2,
+and `consecutive_failures` decides `high_errors` completely (the earlier 0.24 was an
+artefact). `degraded` is saturated, so it cannot show the new device-health signals;
+a 20,000-sample reference (`uq/common/reference_sobol.py`) shows its rare drops
+below 0.8 are an interaction of `consecutive_failures` (ST 0.83) and `cpu_temp_c`
+(ST 0.67).
 
-### Study 5 — Gate B Data Integrity (Saltelli, 4 thresholds × 6 scenarios)
+### Study 5 — Gate B Data Integrity (Saltelli, Latin hypercube, 4 thresholds × 6 scenarios, 18 000 samples)
 
-| Scenario | Dominant driver | Sobol |
-|----------|-----------------|-------|
-| gappy | continuity_gap_seconds | 0.93 |
-| degraded | freshness_max_age_seconds | 0.46 |
-| degraded | continuity_gap_seconds | 0.13 |
+| Scenario | Driver | S1 [95% CI] | Exact | Earlier `sobol`-rule S1 |
+|----------|--------|-------------|-------|-------------------------|
+| gappy | continuity_gap_seconds | 1.24 [1.02, 1.46] | 1 | 0.93 |
+| degraded | freshness_max_age_seconds | 0.86 [0.76, 0.95] | 0.86 | 0.46 |
+| degraded | continuity_gap_seconds | 0.19 [0.12, 0.26] | 0.14 | 0.13 |
 
-**Finding:** Gap tolerance (`continuity_gap_seconds`) is the primary data-quality
-lever for gappy data; freshness dominates degraded data. The relaxed real-device
-thresholds (1800s gap) are appropriate.
+**Finding:** Gap tolerance (`continuity_gap_seconds`) decides gappy data and
+freshness decides most of degraded data. The study uses synthetic fleet data, so it
+shows where each threshold's boundary sits; it cannot say whether the relaxed
+real-device values (1800 s gap, 1% null ratio) are right for real fleets.
 
 ### Study 6 — Failure Predictor Sensitivity (PCE, 4 params, 81 samples)
 
@@ -110,8 +128,11 @@ thresholds (1800s gap) are appropriate.
 | state_risk | 0.20 | 0.15 |
 | health_risk | 0.15 | 0.08 |
 
-**Finding:** Weights are well-calibrated. Sobol indices are proportional to
-squared weights (0.35²/0.275 = 0.45). No re-tuning needed.
+**Finding:** Each index equals the squared weight over the sum of squared weights
+(0.35²/0.275 = 0.45). For a weighted sum of independent, equal-range inputs this
+follows from the formula, so it confirms the code, not the choice of weights. The
+weights can only be judged against real failure outcomes. The runner now reads the
+weights and risk bands from `ai/config.yaml` (#1260); results are unchanged.
 
 ### Study 7 — Context Budget Sensitivity (PCE, 4 params, 81 samples)
 
@@ -122,8 +143,16 @@ squared weights (0.35²/0.275 = 0.45). No re-tuning needed.
 | chunk_size | 0.06 | ~0 |
 | max_distance | ~0 | 0.07 |
 
+| Parameter | Sobol (doc_context_chars, before the cap) |
+|-----------|-------------------------------------------|
+| n_results | 0.50 |
+| chunk_size | 0.34 |
+| max_distance | 0.04 |
+| context_budget | ~0 |
+
 **Finding:** `context_budget` is binding (0.64 of the final `context_length`).
-`n_results` (0.88) and `chunk_size` (0.34 for `doc_context_chars`) drive retrieval.
+`n_results` drives retrieval (0.88 of `chunks_retrieved`) and, with `chunk_size`,
+the raw document context before the cap (0.50 and 0.34 of `doc_context_chars`).
 The earlier "not binding" note referred to the raw `doc_context_chars`, not the
 capped `context_length`.
 
@@ -140,6 +169,21 @@ capped `context_length`.
 **Finding:** `num_predict` (0.55) and `generation_rate` (0.18) dominate latency.
 Mean latency is ~6.6s with Anthropic (vs ~70s for Ollama-CPU). Temperature has zero
 effect on latency.
+
+### Study 9 — Security Posture Sensitivity (Saltelli, Latin hypercube, 13 params × 6 scenarios, 38 400 samples)
+
+| Scenario | Main result |
+|----------|-------------|
+| one_control_off | 17.5% of unsafe devices stay at Level 0: disk encryption and 8 other stored posture signals are not passed to the detector by the live scan |
+| linux_no_av | 100% end at Level 2 for every setting tested |
+| compromised | Threats and integrity mismatch always reach Level 3 (median 10 min and 32 min; integrity up to 64 min) |
+| layered | Level 3 share 0–90%, set by `sensitivity` and `critical_score` together (ST 0.59 / 0.49 vs S1 0.24 / 0.27) |
+| healthy | Alarm rate 0–66%, explained entirely by `os_security_update_max_age_days` |
+| silent | A device that reports nothing stays at Level 0 |
+
+**Finding:** The forced Level 3 path is robust. The gaps are in what the scan
+passes to the detector, not in the weights. See
+[Study 9](study9-security-posture.md) for the recommended fixes.
 
 ---
 
@@ -183,24 +227,28 @@ benefit is largest on slow providers (Ollama-CPU), less on Anthropic (~6.6s mean
 
 ### 4. Increase `chunk_size` (600 → 800)
 
-**Evidence:** Study 7 shows chunk_size has Sobol 0.34 for context size. Larger
-chunks = more context per chunk.
+**Evidence:** Study 7 shows chunk_size has Sobol 0.34 for the raw document context
+(`doc_context_chars`), but only 0.06 for the final `context_length`, because the
+`context_budget` cap binds. Larger chunks only help if the budget is raised too.
 
 **Risk:** Could reduce retrieval diversity. Need A/B testing on answer quality.
 
 ### 5. Increase `n_results` (3 → 5)
 
-**Evidence:** Study 7 shows n_results has Sobol 0.50 — strongest driver of
-context size.
+**Evidence:** Study 7 shows n_results has Sobol 0.50 for the raw document context
+(`doc_context_chars`), the strongest driver there, and 0.16 for the final
+`context_length`.
 
 **Risk:** More chunks = larger prompt = slower eval. Study 8 shows context_length
-has Sobol ~0.15 for latency. 5 chunks × 600 = 3000 chars = ~25s prompt eval
-(vs 8s for 1000). Net latency increase: ~17s. Need quality testing.
+has Sobol 0.14 for latency. On the Ollama-CPU rates, 5 chunks × 600 = 3000 chars is
+about 25s of prompt eval (vs 8s for 1000), so about 17s more per query; on cloud
+rates the increase is much smaller. Need quality testing.
 
 ### 6. Reduce `num_predict` global default (120 → 90)
 
-**Evidence:** Study 8 shows generation time dominates latency (30s out of 38s).
-Reducing to 90 saves ~7.5s per query.
+**Evidence:** Study 8 shows `num_predict` is the largest latency driver (Sobol
+0.55). On the Ollama-CPU rates generation is about 30s of a 38s query, and reducing
+to 90 saves about 7.5s; on cloud rates the saving is under 1s.
 
 **Risk:** Answer truncation for verbose diagnostics. Better to make query-type-aware
 (item 3) rather than global reduction.
@@ -211,7 +259,8 @@ Reducing to 90 saves ~7.5s per query.
 
 ### 7. GPU provisioning
 
-**Evidence:** Study 8 shows generation_rate has Sobol 0.45. At 4 tok/s (CPU),
+**Evidence:** Study 8 shows generation_rate is the second latency driver (Sobol
+0.18 on the current cloud-rate run). At 4 tok/s (CPU),
 120 tokens = 30s. At 40 tok/s (GPU), 120 tokens = 3s. **10x latency reduction.**
 
 **Recommendation:** If budget allows, a GPU transforms the user experience.
@@ -240,18 +289,24 @@ For production with real devices, Ollama is recommended for data privacy.
 
 ## What not to change
 
-- **Failure predictor weights (0.35/0.30/0.20/0.15):** Study 6 confirms they're
-  well-calibrated. Sobol indices are proportional to squared weights. No re-tuning needed.
+- **Failure predictor weights (0.35/0.30/0.20/0.15):** keep them until there is
+  labelled failure data to tune against. Study 6 shows the code applies them as
+  designed; it cannot show they are the right weights.
 
 - **Temperature default (0.7):** Study 8 shows temperature has zero Sobol for
   latency. It affects quality, which UQ can't measure. Keep as-is.
 
-- **Gate B thresholds:** Study 5 confirms freshness is the primary lever. The
-  relaxed real-device thresholds (1800s gap, 1% null ratio) are appropriate.
-  Tightening would cause excessive failures.
+- **Gate B thresholds:** keep the relaxed real-device values (1800 s gap, 1% null
+  ratio) for now. Study 5 shows which threshold decides each kind of bad data, but
+  its fleets are synthetic; checking the values needs Gate B results on real device
+  telemetry (see `docs/gate-review-real-device.md`).
 
-- **Anomaly detector thresholds:** Studies 1 and 4 confirm `consecutive_failures`
-  dominates, with `error_rate` second. The existing thresholds are well-placed.
+- **Anomaly detector thresholds:** Studies 1, 2 and 4 confirm `consecutive_failures`
+  dominates, with `error_rate` second, and the scenarios separate cleanly at 0.3.
+  This supports the current thresholds for the simulated scenarios; it does not test
+  them against real device data. The one gap found is CPU: in `high_cpu` the CPU
+  check fires about half the time but can never reach 0.3 alone (Study 2,
+  recommendation 2).
 
 ---
 
