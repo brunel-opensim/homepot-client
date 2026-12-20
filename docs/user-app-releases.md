@@ -410,27 +410,35 @@ non-zero — it is `(0, 0)` on every build published to date.
 
 ### Android APK signing
 
-Android release signing is optional and configured through repository secrets.
-When all four secrets are present, the `android` CI job decodes a temporary
-keystore and builds a **release-signed** APK, which is staged as the published
-`homepot-agent-<version>-android.apk`:
+Android release signing is optional and configured through a protected GitHub
+Environment named `android-release-signing`. Configure its deployment branch
+policy to allow only `main` (optionally with required reviewers) and add these
+four **environment secrets** (not repository secrets, so pull-request workflows
+cannot access production credentials):
 
 - `ANDROID_KEYSTORE_BASE64` (base64-encoded PKCS12/JKS keystore)
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
+Pull-request CI never references production signing credentials; the `android`
+job validates signing only with an ephemeral test certificate. A separate
+`android-release` job runs for trusted `main` refs inside the protected
+environment; when all four environment secrets are present it decodes a
+temporary keystore, builds a **release-signed** APK, verifies its metadata and
+signature, and stages it as the published `homepot-agent-<version>-android.apk`.
+
 The Gradle build reads these as temporary env vars
 `HOMEPOT_ANDROID_KEYSTORE_PATH`, `HOMEPOT_ANDROID_KEYSTORE_PASSWORD`,
 `HOMEPOT_ANDROID_KEY_ALIAS`, and `HOMEPOT_ANDROID_KEY_PASSWORD`; keystores and
-passwords are never committed. The CI job verifies the release APK signature
-and rejects debug/test certificates when real signing secrets are configured.
+passwords are never committed, and password whitespace is preserved exactly.
+The release job verifies the signed release APK and rejects debug or ephemeral
+test certificates.
 
-When the signing secrets are not configured, CI validates the signing
-configuration with an ephemeral test certificate but publishes the
-**debug-signed** APK fallback. The debug keystore is generated on each runner
-and is therefore ephemeral: two builds can be signed with different keys, so
-`adb install -r` over an older install fails with
+When the signing environment secrets are not configured, the `android-release`
+job stages the **debug-signed** APK fallback. The debug keystore is generated on
+each runner and is therefore ephemeral: two builds can be signed with different
+keys, so `adb install -r` over an older install fails with
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Uninstall first when that happens:
 
 ```bash

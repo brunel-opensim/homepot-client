@@ -335,15 +335,19 @@ silently downgraded.
   `homepot-agent-<version>-android.apk` (v0.3.58 legacy filename unchanged).
 - Optional release signing: `app/build.gradle` reads
   `HOMEPOT_ANDROID_KEYSTORE_PATH`, `HOMEPOT_ANDROID_KEYSTORE_PASSWORD`,
-  `HOMEPOT_ANDROID_KEY_ALIAS`, and `HOMEPOT_ANDROID_KEY_PASSWORD`. CI maps the
-  repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-  `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` into a temporary keystore and
-  publishes the signed release APK when all four are configured. Without those
-  secrets CI still validates the signing configuration with an ephemeral test
-  certificate but stages the debug-signed APK fallback, so updates across
-  different CI debug keys still require uninstall/reinstall. Stable release
-  signing continuity is required for real over-the-air APK updates; the same
-  key must be kept and backed up outside the repository.
+  `HOMEPOT_ANDROID_KEY_ALIAS`, and `HOMEPOT_ANDROID_KEY_PASSWORD` (preserving
+  password whitespace exactly). Pull-request CI validates signing only with an
+  ephemeral test certificate and never receives production credentials. A
+  separate `android-release` job runs only for trusted `main` refs through the
+  protected GitHub Environment `android-release-signing`; its environment
+  secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are decoded into a temporary
+  keystore to build and publish the signed release APK when all four exist.
+  Without those environment secrets it stages the debug-signed APK fallback,
+  so updates across different CI debug keys still require uninstall/reinstall.
+  Stable release signing continuity is required for real over-the-air APK
+  updates; keep the environment restricted to `main` (optionally with required
+  reviewers) and back up the key outside the repository.
 - Expected APK permissions are asserted exactly:
   `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`,

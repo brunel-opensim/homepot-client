@@ -52,16 +52,22 @@ real device using `docs/test-results/android-device-template.md`.
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
 - **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
-  runs Android lint, JVM unit tests, builds a debug-signed APK, verifies its
-  package name, version name/code, launchable activity, and debug signature,
-  and uploads it as the `release-android` artifact. Published releases carry the
-  APK as `homepot-agent-<version>-android.apk` together with `latest-android.yml`
+  runs Android lint, JVM unit tests, builds debug and release test-signed APKs,
+  verifies package name, version name/code, launchable activity, and debug/test
+  signatures, and validates the release signing configuration with an ephemeral
+  certificate. Pull-request runs upload the debug-signed fallback as
+  `release-android`. On trusted `main` refs a separate `android-release` job
+  runs inside the protected `android-release-signing` GitHub Environment: when
+  its four signing environment secrets are configured it builds and verifies the
+  release-signed APK and stages it as `release-android`; otherwise it stages the
+  debug-signed fallback from the `android` job. Published releases carry the APK
+  as `homepot-agent-<version>-android.apk` together with `latest-android.yml`
   and its checksum entry, so it can be downloaded from the Dashboard Downloads
   page (for example
   `https://homepot.cabera.com/downloads/homepot-agent-<version>-android.apk`).
   The v0.3.58 release predates this naming alignment and retains the legacy
-  `homepot-agent-0.3.58-android-debug.apk` filename. The CI APK is signed with
-  the runner's ephemeral debug keystore, so uninstall an older build
+  `homepot-agent-0.3.58-android-debug.apk` filename. The fallback APK is signed
+  with the runner's ephemeral debug keystore, so uninstall an older build
   (`adb uninstall com.homepot.agent`) if the signing key differs before
   reinstalling. The `android-tests` job runs the instrumented launch checks on
   an API 37 emulator. Local builds require JDK 21 and the Android SDK (API 37);
@@ -142,9 +148,11 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 
 ### 3.1 Delivery method
 
-- [x] The repository now builds a linted, metadata-validated Capacitor Android
-      debug-signed APK (`com.homepot.agent`) via the `android` job in
-      `user-app-build.yml` and uploads it as the `release-android` artifact.
+- [x] The repository now builds linted, metadata-validated Capacitor Android
+      APKs (`com.homepot.agent`) via the `android`/`android-release` jobs in
+      `user-app-build.yml`, validates release signing (real environment-signed
+      release on trusted `main`, ephemeral test-signed on PRs), and uploads the
+      selected or fallback APK as the `release-android` artifact.
 - [x] v0.3.58 is published and mirrored (legacy filename
       `homepot-agent-0.3.58-android-debug.apk`); later releases use
       `homepot-agent-<version>-android.apk` on the Dashboard Downloads page.

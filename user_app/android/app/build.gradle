@@ -23,9 +23,10 @@ def envOrProperty = { String name ->
     if (value == null || value.trim().isEmpty()) {
         value = findProperty(name)
     }
+    // Trim only for the presence check; preserve original password whitespace.
     return value == null || value.toString().trim().isEmpty()
         ? null
-        : value.toString().trim()
+        : value.toString()
 }
 def releaseKeystorePath = envOrProperty("HOMEPOT_ANDROID_KEYSTORE_PATH")
 def releaseKeystorePassword = envOrProperty("HOMEPOT_ANDROID_KEYSTORE_PASSWORD")

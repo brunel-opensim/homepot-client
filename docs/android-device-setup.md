@@ -67,8 +67,9 @@ persistence, and dashboard connectivity.
      `homepot-agent-0.3.58-android-debug.apk` name)
    - CI publishes a release-signed APK when the `ANDROID_KEYSTORE_BASE64`,
      `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and
-     `ANDROID_KEY_PASSWORD` repository secrets are configured; otherwise it
-     publishes the debug-signed fallback
+     `ANDROID_KEY_PASSWORD` secrets are configured in the protected
+     `android-release-signing` environment; otherwise it publishes the
+     debug-signed fallback
 2. Install on an Android device or emulator:
 
 ```bash

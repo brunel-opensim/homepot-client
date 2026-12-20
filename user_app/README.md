@@ -137,11 +137,13 @@ the same debug/release APK builds in the `android` job of
 `.github/workflows/user-app-build.yml`, validates package/version metadata,
 launchable activity, debug and release signing, and uploads the APK as the
 `release-android` artifact with the `latest-android.yml` feed and
-`checksums.android.json` fragment. If repository secrets
+`checksums.android.json` fragment. If environment secrets
 `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-and `ANDROID_KEY_PASSWORD` are configured, the published APK is the
-release-signed variant; otherwise CI validates the signing configuration with
-an ephemeral test certificate and publishes the debug-signed fallback. Published
+and `ANDROID_KEY_PASSWORD` are configured in the protected
+`android-release-signing` GitHub Environment (restricted to `main`), the
+trusted-main `android-release` job publishes the release-signed variant;
+otherwise it stages the debug-signed fallback. Pull-request CI validates
+signing only with an ephemeral test certificate. Published
 releases carry the APK on the Dashboard Downloads page as an Android test build
 named `homepot-agent-<version>-android.apk` (v0.3.58 retains the legacy
 `homepot-agent-0.3.58-android-debug.apk` name). The fallback debug keystore is
