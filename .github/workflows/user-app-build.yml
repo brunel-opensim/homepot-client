@@ -1166,7 +1166,7 @@ jobs:
           working-directory: user_app/android
           script: >-
             ./gradlew connectedReleaseAndroidTest
-            -PhomepotTestBuildType=release --no-daemon
+            -PhomepotTestBuildType=release --no-daemon --info
 
       - name: Verify release instrumentation executed tests
         if: always()
