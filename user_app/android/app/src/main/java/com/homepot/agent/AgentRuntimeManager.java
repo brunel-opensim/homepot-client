@@ -158,24 +158,39 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         supervisor.stop();
         executor.execute(() -> {
             boolean stopped = host.awaitStopped(CLEANUP_SHUTDOWN_TIMEOUT_MS);
+            String errorMessage = null;
             if (stopped) {
-                cleanupLocalState();
+                try {
+                    cleanupLocalState();
+                } catch (RuntimeException error) {
+                    Log.w(
+                        TAG,
+                        "Credential cleanup failed: " + error.getMessage()
+                    );
+                    errorMessage = error.getMessage() != null
+                        ? error.getMessage()
+                        : "Unable to clear stored credentials";
+                }
             } else {
-                // Revoke credentials even if the worker is still stuck, but
-                // do not delete state files it could recreate after cleanup.
-                store.clearCredentials();
+                try {
+                    // Revoke credentials even if the worker is still stuck,
+                    // but do not delete state files it could recreate after
+                    // cleanup.
+                    store.clearCredentials();
+                } catch (RuntimeException error) {
+                    Log.w(
+                        TAG,
+                        "Credential cleanup failed: " + error.getMessage()
+                    );
+                }
+                errorMessage = "Agent runtime did not stop within timeout";
             }
             notifyStatusChanged();
             synchronized (stateLock) {
                 cleaningUp = false;
             }
             if (callback != null) {
-                callback.onComplete(
-                    stopped,
-                    stopped
-                        ? null
-                        : "Agent runtime did not stop within timeout"
-                );
+                callback.onComplete(stopped && errorMessage == null, errorMessage);
             }
         });
     }
@@ -204,29 +219,57 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     }
 
     AgentStatus getStatus() {
-        String osDetails = store.getDeviceOs();
-        if (osDetails == null || osDetails.trim().isEmpty()) {
-            osDetails = "Android " + Build.VERSION.RELEASE;
-        }
         boolean pushAvailable = AgentPushTokens.isAvailable(appContext);
+        String osDetails = "Android " + Build.VERSION.RELEASE;
+        String state = supervisor.getState();
+        boolean running = supervisor.isRunning();
+        String lastError = supervisor.getLastBackendError();
+        boolean pushTokenPresent = false;
+        boolean provisioned = false;
+        String deviceId = null;
+        String siteId = null;
+        try {
+            String storedOs = store.getDeviceOs();
+            if (storedOs != null && !storedOs.trim().isEmpty()) {
+                osDetails = storedOs;
+            }
+            pushTokenPresent = store.hasPushToken();
+            provisioned = store.isProvisioned();
+            deviceId = store.getDeviceId();
+            siteId = store.getSiteId();
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Credential storage unavailable: " + error.getMessage()
+            );
+            state = AgentSupervisor.STATE_ERROR;
+            running = false;
+            lastError =
+                "Credential storage unavailable: " +
+                (
+                    error.getMessage() == null
+                        ? "unknown error"
+                        : error.getMessage()
+                );
+        }
         return new AgentStatus(
-            supervisor.getState(),
-            supervisor.isRunning(),
+            state,
+            running,
             BuildConfig.VERSION_NAME,
             osDetails,
             supervisor.getLastHeartbeat(),
-            supervisor.getLastBackendError(),
+            lastError,
             supervisor.getRestartCount(),
-            store.hasPushToken(),
+            pushTokenPresent,
             pushAvailable,
             pushAvailable
                 ? AgentPushTokens.CHANNEL_FCM
                 : AgentPushTokens.CHANNEL_UNAVAILABLE,
             !pushAvailable,
             isIgnoringBatteryOptimizations(),
-            store.isProvisioned(),
-            store.getDeviceId(),
-            store.getSiteId(),
+            provisioned,
+            deviceId,
+            siteId,
             supervisor.isUnpaired(),
             AgentNotifications.canPostNotifications(appContext)
         );
@@ -328,7 +371,11 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     @Override
     public void onUnpaired() {
-        cleanupLocalState();
+        try {
+            cleanupLocalState();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Credential cleanup failed: " + error.getMessage());
+        }
         notifyStatusChanged();
         for (Listener listener : listeners) {
             try {

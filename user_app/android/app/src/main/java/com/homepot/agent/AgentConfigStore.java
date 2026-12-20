@@ -11,6 +11,7 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -39,6 +40,8 @@ public class AgentConfigStore {
     static final String KEY_PREFIX = "homepot_";
     static final String IDENTITY_KEY = "agent_identity";
     static final String CIPHER_PREFIX = "enc:v1:";
+    static final String MIGRATION_VERSION_KEY = "__homepot_keystore_version";
+    private static final String MIGRATION_VERSION = "1";
     private static final String CONFIG_KEY = "homepot_agent_config";
     private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
     private static final String KEY_ALIAS = "homepot_agent_store_key";
@@ -68,6 +71,7 @@ public class AgentConfigStore {
     );
 
     private final SharedPreferences preferences;
+    private volatile RuntimeException migrationFailure;
 
     public AgentConfigStore(Context context) {
         this(
@@ -79,12 +83,17 @@ public class AgentConfigStore {
 
     AgentConfigStore(SharedPreferences preferences) {
         this.preferences = preferences;
-        migratePlaintextValues();
+        try {
+            migratePlaintextValues();
+        } catch (RuntimeException error) {
+            migrationFailure = error;
+        }
     }
 
     /** Return all persisted values decrypted as a JSON object string. */
     public String readAllJson() {
         synchronized (STORE_LOCK) {
+            ensureReady();
             JSONObject result = new JSONObject();
             Map<String, ?> all = preferences.getAll();
             for (Map.Entry<String, ?> entry : all.entrySet()) {
@@ -94,7 +103,10 @@ public class AgentConfigStore {
                 }
                 try {
                     String stored = String.valueOf(value);
-                    result.put(entry.getKey(), decryptIfNeeded(stored));
+                    result.put(
+                        entry.getKey(),
+                        decryptIfNeeded(entry.getKey(), stored)
+                    );
                 } catch (JSONException error) {
                     // JSON keys are strings; this should not occur.
                 }
@@ -106,6 +118,7 @@ public class AgentConfigStore {
     /** Replace the persisted map from a decrypted JSON object string. */
     public void writeAllJson(String json) {
         synchronized (STORE_LOCK) {
+            ensureReady();
             JSONObject values;
             try {
                 values = new JSONObject(
@@ -117,6 +130,7 @@ public class AgentConfigStore {
                     error
                 );
             }
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
             editor.clear();
             Iterator<String> keys = values.keys();
@@ -128,7 +142,12 @@ public class AgentConfigStore {
                 String plaintext = String.valueOf(values.opt(key));
                 editor.putString(key, encryptIfNeeded(key, plaintext));
             }
-            editor.commit();
+            editor.putString(MIGRATION_VERSION_KEY, MIGRATION_VERSION);
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to persist credential store"
+            );
         }
     }
 
@@ -138,12 +157,13 @@ public class AgentConfigStore {
             return null;
         }
         synchronized (STORE_LOCK) {
+            ensureReady();
             Map<String, ?> all = preferences.getAll();
             Object value = all.get(key);
             if (value == null) {
                 return null;
             }
-            return decryptIfNeeded(String.valueOf(value));
+            return decryptIfNeeded(key, String.valueOf(value));
         }
     }
 
@@ -153,6 +173,8 @@ public class AgentConfigStore {
             return;
         }
         synchronized (STORE_LOCK) {
+            ensureReady();
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
             Iterator<String> keys = values.keys();
             while (keys.hasNext()) {
@@ -164,7 +186,11 @@ public class AgentConfigStore {
                 String plaintext = String.valueOf(values.opt(key));
                 editor.putString(key, encryptIfNeeded(key, plaintext));
             }
-            editor.commit();
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to persist secure storage values"
+            );
         }
     }
 
@@ -174,13 +200,22 @@ public class AgentConfigStore {
             return;
         }
         synchronized (STORE_LOCK) {
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
             for (String key : keys) {
-                if (key != null && !key.isEmpty()) {
+                if (
+                    key != null &&
+                    !key.isEmpty() &&
+                    !MIGRATION_VERSION_KEY.equals(key)
+                ) {
                     editor.remove(key);
                 }
             }
-            editor.commit();
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to remove secure storage keys"
+            );
         }
     }
 
@@ -194,7 +229,11 @@ public class AgentConfigStore {
     /** Remove every persisted key. */
     public void clear() {
         synchronized (STORE_LOCK) {
-            preferences.edit().clear().commit();
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
+            SharedPreferences.Editor editor = preferences.edit();
+            editor.clear();
+            commitOrThrow(editor, snapshot, "Unable to clear credential store");
+            retryMigrationAfterRemoval();
         }
     }
 
@@ -204,77 +243,169 @@ public class AgentConfigStore {
      */
     public void clearCredentials() {
         synchronized (STORE_LOCK) {
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
-            for (String key : preferences.getAll().keySet()) {
-                if (!IDENTITY_KEY.equals(normalizeKey(key))) {
+            for (String key : snapshot.keySet()) {
+                if (
+                    !IDENTITY_KEY.equals(normalizeKey(key)) &&
+                    !MIGRATION_VERSION_KEY.equals(key)
+                ) {
                     editor.remove(key);
                 }
             }
-            editor.commit();
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to clear stored credentials"
+            );
+            retryMigrationAfterRemoval();
+        }
+    }
+
+    private void ensureReady() {
+        RuntimeException failure = migrationFailure;
+        if (failure != null) {
+            throw new IllegalStateException(
+                "Credential storage migration failed",
+                failure
+            );
+        }
+        if (
+            !MIGRATION_VERSION.equals(
+                preferences.getString(MIGRATION_VERSION_KEY, null)
+            )
+        ) {
+            throw new IllegalStateException(
+                "Credential storage migration is not complete"
+            );
+        }
+    }
+
+    private void retryMigrationAfterRemoval() {
+        try {
+            migratePlaintextValues();
+        } catch (RuntimeException error) {
+            migrationFailure = error;
         }
     }
 
     private void migratePlaintextValues() {
         synchronized (STORE_LOCK) {
-            Map<String, ?> all = preferences.getAll();
-            SharedPreferences.Editor editor = null;
-            for (Map.Entry<String, ?> entry : all.entrySet()) {
+            if (
+                MIGRATION_VERSION.equals(
+                    preferences.getString(MIGRATION_VERSION_KEY, null)
+                )
+            ) {
+                migrationFailure = null;
+                return;
+            }
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
+            SharedPreferences.Editor editor = preferences.edit();
+            for (Map.Entry<String, ?> entry : snapshot.entrySet()) {
                 Object value = entry.getValue();
                 if (!(value instanceof String)) {
                     continue;
                 }
                 String key = entry.getKey();
-                String plaintext = (String) value;
-                if (
-                    !isManagedKey(key) ||
-                    IDENTITY_KEY.equals(normalizeKey(key)) ||
-                    plaintext.startsWith(CIPHER_PREFIX)
-                ) {
+                if (!isEncryptedKey(key)) {
                     continue;
                 }
-                try {
-                    if (editor == null) {
-                        editor = preferences.edit();
-                    }
-                    editor.putString(key, encryptValue(plaintext));
-                } catch (RuntimeException error) {
-                    Log.w(
-                        TAG,
-                        "Could not encrypt legacy credential value: " +
-                        error.getMessage()
-                    );
-                    return;
-                }
+                editor.putString(key, encryptValue((String) value));
             }
-            if (editor != null) {
-                editor.commit();
-            }
+            editor.putString(MIGRATION_VERSION_KEY, MIGRATION_VERSION);
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to persist encrypted credential store migration"
+            );
+            migrationFailure = null;
         }
     }
 
-    private static boolean isManagedKey(String key) {
+    private void commitOrThrow(
+        SharedPreferences.Editor editor,
+        Map<String, ?> snapshot,
+        String message
+    ) {
+        if (!editor.commit()) {
+            restoreSnapshot(snapshot);
+            throw new IllegalStateException(message);
+        }
+    }
+
+    private void restoreSnapshot(Map<String, ?> snapshot) {
+        SharedPreferences.Editor rollback = preferences.edit();
+        rollback.clear();
+        for (Map.Entry<String, ?> entry : snapshot.entrySet()) {
+            putStoredValue(rollback, entry.getKey(), entry.getValue());
+        }
+        rollback.commit();
+    }
+
+    private static void putStoredValue(
+        SharedPreferences.Editor editor,
+        String key,
+        Object value
+    ) {
+        if (value instanceof String) {
+            editor.putString(key, (String) value);
+        } else if (value instanceof Boolean) {
+            editor.putBoolean(key, (Boolean) value);
+        } else if (value instanceof Integer) {
+            editor.putInt(key, (Integer) value);
+        } else if (value instanceof Long) {
+            editor.putLong(key, (Long) value);
+        } else if (value instanceof Float) {
+            editor.putFloat(key, (Float) value);
+        } else if (value instanceof Set) {
+            Set<String> strings = new HashSet<>();
+            for (Object item : (Set<?>) value) {
+                if (item instanceof String) {
+                    strings.add((String) item);
+                }
+            }
+            editor.putStringSet(key, strings);
+        }
+    }
+
+    private static boolean isEncryptedKey(String key) {
         if (key == null) {
+            return false;
+        }
+        if (MIGRATION_VERSION_KEY.equals(key)) {
+            return false;
+        }
+        if (IDENTITY_KEY.equals(normalizeKey(key))) {
             return false;
         }
         return (
             key.startsWith(KEY_PREFIX) ||
-            MANAGED_LOGICAL_KEYS.contains(normalizeKey(key)) ||
-            IDENTITY_KEY.equals(normalizeKey(key))
+            MANAGED_LOGICAL_KEYS.contains(normalizeKey(key))
         );
     }
 
     private static String encryptIfNeeded(String key, String plaintext) {
-        if (
-            IDENTITY_KEY.equals(normalizeKey(key)) ||
-            !isManagedKey(key)
-        ) {
+        if (!isEncryptedKey(key)) {
             return plaintext;
         }
         return encryptValue(plaintext);
     }
 
-    private static String decryptIfNeeded(String stored) {
-        if (stored == null || !stored.startsWith(CIPHER_PREFIX)) {
+    private String decryptIfNeeded(String key, String stored) {
+        if (stored == null) {
+            return null;
+        }
+        if (!isEncryptedKey(key)) {
+            return stored;
+        }
+        if (
+            !MIGRATION_VERSION.equals(
+                preferences.getString(MIGRATION_VERSION_KEY, null)
+            )
+        ) {
+            return stored;
+        }
+        if (!stored.startsWith(CIPHER_PREFIX)) {
             return stored;
         }
         return decryptValue(stored);
@@ -393,11 +524,12 @@ public class AgentConfigStore {
             candidates[index++] = KEY_PREFIX + alias;
         }
         synchronized (STORE_LOCK) {
+            ensureReady();
             for (String candidate : candidates) {
                 if (preferences.contains(candidate)) {
                     String value = preferences.getString(candidate, null);
                     if (value != null) {
-                        return decryptIfNeeded(value);
+                        return decryptIfNeeded(candidate, value);
                     }
                 }
             }
@@ -461,6 +593,7 @@ public class AgentConfigStore {
         }
         String value = token.trim();
         synchronized (STORE_LOCK) {
+            ensureReady();
             String targetKey = null;
             for (String candidate : new String[] {
                 "device_token",
@@ -478,21 +611,26 @@ public class AgentConfigStore {
             if (targetKey == null) {
                 targetKey = KEY_PREFIX + "device_token";
             }
-            preferences
-                .edit()
-                .putString(targetKey, encryptIfNeeded(targetKey, value))
-                .commit();
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
+            SharedPreferences.Editor editor = preferences.edit();
+            editor.putString(targetKey, encryptIfNeeded(targetKey, value));
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to persist push token"
+            );
         }
     }
 
     /** Return the optional native config overlay JSON, or an empty object. */
     public String getConfigJson() {
         synchronized (STORE_LOCK) {
+            ensureReady();
             String raw = preferences.getString(CONFIG_KEY, null);
             if (raw == null || raw.trim().isEmpty()) {
                 return "{}";
             }
-            return decryptIfNeeded(raw);
+            return decryptIfNeeded(CONFIG_KEY, raw);
         }
     }
 }

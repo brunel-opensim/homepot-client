@@ -150,9 +150,10 @@ public class AgentLifecycleTest {
             .putString("homepot_api_key", "plaintext-api-key")
             .putString("homepot_site_id", TEST_SITE_ID)
             .putString("homepot_backend_url", "https://api.example.com")
+            .putString("homepot_device_name", "enc:v1:Counter 1")
             .putString("homepot_push_token", "plaintext-push-token")
-            .putString("agent_identity", "device-existing-identity")
-            .putString("unrelated_pref", "keep-plaintext")
+            .putString("agent_identity", "enc:v1:device-existing-identity")
+            .putString("unrelated_pref", "enc:v1:keep")
             .commit();
 
         AgentConfigStore store = new AgentConfigStore(context);
@@ -179,20 +180,34 @@ public class AgentLifecycleTest {
                 "plaintext-api-key"
             )
         );
+        assertFalse(
+            "enc:v1:Counter 1".equals(
+                prefs.getString("homepot_device_name", null)
+            )
+        );
         assertEquals(
-            "device-existing-identity",
+            "enc:v1:device-existing-identity",
             prefs.getString("agent_identity", null)
         );
         assertEquals(
-            "keep-plaintext",
+            "enc:v1:keep",
             prefs.getString("unrelated_pref", null)
         );
         assertEquals(TEST_DEVICE_ID, store.getDeviceId());
         assertEquals("plaintext-api-key", store.getApiKey());
         assertEquals("plaintext-push-token", store.getPushToken());
+        assertEquals("enc:v1:Counter 1", store.getDeviceName());
+        assertEquals("enc:v1:keep", store.getValue("unrelated_pref"));
+        String snapshot = store.readAllJson();
+        assertTrue(snapshot.contains("enc:v1:Counter 1"));
+        assertTrue(snapshot.contains("enc:v1:keep"));
+        assertTrue(snapshot.contains("enc:v1:device-existing-identity"));
         assertEquals(
             "plaintext-api-key",
             new AgentConfigStore(context).getApiKey()
+        );
+        assertTrue(
+            prefs.contains(AgentConfigStore.MIGRATION_VERSION_KEY)
         );
 
         JSONObject update = new JSONObject();

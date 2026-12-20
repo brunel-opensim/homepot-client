@@ -99,11 +99,18 @@ final class AgentPushTokens {
         }
         String value = token.trim();
         Context appContext = context.getApplicationContext();
-        AgentConfigStore store = new AgentConfigStore(appContext);
-        boolean changed = !value.equals(store.getPushToken());
-        store.savePushToken(value);
-        if (changed) {
-            AgentRuntimeManager.get(appContext).onPushTokenChanged(value);
+        try {
+            AgentConfigStore store = new AgentConfigStore(appContext);
+            boolean changed = !value.equals(store.getPushToken());
+            store.savePushToken(value);
+            if (changed) {
+                AgentRuntimeManager.get(appContext).onPushTokenChanged(value);
+            }
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to persist FCM token: " + error.getMessage()
+            );
         }
     }
 }
