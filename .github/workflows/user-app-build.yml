@@ -1072,6 +1072,113 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  android-tests-release:
+    name: Android Release Instrumented Tests (API 37 emulator)
+    needs: [quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: user_app
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+          cache-dependency-path: user_app/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare ephemeral Android release-test keystore
+        id: android_keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          signing_dir="$RUNNER_TEMP/homepot-android-release-test-signing"
+          mkdir -p "$signing_dir"
+          chmod 700 "$signing_dir"
+          keystore_path="$signing_dir/test-release.jks"
+          keytool -genkeypair -noprompt \
+            -keystore "$keystore_path" \
+            -storetype PKCS12 \
+            -storepass homepot-ci-test-password \
+            -keypass homepot-ci-test-password \
+            -alias homepot-ci-test \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=HOMEPOT CI Test,O=HOMEPOT,OU=CI,L=London,ST=London,C=GB" \
+            >/dev/null
+          chmod 600 "$keystore_path"
+          echo "keystore_path=$keystore_path" >> "$GITHUB_OUTPUT"
+          echo "Using ephemeral test keystore for signed release instrumentation tests"
+
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://homepot.cabera.com/api/v1' }}
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Run signed release instrumented tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        env:
+          HOMEPOT_ANDROID_KEYSTORE_PATH: ${{ steps.android_keystore.outputs.keystore_path }}
+          HOMEPOT_ANDROID_KEYSTORE_PASSWORD: homepot-ci-test-password
+          HOMEPOT_ANDROID_KEY_ALIAS: homepot-ci-test
+          HOMEPOT_ANDROID_KEY_PASSWORD: homepot-ci-test-password
+        with:
+          api-level: '37.0'
+          target: default
+          arch: x86_64
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
+            -no-boot-anim -camera-back none
+          disable-animations: true
+          working-directory: user_app/android
+          script: >-
+            ./gradlew connectedReleaseAndroidTest
+            -PhomepotTestBuildType=release --no-daemon
+
+      - name: Upload release instrumented test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-instrumented-test-report
+          path: |
+            user_app/android/app/build/reports/androidTests/connected/**
+            user_app/android/app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   smoke:
     name: Smoke frozen binaries (${{ matrix.os }})
     needs: [quality]

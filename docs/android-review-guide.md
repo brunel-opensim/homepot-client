@@ -21,7 +21,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Permission gating (including `root_access` being unsupported) | Yes (emulator and unit tests) | Yes |
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
 | Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery, feed parsing, same-origin redirect, Base64 checksum, and durable outbox logic tests; install confirmation notification covered by manifest/instrumented checks where permission allows) | Yes |
-| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, and outbox persistence tested; PackageInstaller install requires real-device signing test; release builds reject lower-versionCode rollback) | Yes |
+| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, outbox persistence, and signed release-variant instrumentation tested; real-device signed update requires production signing activation) | Yes |
 | Separate `:agent` process and IPC | Yes (manifest/provider process assertions, instrumented lifecycle/status/cleanup and Python probes over ContentProvider IPC) | Yes, verify process isolation and boot-start behavior on OEM firmware |
 | arm64-v8a build/runtime | Yes (arm64-only Gradle override + API 35 emulator ARM translation instrumented tests) | Yes, verify native arm64 performance and Python runtime on a physical arm64 device |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
@@ -52,6 +52,11 @@ real device using `docs/test-results/android-device-template.md`.
   the native Electron bridge when present and otherwise the user agent (with the
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
+- **Released-build CI coverage:** the `android-tests-release` job signs a
+  release-variant APK with an ephemeral test certificate and runs the
+  instrumented suite (`-PhomepotTestBuildType=release`) on an API 37 emulator
+  to exercise the minified release configuration, manifest, providers, and
+  Python bridge before production signing.
 - **arm64-v8a CI coverage:** the `android-tests-arm64` job builds the debug
   APK with `-PhomepotAbis=arm64-v8a` and runs the instrumented suite on an API
   35 Google APIs x86_64 emulator with ARM translation enabled, covering the
