@@ -87,11 +87,11 @@ version name/code, launchable activity, and debug signature before staging it.
 The APK embeds CPython (Chaquopy), packages `httpx`, `psutil`, and
 `platformdirs`, and includes the on-device agent runtime, foreground service,
 supervisor, `HomepotAgent` Capacitor plugin, FCM wake-up service, native action
-bridge, Keystore-encrypted credential store, and gated boot receiver. The
-current React UI still shows the Android shell note and does not yet call the
-plugin start/stop flow; that UI wiring is a follow-up step. Local Android builds
-need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is 3.13) because
-Chaquopy runs `pip` on the build machine; CI installs 3.13 with
+bridge, Keystore-encrypted credential store, and gated boot receiver. The React
+UI starts the agent after provisioning and shows runtime status, heartbeat,
+push fallback, and battery guidance on the Dashboard and Settings pages. Local
+Android builds need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is
+3.13) because Chaquopy runs `pip` on the build machine; CI installs 3.13 with
 `actions/setup-python`.
 
 The launcher icon and splash screen are generated from
@@ -110,19 +110,20 @@ VITE_API_BASE_URL=https://homepot.cabera.com/api/v1 npm run electron:preview
 Then choose the simulated-device path (desktop app only) and select the
 `Android POS` profile.
 
-The Android shell provides onboarding, device provisioning, and Keystore-backed
-credential storage. The packaged embedded runtime is described in
+The Android shell provides onboarding, device provisioning, Keystore-backed
+credential storage, and the packaged embedded runtime described in
 `docs/android-embedded-agent.md`: a foreground service owns the staged Python
 runtime, and the `HomepotAgent` plugin exposes start, stop, status, cleanup,
-native actions, FCM wake-ups, boot gating, and battery-settings help. Because
-the React UI has not yet been wired to the plugin start/stop flow, the setup
-wizard and dashboard still show the factual Android shell note:
+native actions, FCM wake-ups, boot gating, and battery-settings help. The React
+UI starts the agent after provisioning and shows Agent Runtime status on the
+Dashboard and Settings pages. The setup wizard and dashboard still show runtime
+guidance until real-device heartbeat/telemetry evidence is recorded:
 
 - The desktop-only option is labelled **Launch simulated device (desktop app)**
   and is blocked outside the Electron app.
-- The setup method and review steps display a note that the Android shell does
-  not yet start an on-device agent from the UI.
-- The dashboard repeats the note while the Android device is connecting or
+- The setup method/review steps explain that the embedded runtime is included
+  and point the operator to Agent Runtime status and battery settings.
+- The dashboard repeats that guidance while the Android device is connecting or
   offline, so `First heartbeat — waiting` is not mistaken for a transient
   network issue.
 

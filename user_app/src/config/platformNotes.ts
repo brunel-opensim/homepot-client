@@ -1,5 +1,11 @@
-// Shared UI note for the Android app shell. It must stay factual: the shell
-// handles onboarding, provisioning, and credential storage, but there is no
-// on-device agent sending heartbeats or telemetry yet.
-export const ANDROID_SHELL_NO_AGENT_NOTE =
-  'Android app shell: device enrolment works, but this shell does not run an on-device agent yet. It does not send heartbeats or telemetry, so the device stays offline until an agent connects.'
+// Native Android shell guidance. The shell carries the embedded runtime, but
+// the UI keeps guidance visible until real-device heartbeat and telemetry
+// evidence is recorded.
+export const ANDROID_SHELL_NOTE =
+  'Android app shell: device enrolment works and the embedded agent runtime is included. Check Agent Runtime status on the Dashboard; if the device stays offline, start the agent or review battery optimization settings.'
+
+// Browser sessions on Android cannot start the embedded native runtime.
+export const ANDROID_BROWSER_NO_AGENT_NOTE =
+  'Android browser: device enrolment works, but this browser session does not include the embedded agent runtime. Install the Android APK to run the agent and send heartbeats or telemetry.'
+
+export const ANDROID_SHELL_NO_AGENT_NOTE = ANDROID_BROWSER_NO_AGENT_NOTE

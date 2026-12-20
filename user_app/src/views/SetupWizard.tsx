@@ -5,7 +5,8 @@ import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
-import { ANDROID_SHELL_NO_AGENT_NOTE } from '../config/platformNotes'
+import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
+import { isAndroidNativeAgentAvailable, startAndroidAgent } from '../services/androidAgent'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [
@@ -325,15 +326,19 @@ function Step1() {
 
 function ReviewStep({ onBack }: { onBack: () => void }) {
   const navigate = useNavigate()
-  const { setupState, useEmulator, emulatorType, setIsProvisioned, setIsEmulatorRunning } = useApp()
+  const { setupState, setSetupState, useEmulator, emulatorType, setIsProvisioned, setIsEmulatorRunning } = useApp()
   const { siteId, deviceName, deviceType, deviceOs, bootstrapKey } = setupState
   const [loading, setLoading] = useState(false)
+  const [provisionedLocally, setProvisionedLocally] = useState(Boolean(setupState.credentialsSaved))
   const [error, setError] = useState('')
   const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
   const isDev = import.meta.env.DEV
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
   const androidShell = isAndroidAppShell()
+  const androidNote = isAndroidNativeAgentAvailable()
+    ? ANDROID_SHELL_NOTE
+    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   useEffect(() => {
     let cancelled = false
@@ -349,7 +354,37 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
 
   const legacyType = roleToLegacyType(deviceType, catalog)
 
+  function markCredentialsSaved() {
+    setProvisionedLocally(true)
+    setSetupState({ ...setupState, credentialsSaved: true })
+  }
+
+  async function startProvisionedAgent(): Promise<boolean> {
+    if (!isAndroidNativeAgentAvailable()) return true
+    try {
+      const status = await startAndroidAgent()
+      if (status?.state === 'error') {
+        throw new Error(status.lastBackendError || 'Agent reported an error state')
+      }
+      return true
+    } catch (err) {
+      setProvisionedLocally(true)
+      setIsProvisioned(true)
+      setLoading(false)
+      setError(
+        `Device provisioned, but the embedded agent could not start: ${
+          err instanceof Error ? err.message : 'unknown error'
+        }. Continue to the Dashboard to retry or review status.`,
+      )
+      return false
+    }
+  }
+
   async function handleComplete() {
+    if (provisionedLocally) {
+      navigate('/home')
+      return
+    }
     setLoading(true)
     setError('')
     try {
@@ -392,6 +427,8 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           deviceOs,
           enrollmentMethod: 'self-enrolled',
         })
+        markCredentialsSaved()
+        if (!(await startProvisionedAgent())) return
         setLoading(false)
         setIsProvisioned(true)
         navigate('/home')
@@ -409,6 +446,8 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       if (!d?.device_id || !d?.api_key) throw new Error('Provisioning response did not include device credentials.')
 
       await credentialStorage.save({ deviceId: d.device_id, apiKey: d.api_key, siteId, deviceName: deviceName || 'My Device', deviceType, deviceOs, enrollmentMethod: 'self-enrolled', backendUrl: setupState.backendUrl || backendBaseUrl })
+      markCredentialsSaved()
+      if (!(await startProvisionedAgent())) return
       await window.electronAPI?.agent.start()
       setLoading(false)
       setIsProvisioned(true)
@@ -476,6 +515,8 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         >
           {loading ? (
             <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />{useEmulator ? 'Launching...' : 'Provisioning...'}</>
+          ) : provisionedLocally ? (
+            'Continue to Dashboard'
           ) : (
             useEmulator ? 'Launch Simulated Device' : 'Complete Setup'
           )}
@@ -491,7 +532,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       )}
       {androidShell && (
         <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {ANDROID_SHELL_NO_AGENT_NOTE}
+          {androidNote}
         </p>
       )}
       {error && <p className="w-full text-left text-xs text-red-400">{error}</p>}
@@ -588,6 +629,9 @@ function ModeStep() {
   const navigate = useNavigate()
   const { useEmulator, setUseEmulator, emulatorType, setEmulatorType } = useApp()
   const androidShell = isAndroidAppShell()
+  const androidNote = isAndroidNativeAgentAvailable()
+    ? ANDROID_SHELL_NOTE
+    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   const handleNext = () => {
     if (useEmulator === null) return
@@ -640,7 +684,7 @@ function ModeStep() {
 
       {androidShell && (
         <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {ANDROID_SHELL_NO_AGENT_NOTE}
+          {androidNote}
         </p>
       )}
 

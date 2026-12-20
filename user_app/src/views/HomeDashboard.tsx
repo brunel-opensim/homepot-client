@@ -9,8 +9,10 @@ import { getCachedTelemetry, setCachedTelemetry } from '../services/telemetryCac
 import { MANAGE_KEY, MONITOR_KEYS, onPermissionsChanged } from '../services/permissionsEvents'
 import type { DeviceStatus, DeviceMetrics } from '../services/api'
 import { PERMISSIONS_POLL_MS } from '../config/polling'
-import { ANDROID_SHELL_NO_AGENT_NOTE } from '../config/platformNotes'
+import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import { isAndroidAppShell } from '../utils/deviceIdentity'
+import { isAndroidNativeAgentAvailable } from '../services/androidAgent'
+import AndroidAgentCard from '../components/AndroidAgentCard'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'
@@ -303,6 +305,9 @@ export default function HomeDashboard() {
   const connectivity = status?.connectivity_state || 'unknown'
   const lifecycle = status?.lifecycle_state || 'unknown'
   const androidShell = isAndroidAppShell()
+  const androidNote = isAndroidNativeAgentAvailable()
+    ? ANDROID_SHELL_NOTE
+    : ANDROID_BROWSER_NO_AGENT_NOTE
   // The agent heartbeats every 30s. If we cannot reach the backend and the
   // last known heartbeat is older than this, the device really is offline —
   // not merely reconnecting.
@@ -429,10 +434,12 @@ export default function HomeDashboard() {
           />
         )}
 
+        <AndroidAgentCard />
+
         {androidShell && !isOnline && (
           <div className="px-5 pt-2">
             <p className="rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-xs text-amber-200">
-              {ANDROID_SHELL_NO_AGENT_NOTE}
+              {androidNote}
             </p>
           </div>
         )}

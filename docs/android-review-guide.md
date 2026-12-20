@@ -80,10 +80,12 @@ real device using `docs/test-results/android-device-template.md`.
   action executor, encrypted `AgentConfigStore`, and a gated `BootReceiver`.
   The runtime supports start/stop/status/cleanup, heartbeat/telemetry/command
   polling, FCM wake-ups with polling fallback, native notifications/battery
-  status, and boot start when explicitly enabled. The React UI still shows the
-  existing Android shell note and does not yet call the plugin start/stop flow;
-  UI wiring and removal of the shell note remain follow-up work. The setup
-  wizard labels the desktop-only path **Launch simulated device (desktop app)**.
+  status, and boot start when explicitly enabled. The React UI starts the agent
+  after provisioning, shows Agent Runtime status/battery guidance on the
+  Dashboard and Settings pages, and handles the native remote-unpair event.
+  Runtime guidance remains visible until real-device heartbeat/telemetry
+  evidence is recorded. The setup wizard labels the desktop-only path **Launch
+  simulated device (desktop app)**.
 - **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
   provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
   It reuses the FCM HTTP v1 transport and service-account authentication from

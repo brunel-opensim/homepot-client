@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { credentialStorage } from '../services/credentialStorage'
+import { addAndroidAgentListener } from '../services/androidAgent'
 import { verifyDeviceCredentials } from '../services/api'
 import { AppContext } from './AppContext'
 import type { AppContextType, DeviceInfo, SetupState } from './AppContext'
@@ -84,6 +85,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })()
     })
     return () => {
+      unsubscribe?.()
+    }
+  }, [navigate, setIsProvisioned])
+
+  // Handle remote unpair emitted by the embedded Android runtime.
+  useEffect(() => {
+    let active = true
+    let unsubscribe: (() => void) | null = null
+    void addAndroidAgentListener('deviceUnpaired', () => {
+      if (!active) return
+      void (async () => {
+        try { await credentialStorage.clear() } catch { /* ignore */ }
+        setIsProvisioned(false)
+        navigate('/setup')
+      })()
+    })
+      .then((handle) => {
+        if (!handle) return
+        if (active) {
+          unsubscribe = () => { void handle.remove() }
+        } else {
+          void handle.remove()
+        }
+      })
+      .catch(() => {
+        // Remote unpair listener is best-effort.
+      })
+    return () => {
+      active = false
       unsubscribe?.()
     }
   }, [navigate, setIsProvisioned])

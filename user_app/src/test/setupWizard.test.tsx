@@ -8,6 +8,25 @@ const mockFetch = vi.fn()
 globalThis.fetch = mockFetch
 const originalUserAgent = navigator.userAgent
 
+const mockAndroidAgent = vi.hoisted(() => ({
+  available: false,
+  status: vi.fn(),
+  start: vi.fn(),
+  stop: vi.fn(),
+  openBattery: vi.fn(),
+  addListener: vi.fn(),
+}))
+
+vi.mock('../services/androidAgent', () => ({
+  isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+  getAndroidAgentStatus: (...args: unknown[]) => mockAndroidAgent.status(...args),
+  startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
+  stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
+  openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
+    mockAndroidAgent.openBattery(...args),
+  addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
+}))
+
 function setupFetchMock(available = true) {
   mockFetch.mockImplementation((url: string) => {
     if (String(url).includes('/verify-bootstrap')) {
@@ -72,6 +91,13 @@ afterEach(() => {
 beforeEach(() => {
   mockFetch.mockReset()
   setupFetchMock(true)
+  mockAndroidAgent.available = false
+  mockAndroidAgent.status.mockReset()
+  mockAndroidAgent.start.mockReset()
+  mockAndroidAgent.stop.mockReset()
+  mockAndroidAgent.openBattery.mockReset()
+  mockAndroidAgent.addListener.mockReset()
+  mockAndroidAgent.addListener.mockResolvedValue(null)
 })
 
 describe('SetupWizard Step 1', () => {
@@ -240,7 +266,7 @@ describe('SetupWizard Method', () => {
     expect(screen.getByRole('button', { name: /set up a real device/i })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('labels the desktop simulator clearly and explains the Android shell gap', async () => {
+  it('labels the desktop simulator clearly and explains the Android shell guidance', async () => {
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
       configurable: true,
@@ -249,14 +275,14 @@ describe('SetupWizard Method', () => {
     await proceedToMethod()
     expect(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })).toBeInTheDocument()
     expect(screen.getByText(/requires the Electron desktop app/i)).toBeInTheDocument()
-    expect(screen.getByText(/does not run an on-device agent yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
+    expect(screen.getByText(/does not include the embedded agent runtime/i)).toBeInTheDocument()
+    expect(screen.getByText(/Install the Android APK/i)).toBeInTheDocument()
   })
 
   it('does not show the Android shell note on desktop', async () => {
     renderSetup()
     await proceedToMethod()
-    expect(screen.queryByText(/does not send heartbeats or telemetry/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/does not include the embedded agent runtime/i)).not.toBeInTheDocument()
   })
 
   it('routes emulator selection to emulator configuration', async () => {
@@ -295,7 +321,8 @@ describe('SetupWizard Emulator Review', () => {
     expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
   })
 
-  it('shows the Android shell limitation on the physical-device review step', async () => {
+  it('shows the native Android runtime guidance on the physical-device review step', async () => {
+    mockAndroidAgent.available = true
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
       configurable: true,
@@ -305,7 +332,97 @@ describe('SetupWizard Emulator Review', () => {
     fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Review Settings')).toBeInTheDocument()
-    expect(screen.getByText(/does not send heartbeats or telemetry/i)).toBeInTheDocument()
+    expect(screen.getByText(/embedded agent runtime is included/i)).toBeInTheDocument()
+  })
+
+  it('starts the embedded agent after provisioning on native Android', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.start.mockResolvedValue({
+      state: 'starting',
+      running: true,
+      lastBackendError: null,
+    })
+    vi.stubEnv('DEV', false)
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/verify-bootstrap')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { verified: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/check-name')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { available: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/bootstrap-provision')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ data: { device_id: 'android-dev-1', api_key: 'key-1', site_id: 'site-001' } }),
+            { status: 200 },
+          ),
+        )
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    })
+    try {
+      renderSetup()
+      await proceedToMethod()
+      fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
+      await vi.waitFor(() => expect(mockAndroidAgent.start).toHaveBeenCalledTimes(1))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps provisioning and reports an embedded agent start failure', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.start.mockRejectedValue(new Error('Credential storage unavailable'))
+    vi.stubEnv('DEV', false)
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/verify-bootstrap')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { verified: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/check-name')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { available: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/bootstrap-provision')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ data: { device_id: 'android-dev-1', api_key: 'key-1', site_id: 'site-001' } }),
+            { status: 200 },
+          ),
+        )
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    })
+    try {
+      renderSetup()
+      await proceedToMethod()
+      fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
+      expect(await screen.findByText(/embedded agent could not start/i)).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Continue to Dashboard' })).toBeInTheDocument()
+      const provisionCalls = () =>
+        mockFetch.mock.calls.filter(([url]) => String(url).includes('/bootstrap-provision')).length
+      expect(provisionCalls()).toBe(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      expect(await screen.findByText('Setup Method')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Continue to Dashboard' })).toBeInTheDocument()
+      expect(provisionCalls()).toBe(1)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('navigates to reached setup pages from the progress links', async () => {

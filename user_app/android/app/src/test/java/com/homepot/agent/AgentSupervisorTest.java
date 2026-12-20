@@ -272,6 +272,41 @@ public class AgentSupervisorTest {
     }
 
     @Test
+    public void restartClearsPreviousHeartbeatUntilFreshBackendConfirmation() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "ONLINE",
+            "2026-12-19T12:00:00Z",
+            null
+        );
+        assertEquals(
+            "2026-12-19T12:00:00Z",
+            supervisor.getLastHeartbeat()
+        );
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom")
+        );
+        scheduler.runDelay(2_000L);
+        assertNull(supervisor.getLastHeartbeat());
+        host.callbacks.onRuntimeRunning(host.lastGeneration);
+        assertNull(supervisor.getLastHeartbeat());
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "ONLINE",
+            "2026-12-19T12:00:30Z",
+            null
+        );
+        assertEquals(
+            "2026-12-19T12:00:30Z",
+            supervisor.getLastHeartbeat()
+        );
+    }
+
+    @Test
     public void restartRequestedRestartsWithoutConsumingCrashBudget() {
         AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
         startRunning(supervisor);
