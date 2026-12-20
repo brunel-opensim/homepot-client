@@ -13,11 +13,13 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
 import android.view.ViewGroup;
@@ -66,7 +68,9 @@ public class AgentLifecycleTest {
         PackageManager pm = context.getPackageManager();
         PackageInfo info = pm.getPackageInfo(
             PACKAGE_NAME,
-            PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES
+            PackageManager.GET_PERMISSIONS |
+            PackageManager.GET_SERVICES |
+            PackageManager.GET_RECEIVERS
         );
         List<String> requested = Arrays.asList(info.requestedPermissions);
         for (String permission : new String[] {
@@ -75,6 +79,7 @@ public class AgentLifecycleTest {
             Manifest.permission.FOREGROUND_SERVICE,
             Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE,
             Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.RECEIVE_BOOT_COMPLETED,
             Manifest.permission.WAKE_LOCK,
             "com.google.android.c2dm.permission.RECEIVE",
         }) {
@@ -109,6 +114,24 @@ public class AgentLifecycleTest {
             "FCM service must not be exported",
             messagingService.exported
         );
+        ActivityInfo bootReceiver = null;
+        if (info.receivers != null) {
+            for (ActivityInfo candidate : info.receivers) {
+                if (BootReceiver.class.getName().equals(candidate.name)) {
+                    bootReceiver = candidate;
+                    break;
+                }
+            }
+        }
+        assertNotNull("BootReceiver not declared", bootReceiver);
+        assertTrue(
+            "BootReceiver must be exported for the system boot broadcast",
+            bootReceiver.exported
+        );
+        assertEquals(
+            Manifest.permission.RECEIVE_BOOT_COMPLETED,
+            bootReceiver.permission
+        );
         if (Build.VERSION.SDK_INT >= 34) {
             assertTrue(
                 "Agent service must declare specialUse foreground type",
@@ -135,6 +158,36 @@ public class AgentLifecycleTest {
             assertTrue(expected.getMessage().contains("not provisioned"));
         }
         assertFalse(HomepotAgentService.isServiceRunning());
+    }
+
+    @Test
+    public void bootReceiverRequiresProvisionedEnabledAgent() throws Exception {
+        assertFalse(BootReceiver.shouldStart(context));
+        assertFalse(BootReceiver.startIfEnabled(context));
+        provisionTestDevice();
+        assertFalse(BootReceiver.shouldStart(context));
+
+        AgentConfigStore store = new AgentConfigStore(context);
+        store.setAgentEnabled(true);
+        assertTrue(store.isAgentEnabled());
+        assertTrue(BootReceiver.shouldStart(context));
+
+        store.setAgentEnabled(false);
+        assertFalse(store.isAgentEnabled());
+        assertFalse(BootReceiver.shouldStart(context));
+        assertFalse(BootReceiver.startIfEnabled(context));
+    }
+
+    @Test
+    public void batteryOptimizationSettingsIntentTargetsSystemList() {
+        Intent intent = HomepotAgentPlugin.batteryOptimizationSettingsIntent();
+        assertEquals(
+            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+            intent.getAction()
+        );
+        assertTrue(
+            (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0
+        );
     }
 
     @Test
@@ -399,6 +452,8 @@ public class AgentLifecycleTest {
             JSObject started = HomepotAgentPlugin.startAgent(context);
             assertTrue(started.getBoolean("provisioned"));
             assertTrue(started.getBoolean("running"));
+            assertTrue(new AgentConfigStore(context).isAgentEnabled());
+            assertTrue(BootReceiver.shouldStart(context));
 
             assertTrue(
                 "Agent service did not start",
@@ -458,6 +513,8 @@ public class AgentLifecycleTest {
             JSObject stopped = HomepotAgentPlugin.stopAgent(context);
             assertEquals(AgentSupervisor.STATE_STOPPED, stopped.getString("state"));
             assertFalse(stopped.getBoolean("running"));
+            assertFalse(new AgentConfigStore(context).isAgentEnabled());
+            assertFalse(BootReceiver.shouldStart(context));
             assertTrue(
                 "Intentional stop must preserve credentials",
                 AgentRuntimeManager.get(context).getStore().isProvisioned()
@@ -481,6 +538,7 @@ public class AgentLifecycleTest {
     public void cleanupClearsCredentialsAndStateButPreservesIdentity()
         throws Exception {
         provisionTestDevice();
+        new AgentConfigStore(context).setAgentEnabled(true);
         SharedPreferences prefs = context.getSharedPreferences(
             PREFS_NAME,
             Context.MODE_PRIVATE
@@ -513,6 +571,7 @@ public class AgentLifecycleTest {
         );
         assertNull(prefs.getString("homepot_device_id", null));
         assertNull(prefs.getString("homepot_api_key", null));
+        assertFalse(new AgentConfigStore(context).isAgentEnabled());
         assertFalse(AgentRuntimeManager.get(context).getStore().isProvisioned());
     }
 

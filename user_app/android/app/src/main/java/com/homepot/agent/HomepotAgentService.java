@@ -61,6 +61,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            manager.setAgentEnabledBestEffort(false);
             manager.stop();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();

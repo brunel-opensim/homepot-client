@@ -327,6 +327,7 @@ jobs:
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
               "android.permission.POST_NOTIFICATIONS",
+              "android.permission.RECEIVE_BOOT_COMPLETED",
               "android.permission.WAKE_LOCK",
               "com.google.android.c2dm.permission.RECEIVE",
               "com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
@@ -340,8 +341,8 @@ jobs:
           print(
               "  ok: permissions = INTERNET, ACCESS_NETWORK_STATE, "
               "FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE, "
-              "POST_NOTIFICATIONS, WAKE_LOCK, c2dm.RECEIVE, "
-              "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              "POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED, WAKE_LOCK, "
+              "c2dm.RECEIVE, DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           )
 
           with zipfile.ZipFile(debug_apk) as archive:

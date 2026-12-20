@@ -84,7 +84,7 @@ The User App stores device credentials via an abstract `CredentialStorage` inter
 | Linux (Electron/Tauri) | `LinuxFileStorage` | `~/.homepot/credentials` (mode `0600`) |
 | Electron (macOS / Windows) | `ElectronStorage` | Native IPC bridge to main process |
 | Windows (future) | `WindowsCredManager` | *(placeholder — falls back to `LinuxFileStorage`)* |
-| Android (future) | `AndroidKeystore` | *(placeholder — falls back to `SimulationStorage`)* |
+| Android | `AndroidKeystoreStorage` | Keystore AES-GCM encrypted native store via `HomepotAgent` plugin |
 
 Expanding to a new device/platform means implementing the corresponding `CredentialStorage` backend. The API layer stays the same — every platform hits the same Dashboard endpoints with the same `deviceAuthHeaders`.
 
