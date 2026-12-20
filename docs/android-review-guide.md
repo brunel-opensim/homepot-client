@@ -59,8 +59,10 @@ real device using `docs/test-results/android-device-template.md`.
   non-debuggable status, credential/control ContentProvider IPC, staged Python
   runtime info, foreground service start, and healthy agent status. Package-
   private lifecycle tests remain debug-only in `androidTestDebug`; the release
-  test APK uses test-only harness keeps (`proguard-test-rules.pro`) and no
-  application-class keep rules.
+  test APK uses test-only harness keeps (`proguard-test-rules.pro`), and the
+  release test build keeps only runner runtime dependency namespaces from the
+  shared app classpath (`proguard-test-harness-rules.pro`). No application
+  classes are kept, and shipping release builds do not apply the harness file.
 - **arm64-v8a CI coverage:** the `android-tests-arm64` job builds the debug
   APK with `-PhomepotAbis=arm64-v8a` and runs the instrumented suite on an API
   35 Google APIs x86_64 emulator with ARM translation enabled, covering the

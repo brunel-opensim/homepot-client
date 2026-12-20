@@ -363,7 +363,11 @@ silently downgraded.
   (`-PhomepotTestBuildType=release`) against production R8 rules (launch,
   Capacitor bridge, credential/control providers, staged Python runtime, and
   foreground service). R8 test-APK keeps are limited to the test harness
-  (`proguard-test-rules.pro`), never application classes.
+  (`proguard-test-rules.pro`); release test builds also keep only the runner
+  runtime dependency namespaces from the shared app classpath
+  (`proguard-test-harness-rules.pro`). Application classes remain governed by
+  production R8 rules, and shipping release builds do not apply the harness
+  keep file.
 - `google-services.json` is optional and git-ignored; AOSP builds without it
   exercise polling fallback.
 

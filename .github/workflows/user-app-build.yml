@@ -1164,9 +1164,9 @@ jobs:
             -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: user_app/android
-          script: |
-            ./gradlew connectedReleaseAndroidTest -PhomepotTestBuildType=release --no-daemon
-            adb logcat -d -v brief | grep -E "AndroidJUnitRunner|MonitoringInstr|AndroidRuntime|NoClassDefFoundError|NoSuchMethodError|FATAL|TestRunner" | tail -120 || true
+          script: >-
+            ./gradlew connectedReleaseAndroidTest
+            -PhomepotTestBuildType=release --no-daemon
 
       - name: Verify release instrumentation executed tests
         if: always()
@@ -1178,6 +1178,12 @@ jobs:
           import pathlib
           import sys
           import xml.etree.ElementTree as ET
+          expected = {
+              "com.homepot.agent.ReleaseSmokeTest."
+              "releaseBuildLoadsBundledWebAppThroughCapacitorPlugin",
+              "com.homepot.agent.ReleaseSmokeTest."
+              "releaseProvidersAndPythonRuntimeWork",
+          }
           results = pathlib.Path(
               "android/app/build/outputs/androidTest-results/connected/release"
           )
@@ -1186,17 +1192,31 @@ jobs:
               sys.exit("ERROR: release instrumentation produced no result XML")
           total = 0
           failures = 0
+          skipped = 0
+          seen = set()
           for path in files:
               root = ET.parse(path).getroot()
               total += int(root.attrib.get("tests", "0"))
               failures += int(root.attrib.get("failures", "0")) + int(
                   root.attrib.get("errors", "0")
               )
-          print(f"Release instrumentation tests={total} failures={failures}")
-          if total < 1:
-              sys.exit("ERROR: release instrumentation ran zero tests")
+              skipped += int(root.attrib.get("skipped", "0"))
+              for case in root.iter("testcase"):
+                  seen.add(
+                      f"{case.attrib.get('classname', '')}."
+                      f"{case.attrib.get('name', '')}"
+                  )
+          print(
+              f"Release instrumentation tests={total} failures={failures} "
+              f"skipped={skipped}"
+          )
+          if not expected.issubset(seen):
+              missing = sorted(expected - seen)
+              sys.exit(f"ERROR: release instrumentation missing tests: {missing}")
           if failures:
               sys.exit(f"ERROR: release instrumentation had {failures} failures")
+          if skipped:
+              sys.exit(f"ERROR: release instrumentation skipped {skipped} tests")
           PY
 
       - name: Upload release instrumented test report
@@ -1207,8 +1227,6 @@ jobs:
           path: |
             user_app/android/app/build/reports/androidTests/connected/**
             user_app/android/app/build/outputs/androidTest-results/connected/**
-            user_app/android/app/build/outputs/apk/androidTest/release/*.apk
-            user_app/android/app/build/outputs/mapping/releaseAndroidTest/**
           if-no-files-found: ignore
           retention-days: 14
 

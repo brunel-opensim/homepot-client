@@ -478,8 +478,11 @@ release-variant build with an ephemeral test certificate
 (`android-tests-release`, `-PhomepotTestBuildType=release`) using production
 R8 rules: it launches the WebView/Capacitor app, verifies non-debuggable
 status, exercises credential/control provider IPC, checks the staged Python
-runtime, and starts/stops the foreground service. It does not replace the
-real-device signed-update validation.
+runtime, and starts/stops the foreground service. The release test build keeps
+only runner runtime dependency namespaces (`kotlin`, `androidx.tracing`) from
+the shared app classpath; no application classes are kept, and shipping release
+builds do not apply that harness file. It does not replace the real-device
+signed-update validation.
 Play/enterprise distribution signing and a signed-release real-device update
 test remain future steps; until then Android can still be distributed as a
 sideloaded real-device build.
