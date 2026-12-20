@@ -270,8 +270,20 @@ final class ApkUpdateManager {
                 PackageInstaller.SessionParams.MODE_FULL_INSTALL
             );
         params.setSize(apk.length());
-        if (Build.VERSION.SDK_INT >= 29) {
-            params.setRequestDowngrade(rollback);
+        if (rollback) {
+            // The downgrade hint is not exposed in the public SDK; invoke it
+            // best-effort when available and let PackageInstaller report
+            // whether the device accepts the rollback.
+            try {
+                PackageInstaller.SessionParams.class
+                    .getMethod("setRequestDowngrade", boolean.class)
+                    .invoke(params, true);
+            } catch (Throwable error) {
+                Log.w(
+                    TAG,
+                    "Downgrade hint unavailable: " + error.getMessage()
+                );
+            }
         }
         int sessionId = installer.createSession(params);
         boolean committed = false;
