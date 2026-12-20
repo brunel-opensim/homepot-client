@@ -1168,6 +1168,44 @@ jobs:
             ./gradlew connectedReleaseAndroidTest
             -PhomepotTestBuildType=release --no-daemon
 
+      - name: Verify release instrumentation executed tests
+        if: always()
+        working-directory: user_app
+        shell: bash
+        run: |
+          set -euo pipefail
+          find android/app/build/outputs/apk -type f -name '*.apk' -print || true
+          TEST_APK="$(find android/app/build/outputs/apk/androidTest/release -type f -name '*.apk' | head -1 || true)"
+          if [ -n "$TEST_APK" ]; then
+            echo "Test APK: $TEST_APK"
+            unzip -l "$TEST_APK" | head -20
+            unzip -p "$TEST_APK" classes.dex | strings | grep -E "ReleaseSmokeTest|AndroidJUnitRunner" | head -20 || true
+          fi
+          python3 - <<'PY'
+          import pathlib
+          import sys
+          import xml.etree.ElementTree as ET
+          results = pathlib.Path(
+              "android/app/build/outputs/androidTest-results/connected/release"
+          )
+          files = list(results.glob("TEST-*.xml"))
+          if not files:
+              sys.exit("ERROR: release instrumentation produced no result XML")
+          total = 0
+          failures = 0
+          for path in files:
+              root = ET.parse(path).getroot()
+              total += int(root.attrib.get("tests", "0"))
+              failures += int(root.attrib.get("failures", "0")) + int(
+                  root.attrib.get("errors", "0")
+              )
+          print(f"Release instrumentation tests={total} failures={failures}")
+          if total < 1:
+              sys.exit("ERROR: release instrumentation ran zero tests")
+          if failures:
+              sys.exit(f"ERROR: release instrumentation had {failures} failures")
+          PY
+
       - name: Upload release instrumented test report
         if: always()
         uses: actions/upload-artifact@v4
