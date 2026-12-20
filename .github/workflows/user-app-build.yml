@@ -1180,6 +1180,20 @@ jobs:
             echo "Test APK: $TEST_APK"
             unzip -l "$TEST_APK" | head -20
             unzip -p "$TEST_APK" classes.dex | strings | grep -E "ReleaseSmokeTest|AndroidJUnitRunner|releaseBuild|releaseProviders|org/junit/Test|RunWith|ActivityScenario|Startup" | head -60 || true
+            grep -rl "proguard-test-rules" android/app/build | head -20 || true
+            find android/app/build -iname '*mapping*' -o -iname '*configuration*' | grep -i -E 'mapping|releaseAndroidTest' | head -40 || true
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            DEXDUMP="$SDK_ROOT/build-tools/37.0.0/dexdump"
+            if [ -x "$DEXDUMP" ]; then
+              unzip -p "$TEST_APK" classes.dex > /tmp/release-test-classes.dex
+              "$DEXDUMP" -d /tmp/release-test-classes.dex > /tmp/release-test-dexdump.txt
+              echo "--- ReleaseSmokeTest dexdump ---"
+              grep -n -A160 -B5 "Lcom/homepot/agent/ReleaseSmokeTest;" /tmp/release-test-dexdump.txt | head -220 || true
+              echo "--- runtime annotations ---"
+              grep -n -E "VISIBILITY_RUNTIME|RunWith|AndroidJUnit4|Lorg/junit/Test;" /tmp/release-test-dexdump.txt | head -120 || true
+            else
+              echo "dexdump not found at $DEXDUMP"
+            fi
           fi
           python3 - <<'PY'
           import pathlib
