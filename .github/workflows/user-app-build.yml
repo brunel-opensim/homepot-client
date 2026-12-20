@@ -1164,9 +1164,9 @@ jobs:
             -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: user_app/android
-          script: >-
-            ./gradlew connectedReleaseAndroidTest
-            -PhomepotTestBuildType=release --no-daemon --info
+          script: |
+            ./gradlew connectedReleaseAndroidTest -PhomepotTestBuildType=release --no-daemon
+            adb logcat -d -v brief | grep -E "AndroidJUnitRunner|MonitoringInstr|AndroidRuntime|NoClassDefFoundError|NoSuchMethodError|FATAL|TestRunner" | tail -120 || true
 
       - name: Verify release instrumentation executed tests
         if: always()

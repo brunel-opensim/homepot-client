@@ -157,6 +157,10 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (testBuildTypeName == "release") {
+                // Keep only runner runtime dependencies from the shared
+                // classpath; application classes stay fully minified with the
+                // production rules above.
+                proguardFiles 'proguard-test-harness-rules.pro'
                 // R8 minifies the androidTest APK too; keep only test harness
                 // entry points, never application classes.
                 testProguardFiles 'proguard-test-rules.pro'
