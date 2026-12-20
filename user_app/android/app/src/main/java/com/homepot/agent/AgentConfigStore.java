@@ -41,6 +41,7 @@ public class AgentConfigStore {
     static final String IDENTITY_KEY = "agent_identity";
     static final String CIPHER_PREFIX = "enc:v1:";
     static final String MIGRATION_VERSION_KEY = "__homepot_keystore_version";
+    static final String ENABLED_KEY = "homepot_agent_enabled";
     private static final String MIGRATION_VERSION = "1";
     private static final String CONFIG_KEY = "homepot_agent_config";
     private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
@@ -51,6 +52,7 @@ public class AgentConfigStore {
     private static final Object KEYSTORE_LOCK = new Object();
     private static final Set<String> MANAGED_LOGICAL_KEYS = new HashSet<>(
         Arrays.asList(
+            "agent_enabled",
             "api_key",
             "backend_url",
             "device_id",
@@ -633,6 +635,37 @@ public class AgentConfigStore {
                 editor,
                 snapshot,
                 "Unable to persist push token"
+            );
+        }
+    }
+
+    /** Return whether the operator enabled boot/auto-start for the agent. */
+    public boolean isAgentEnabled() {
+        synchronized (STORE_LOCK) {
+            ensureReady();
+            String raw = preferences.getString(ENABLED_KEY, null);
+            if (raw == null) {
+                return false;
+            }
+            String value = decryptIfNeeded(ENABLED_KEY, raw);
+            return "true".equalsIgnoreCase(value) || "1".equals(value);
+        }
+    }
+
+    /** Persist the operator's explicit agent enable/disable choice. */
+    public void setAgentEnabled(boolean enabled) {
+        synchronized (STORE_LOCK) {
+            ensureReady();
+            Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
+            SharedPreferences.Editor editor = preferences.edit();
+            editor.putString(
+                ENABLED_KEY,
+                encryptIfNeeded(ENABLED_KEY, enabled ? "true" : "false")
+            );
+            commitOrThrow(
+                editor,
+                snapshot,
+                "Unable to persist agent enabled state"
             );
         }
     }

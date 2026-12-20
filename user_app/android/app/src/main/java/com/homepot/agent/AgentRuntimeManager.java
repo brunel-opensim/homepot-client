@@ -132,6 +132,23 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         supervisor.stop();
     }
 
+    boolean isAgentEnabled() {
+        try {
+            return store.isAgentEnabled();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to read agent enabled state: " + error.getMessage());
+            return false;
+        }
+    }
+
+    void setAgentEnabled(boolean enabled) {
+        try {
+            store.setAgentEnabled(enabled);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to persist agent enabled state: " + error.getMessage());
+        }
+    }
+
     void onPushWakeup() {
         supervisor.wake();
         dispatchEvent("pushWakeup", "{}");
@@ -155,6 +172,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             }
             cleaningUp = true;
         }
+        setAgentEnabled(false);
         supervisor.stop();
         executor.execute(() -> {
             boolean stopped = host.awaitStopped(CLEANUP_SHUTDOWN_TIMEOUT_MS);
@@ -371,6 +389,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     @Override
     public void onUnpaired() {
+        setAgentEnabled(false);
         try {
             cleanupLocalState();
         } catch (RuntimeException error) {

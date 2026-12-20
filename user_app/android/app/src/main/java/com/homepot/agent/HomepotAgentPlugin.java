@@ -2,9 +2,11 @@ package com.homepot.agent;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
@@ -276,6 +278,32 @@ public class HomepotAgentPlugin extends Plugin {
         }
     }
 
+    /** Open the system battery-optimization settings list for user choice. */
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        try {
+            context.startActivity(batteryOptimizationSettingsIntent());
+            JSObject result = new JSObject();
+            result.put("opened", true);
+            call.resolve(result);
+        } catch (RuntimeException error) {
+            call.reject("Unable to open battery optimization settings", error);
+        }
+    }
+
+    static Intent batteryOptimizationSettingsIntent() {
+        Intent intent = new Intent(
+            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+        );
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent;
+    }
+
     /** Returns runtime verification JSON from the embedded Python runtime. */
     @PluginMethod
     public void pythonInfo(PluginCall call) {
@@ -300,8 +328,10 @@ public class HomepotAgentPlugin extends Plugin {
             throw new IllegalStateException("Device is not provisioned");
         }
         try {
+            manager.setAgentEnabled(true);
             HomepotAgentService.start(context);
         } catch (RuntimeException error) {
+            manager.setAgentEnabled(false);
             manager.stop();
             throw error;
         }
@@ -310,6 +340,7 @@ public class HomepotAgentPlugin extends Plugin {
 
     static JSObject stopAgent(Context context) {
         AgentRuntimeManager manager = AgentRuntimeManager.get(context);
+        manager.setAgentEnabled(false);
         manager.stop();
         HomepotAgentService.stop(context);
         return statusToJSObject(manager.getStatus());
