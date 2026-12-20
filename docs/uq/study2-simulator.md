@@ -162,8 +162,10 @@ Re-run in December 2026 (#1260) at the default **N_MC = 300: 2,700 samples per
 scenario, 16,200 in total**, with `rule="latin_hypercube"` and the centred estimator.
 
 To check the campaign numbers, the same scenarios were also evaluated in-process with
-20,000 independent random samples per matrix (260,000 detector calls per scenario).
-That reference is listed beside each index.
+20,000 independent random samples per matrix (180,000 detector calls per scenario).
+That reference is listed beside each index. It is reproduced by
+`uq/common/reference_sobol.py --study 2` (default `--n 20000 --seed 0`), which uses
+the same scenario ranges (`scenarios.py`) and the same estimators as the campaign.
 
 ### Score distributions by scenario
 
@@ -194,10 +196,10 @@ index. Inputs not listed have S1 and ST below 0.01.
 | high_cpu | `cpu_percent` | **0.89** [0.78, 1.00] | 0.89 | 1.00 / 1.00 | 0.00 |
 | low_memory | `error_rate` | **0.90** [0.72, 1.07] | 0.92 | 1.00 / 0.99 | 1.16 |
 | high_errors | `consecutive_failures` | **0.96** [0.85, 1.07] | 0.96 | 1.00 / 1.00 | 0.96 |
-| degraded | `consecutive_failures` | **0.34** [0.12, 0.51] | **0.97** | 0.49 / 0.91 | 0.37 |
-| degraded | `flapping_count` | 0.08 [0.00, 0.13] | **0.46** | 0.05 / 0.43 | 0.19 |
-| degraded | `cpu_percent`, `memory_percent` | ≤ 0.03 | ≤ 0.09 | ≤ 0.01 / ≤ 0.08 | 0.00, 0.08 |
-| offline | `flapping_count` | **1.17** [0.93, 1.41] | 1.11 | 0.98 / 1.00 | 1.14 |
+| degraded | `consecutive_failures` | **0.34** [0.12, 0.51] | **0.97** | 0.52 / 0.95 | 0.37 |
+| degraded | `flapping_count` | 0.08 [0.00, 0.13] | **0.46** | 0.04 / 0.40 | 0.19 |
+| degraded | `cpu_percent`, `memory_percent` | ≤ 0.03 | ≤ 0.09 | ≤ 0.01 / ≤ 0.07 | 0.00, 0.08 |
+| offline | `flapping_count` | **1.17** [0.93, 1.41] | 1.11 | 1.00 / 1.00 | 1.14 |
 
 ![First-order Sobol indices — score sensitivity by scenario and metric](images/sobol_heatmap.png)
 
@@ -206,7 +208,7 @@ index. Inputs not listed have S1 and ST below 0.01.
 True first-order indices lie in $[0, 1]$; the values here are Monte Carlo estimates,
 so they can overshoot. `offline` overshoots most because its score is a rare event:
 it is 0.8 except when `flapping_count` rounds to exactly 5 (about 10% of samples), so
-only about 30 of the 300 base rows carry information. The reference value (0.98)
+only about 30 of the 300 base rows carry information. The reference value (1.00)
 and the total-order index (1.11) agree that `flapping_count` controls all of it.
 Raising `STUDY2_N_MC` narrows the intervals.
 

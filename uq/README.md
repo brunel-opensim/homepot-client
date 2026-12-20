@@ -121,7 +121,9 @@ are forwarded on `--remote` runs automatically.
 Running a study produces two kinds of output (both gitignored):
 
 - **`figs/*.png`** — Sobol bar charts, histograms, heatmaps, and violin plots.
-- **`results.json`** — machine-readable Sobol indices and statistics.
+- **`results*.json`** — machine-readable Sobol indices and statistics (file names
+  per study are listed under
+  [Machine-readable results](#machine-readable-results-results-json-files)).
 
 These are **not committed to the repository**. Run the studies to generate them.
 See the [Key Findings](#key-findings-from-server-runs) section for the expected
@@ -322,6 +324,15 @@ Results are printed to stdout.  Plots are saved to the `figs/` subdirectory of
 each study (gitignored, created at runtime).  `MPLBACKEND=Agg` is required on
 headless servers.
 
+The "Reference S1 / ST" columns in the Study 2 and Study 4 docs come from an
+in-process check with 20,000 random samples per matrix (no EasyVVUQ needed,
+about 20 s per study):
+
+```bash
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/common/reference_sobol.py --study 2
+HOMEPOT_PATH=$(pwd) .venv/bin/python uq/common/reference_sobol.py --study 4
+```
+
 > **Tip:** Use the helper script `scripts/run-uq-study.sh` to avoid
 > typing the environment variables every time:
 > ```bash
@@ -349,8 +360,11 @@ headless servers.
 ## Key Findings (from server runs)
 
 Studies 1–8 were executed on the production server (EasyVVUQ, Python 3.12.3);
-Study 9 and the Latin hypercube re-runs of Studies 2, 4 and 5 (#1260) were run
-locally with the same EasyVVUQ version. Studies that use `MCSampler` use
+Study 9 and the #1260 re-runs were run locally with the same EasyVVUQ version:
+Studies 2, 4 and 5 with Latin hypercube and the centred first-order estimator
+(`uq/common/sobol.py`), Studies 3 and 9 with the centred estimator (their rule was
+already Latin hypercube), and Study 6 re-checked after its runner was changed to
+read the weights from `ai/config.yaml` (results unchanged). Studies that use `MCSampler` use
 `rule="latin_hypercube"`; see
 [EasyVVUQ Sampling Methods](../docs/uq/easyvvuq-sampling-methods.md) for why
 `rule="sobol"` must not be used with `QMCAnalysis`.
@@ -549,6 +563,7 @@ uq/
 ├── common/                               ← shared helpers for the studies
 │   ├── runner.py                         ← run_anomaly(): casting + output writing
 │   ├── results_export.py                 ← save_results_json(): results files
+│   ├── reference_sobol.py                ← in-process 20,000-sample reference for Studies 2 and 4
 │   └── sobol.py                          ← centred first-order estimator for MCSampler studies
 ├── study1_anomaly/                       ← Study 1: anomaly detector sensitivity (PCE)
 │   ├── run_anomaly_uq.py                 ← campaign script
@@ -558,6 +573,7 @@ uq/
 │   └── campaign_anomaly_uq/              ← EasyVVUQ working dir (gitignored)
 ├── study2_simulator/                     ← Study 2: simulator scenario validation (Saltelli)
 │   ├── run_simulator_uq.py               ← campaign script
+│   ├── scenarios.py                      ← scenario distributions (shared with reference_sobol.py)
 │   ├── anomaly_runner.py                 ← thin shim delegating to common/runner.py
 │   ├── anomaly_runner.template           ← EasyVVUQ GenericEncoder template
 │   └── figs/                             ← output plots (gitignored)
@@ -568,6 +584,7 @@ uq/
 │   └── figs/                             ← output plots (gitignored)
 └── study4_extended/                      ← Study 4: extended detector sensitivity (Saltelli)
     ├── run_extended_uq.py                ← campaign script
+    ├── scenarios.py                      ← scenario distributions (shared with reference_sobol.py)
     ├── anomaly_runner.py                 ← thin shim delegating to common/runner.py
     ├── anomaly_runner.template           ← EasyVVUQ GenericEncoder template
     └── figs/                             ← output plots (gitignored)
@@ -609,11 +626,19 @@ Detailed methodology, results, and recommendations for all studies live in
 All `figs/` and `campaign_*/` directories are gitignored — they are regenerated on
 each run. Plots are the primary runtime output of each study.
 
-### Machine-readable results (`results.json`)
+### Machine-readable results (results JSON files)
 
-Each study now saves a `results.json` file (in the study directory) containing
-Sobol indices and descriptive statistics before generating plots. This allows
-reading results programmatically without parsing stdout:
+Each study saves its Sobol indices and descriptive statistics as JSON in its own
+directory before generating plots. The file names depend on the study:
+
+| Study | Files |
+|---|---|
+| 1, 6, 7, 8 | `results.json` |
+| 2, 4, 5 | `results_<scenario>.json` (one per scenario) |
+| 3 | `results_nominal.json` (main campaign) and `results_<prior>.json` (one per `success_rate` prior) |
+| 9 | `results_baseline.json`, `results_<scenario>.json` and `results_summary.json` |
+
+This allows reading results programmatically without parsing stdout:
 
 ```bash
 cat uq/study6_failure_predictor/results.json
@@ -634,7 +659,7 @@ cat uq/study6_failure_predictor/results.json
 
 Studies 1, 4, 5, 6, 7, and 8 delete their campaign working directories after
 results are saved and plots are generated. This keeps disk usage low (~1.3 MB
-per full run instead of ~110 MB). The `results.json` file and `figs/` plots
+per full run instead of ~110 MB). The results JSON files and `figs/` plots
 are preserved.
 
 Studies 2 and 3 also clean up per-scenario campaign directories after each

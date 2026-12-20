@@ -131,16 +131,17 @@ A and B matrices and are not affected.
 | Study | Sampler | Rule before #1260 | Affected by the rule? | Action |
 |---|---|---|---|---|
 | Study 1 (Anomaly) | `PCESampler` (order 2) | n/a | No | None |
-| Study 2 (Simulator) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
-| Study 3 (Push) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | None |
-| Study 4 (Extended) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
-| Study 5 (Gates) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube (done in #1260) |
+| Study 2 (Simulator) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube and the centred estimator (#1260) |
+| Study 3 (Push) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | Re-run with the centred estimator (#1260); rule unchanged |
+| Study 4 (Extended) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube and the centred estimator (#1260) |
+| Study 5 (Gates) | `MCSampler` + `QMCAnalysis` | `sobol` | **Yes** | Re-run with Latin hypercube and the centred estimator (#1260) |
 | Study 6 (Failure Predictor) | `PCESampler` (order 2) | n/a | No | None |
 | Study 7 (Context Budget) | `PCESampler` (order 2) | n/a | No | None |
 | Study 8 (Real LLM) | `PCESampler` (order 2) | n/a | No | None |
-| Study 9 (Security Posture) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | None (has its own Ishigami check) |
+| Study 9 (Security Posture) | `MCSampler` + `QMCAnalysis` | `latin_hypercube` | No | Re-run with the centred estimator (#1260); rule unchanged (has its own Ishigami check) |
 
-The shift problem in Section 2.5 affects every `MCSampler` study, including
+The "Affected by the rule?" column is about the `rule="sobol"` problem only. The
+shift problem in Section 2.5 affects every `MCSampler` study, including
 Studies 3 and 9, so all five were re-run with the centred estimator in #1260.
 
 The correlation between the two halves at each affected study's own sample size

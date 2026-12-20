@@ -133,7 +133,7 @@ before chaospy is imported. This will be removable once chaospy is updated.
 ```
 EasyVVUQ campaign  (run_push_uq.py)
 │
-├─ MCSampler (Saltelli) → 20 000 input combinations
+├─ MCSampler (Saltelli) → 35 000 input combinations (N_MC = 5,000, d = 5)
 │
 ├─ GenericEncoder        → writes each set of values into input.json
 │                           (template: push_runner.template)
@@ -171,7 +171,7 @@ indices agree with the earlier N_MC = 10,000 run to within 0.04, except
 `campaign_time_ms` / delivery delay (0.99 then, 0.90 now; it remains the only
 driver); the
 prior-sensitivity indices, whose output has a small spread around its mean, moved
-from 1.07–1.24 to their exact value of 1.
+from 1.07–1.24 to 0.98–1.02, within sampling error of their exact value of 1.
 
 ### Main campaign (5 inputs: p, n, delivery delay, latency, Wi-Fi)
 
@@ -219,8 +219,8 @@ the reason for the shift from `success_rate` (old model) to `wifi_signal_dbm`.
 
 ### Reliability interpretation
 
-- Under the nominal prior, expected failures average **8.66 devices per campaign**,
-  with broad uncertainty (P90 = **18.4** expected failures).
+- Under the nominal prior, expected failures average **8.73 devices per campaign**,
+  with broad uncertainty (P90 = **18.39** expected failures).
 - The mean failure rate is **33.9%** — far higher than the ~5% implied by the
   success-rate prior alone, because weak Wi-Fi and high latency degrade the effective
   success rate.
@@ -229,10 +229,10 @@ the reason for the shift from `success_rate` (old model) to `wifi_signal_dbm`.
 
 - `failure_rate` is driven primarily by **Wi-Fi signal strength** (S₁ = 0.62) and
   **network latency** (S₁ = 0.32), not by the `success_rate` prior (S₁ = 0.08).
-- `expected_failures` is driven by **fleet size** (S₁ = 0.50), then Wi-Fi (0.27).
+- `expected_failures` is driven by **fleet size** (S₁ = 0.49), then Wi-Fi (0.24) and latency (0.13).
 - `campaign_time_ms` is almost entirely **delivery delay** (S₁ = 0.90).
 - Holding the network params fixed restores `success_rate` as the dominant
-  `failure_rate` driver (S₁ ≈ 1.0–1.2), confirming the network penalties are the
+  `failure_rate` driver (S₁ = 0.98–1.02, exact value 1), confirming the network penalties are the
   reason for the shift.
 
 ### Decision interpretation

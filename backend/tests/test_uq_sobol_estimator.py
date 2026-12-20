@@ -86,3 +86,33 @@ def test_constant_output_gives_zero() -> None:
     s1, st = _indices(lambda x: np.full(len(x), 0.8), n=100)
     assert s1 == pytest.approx([0.0, 0.0, 0.0])
     assert st == pytest.approx([0.0, 0.0, 0.0])
+
+
+def test_reference_evaluate_rounds_integer_inputs() -> None:
+    """The reference check casts inputs the same way as uq/common/runner.py."""
+    from uq.common.reference_sobol import evaluate
+
+    seen = []
+
+    class _Detector:
+        def check_anomaly(self, metrics):  # type: ignore[no-untyped-def]
+            seen.append(metrics)
+            return float(metrics["consecutive_failures"]), []
+
+    rows = np.array([[91.2, 2.6], [10.0, 3.4]])
+    scores = evaluate(_Detector(), ["cpu_percent", "consecutive_failures"], rows)
+    assert scores.tolist() == [3.0, 3.0]
+    assert seen[0] == {"cpu_percent": 91.2, "consecutive_failures": 3}
+    assert isinstance(seen[1]["consecutive_failures"], int)
+
+
+def test_reference_study2_high_errors() -> None:
+    """Study 2 ``high_errors`` is decided by consecutive_failures alone."""
+    pytest.importorskip("chaospy")
+    from ai.anomaly_detection import AnomalyDetector
+    from uq.common.reference_sobol import load_scenarios, reference_indices
+
+    scenarios, _ = load_scenarios(2)
+    res = reference_indices(scenarios["high_errors"], 2_000, 0, AnomalyDetector())
+    assert res["sobols_first"]["consecutive_failures"] == pytest.approx(1.0, abs=0.1)
+    assert res["sobols_total"]["error_rate"] == pytest.approx(0.0, abs=0.02)

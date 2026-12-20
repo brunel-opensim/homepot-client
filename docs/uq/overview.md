@@ -138,8 +138,10 @@ the rest), use `python tools/run-uq-studies.py`; see `uq/README.md` for options.
 
 Results are printed to stdout. Plots are saved to the `figs/` subdirectory of each
 study, and machine-readable results are written to each study directory
-(`results.json` for the single-scenario studies, `results_<scenario>.json` for the
-scenario studies). Both are created at runtime and are gitignored.
+(`results.json` for Studies 1, 6, 7 and 8; `results_<scenario>.json` for Studies 2,
+4 and 5; `results_nominal.json` plus `results_<prior>.json` for Study 3; and
+`results_baseline.json`, `results_<scenario>.json` and `results_summary.json` for
+Study 9). Both are created at runtime and are gitignored.
 
 ### Sampling rule
 
@@ -239,6 +241,7 @@ uq/
 ├── common/                              ← shared helpers for the studies
 │   ├── runner.py                        ← run_anomaly(): casting + output writing
 │   ├── results_export.py                ← save_results_json(): results files
+│   ├── reference_sobol.py               ← in-process 20,000-sample reference for Studies 2 and 4
 │   └── sobol.py                         ← centred first-order estimator for MCSampler studies
 ├── study1_anomaly/                      ← Study 1: anomaly detector sensitivity (PCE)
 │   ├── run_anomaly_uq.py                ← campaign script
@@ -248,6 +251,7 @@ uq/
 │   └── results.json                     ← Sobol indices + statistics
 ├── study2_simulator/                    ← Study 2: simulator scenario validation (Saltelli)
 │   ├── run_simulator_uq.py              ← campaign script
+│   ├── scenarios.py                     ← scenario distributions (shared with reference_sobol.py)
 │   ├── anomaly_runner.py                ← model wrapper
 │   ├── anomaly_runner.template          ← EasyVVUQ GenericEncoder template
 │   ├── figs/                            ← output plots (gitignored)
@@ -257,9 +261,11 @@ uq/
 │   ├── push_runner.py                   ← deterministic expected-value runner
 │   ├── push_runner.template             ← EasyVVUQ GenericEncoder template
 │   ├── figs/                            ← output plots (gitignored)
-│   └── results_<scenario>.json          ← per-scenario results
+│   ├── results_nominal.json             ← main 5-input campaign
+│   └── results_<prior>.json             ← per-prior sensitivity results
 ├── study4_extended/                     ← Study 4: extended detector sensitivity (Saltelli)
 │   ├── run_extended_uq.py               ← campaign script
+│   ├── scenarios.py                     ← scenario distributions (shared with reference_sobol.py)
 │   ├── anomaly_runner.py                ← model wrapper
 │   ├── anomaly_runner.template          ← EasyVVUQ GenericEncoder template
 │   ├── figs/                            ← output plots (gitignored)
@@ -294,5 +300,7 @@ uq/
     ├── security_runner.py               ← model wrapper
     ├── security_runner.template         ← EasyVVUQ GenericEncoder template
     ├── figs/                            ← output plots (gitignored)
-    └── results_<scenario>.json          ← per-scenario results
+    ├── results_baseline.json            ← baseline fleet statistics
+    ├── results_<scenario>.json          ← per-scenario results
+    └── results_summary.json             ← all scenarios in one file
 ```

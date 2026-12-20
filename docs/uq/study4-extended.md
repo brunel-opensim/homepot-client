@@ -182,7 +182,8 @@ The earlier text reported N_MC = 2,000; the published numbers are now from the
 script's default so anyone can reproduce them.
 
 As in Study 2, the scenarios were also evaluated in-process with 20,000 independent
-random samples per matrix as a reference.
+random samples per matrix (260,000 detector calls per scenario) as a reference,
+reproduced by `uq/common/reference_sobol.py --study 4` (default `--n 20000 --seed 0`).
 
 ### Score distributions by scenario
 
@@ -202,12 +203,12 @@ random samples per matrix as a reference.
 | Scenario | Input | S1 [95% CI] | ST | Reference S1 / ST | Earlier `sobol`-rule S1 |
 |---|---|---|---|---|---|
 | healthy | — (score always 0) | 0 | 0 | 0 / 0 | ≈ 0 |
-| high_cpu | `cpu_percent` | **0.95** [0.83, 1.05] | 0.95 | 1.00 / 1.00 | ≈ 0 |
-| low_memory | `error_rate` | **1.06** [0.87, 1.25] | 0.98 | 1.00 / 0.99 | 1.11 [0.96, 1.26] |
+| high_cpu | `cpu_percent` | **0.95** [0.83, 1.05] | 0.95 | 0.99 / 0.99 | ≈ 0 |
+| low_memory | `error_rate` | **1.06** [0.87, 1.25] | 0.98 | 0.99 / 0.99 | 1.11 [0.96, 1.26] |
 | high_errors | `consecutive_failures` | **0.99** [0.87, 1.10] | 0.99 | 1.00 / 1.00 | 0.24 [0.14, 0.33] |
-| degraded | `consecutive_failures` | 0.66 [−4.67, 1.33] | 0.84 | 0.12 / 0.84 | noise |
-| degraded | `cpu_temp_c` | 0.49 [0.32, 1.01] | 0.42 | 0.03 / 0.66 | noise |
-| degraded | `flapping_count`, `cpu_percent`, `memory_percent` | ≈ 0 | ≤ 0.08 | ≤ 0.01 / 0.38, 0.23, 0.12 | noise |
+| degraded | `consecutive_failures` | 0.66 [−4.67, 1.33] | 0.84 | 0.12 / 0.83 | noise |
+| degraded | `cpu_temp_c` | 0.49 [0.32, 1.01] | 0.42 | 0.05 / 0.67 | noise |
+| degraded | `flapping_count`, `cpu_percent`, `memory_percent` | ≈ 0 | ≤ 0.08 | ≤ 0.01 / 0.36, 0.20, 0.15 | noise |
 | offline | — (score always 0.8) | 0 | 0 | 0 / 0 | ≈ 0 |
 
 ![First-order Sobol indices by scenario and metric (extended)](images/study4_sobol_heatmap.png)
@@ -219,7 +220,7 @@ are below their thresholds at the same time, which happens in about 1 of the 300
 base rows. With so few informative rows the campaign's indices are noise (see the
 interval for `consecutive_failures`). The 20,000-sample reference resolves it:
 first-order indices are all small (≤ 0.12) and the total-order indices are large
-(`consecutive_failures` 0.84, `cpu_temp_c` 0.66, `flapping_count` 0.38), so the rare
+(`consecutive_failures` 0.83, `cpu_temp_c` 0.67, `flapping_count` 0.36), so the rare
 drop below 0.8 is an interaction, mostly of `consecutive_failures` and `cpu_temp_c`.
 
 ---
@@ -229,7 +230,7 @@ drop below 0.8 is an interaction, mostly of `consecutive_failures` and `cpu_temp
 1. **`degraded` is saturated.** The score is 0.8 in 99.6% of samples, so this
    scenario cannot show which device-health signal matters. The reference run shows
    that the rare cases below 0.8 need both few consecutive failures and a normal CPU
-   temperature, so `cpu_temp_c` does take part (ST 0.66) — the earlier statement that
+   temperature, so `cpu_temp_c` does take part (ST 0.67) — the earlier statement that
    the new signals add no variance was too strong — but the variance is tiny
    (std 0.007).
 
@@ -239,7 +240,7 @@ drop below 0.8 is an interaction, mostly of `consecutive_failures` and `cpu_temp
 3. **The stable drivers are the same as in Study 2, and stronger than reported.**
    `high_errors` is decided by `consecutive_failures` (0.99, reference 1.00), not 0.24
    as the earlier run reported. `low_memory` is decided by `error_rate` (1.06,
-   reference 1.00) and `high_cpu` by `cpu_percent` (0.95, reference 1.00; the earlier
+   reference 0.99) and `high_cpu` by `cpu_percent` (0.95, reference 0.99; the earlier
    run reported ≈ 0).
 
 4. **Scenario separation is preserved.** Mean scores order cleanly (0.0 / 0.08 / 0.49 /

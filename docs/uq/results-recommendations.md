@@ -102,8 +102,9 @@ the effective success rate, so weak Wi-Fi and high latency dominate.
 **Finding:** The extended detector's stability drivers are the same as in Study 2,
 and `consecutive_failures` decides `high_errors` completely (the earlier 0.24 was an
 artefact). `degraded` is saturated, so it cannot show the new device-health signals;
-a 20,000-sample reference shows its rare drops below 0.8 are an interaction of
-`consecutive_failures` (ST 0.84) and `cpu_temp_c` (ST 0.66).
+a 20,000-sample reference (`uq/common/reference_sobol.py`) shows its rare drops
+below 0.8 are an interaction of `consecutive_failures` (ST 0.83) and `cpu_temp_c`
+(ST 0.67).
 
 ### Study 5 — Gate B Data Integrity (Saltelli, Latin hypercube, 4 thresholds × 6 scenarios, 18 000 samples)
 
