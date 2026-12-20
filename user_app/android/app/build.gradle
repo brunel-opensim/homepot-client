@@ -156,6 +156,11 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (testBuildTypeName == "release") {
+                // R8 minifies the androidTest APK too; keep only test harness
+                // entry points, never application classes.
+                testProguardFiles 'proguard-test-rules.pro'
+            }
             if (hasAnyReleaseSigning) {
                 signingConfig signingConfigs.release
             }

@@ -58,8 +58,9 @@ real device using `docs/test-results/android-device-template.md`.
   37 emulator with production R8 rules: WebView/Capacitor plugin loading,
   non-debuggable status, credential/control ContentProvider IPC, staged Python
   runtime info, foreground service start, and healthy agent status. Package-
-  private lifecycle tests remain debug-only in `androidTestDebug` so the
-  release smoke build does not add keep-all rules.
+  private lifecycle tests remain debug-only in `androidTestDebug`; the release
+  test APK uses test-only harness keeps (`proguard-test-rules.pro`) and no
+  application-class keep rules.
 - **arm64-v8a CI coverage:** the `android-tests-arm64` job builds the debug
   APK with `-PhomepotAbis=arm64-v8a` and runs the instrumented suite on an API
   35 Google APIs x86_64 emulator with ARM translation enabled, covering the

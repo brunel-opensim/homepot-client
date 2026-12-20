@@ -362,7 +362,8 @@ silently downgraded.
   black-box release-variant instrumented smoke tests
   (`-PhomepotTestBuildType=release`) against production R8 rules (launch,
   Capacitor bridge, credential/control providers, staged Python runtime, and
-  foreground service).
+  foreground service). R8 test-APK keeps are limited to the test harness
+  (`proguard-test-rules.pro`), never application classes.
 - `google-services.json` is optional and git-ignored; AOSP builds without it
   exercise polling fallback.
 

@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 import org.junit.After;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -244,11 +243,9 @@ public class ReleaseSmokeTest {
         PackageInfo info = context
             .getPackageManager()
             .getPackageInfo(PACKAGE_NAME, 0);
-        boolean debuggable =
-            (info.applicationInfo.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        Assume.assumeFalse(
-            "Release smoke runs only against the non-debuggable release variant",
-            debuggable
+        assertFalse(
+            "Release instrumentation must run against a non-debuggable build",
+            (info.applicationInfo.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
         );
     }
 
