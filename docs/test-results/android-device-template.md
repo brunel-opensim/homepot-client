@@ -1,7 +1,11 @@
 # Android Device Testing Template
 
 Standardised testing template for the first Android device and User App test.
-Pair this with `docs/android-review-guide.md`. Copy this file to
+Pair this with `docs/android-review-guide.md` and
+`docs/android-device-validation.md`. Capture read-only snapshots with
+`tools/android-device-evidence.py` (raw snapshots stay under the git-ignored
+`soak-runs/android-evidence/` directory) and summarize reviewed findings in the
+filled report. Copy this file to
 `docs/test-results/android-<org>-<YYYY-MM-DD>.md` and fill every field.
 
 ## Test environment

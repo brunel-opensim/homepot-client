@@ -7,10 +7,12 @@ real device using `docs/test-results/android-device-template.md`.
 
 > **Status:** Draft for the first Android test.
 > **Companion:** `docs/test-results/android-device-template.md`.
+> **Validation runbook:** `docs/android-device-validation.md`.
 > **Setup:** `docs/android-device-setup.md`.
 > **Embedded runtime:** `docs/android-embedded-agent.md` (implemented slices
-> 1-4F, including UI integration, native APK update/rollback, and the separate
-> `:agent` process with IPC).
+> 1-4K, including UI integration, native APK update/rollback, the separate
+> `:agent` process with IPC, release instrumentation, and device validation
+> tooling).
 
 ## 1. What can and cannot be reviewed without Android hardware
 

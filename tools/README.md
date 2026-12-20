@@ -9,6 +9,7 @@ are **never** executed by CI (pytest is scoped to `backend/tests/`).
 | `compose-soak-test.py` | Sends each compose command to a device via the command API, verifies the device executed it and that the server recorded it, and reports pass/fail per command. |
 | `ai-soak-test.py` | Delegates each compose command to the AI in natural language and verifies the AI proposed the right action, the plan was approved and executed, and the device result was verified. |
 | `run-uq-studies.py` | Runs all UQ studies sequentially, catching errors so one failure does not interrupt the pipeline. Reports pass/fail per study and writes a JSON summary. |
+| `android-device-evidence.py` | Captures read-only Android device, package, runtime, power, boot, logcat, and UI evidence for real-device validation phases and compares snapshots. |
 
 ## compose-soak-test.py
 
@@ -175,6 +176,19 @@ asymmetric: `bootstrap_winget` (Compose-only, technician utility) and
   of the workstation. Timing deltas are clamped at zero and clock skew is
   reported as a note instead of a negative duration.
 
+## android-device-evidence.py
+
+Captures reproducible snapshots for the real-device phases described in
+`docs/android-device-validation.md` (baseline, reboot, Doze, FCM, and signed
+update). The collector never changes device state; it wraps `adb` read
+commands, redacts common credential shapes, writes `summary.md` and
+`summary.json`, and can compare a snapshot with an earlier one.
+
+```bash
+python tools/android-device-evidence.py --phase baseline --label pixel8 \
+    --with-ui --verify-signature
+```
+
 ## Code quality
 
 These tools are not covered by CI (pytest is scoped to `backend/tests/` and
@@ -195,7 +209,8 @@ Run all of these from the repo root before opening a PR that touches `tools/`:
 # Type-check the scripts. The test files are untyped pytest, like
 # backend/tests/, so they are outside the mypy gate.
 .venv/bin/mypy --config-file=backend/mypy.ini \
-    tools/compose-soak-test.py tools/ai-soak-test.py
+    tools/compose-soak-test.py tools/ai-soak-test.py \
+    tools/android-device-evidence.py
 
 # Stricter than CI: keep every function at McCabe <= 10. A big run_one() was
 # the reason the two bugs hid in plain sight.
@@ -211,7 +226,8 @@ Run all of these from the repo root before opening a PR that touches `tools/`:
 # hardware or the LLM. These prove the log filter, the restart probe, and the
 # AI proposal/outcome classification behave.
 .venv/bin/python -m pytest tools/test-compose-soak-test.py \
-    tools/test-ai-soak-test.py -n 0 -p no:cacheprovider --no-cov -q
+    tools/test-ai-soak-test.py tools/test-android-device-evidence.py \
+    -n 0 -p no:cacheprovider --no-cov -q
 ```
 
 `black`/`isort` will rewrite in place if you drop `--check`; everything else is

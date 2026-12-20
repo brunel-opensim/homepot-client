@@ -259,7 +259,10 @@ provisioning and shows runtime status/battery guidance. APK self-update/rollback
 separate `:agent` process with cross-process IPC, optional CI release signing
 configuration with signed release-variant instrumentation (and debug-signed
 fallback until production signing secrets are provisioned), and arm64-v8a
-translated emulator instrumented tests are implemented. Real-device validation follows
+translated emulator instrumented tests are implemented. A read-only evidence
+collector (`tools/android-device-evidence.py`) and phase runbook
+(`docs/android-device-validation.md`) prepare the reboot, Doze, FCM, and
+signed-update checks. Real-device validation follows
 `docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include
 `https://localhost`.

@@ -470,7 +470,8 @@ existing devices.
    new version starts with credentials retained. Version code must increase
    (`0.x.y` maps to `0*10000 + x*100 + y`).
 6. Repeat the update/offline/background confirmation checks from
-   `docs/android-review-guide.md`; release builds intentionally reject
+   `docs/android-review-guide.md` and capture evidence with
+   `docs/android-device-validation.md`; release builds intentionally reject
    lower-versionCode rollback, so rollback validation uses a debuggable build.
 
 CI also runs black-box release smoke instrumentation against a signed

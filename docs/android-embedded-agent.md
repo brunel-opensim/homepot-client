@@ -1,6 +1,6 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4J. Keystore storage, native
+- **Status:** Implemented slices 1 through 4K. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
   in-app APK update/rollback, the separate `:agent` process with IPC, optional
   Android release signing support, and a debuggable-build rollback UI action
@@ -387,8 +387,11 @@ silently downgraded.
   embedded Python module/package probes through `:agent`, and bundled WebView
   launch.
 - Real-device checks still to record: actual reboot on target OEM firmware,
-  Doze/background restrictions, Play-services FCM delivery, and operator
-  battery-optimization guidance.
+  Doze/background restrictions, Play-services FCM delivery, operator
+  battery-optimization guidance, and production-signed updates. Use
+  `docs/android-device-validation.md` and
+  `tools/android-device-evidence.py` to capture and compare read-only
+  evidence under `soak-runs/android-evidence/` for each phase.
 
 ## 10. Remaining work and non-goals
 
@@ -449,3 +452,4 @@ UI integration notes:
 | 4H | Dedicated Android rollback action in Device Info for debuggable builds | Done |
 | 4I | arm64-v8a translated emulator automation and arm64-only Gradle ABI override | Done |
 | 4J | Signed release-variant black-box instrumented smoke coverage under production R8 rules and production signing activation/update validation guide | Done |
+| 4K | Read-only device validation evidence collector and runbook for baseline, reboot, Doze, FCM, and signed-update phases | Done |
