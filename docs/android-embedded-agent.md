@@ -359,8 +359,10 @@ silently downgraded.
   checks, instrumented tests on an API 37 x86_64 emulator, arm64-v8a
   translation instrumented tests using an arm64-only build on an API 35
   Google APIs x86_64 emulator (`-PhomepotAbis=arm64-v8a`), and signed
-  release-variant instrumented tests (`-PhomepotTestBuildType=release`) to
-  exercise the minified release configuration.
+  black-box release-variant instrumented smoke tests
+  (`-PhomepotTestBuildType=release`) against production R8 rules (launch,
+  Capacitor bridge, credential/control providers, staged Python runtime, and
+  foreground service).
 - `google-services.json` is optional and git-ignored; AOSP builds without it
   exercise polling fallback.
 
@@ -441,4 +443,4 @@ UI integration notes:
 | 4G | Optional Android release signing config and CI signed-release staging with debug fallback | Done |
 | 4H | Dedicated Android rollback action in Device Info for debuggable builds | Done |
 | 4I | arm64-v8a translated emulator automation and arm64-only Gradle ABI override | Done |
-| 4J | Signed release-variant instrumented smoke/networking coverage and production signing activation/update validation guide | Done |
+| 4J | Signed release-variant black-box instrumented smoke coverage under production R8 rules and production signing activation/update validation guide | Done |

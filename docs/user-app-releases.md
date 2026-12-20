@@ -473,10 +473,13 @@ existing devices.
    `docs/android-review-guide.md`; release builds intentionally reject
    lower-versionCode rollback, so rollback validation uses a debuggable build.
 
-CI also runs the instrumented suite against a signed release-variant build with
-an ephemeral test certificate (`android-tests-release`,
-`-PhomepotTestBuildType=release`) to exercise the minified release
-configuration; it does not replace the real-device signed-update validation.
+CI also runs black-box release smoke instrumentation against a signed
+release-variant build with an ephemeral test certificate
+(`android-tests-release`, `-PhomepotTestBuildType=release`) using production
+R8 rules: it launches the WebView/Capacitor app, verifies non-debuggable
+status, exercises credential/control provider IPC, checks the staged Python
+runtime, and starts/stops the foreground service. It does not replace the
+real-device signed-update validation.
 Play/enterprise distribution signing and a signed-release real-device update
 test remain future steps; until then Android can still be distributed as a
 sideloaded real-device build.

@@ -156,12 +156,6 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (testBuildTypeName == "release") {
-                // Tests compile against source class names, so keep app
-                // classes only for release-test CI builds; normal release
-                // builds keep the production minification rules.
-                proguardFiles 'release-test-rules.pro'
-            }
             if (hasAnyReleaseSigning) {
                 signingConfig signingConfigs.release
             }

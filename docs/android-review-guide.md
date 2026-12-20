@@ -53,10 +53,13 @@ real device using `docs/test-results/android-device-template.md`.
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
 - **Released-build CI coverage:** the `android-tests-release` job signs a
-  release-variant APK with an ephemeral test certificate and runs the
-  instrumented suite (`-PhomepotTestBuildType=release`) on an API 37 emulator
-  to exercise the minified release configuration, manifest, providers, and
-  Python bridge before production signing.
+  release-variant APK with an ephemeral test certificate and runs black-box
+  release smoke instrumentation (`-PhomepotTestBuildType=release`) on an API
+  37 emulator with production R8 rules: WebView/Capacitor plugin loading,
+  non-debuggable status, credential/control ContentProvider IPC, staged Python
+  runtime info, foreground service start, and healthy agent status. Package-
+  private lifecycle tests remain debug-only in `androidTestDebug` so the
+  release smoke build does not add keep-all rules.
 - **arm64-v8a CI coverage:** the `android-tests-arm64` job builds the debug
   APK with `-PhomepotAbis=arm64-v8a` and runs the instrumented suite on an API
   35 Google APIs x86_64 emulator with ARM translation enabled, covering the
