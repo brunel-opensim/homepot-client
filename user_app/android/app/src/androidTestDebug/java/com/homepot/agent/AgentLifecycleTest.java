@@ -14,6 +14,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
@@ -626,7 +627,14 @@ public class AgentLifecycleTest {
             assertFalse(status.getBoolean("pushTokenPresent"));
             assertEquals(0, status.getInt("restartCount"));
             assertTrue(status.getBoolean("notificationPermission"));
-            assertTrue(status.getBoolean("rollbackSupported"));
+            boolean appDebuggable =
+                (context.getApplicationInfo().flags &
+                    ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+            assertEquals(
+                "rollbackSupported must follow the build debuggable flag",
+                appDebuggable,
+                status.getBoolean("rollbackSupported")
+            );
             assertTrue(status.has("batteryOptimizationIgnored"));
             assertTrue(status.has("lastBackendError"));
 

@@ -257,9 +257,9 @@ service, supervisor, FCM wake-up/token bridge, native action bridge, boot
 gating, and battery-settings help; the React UI starts the agent after
 provisioning and shows runtime status/battery guidance. APK self-update/rollback, the
 separate `:agent` process with cross-process IPC, optional CI release signing
-configuration (with debug-signed fallback until production signing secrets are
-provisioned), and arm64-v8a translated emulator instrumented tests are
-implemented. Real-device validation follows
+configuration with signed release-variant instrumentation (and debug-signed
+fallback until production signing secrets are provisioned), and arm64-v8a
+translated emulator instrumented tests are implemented. Real-device validation follows
 `docs/android-review-guide.md` and
 `docs/test-results/android-device-template.md`; CORS must include
 `https://localhost`.

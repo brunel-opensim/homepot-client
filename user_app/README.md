@@ -164,8 +164,14 @@ CI runs the unit tests as part of the `android` job and the instrumented tests
 on an API 37 emulator in the `android-tests` job of the same workflow. The
 `android-tests-arm64` job builds an arm64-v8a-only debug APK
 (`-PhomepotAbis=arm64-v8a`) and runs the same instrumented suite on an API 35
-Google APIs emulator using ARM translation. Both instrumented jobs upload their
-test reports as artifacts.
+Google APIs emulator using ARM translation. The `android-tests-release` job
+signs a release-variant build with an ephemeral test certificate and runs
+black-box release smoke instrumentation (`-PhomepotTestBuildType=release`)
+under production R8 rules for application classes (with harness-only keeps for
+shared runner runtime dependencies), covering WebView/Capacitor loading,
+provider IPC, staged Python runtime, and foreground service startup. All
+instrumented jobs upload their test reports as artifacts. Production signing activation and signed-update validation steps are
+documented in `docs/user-app-releases.md`.
 
 The Android app embeds the same React UI and on-device Python agent runtime
 described in

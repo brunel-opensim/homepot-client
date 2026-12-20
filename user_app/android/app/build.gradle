@@ -74,6 +74,23 @@ if (
     )
 }
 
+// Default instrumentation tests target debug. CI can select the minified,
+// signed release variant to exercise release runtime behavior end-to-end.
+def rawTestBuildType = findProperty("homepotTestBuildType")
+def testBuildTypeName = rawTestBuildType == null
+    ? "debug"
+    : rawTestBuildType.toString().trim()
+if (!(testBuildTypeName in ["debug", "release"])) {
+    throw new GradleException(
+        "homepotTestBuildType must be debug or release"
+    )
+}
+if (testBuildTypeName == "release" && !hasAnyReleaseSigning) {
+    throw new GradleException(
+        "homepotTestBuildType=release requires release signing configuration"
+    )
+}
+
 // Minimal embedded runtime staged from backend/src/homepot. Only the runtime
 // kernel is packaged: no FastAPI backend routers, SQLAlchemy models, CLI, or
 // tests. Keep this list aligned with docs/android-embedded-agent.md.
@@ -106,6 +123,7 @@ tasks.register("stageAgentPython", Sync) {
 android {
     namespace = "com.homepot.agent"
     compileSdk = rootProject.ext.compileSdkVersion
+    testBuildType testBuildTypeName
     defaultConfig {
         applicationId "com.homepot.agent"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -138,6 +156,15 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (testBuildTypeName == "release") {
+                // Keep only runner runtime dependencies from the shared
+                // classpath; application classes stay fully minified with the
+                // production rules above.
+                proguardFiles 'proguard-test-harness-rules.pro'
+                // R8 minifies the androidTest APK too; keep only test harness
+                // entry points, never application classes.
+                testProguardFiles 'proguard-test-rules.pro'
+            }
             if (hasAnyReleaseSigning) {
                 signingConfig signingConfigs.release
             }

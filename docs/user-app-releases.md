@@ -448,6 +448,41 @@ adb install homepot-agent-<version>-android.apk
 
 Keep the production release keystore and credentials backed up securely outside
 the repository: losing or rotating the key breaks upgrade installs across
-existing devices. Play/enterprise distribution signing and a signed-release
-real-device update test remain future steps; until then Android can still be
-distributed as a sideloaded real-device build.
+existing devices.
+
+**Activating production signing and validating updates:**
+
+1. Create the GitHub Environment `android-release-signing` and restrict its
+   deployment branch policy to `main` (optionally add required reviewers).
+2. Add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+   `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` as environment secrets, not
+   repository secrets.
+3. Push/merge to `main` or run `workflow_dispatch` on `main`; confirm the
+   `android-release` job logs `Android release artifact source: release-signed`
+   and the uploaded `release-android` artifact contains the APK,
+   `latest-android.yml`, and `checksums.android.json`.
+4. Verify the published APK with `apksigner verify --print-certs`: it must use
+   the production release certificate, not the Android debug or CI test
+   certificate.
+5. On a real device with the previous release-signed build installed, run
+   `update_app` (or Settings → Update app) against the new feed, confirm the
+   system install prompt, and verify the command reaches `completed` and the
+   new version starts with credentials retained. Version code must increase
+   (`0.x.y` maps to `0*10000 + x*100 + y`).
+6. Repeat the update/offline/background confirmation checks from
+   `docs/android-review-guide.md`; release builds intentionally reject
+   lower-versionCode rollback, so rollback validation uses a debuggable build.
+
+CI also runs black-box release smoke instrumentation against a signed
+release-variant build with an ephemeral test certificate
+(`android-tests-release`, `-PhomepotTestBuildType=release`) using production
+R8 rules: it launches the WebView/Capacitor app, verifies non-debuggable
+status, exercises credential/control provider IPC, checks the staged Python
+runtime, and starts/stops the foreground service. The release test build keeps
+only runner runtime dependency namespaces (`kotlin`, `androidx.tracing`) from
+the shared app classpath; no application classes are kept, and shipping release
+builds do not apply that harness file. It does not replace the real-device
+signed-update validation.
+Play/enterprise distribution signing and a signed-release real-device update
+test remain future steps; until then Android can still be distributed as a
+sideloaded real-device build.
