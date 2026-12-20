@@ -27,6 +27,7 @@
         <service
             android:name=".HomepotAgentService"
             android:exported="false"
+            android:process=":agent"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -44,7 +45,8 @@
         <service
             android:name=".ApkResultRetryService"
             android:exported="true"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:process=":agent" />
 
         <receiver
             android:name=".BootReceiver"
@@ -58,7 +60,19 @@
 
         <receiver
             android:name=".ApkInstallReceiver"
+            android:exported="false"
+            android:process=":agent" />
+
+        <provider
+            android:name=".AgentStoreProvider"
+            android:authorities="${applicationId}.agentstore"
             android:exported="false" />
+
+        <provider
+            android:name=".AgentControlProvider"
+            android:authorities="${applicationId}.agentcontrol"
+            android:exported="false"
+            android:process=":agent" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

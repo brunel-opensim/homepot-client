@@ -9,8 +9,8 @@ real device using `docs/test-results/android-device-template.md`.
 > **Companion:** `docs/test-results/android-device-template.md`.
 > **Setup:** `docs/android-device-setup.md`.
 > **Embedded runtime:** `docs/android-embedded-agent.md` (implemented slices
-> 1-4E, including UI integration and native APK update/rollback; optional
-> separate `:agent` process remains follow-up work).
+> 1-4F, including UI integration, native APK update/rollback, and the separate
+> `:agent` process with IPC).
 
 ## 1. What can and cannot be reviewed without Android hardware
 
@@ -22,6 +22,7 @@ real device using `docs/test-results/android-device-template.md`.
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
 | Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery, feed parsing, same-origin redirect, Base64 checksum, and durable outbox logic tests; install confirmation notification covered by manifest/instrumented checks where permission allows) | Yes |
 | Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI event handling, and outbox persistence tested; PackageInstaller install requires real-device signing test) | Yes |
+| Separate `:agent` process and IPC | Yes (manifest/provider process assertions, instrumented lifecycle/status/cleanup and Python probes over ContentProvider IPC) | Yes, verify process isolation and boot-start behavior on OEM firmware |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
 | Background execution, Doze, notifications | No | Yes |
 | Credential storage (Keystore-backed native store) | Yes (storage and encryption instrumented tests) | Yes, verify persistence across app restart |

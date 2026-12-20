@@ -13,9 +13,10 @@ import java.util.concurrent.TimeUnit;
 /**
  * Hosts the embedded Python agent runtime on a managed background thread.
  *
- * <p>Chaquopy runs Python in the app process. The host configures the native
- * bridge seams from {@link AgentConfigStore}, installs a JSON event callback,
- * and runs {@code android_entry.run_runtime()} until it returns or fails.
+ * <p>Chaquopy runs Python in the dedicated {@code :agent} process. The host
+ * configures the native bridge seams from {@link AgentConfigStore}, installs a
+ * JSON event callback, and runs {@code android_entry.run_runtime()} until it
+ * returns or fails.
  */
 final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
 
@@ -215,7 +216,7 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
                 configuring = true;
             }
             try {
-                PyObject entry = HomepotAgentPlugin.ensureStarted(appContext)
+                PyObject entry = AgentPython.ensureStarted(appContext)
                     .getModule("homepot.agent.android_entry");
                 entryModule = entry;
                 PythonBridgeCallback bridgeCallback = new PythonBridgeCallback(

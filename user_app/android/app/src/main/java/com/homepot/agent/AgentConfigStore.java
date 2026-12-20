@@ -2,6 +2,7 @@ package com.homepot.agent;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -21,6 +22,7 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -72,18 +74,30 @@ public class AgentConfigStore {
         )
     );
 
+    private final Context appContext;
+    private final boolean remote;
     private final SharedPreferences preferences;
     private volatile RuntimeException migrationFailure;
 
     public AgentConfigStore(Context context) {
-        this(
-            context
-                .getApplicationContext()
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        );
+        Context app = context.getApplicationContext();
+        this.appContext = app;
+        this.remote = AgentProcess.isAgentProcess(app);
+        this.preferences = remote
+            ? null
+            : app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (!remote) {
+            try {
+                migratePlaintextValues();
+            } catch (RuntimeException error) {
+                migrationFailure = error;
+            }
+        }
     }
 
     AgentConfigStore(SharedPreferences preferences) {
+        this.appContext = null;
+        this.remote = false;
         this.preferences = preferences;
         try {
             migratePlaintextValues();
@@ -92,8 +106,55 @@ public class AgentConfigStore {
         }
     }
 
+    private Bundle callProvider(String method, String arg, Bundle extras) {
+        if (appContext == null) {
+            throw new IllegalStateException(
+                "Credential storage context unavailable"
+            );
+        }
+        return AgentProviderClient.call(
+            appContext,
+            AgentStoreProvider.AUTHORITY_SUFFIX,
+            "Credential storage",
+            method,
+            arg,
+            extras
+        );
+    }
+
+    private String providerString(
+        String method,
+        String arg,
+        Bundle extras,
+        String fallback
+    ) {
+        return callProvider(method, arg, extras).getString(
+            AgentStoreProvider.KEY_VALUE,
+            fallback
+        );
+    }
+
+    private boolean providerBoolean(
+        String method,
+        String arg,
+        Bundle extras
+    ) {
+        return callProvider(method, arg, extras).getBoolean(
+            AgentStoreProvider.KEY_VALUE,
+            false
+        );
+    }
+
     /** Return all persisted values decrypted as a JSON object string. */
     public String readAllJson() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_READ_ALL_JSON,
+                null,
+                null,
+                "{}"
+            );
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             JSONObject result = new JSONObject();
@@ -119,6 +180,14 @@ public class AgentConfigStore {
 
     /** Replace the persisted map from a decrypted JSON object string. */
     public void writeAllJson(String json) {
+        if (remote) {
+            callProvider(
+                AgentStoreProvider.METHOD_WRITE_ALL_JSON,
+                json == null || json.trim().isEmpty() ? "{}" : json,
+                null
+            );
+            return;
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             JSONObject values;
@@ -158,6 +227,14 @@ public class AgentConfigStore {
         if (key == null || key.isEmpty()) {
             return null;
         }
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_VALUE,
+                key,
+                null,
+                null
+            );
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             Map<String, ?> all = preferences.getAll();
@@ -172,6 +249,14 @@ public class AgentConfigStore {
     /** Store one or more plaintext values, encrypting them at rest. */
     public void setValues(JSONObject values) {
         if (values == null) {
+            return;
+        }
+        if (remote) {
+            callProvider(
+                AgentStoreProvider.METHOD_SET_VALUES,
+                values.toString(),
+                null
+            );
             return;
         }
         synchronized (STORE_LOCK) {
@@ -201,6 +286,18 @@ public class AgentConfigStore {
         if (keys == null || keys.isEmpty()) {
             return;
         }
+        if (remote) {
+            JSONArray payload = new JSONArray();
+            for (String key : keys) {
+                if (key != null && !key.isEmpty()) payload.put(key);
+            }
+            callProvider(
+                AgentStoreProvider.METHOD_REMOVE_KEYS,
+                payload.toString(),
+                null
+            );
+            return;
+        }
         synchronized (STORE_LOCK) {
             Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
@@ -223,6 +320,25 @@ public class AgentConfigStore {
 
     /** Return a snapshot of every persisted key name. */
     public List<String> getKeys() {
+        if (remote) {
+            String raw = providerString(
+                AgentStoreProvider.METHOD_GET_KEYS,
+                null,
+                null,
+                "[]"
+            );
+            List<String> keys = new ArrayList<>();
+            try {
+                JSONArray array = new JSONArray(raw == null ? "[]" : raw);
+                for (int index = 0; index < array.length(); index++) {
+                    String key = array.optString(index, "");
+                    if (!key.isEmpty()) keys.add(key);
+                }
+            } catch (JSONException ignored) {
+                // Treat malformed provider output as empty key list.
+            }
+            return keys;
+        }
         synchronized (STORE_LOCK) {
             return new ArrayList<>(preferences.getAll().keySet());
         }
@@ -230,6 +346,10 @@ public class AgentConfigStore {
 
     /** Remove every persisted key. */
     public void clear() {
+        if (remote) {
+            callProvider(AgentStoreProvider.METHOD_CLEAR, null, null);
+            return;
+        }
         synchronized (STORE_LOCK) {
             Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
@@ -244,6 +364,14 @@ public class AgentConfigStore {
      * stable {@code agent_identity} used before provisioning.
      */
     public void clearCredentials() {
+        if (remote) {
+            callProvider(
+                AgentStoreProvider.METHOD_CLEAR_CREDENTIALS,
+                null,
+                null
+            );
+            return;
+        }
         synchronized (STORE_LOCK) {
             Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
             SharedPreferences.Editor editor = preferences.edit();
@@ -560,6 +688,13 @@ public class AgentConfigStore {
 
     /** Return true when the device has the credentials needed to run. */
     public boolean isProvisioned() {
+        if (remote) {
+            return providerBoolean(
+                AgentStoreProvider.METHOD_IS_PROVISIONED,
+                null,
+                null
+            );
+        }
         return (
             hasValue(getDeviceId()) &&
             hasValue(getApiKey()) &&
@@ -568,38 +703,109 @@ public class AgentConfigStore {
     }
 
     public String getDeviceId() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_DEVICE_ID,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("device_id");
     }
 
     public String getApiKey() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_API_KEY,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("api_key");
     }
 
     public String getSiteId() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_SITE_ID,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("site_id");
     }
 
     public String getBackendUrl() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_BACKEND_URL,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("backend_url");
     }
 
     public String getDeviceName() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_DEVICE_NAME,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("device_name");
     }
 
     public String getDeviceType() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_DEVICE_TYPE,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("device_type");
     }
 
     public String getDeviceOs() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_DEVICE_OS,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("os_details", "device_os");
     }
 
     public boolean hasPushToken() {
+        if (remote) {
+            return providerBoolean(
+                AgentStoreProvider.METHOD_HAS_PUSH_TOKEN,
+                null,
+                null
+            );
+        }
         return hasValue(getPushToken());
     }
 
     public String getPushToken() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_PUSH_TOKEN,
+                null,
+                null,
+                null
+            );
+        }
         return getLogical("device_token", "push_token", "fcm_token");
     }
 
@@ -609,6 +815,14 @@ public class AgentConfigStore {
             return;
         }
         String value = token.trim();
+        if (remote) {
+            callProvider(
+                AgentStoreProvider.METHOD_SAVE_PUSH_TOKEN,
+                value,
+                null
+            );
+            return;
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             String targetKey = null;
@@ -641,6 +855,13 @@ public class AgentConfigStore {
 
     /** Return whether the operator enabled boot/auto-start for the agent. */
     public boolean isAgentEnabled() {
+        if (remote) {
+            return providerBoolean(
+                AgentStoreProvider.METHOD_IS_AGENT_ENABLED,
+                null,
+                null
+            );
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             String raw = preferences.getString(ENABLED_KEY, null);
@@ -654,6 +875,14 @@ public class AgentConfigStore {
 
     /** Persist the operator's explicit agent enable/disable choice. */
     public void setAgentEnabled(boolean enabled) {
+        if (remote) {
+            callProvider(
+                AgentStoreProvider.METHOD_SET_AGENT_ENABLED,
+                enabled ? "true" : "false",
+                null
+            );
+            return;
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             Map<String, ?> snapshot = new HashMap<>(preferences.getAll());
@@ -672,6 +901,14 @@ public class AgentConfigStore {
 
     /** Return the optional native config overlay JSON, or an empty object. */
     public String getConfigJson() {
+        if (remote) {
+            return providerString(
+                AgentStoreProvider.METHOD_GET_CONFIG_JSON,
+                null,
+                null,
+                "{}"
+            );
+        }
         synchronized (STORE_LOCK) {
             ensureReady();
             String raw = preferences.getString(CONFIG_KEY, null);

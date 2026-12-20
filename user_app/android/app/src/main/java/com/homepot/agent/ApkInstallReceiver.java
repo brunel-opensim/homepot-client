@@ -50,7 +50,12 @@ public class ApkInstallReceiver extends BroadcastReceiver {
             // Start the system prompt directly only when this app is already
             // visible. Background launches are blocked on Android 10+, so
             // surface a notification with the same confirmation PendingIntent.
-            if (MainActivity.isInForeground() && tryStart(context, confirm)) {
+            // The activity lives in the main process, so foreground state is
+            // forwarded to the :agent process through the control provider.
+            boolean foreground = AgentRuntimeManager
+                .get(context)
+                .isAppForeground();
+            if (foreground && tryStart(context, confirm)) {
                 return;
             }
             if (
@@ -63,7 +68,7 @@ public class ApkInstallReceiver extends BroadcastReceiver {
                 return;
             }
             if (
-                !MainActivity.isInForeground() &&
+                !foreground &&
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 tryStart(context, confirm)
             ) {

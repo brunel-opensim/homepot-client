@@ -1,9 +1,9 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4E. Keystore storage, native
+- **Status:** Implemented slices 1 through 4F. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
-  and in-app APK update/rollback are in place. The optional separate `:agent`
-  process remains follow-up work.
+  in-app APK update/rollback, and the separate `:agent` process with IPC are in
+  place.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-device-setup.md`,
@@ -55,27 +55,54 @@ recorded.
 ## 2. Architecture
 
 ```
-React UI in Capacitor WebView (https://localhost)
+Main process (WebView/UI)
+  React UI in Capacitor WebView (https://localhost)
         |
         | Capacitor plugin: HomepotAgent
         v
-MainActivity / app process
-        |
-        +-- HomepotAgentService (foreground service, specialUse, START_STICKY)
-        |     |-- AgentSupervisor (pure Java: backoff, crash budget, hang check)
-        |     |-- PythonRuntimeHost (Chaquopy background thread)
-        |     |     `-- staged homepot.agent runtime
-        |     |           |-- registration, heartbeat, telemetry, alerts
-        |     |           |-- command polling, permission re-check, retry queue
-        |     |           `-- android_bridge events/actions
-        |     `-- NativeActionExecutor (notifications, battery, APK update/rollback)
-        |-- ApkUpdateManager (feed/download/verify/PackageInstaller session)
-        |-- ApkInstallReceiver (confirmation/terminal result + notification)
-        |-- ApkResultOutbox / ApkResultRetryService (durable result retry)
-        |-- AgentConfigStore (Keystore-encrypted SharedPreferences)
-        |-- BootReceiver (BOOT_COMPLETED -> gated service start)
+  MainActivity / HomepotAgentPlugin
+        |-- AgentRuntimeManager proxy (control provider IPC + event broadcasts)
+        |-- AgentStoreProvider (Keystore-backed SharedPreferences host)
+        |-- BootReceiver (BOOT_COMPLETED -> starts :agent service)
         `-- HomepotFirebaseMessagingService (FCM token/wake/notification)
+                |
+                | ContentProvider IPC / package-scoped broadcasts
+                v
+:agent process
+  HomepotAgentService (foreground service, specialUse, START_STICKY)
+        |-- AgentSupervisor (pure Java: backoff, crash budget, hang check)
+        |-- PythonRuntimeHost (Chaquopy background thread)
+        |     `-- staged homepot.agent runtime
+        |           |-- registration, heartbeat, telemetry, alerts
+        |           |-- command polling, permission re-check, retry queue
+        |           `-- android_bridge events/actions
+        |-- NativeActionExecutor (notifications, battery, APK update/rollback)
+        |-- ApkUpdateManager / ApkInstallReceiver / ApkResultOutbox
+        `-- AgentControlProvider (non-exported IPC surface for the main process)
 ```
+
+The service, Python runtime, APK updater/result receivers, and `:agent`
+control provider are declared with `android:process=":agent"`. The main
+process owns the WebView, plugin, FCM service, boot receiver, and credential
+storage provider. `AgentConfigStore` detects the `:agent` process and routes
+reads/writes through the non-exported `AgentStoreProvider` so SharedPreferences
+and Keystore access stay in one process. Status/event updates flow back to the
+main process as package-scoped broadcasts; push wake-ups/tokens and control
+calls flow to `:agent` through `AgentControlProvider`. Both directions use
+unstable `ContentProviderClient` calls closed per request so a provider process
+crash is reported explicitly instead of killing the caller process. Firebase
+initialization and push availability probing stay in the main process; the
+proxy stamps the main-process push capability onto agent status snapshots.
+`:agent` queries the main-process provider for authoritative activity
+visibility before showing an APK install confirmation, so a recreated agent
+process sees the resumed activity correctly.
+
+Trade-offs: the split isolates the WebView/UI process from Python/Chaquopy
+memory and native crashes and keeps the service alive independently of the
+activity. The cost is extra Binder/ContentProvider IPC for credentials and
+control calls, a second app process, and small status/foreground-state
+forwarding latency; the credential provider can bring up the main process when
+the agent needs credentials at boot.
 
 Key files:
 
@@ -85,6 +112,7 @@ Key files:
 | Supervision/runtime host | `AgentSupervisor.java`, `PythonRuntimeHost.java`, `AgentRuntimeManager.java` |
 | Native action bridge | `PythonBridgeCallback.java`, `NativeActionExecutor.java` |
 | APK updater | `ApkUpdateFeed.java`, `ApkUpdateManager.java`, `ApkInstallReceiver.java`, `ApkResultOutbox.java`, `ApkResultRetryService.java` |
+| Process IPC/storage | `AgentProcess.java`, `AgentControlProvider.java`, `AgentControlClient.java`, `AgentStoreProvider.java`, `AgentStatusJson.java`, `AgentPython.java` |
 | Encrypted native store | `AgentConfigStore.java`; frontend adapter in `user_app/src/services/credentialStorage.ts` |
 | FCM | `AgentPushTokens.java`, `HomepotFirebaseMessagingService.java` |
 | Boot/battery | `BootReceiver.java`, `HomepotAgentPlugin.batteryOptimizationSettingsIntent()` |
@@ -94,15 +122,17 @@ Key files:
 
 ## 3. Embedded runtime and lifecycle
 
-- `MainActivity` registers `HomepotAgentPlugin`.
+- `MainActivity` registers `HomepotAgentPlugin` in the main UI process.
 - `HomepotAgentPlugin.startAgent()` requires provisioned credentials, asks the
-  service to start the foreground runtime, and persists the operator enabled
-  flag. `stopAgent()` stops the runtime, clears the enabled flag, and reports a
-  persistence failure to the caller after still stopping the service.
-- `HomepotAgentService` owns the foreground notification and delegates start /
-  stop to `AgentRuntimeManager`. `START_STICKY` lets Android recreate the
-  service after process death; intentional stop and remote unpair stop it
-  cleanly.
+  service to start the foreground runtime in `:agent`, and persists the
+  operator enabled flag. `stopAgent()` stops the runtime, clears the enabled
+  flag, and reports a persistence failure to the caller after still stopping
+  the service. Main-process calls use `AgentRuntimeManager`'s remote proxy,
+  which talks to `AgentControlProvider` in `:agent`.
+- `HomepotAgentService` runs in `:agent`, owns the foreground notification,
+  and delegates start/stop to the process-local `AgentRuntimeManager`.
+  `START_STICKY` lets Android recreate the service after process death;
+  intentional stop and remote unpair stop it cleanly.
 - `AgentSupervisor` starts the runtime on a managed thread. It restarts crashes
   with bounded backoff (2 s, 5 s, 15 s, 30 s), caps restarts in a rolling
   window, resets the budget after a stable online period, and treats an
@@ -119,9 +149,12 @@ Key files:
 ### Android Python entry
 
 `android_entry.configure_for_java(store, filesDir, configJson, eventDelegate,
-androidRelease)` adapts the native store, JSON config overlay, event callback,
-and native action callback into the process-wide Python bridge. It also clears
-stale lifecycle flags from a previous embedded run.
+androidRelease)` runs inside `:agent` and adapts the remote `AgentConfigStore`
+facade (backed by the main-process provider), JSON config overlay, event
+callback, and native action callback into the process-wide Python bridge. It
+also clears stale lifecycle flags from a previous embedded run. Python is only
+loaded inside `:agent`; the main process exposes `pythonInfo` through the
+control provider so verification does not start Chaquopy in the UI process.
 
 `run_runtime()` returns one of:
 
@@ -319,11 +352,12 @@ silently downgraded.
   notification/permission failure behavior.
 - JVM unit tests: supervisor backoff/crash budget/intentional stop/unpair/hang
   watchdog and status JSON serialization without secrets.
-- Instrumented API 37 emulator tests: manifest permissions/receiver/services,
-  start/stop/cleanup lifecycle, foreground notification, Keystore encryption
-  and legacy plaintext migration, FCM fallback/token/wake-up notification,
-  native action executor battery/notification behavior, boot gating, battery
-  settings intent, embedded Python module/package probes, and bundled WebView
+- Instrumented API 37 emulator tests: manifest permissions/receiver/services/
+  providers and process split, start/stop/cleanup lifecycle across `:agent`
+  IPC, foreground notification, Keystore encryption and legacy plaintext
+  migration, FCM fallback/token/wake-up notification, native action executor
+  battery/notification behavior, boot gating, battery settings intent,
+  embedded Python module/package probes through `:agent`, and bundled WebView
   launch.
 - Real-device checks still to record: actual reboot on target OEM firmware,
   Doze/background restrictions, Play-services FCM delivery, and operator
@@ -338,8 +372,6 @@ silently downgraded.
   confirm the background notification path and durable result retry on-device,
   and consider a dedicated rollback UI button alongside the existing Update
   app action.
-- **Optional `:agent` process:** move service/Python into a separate process
-  with IPC; same-process Chaquopy remains the current design.
 - **Real-device UI/telemetry evidence:** validate the wired start/stop/status,
   battery guidance, and remote-unpair flows on a real device, then remove the
   remaining Android shell guidance after heartbeat/telemetry evidence; keep the
@@ -380,4 +412,4 @@ UI integration notes:
 | 4C | Boot-start gating and battery optimization settings helper | Done |
 | 4D | React UI integration for start/stop/status/battery guidance | Done |
 | 4E | Native APK update/rollback engine, command routing, Update app UI action | Done |
-| 4F | Optional separate `:agent` process | Open |
+| 4F | Separate `:agent` process with control/store IPC, broadcasts, and `:agent` service/Python | Done |
