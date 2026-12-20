@@ -786,9 +786,12 @@ def test_update_app_returns_completed():
 
 
 def test_update_app_in_command_types_and_permission():
-    """update_app is registered and gated on root_access."""
+    """update_app is gated on root_access on desktop and command_execution on Android."""
     assert "update_app" in COMMAND_TYPES
     assert required_permissions_for_command("update_app") == ["root_access"]
+    assert required_permissions_for_command("update_app", is_android_device=True) == [
+        "command_execution"
+    ]
 
 
 def test_update_app_dispatches_through_process_command():
@@ -811,9 +814,12 @@ def test_rollback_app_returns_completed():
 
 
 def test_rollback_app_in_command_types_and_permission():
-    """rollback_app is registered and gated on root_access."""
+    """rollback_app uses command_execution on Android and root_access on desktop."""
     assert "rollback_app" in COMMAND_TYPES
     assert required_permissions_for_command("rollback_app") == ["root_access"]
+    assert required_permissions_for_command("rollback_app", is_android_device=True) == [
+        "command_execution"
+    ]
 
 
 def test_rollback_app_dispatches_through_process_command():

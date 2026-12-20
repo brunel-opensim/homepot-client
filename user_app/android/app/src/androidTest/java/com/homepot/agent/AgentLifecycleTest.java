@@ -15,6 +15,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
@@ -91,6 +92,7 @@ public class AgentLifecycleTest {
         }
         ServiceInfo service = null;
         ServiceInfo messagingService = null;
+        ServiceInfo retryService = null;
         if (info.services != null) {
             for (ServiceInfo candidate : info.services) {
                 if (HomepotAgentService.class.getName().equals(candidate.name)) {
@@ -102,6 +104,13 @@ public class AgentLifecycleTest {
                         .equals(candidate.name)
                 ) {
                     messagingService = candidate;
+                }
+                if (
+                    ApkResultRetryService.class
+                        .getName()
+                        .equals(candidate.name)
+                ) {
+                    retryService = candidate;
                 }
             }
         }
@@ -115,12 +124,24 @@ public class AgentLifecycleTest {
             "FCM service must not be exported",
             messagingService.exported
         );
+        assertNotNull(
+            "ApkResultRetryService not declared",
+            retryService
+        );
+        assertEquals(
+            "JobService must be protected by BIND_JOB_SERVICE",
+            "android.permission.BIND_JOB_SERVICE",
+            retryService.permission
+        );
         ActivityInfo bootReceiver = null;
+        ActivityInfo installReceiver = null;
         if (info.receivers != null) {
             for (ActivityInfo candidate : info.receivers) {
                 if (BootReceiver.class.getName().equals(candidate.name)) {
                     bootReceiver = candidate;
-                    break;
+                }
+                if (ApkInstallReceiver.class.getName().equals(candidate.name)) {
+                    installReceiver = candidate;
                 }
             }
         }
@@ -132,6 +153,11 @@ public class AgentLifecycleTest {
         assertEquals(
             Manifest.permission.RECEIVE_BOOT_COMPLETED,
             bootReceiver.permission
+        );
+        assertNotNull("ApkInstallReceiver not declared", installReceiver);
+        assertFalse(
+            "ApkInstallReceiver must not be exported",
+            installReceiver.exported
         );
         if (Build.VERSION.SDK_INT >= 34) {
             assertTrue(
@@ -177,6 +203,44 @@ public class AgentLifecycleTest {
         assertFalse(store.isAgentEnabled());
         assertFalse(BootReceiver.shouldStart(context));
         assertFalse(BootReceiver.startIfEnabled(context));
+    }
+
+    @Test
+    public void backgroundInstallConfirmationPostsNotification() throws Exception {
+        NotificationManager manager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (manager != null) {
+            manager.cancelAll();
+            if (
+                Build.VERSION.SDK_INT >= 33 &&
+                !AgentNotifications.canPostNotifications(context)
+            ) {
+                return;
+            }
+        }
+        Intent confirm = new Intent(context, MainActivity.class);
+        Intent result = new Intent(ApkInstallReceiver.ACTION_INSTALL_RESULT);
+        result.putExtra(
+            PackageInstaller.EXTRA_STATUS,
+            PackageInstaller.STATUS_PENDING_USER_ACTION
+        );
+        result.putExtra(Intent.EXTRA_INTENT, confirm);
+        result.putExtra(
+            ApkInstallReceiver.EXTRA_COMMAND_ID,
+            "cmd-install-confirmation-test"
+        );
+        result.putExtra(ApkInstallReceiver.EXTRA_VERSION, "0.3.59");
+        result.putExtra(ApkInstallReceiver.EXTRA_SESSION_ID, 99999);
+        new ApkInstallReceiver().onReceive(context, result);
+        assertTrue(
+            "Background install confirmation did not post a notification",
+            waitUntil(
+                () -> hasNotificationTitle(context, "HOMEPOT Agent update"),
+                5_000L
+            )
+        );
+        AgentNotifications.cancelInstallConfirmationNotification(context);
     }
 
     @Test

@@ -6,15 +6,17 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Base64;
 import java.util.Locale;
 import org.junit.Test;
 
 /** Host-side tests for Android APK update feed parsing and verification. */
 public class ApkUpdateFeedTest {
 
-    private static final String BASED64_SHA512 = java.util.Base64.getEncoder()
+    private static final String BASED64_SHA512 = Base64.getEncoder()
         .encodeToString(new byte[64]);
 
     private static final String FEED =
@@ -92,6 +94,15 @@ public class ApkUpdateFeedTest {
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("http"));
         }
+        try {
+            ApkUpdateFeed.parse(
+                FEED.replace(BASED64_SHA512, "not-valid-sha"),
+                "https://homepot.cabera.com/downloads/latest-android.yml"
+            );
+            throw new AssertionError("Expected invalid checksum rejection");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("SHA-512"));
+        }
     }
 
     @Test
@@ -103,7 +114,46 @@ public class ApkUpdateFeedTest {
     }
 
     @Test
-    public void verifiesFileSizeAndSha512() throws Exception {
+    public void checksSameOriginForFeedAndDownloadUrls() throws Exception {
+        URL feed = new URL(
+            "https://homepot.cabera.com/downloads/latest-android.yml"
+        );
+        assertTrue(
+            ApkUpdateFeed.sameOrigin(
+                feed,
+                new URL(
+                    "https://homepot.cabera.com/downloads/homepot-agent-0.3.59-android.apk"
+                )
+            )
+        );
+        assertFalse(
+            ApkUpdateFeed.sameOrigin(
+                feed,
+                new URL(
+                    "http://homepot.cabera.com/downloads/homepot-agent-0.3.59-android.apk"
+                )
+            )
+        );
+        assertFalse(
+            ApkUpdateFeed.sameOrigin(
+                feed,
+                new URL(
+                    "https://evil.example/downloads/homepot-agent-0.3.59-android.apk"
+                )
+            )
+        );
+        assertFalse(
+            ApkUpdateFeed.sameOrigin(
+                feed,
+                new URL(
+                    "https://homepot.cabera.com:8443/downloads/homepot-agent-0.3.59-android.apk"
+                )
+            )
+        );
+    }
+
+    @Test
+    public void verifiesFileSizeAndBase64Sha512Checksum() throws Exception {
         File file = File.createTempFile("homepot-apk-test", ".apk");
         try {
             byte[] data = "fake apk bytes".getBytes(StandardCharsets.UTF_8);
@@ -124,6 +174,19 @@ public class ApkUpdateFeedTest {
             );
             assertFalse(
                 ApkUpdateFeed.verifyFile(file, data.length, "0".repeat(128))
+            );
+
+            String base64 = Base64.getEncoder().encodeToString(hash);
+            String feedYaml = FEED
+                .replace(BASED64_SHA512, base64)
+                .replace("12345", String.valueOf(data.length));
+            ApkUpdateFeed parsed = ApkUpdateFeed.parse(
+                feedYaml,
+                "https://homepot.cabera.com/downloads/latest-android.yml"
+            );
+            assertEquals(hex.toString(), parsed.sha512);
+            assertTrue(
+                ApkUpdateFeed.verifyFile(file, data.length, parsed.sha512)
             );
         } finally {
             //noinspection ResultOfMethodCallIgnored

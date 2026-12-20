@@ -124,11 +124,7 @@ final class ApkUpdateFeed {
         try {
             URL base = new URL(feedUrl);
             URL resolved = new URL(base, assetName);
-            if (
-                !base.getProtocol().equalsIgnoreCase(resolved.getProtocol()) ||
-                !equalsIgnoreCase(base.getHost(), resolved.getHost()) ||
-                base.getPort() != resolved.getPort()
-            ) {
+            if (!sameOrigin(base, resolved)) {
                 throw new IllegalArgumentException(
                     "Update feed APK URL must share the feed origin"
                 );
@@ -149,24 +145,38 @@ final class ApkUpdateFeed {
         if (value.matches("^[0-9a-fA-F]{128}$")) {
             return value.toLowerCase(Locale.ROOT);
         }
+        byte[] decoded;
         try {
-            byte[] decoded = Base64.getDecoder().decode(value);
-            if (decoded.length != 64) {
+            decoded = Base64.getDecoder().decode(value);
+        } catch (IllegalArgumentException standardError) {
+            try {
+                decoded = Base64.getUrlDecoder().decode(value);
+            } catch (IllegalArgumentException urlError) {
                 throw new IllegalArgumentException(
-                    "Update feed SHA-512 checksum must decode to 64 bytes"
+                    "Update feed has an invalid SHA-512 checksum",
+                    urlError
                 );
             }
-            StringBuilder hex = new StringBuilder(128);
-            for (byte item : decoded) {
-                hex.append(String.format(Locale.ROOT, "%02x", item & 0xff));
-            }
-            return hex.toString();
-        } catch (IllegalArgumentException error) {
+        }
+        if (decoded.length != 64) {
             throw new IllegalArgumentException(
-                "Update feed has an invalid SHA-512 checksum",
-                error
+                "Update feed SHA-512 checksum must decode to 64 bytes"
             );
         }
+        StringBuilder hex = new StringBuilder(128);
+        for (byte item : decoded) {
+            hex.append(String.format(Locale.ROOT, "%02x", item & 0xff));
+        }
+        return hex.toString();
+    }
+
+    static boolean sameOrigin(URL left, URL right) {
+        if (left == null || right == null) return false;
+        return (
+            left.getProtocol().equalsIgnoreCase(right.getProtocol()) &&
+            equalsIgnoreCase(left.getHost(), right.getHost()) &&
+            left.getPort() == right.getPort()
+        );
     }
 
     static String feedUrl(String backendUrl, boolean rollback) {

@@ -15,6 +15,7 @@ public class ApkInstallReceiver extends BroadcastReceiver {
     static final String EXTRA_COMMAND_ID = "command_id";
     static final String EXTRA_VERSION = "version";
     static final String EXTRA_ROLLBACK = "rollback";
+    static final String EXTRA_SESSION_ID = "session_id";
     private static final String TAG = "HomepotApkInstall";
 
     @Override
@@ -27,6 +28,7 @@ public class ApkInstallReceiver extends BroadcastReceiver {
         String commandId = intent.getStringExtra(EXTRA_COMMAND_ID);
         String version = intent.getStringExtra(EXTRA_VERSION);
         boolean rollback = intent.getBooleanExtra(EXTRA_ROLLBACK, false);
+        int sessionId = intent.getIntExtra(EXTRA_SESSION_ID, -1);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             AgentRuntimeManager.get(context).dispatchAppUpdateStatus(
                 "awaiting_confirmation",
@@ -35,33 +37,50 @@ public class ApkInstallReceiver extends BroadcastReceiver {
             );
             Intent confirm = parcelableIntent(intent);
             if (confirm == null) {
-                ApkUpdateManager.reportResult(
+                failConfirmation(
                     context,
                     commandId,
-                    "failed",
-                    "Install confirmation intent is missing",
-                    version
+                    version,
+                    sessionId,
+                    "Install confirmation intent is missing"
                 );
                 return;
             }
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                context.startActivity(confirm);
-            } catch (RuntimeException error) {
-                Log.w(
-                    TAG,
-                    "Unable to open install confirmation: " + error.getMessage()
-                );
-                ApkUpdateManager.reportResult(
-                    context,
-                    commandId,
-                    "failed",
-                    "Unable to open install confirmation: " + error.getMessage(),
-                    version
-                );
+            // Start the system prompt directly only when this app is already
+            // visible. Background launches are blocked on Android 10+, so
+            // surface a notification with the same confirmation PendingIntent.
+            if (MainActivity.isInForeground() && tryStart(context, confirm)) {
+                return;
             }
+            if (
+                AgentNotifications.showInstallConfirmationNotification(
+                    context,
+                    confirm,
+                    version
+                )
+            ) {
+                return;
+            }
+            if (
+                !MainActivity.isInForeground() &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                tryStart(context, confirm)
+            ) {
+                return;
+            }
+            failConfirmation(
+                context,
+                commandId,
+                version,
+                sessionId,
+                "Unable to show the install confirmation; enable notifications " +
+                "or open HOMEPOT Agent and retry"
+            );
             return;
         }
+        AgentNotifications.cancelInstallConfirmationNotification(context);
+        AgentRuntimeManager.get(context).onApkInstallFinished(sessionId);
         String statusMessage = intent.getStringExtra(
             PackageInstaller.EXTRA_STATUS_MESSAGE
         );
@@ -98,6 +117,42 @@ public class ApkInstallReceiver extends BroadcastReceiver {
             version,
             detail
         );
+    }
+
+    private static void failConfirmation(
+        Context context,
+        String commandId,
+        String version,
+        int sessionId,
+        String detail
+    ) {
+        ApkUpdateManager.abandonSession(context, sessionId);
+        AgentRuntimeManager.get(context).onApkInstallFinished(sessionId);
+        ApkUpdateManager.reportResult(
+            context,
+            commandId,
+            "failed",
+            detail,
+            version
+        );
+        AgentRuntimeManager.get(context).dispatchAppUpdateStatus(
+            "error",
+            version,
+            detail
+        );
+    }
+
+    private static boolean tryStart(Context context, Intent confirm) {
+        try {
+            context.startActivity(confirm);
+            return true;
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to open install confirmation: " + error.getMessage()
+            );
+            return false;
+        }
     }
 
     private static Intent parcelableIntent(Intent intent) {

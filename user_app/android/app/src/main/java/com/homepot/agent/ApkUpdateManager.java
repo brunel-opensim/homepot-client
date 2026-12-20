@@ -3,9 +3,12 @@ package com.homepot.agent;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -16,12 +19,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
-import org.json.JSONObject;
 
 /**
  * Downloads, verifies, and starts installing an Android update or rollback APK.
@@ -29,7 +30,8 @@ import org.json.JSONObject;
  * <p>Network/download work runs off the Capacitor/Python threads. The actual
  * install is committed to PackageInstaller with a user-confirmation PendingIntent
  * and verified checksum/package metadata; failures are reported explicitly to
- * the command log when a command id is available.
+ * the command log when a command id is available. The active installer session
+ * stays tracked and busy until the receiver reports a terminal result.
  */
 final class ApkUpdateManager {
 
@@ -39,6 +41,11 @@ final class ApkUpdateManager {
 
     private static final String TAG = "HomepotApkUpdate";
     private static final long MAX_FEED_BYTES = 64L * 1024L;
+    private static final String STATE_PREFS = "homepot_apk_update_state";
+    private static final String KEY_SESSION_ID = "active_session_id";
+    private static final String KEY_STARTED_AT = "active_started_at";
+    private static final long ACTIVE_SESSION_MAX_AGE_MS =
+        24L * 60L * 60L * 1000L;
 
     private final Context appContext;
     private final Object lock = new Object();
@@ -57,6 +64,7 @@ final class ApkUpdateManager {
 
     ApkUpdateManager(Context context) {
         this.appContext = context.getApplicationContext();
+        restoreActiveSession();
     }
 
     void setListener(Listener listener) {
@@ -70,22 +78,145 @@ final class ApkUpdateManager {
             busy = true;
         }
         executor.execute(() -> {
+            boolean keepBusy = false;
             try {
-                runUpdate(rollback, commandId);
+                keepBusy = runUpdate(rollback, commandId);
             } finally {
-                synchronized (lock) {
-                    busy = false;
+                if (!keepBusy) {
+                    synchronized (lock) {
+                        busy = false;
+                    }
                 }
             }
         });
         return true;
     }
 
-    private void runUpdate(boolean rollback, String commandId) {
+    /** Clear tracked updater state when local credentials are torn down. */
+    void resetAfterCleanup() {
+        synchronized (lock) {
+            clearActiveSessionState();
+            busy = false;
+        }
+    }
+
+    /** Release the active session after the receiver reports its terminal result. */
+    void onSessionFinished(int sessionId) {
+        synchronized (lock) {
+            SharedPreferences prefs = statePrefs();
+            int persisted = prefs.getInt(KEY_SESSION_ID, -1);
+            if (sessionId < 0 || persisted < 0 || persisted == sessionId) {
+                clearActiveSessionState();
+                busy = false;
+            }
+        }
+    }
+
+    /** Best-effort abandon of a committed session that cannot be confirmed. */
+    static void abandonSession(Context context, int sessionId) {
+        if (sessionId < 0) return;
+        try {
+            PackageInstaller installer =
+                context.getPackageManager().getPackageInstaller();
+            if (installer != null) installer.abandonSession(sessionId);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to abandon install session: " + error.getMessage());
+        }
+    }
+
+    /** Non-null when this build cannot accept a lower versionCode rollback. */
+    static String rollbackUnsupportedReason(Context context) {
+        if (
+            (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE)
+            != 0
+        ) {
+            return null;
+        }
+        return (
+            "Rollback is not supported on release builds; use a " +
+            "forward-versioned recovery APK or managed-device rollback"
+        );
+    }
+
+    private void restoreActiveSession() {
+        synchronized (lock) {
+            SharedPreferences prefs = statePrefs();
+            int sessionId = prefs.getInt(KEY_SESSION_ID, -1);
+            long startedAt = prefs.getLong(KEY_STARTED_AT, 0L);
+            if (sessionId < 0 || startedAt <= 0L) {
+                if (prefs.getAll().size() > 0) clearActiveSessionState();
+                busy = false;
+                return;
+            }
+            if (System.currentTimeMillis() - startedAt > ACTIVE_SESSION_MAX_AGE_MS) {
+                clearActiveSessionState();
+                busy = false;
+                return;
+            }
+            boolean stillPresent = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    PackageInstaller installer =
+                        appContext.getPackageManager().getPackageInstaller();
+                    stillPresent =
+                        installer != null &&
+                        installer.getSessionInfo(sessionId) != null;
+                } catch (RuntimeException error) {
+                    Log.w(
+                        TAG,
+                        "Unable to inspect active install session: " +
+                        error.getMessage()
+                    );
+                    stillPresent = true;
+                }
+            }
+            if (stillPresent) {
+                busy = true;
+            } else {
+                clearActiveSessionState();
+                busy = false;
+            }
+        }
+    }
+
+    private SharedPreferences statePrefs() {
+        return appContext.getSharedPreferences(
+            STATE_PREFS,
+            Context.MODE_PRIVATE
+        );
+    }
+
+    private void persistActiveSession(
+        int sessionId,
+        String commandId,
+        String version,
+        boolean rollback
+    ) {
+        SharedPreferences.Editor editor = statePrefs().edit();
+        editor.clear();
+        editor.putInt(KEY_SESSION_ID, sessionId);
+        editor.putLong(KEY_STARTED_AT, System.currentTimeMillis());
+        editor.putString("active_command_id", commandId == null ? "" : commandId);
+        editor.putString("active_version", version == null ? "" : version);
+        editor.putBoolean("active_rollback", rollback);
+        editor.commit();
+    }
+
+    private void clearActiveSessionState() {
+        statePrefs().edit().clear().commit();
+    }
+
+    private boolean runUpdate(boolean rollback, String commandId) {
         String version = null;
         String mode = rollback ? "rollback" : "update";
         File downloaded = null;
         try {
+            if (rollback) {
+                String unsupported = rollbackUnsupportedReason(appContext);
+                if (unsupported != null) {
+                    throw new IllegalStateException(unsupported);
+                }
+            }
             AgentConfigStore store = new AgentConfigStore(appContext);
             String backendUrl = store.getBackendUrl();
             String feedUrl = ApkUpdateFeed.feedUrl(backendUrl, rollback);
@@ -121,12 +252,17 @@ final class ApkUpdateManager {
                 "Confirm installation of version " + version
             );
             installApk(downloaded, rollback, commandId, version);
+            //noinspection ResultOfMethodCallIgnored
             downloaded.delete();
             downloaded = null;
+            return true;
         } catch (Throwable error) {
             if (downloaded != null) {
                 //noinspection ResultOfMethodCallIgnored
                 downloaded.delete();
+            }
+            synchronized (lock) {
+                clearActiveSessionState();
             }
             String detail = error.getMessage();
             if (detail == null || detail.trim().isEmpty()) {
@@ -135,6 +271,7 @@ final class ApkUpdateManager {
             Log.w(TAG, "APK " + mode + " failed: " + detail);
             notifyStatus("error", version, detail);
             reportResult(appContext, commandId, "failed", detail, version);
+            return false;
         }
     }
 
@@ -168,11 +305,7 @@ final class ApkUpdateManager {
                     throw new IOException("Redirect without a Location header");
                 }
                 URL next = new URL(current, location.trim());
-                if (
-                    !allowedOrigin.getProtocol().equalsIgnoreCase(next.getProtocol()) ||
-                    !allowedOrigin.getHost().equalsIgnoreCase(next.getHost()) ||
-                    allowedOrigin.getPort() != next.getPort()
-                ) {
+                if (!ApkUpdateFeed.sameOrigin(allowedOrigin, next)) {
                     throw new IOException(
                         "Update redirect left the configured feed origin"
                     );
@@ -341,6 +474,7 @@ final class ApkUpdateManager {
                 resultIntent.putExtra(ApkInstallReceiver.EXTRA_COMMAND_ID, commandId);
                 resultIntent.putExtra(ApkInstallReceiver.EXTRA_VERSION, version);
                 resultIntent.putExtra(ApkInstallReceiver.EXTRA_ROLLBACK, rollback);
+                resultIntent.putExtra(ApkInstallReceiver.EXTRA_SESSION_ID, sessionId);
                 PendingIntent pendingIntent = PendingIntent.getBroadcast(
                     appContext,
                     (int) (System.currentTimeMillis() & 0x7fffffff),
@@ -348,15 +482,22 @@ final class ApkUpdateManager {
                     PendingIntent.FLAG_UPDATE_CURRENT |
                     PendingIntent.FLAG_MUTABLE
                 );
+                synchronized (lock) {
+                    persistActiveSession(sessionId, commandId, version, rollback);
+                }
                 session.commit(pendingIntent.getIntentSender());
                 committed = true;
             }
+            return;
         } finally {
             if (!committed) {
                 try {
                     installer.abandonSession(sessionId);
                 } catch (RuntimeException ignored) {
                     // Best-effort cleanup of a failed install session.
+                }
+                synchronized (lock) {
+                    clearActiveSessionState();
                 }
             }
         }
@@ -373,6 +514,7 @@ final class ApkUpdateManager {
         }
     }
 
+    /** Persist a terminal result for durable background delivery. */
     static void reportResult(
         Context context,
         String commandId,
@@ -380,71 +522,12 @@ final class ApkUpdateManager {
         String message,
         String version
     ) {
-        if (commandId == null || commandId.trim().isEmpty()) return;
-        Context appContext = context.getApplicationContext();
-        Thread reporter = new Thread(
-            () -> reportResultBlocking(appContext, commandId, status, message, version),
-            "homepot-update-result"
+        ApkResultOutbox.enqueueAndFlush(
+            context,
+            commandId,
+            status,
+            message,
+            version
         );
-        reporter.setDaemon(true);
-        reporter.start();
-    }
-
-    private static void reportResultBlocking(
-        Context context,
-        String commandId,
-        String status,
-        String message,
-        String version
-    ) {
-        HttpURLConnection connection = null;
-        try {
-            AgentConfigStore store = new AgentConfigStore(context);
-            String backendUrl = store.getBackendUrl();
-            String deviceId = store.getDeviceId();
-            String apiKey = store.getApiKey();
-            if (
-                backendUrl == null ||
-                backendUrl.trim().isEmpty() ||
-                deviceId == null ||
-                apiKey == null
-            ) {
-                return;
-            }
-            String encodedId = URLEncoder.encode(commandId.trim(), "UTF-8");
-            String url = (
-                backendUrl.trim().replaceAll("/+$", "") +
-                "/api/v1/devices/" +
-                encodedId +
-                "/status"
-            );
-            JSONObject result = new JSONObject();
-            result.put("message", message == null ? "" : message);
-            if (version != null) result.put("version", version);
-            JSONObject body = new JSONObject();
-            body.put("status", status);
-            body.put("result", result);
-            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setRequestMethod("PUT");
-            connection.setDoOutput(true);
-            connection.setConnectTimeout(15_000);
-            connection.setReadTimeout(15_000);
-            connection.setRequestProperty("Content-Type", "application/json");
-            connection.setRequestProperty("X-Device-ID", deviceId);
-            connection.setRequestProperty("X-API-Key", apiKey);
-            connection.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream output = connection.getOutputStream()) {
-                output.write(bytes);
-            }
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                Log.w(TAG, "Update result report failed (HTTP " + code + ")");
-            }
-        } catch (Exception error) {
-            Log.w(TAG, "Update result report failed: " + error.getMessage());
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
     }
 }

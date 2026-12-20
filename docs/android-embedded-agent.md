@@ -1,9 +1,9 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4C. Keystore storage, native
-  actions, FCM wake-ups, boot gating, and battery settings help are in place.
-  In-app APK update/rollback and the optional separate `:agent` process remain
-  follow-up work.
+- **Status:** Implemented slices 1 through 4E. Keystore storage, native
+  actions, FCM wake-ups, boot gating, battery settings help, UI integration,
+  and in-app APK update/rollback are in place. The optional separate `:agent`
+  process remains follow-up work.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-device-setup.md`,
@@ -37,9 +37,12 @@ Implemented runtime features:
   in the native store shared by the WebView and Python;
 - opt-in boot start and a helper that opens the system battery-optimization
   settings list;
-- native APK update/rollback: feed check, SHA-512/size verification, package
-  metadata check, PackageInstaller confirmation, and terminal command reporting
-  (requires Android's "Install unknown apps" permission for this app).
+- native APK update/rollback: feed check (hex or Base64 SHA-512), same-origin
+  redirect validation, size/checksum/package metadata verification,
+  PackageInstaller confirmation (direct when visible, otherwise a notification),
+  durable terminal command result delivery, and active-session busy tracking
+  across process restarts (requires Android's "Install unknown apps"
+  permission and notification permission for background confirmation).
 
 The React UI is wired to the plugin on native Android: SetupWizard starts the
 agent after provisioning, HomeDashboard and DeviceInfo show runtime state,
@@ -65,7 +68,10 @@ MainActivity / app process
         |     |           |-- registration, heartbeat, telemetry, alerts
         |     |           |-- command polling, permission re-check, retry queue
         |     |           `-- android_bridge events/actions
-        |     `-- NativeActionExecutor (notifications, battery status)
+        |     `-- NativeActionExecutor (notifications, battery, APK update/rollback)
+        |-- ApkUpdateManager (feed/download/verify/PackageInstaller session)
+        |-- ApkInstallReceiver (confirmation/terminal result + notification)
+        |-- ApkResultOutbox / ApkResultRetryService (durable result retry)
         |-- AgentConfigStore (Keystore-encrypted SharedPreferences)
         |-- BootReceiver (BOOT_COMPLETED -> gated service start)
         `-- HomepotFirebaseMessagingService (FCM token/wake/notification)
@@ -78,6 +84,7 @@ Key files:
 | Plugin and service | `user_app/android/app/src/main/java/com/homepot/agent/HomepotAgentPlugin.java`, `HomepotAgentService.java` |
 | Supervision/runtime host | `AgentSupervisor.java`, `PythonRuntimeHost.java`, `AgentRuntimeManager.java` |
 | Native action bridge | `PythonBridgeCallback.java`, `NativeActionExecutor.java` |
+| APK updater | `ApkUpdateFeed.java`, `ApkUpdateManager.java`, `ApkInstallReceiver.java`, `ApkResultOutbox.java`, `ApkResultRetryService.java` |
 | Encrypted native store | `AgentConfigStore.java`; frontend adapter in `user_app/src/services/credentialStorage.ts` |
 | FCM | `AgentPushTokens.java`, `HomepotFirebaseMessagingService.java` |
 | Boot/battery | `BootReceiver.java`, `HomepotAgentPlugin.batteryOptimizationSettingsIntent()` |
@@ -237,18 +244,28 @@ silently downgraded.
 - `update_app` and `rollback_app` route through the native action bridge to
   `ApkUpdateManager`: it fetches `<backend>/downloads/latest-android.yml` or
   `previous-android.yml`, verifies version direction (update newer, rollback
-  older), downloads the APK, checks size + SHA-512 + package name/version,
-  copies it to a PackageInstaller session, and opens the system confirmation
-  flow. The app must have the operator's "Install unknown apps" permission for
-  `com.homepot.agent`; failures (including debug-signing mismatches) are
-  reported explicitly to the command log. On Android, update/rollback commands
-  require the Android-supported `command_execution` owner grant rather than
-  `root_access`. The command remains acknowledged (`sent`) while the native
-  updater downloads/installs, and `ApkInstallReceiver` is the terminal result
-  writer. Only one update/rollback runs at a time. Retail release builds cannot
-  downgrade to a lower versionCode without a managed-device mechanism, so
-  rollback is rejected up front unless the build is debuggable; use a
-  forward-versioned recovery APK for release rollback.
+  older), downloads the APK, checks size + SHA-512 (hex or Base64, matching the
+  release workflow) + package name/version, copies it to a PackageInstaller
+  session, and opens the system confirmation flow. Feed and APK requests follow
+  only same-origin redirects. When the app activity is visible the receiver
+  launches confirmation directly; otherwise it posts a notification with the
+  confirmation PendingIntent, and fails explicitly with an abandon if
+  confirmation cannot be surfaced. The app must have the operator's "Install
+  unknown apps" permission for `com.homepot.agent`; failures (including
+  debug-signing mismatches) are reported explicitly to the command log. On
+  Android, update/rollback commands require the Android-supported
+  `command_execution` owner grant rather than `root_access`. The poller leaves
+  the command in its acknowledged state and skips a status write while the
+  native updater downloads/installs, so a fast native failure cannot be
+  overwritten; `ApkInstallReceiver` is the only terminal result writer.
+  Terminal reports go through a persisted outbox retried off the main thread
+  (JobScheduler, surviving process replacement and temporary offline periods).
+  The active installer session id is persisted so only one update/rollback can
+  run at a time, including across process restarts, until a terminal callback
+  or stale-session cleanup releases it. Retail release builds cannot downgrade
+  to a lower versionCode without a managed-device mechanism, so rollback is
+  rejected up front unless the build is debuggable; use a forward-versioned
+  recovery APK for release rollback.
 - Windows/POSIX elevation and service helpers are never invoked on Android.
 
 ## 7. Boot start and battery optimization
@@ -317,10 +334,10 @@ silently downgraded.
 - **APK self-update and rollback validation:** the native feed/download/
   verification/PackageInstaller flow and command reporting are implemented;
   validate the full install on a real device with a stable signing key (the
-  debug-signed CI APK requires uninstall/reinstall when the key changes) and
-  consider a dedicated rollback UI button alongside the existing Update app
-  action. Confirmation prompts triggered while no activity is visible still
-  need a foreground-resume/notification follow-up.
+  debug-signed CI APK requires uninstall/reinstall when the key changes),
+  confirm the background notification path and durable result retry on-device,
+  and consider a dedicated rollback UI button alongside the existing Update
+  app action.
 - **Optional `:agent` process:** move service/Python into a separate process
   with IPC; same-process Chaquopy remains the current design.
 - **Real-device UI/telemetry evidence:** validate the wired start/stop/status,

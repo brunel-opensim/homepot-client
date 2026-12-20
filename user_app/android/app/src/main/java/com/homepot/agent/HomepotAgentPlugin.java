@@ -303,6 +303,15 @@ public class HomepotAgentPlugin extends Plugin {
             );
             return;
         }
+        if (rollback) {
+            String unsupported = ApkUpdateManager.rollbackUnsupportedReason(
+                context
+            );
+            if (unsupported != null) {
+                call.reject(unsupported);
+                return;
+            }
+        }
         if (!AgentRuntimeManager.get(context).startApkUpdate(rollback, "")) {
             call.reject("An app update is already in progress");
             return;

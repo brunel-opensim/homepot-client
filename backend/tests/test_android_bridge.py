@@ -1325,8 +1325,10 @@ def test_android_update_commands_start_native_updater(tmp_path: Path) -> None:
     )
 
     assert update["status"] == "sent"
+    assert update["deferred"] is True
     assert update["result"]["message"] == "update initiated"
     assert rollback["status"] == "sent"
+    assert rollback["deferred"] is True
     assert rollback["result"]["message"] == "rollback initiated"
     assert calls == [
         ("update_app", {"command_id": "cmd-update"}),

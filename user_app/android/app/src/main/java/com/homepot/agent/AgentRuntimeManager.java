@@ -76,6 +76,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         this.apkUpdateManager.setListener((status, version, message) ->
             dispatchAppUpdateStatus(status, version, message)
         );
+        ApkResultOutbox.flushAsync(appContext);
         AgentSupervisor.Scheduler scheduler = new AgentSupervisor.Scheduler() {
             @Override
             public void schedule(Runnable task, long delayMs) {
@@ -231,6 +232,10 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         return apkUpdateManager.start(rollback, commandId);
     }
 
+    void onApkInstallFinished(int sessionId) {
+        apkUpdateManager.onSessionFinished(sessionId);
+    }
+
     void dispatchAppUpdateStatus(String status, String version, String message) {
         try {
             JSONObject payload = new JSONObject();
@@ -337,6 +342,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     private void cleanupLocalState() {
         store.clearCredentials();
+        ApkResultOutbox.clear(appContext);
+        apkUpdateManager.resetAfterCleanup();
         deleteRuntimeState();
     }
 

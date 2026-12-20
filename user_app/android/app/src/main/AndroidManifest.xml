@@ -41,6 +41,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".ApkResultRetryService"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

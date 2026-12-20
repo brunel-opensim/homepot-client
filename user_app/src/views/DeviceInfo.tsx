@@ -184,10 +184,14 @@ export default function DeviceInfo() {
           )
         }
       } catch (err) {
-        setUpdateState({
-          kind: 'error',
-          message: err instanceof Error ? err.message : 'Update failed',
-        })
+        setUpdateState((prev) =>
+          prev.kind === 'checking'
+            ? {
+                kind: 'error',
+                message: err instanceof Error ? err.message : 'Update failed',
+              }
+            : prev,
+        )
       }
       return
     }

@@ -19,6 +19,7 @@ final class AgentNotifications {
 
     static final String RUNTIME_CHANNEL_ID = "homepot_agent_runtime";
     static final String USER_CHANNEL_ID = "homepot_agent_notifications";
+    static final int INSTALL_CONFIRMATION_NOTIFICATION_ID = 4200;
     private static final String RUNTIME_CHANNEL_NAME = "Agent runtime";
     private static final String USER_CHANNEL_NAME = "Agent notifications";
     private static final AtomicInteger USER_NOTIFICATION_COUNTER =
@@ -129,5 +130,82 @@ final class AgentNotifications {
         int notificationId = USER_NOTIFICATION_COUNTER.incrementAndGet();
         manager.notify(notificationId, notification);
         return true;
+    }
+
+    /**
+     * Surface a pending PackageInstaller confirmation when no activity is
+     * visible. The PendingIntent launches the system confirmation screen.
+     */
+    @SuppressLint("MissingPermission")
+    static boolean showInstallConfirmationNotification(
+        Context context,
+        Intent confirmIntent,
+        String version
+    ) {
+        if (confirmIntent == null) return false;
+        ensureChannels(context);
+        if (!canPostNotifications(context)) {
+            return false;
+        }
+        NotificationManager manager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (manager == null) {
+            return false;
+        }
+        if (!manager.areNotificationsEnabled()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel userChannel = manager.getNotificationChannel(
+                USER_CHANNEL_ID
+            );
+            if (
+                userChannel == null ||
+                userChannel.getImportance() == NotificationManager.IMPORTANCE_NONE
+            ) {
+                return false;
+            }
+        }
+        Intent launch = new Intent(confirmIntent);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent confirmPending = PendingIntent.getActivity(
+            context,
+            4300,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        String message = (
+            version == null || version.trim().isEmpty()
+                ? "Tap to confirm the app installation"
+                : "Tap to confirm installation of version " + version.trim()
+        );
+        Notification notification = new NotificationCompat.Builder(
+            context,
+            USER_CHANNEL_ID
+        )
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("HOMEPOT Agent update")
+            .setContentText(message)
+            .setContentIntent(confirmPending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build();
+        manager.notify(INSTALL_CONFIRMATION_NOTIFICATION_ID, notification);
+        return true;
+    }
+
+    /** Clear a pending install-confirmation notification after a result. */
+    static void cancelInstallConfirmationNotification(Context context) {
+        try {
+            NotificationManager manager = context.getSystemService(
+                NotificationManager.class
+            );
+            if (manager != null) {
+                manager.cancel(INSTALL_CONFIRMATION_NOTIFICATION_ID);
+            }
+        } catch (RuntimeException ignored) {
+            // Best-effort notification cleanup.
+        }
     }
 }

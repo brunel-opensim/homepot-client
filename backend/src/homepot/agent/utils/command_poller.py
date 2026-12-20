@@ -3900,9 +3900,10 @@ def _start_android_app_action(command_type: str, command_id: Any) -> Dict[str, A
     )
     if isinstance(native_result, dict) and native_result.get("message"):
         message = str(native_result["message"])
-    # Native work has only started; keep the command acknowledged until the
-    # installer receiver reports the terminal outcome.
-    return {"status": "sent", "result": {"message": message}}
+    # Native work has only started; keep the command acknowledged and skip
+    # the poller's unconditional status write so a fast native failure cannot
+    # be overwritten. The installer receiver is the only terminal writer.
+    return {"status": "sent", "deferred": True, "result": {"message": message}}
 
 
 def _update_app(data: Dict[str, Any]) -> Dict[str, Any]:

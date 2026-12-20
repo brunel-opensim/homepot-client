@@ -1212,26 +1212,30 @@ async def pending_commands_loop(
                                 "status": "failed",
                                 "result": {"error": f"Execution error: {exc}"},
                             }
-                    ok = await update_command_status(
-                        client,
-                        config,
-                        cid,
-                        result["status"],
-                        result.get("result"),
-                    )
-                    if not ok:
-                        retry_queue.enqueue(
-                            {
-                                "url": (
-                                    f"{config['backend_url'].rstrip('/')}"
-                                    f"/api/v1/devices/{cid}/status"
-                                ),
-                                "payload": build_status_update_payload(
-                                    cid, result["status"], result.get("result")
-                                ),
-                                "method": "PUT",
-                            }
+                    # Native Android update/rollback commands are acknowledged
+                    # by the receiver report; do not post a non-terminal write
+                    # that could overwrite a fast native failure.
+                    if not result.get("deferred"):
+                        ok = await update_command_status(
+                            client,
+                            config,
+                            cid,
+                            result["status"],
+                            result.get("result"),
                         )
+                        if not ok:
+                            retry_queue.enqueue(
+                                {
+                                    "url": (
+                                        f"{config['backend_url'].rstrip('/')}"
+                                        f"/api/v1/devices/{cid}/status"
+                                    ),
+                                    "payload": build_status_update_payload(
+                                        cid, result["status"], result.get("result")
+                                    ),
+                                    "method": "PUT",
+                                }
+                            )
                     if command.get("command_type") == "status_request" and result.get(
                         "result"
                     ):
@@ -1252,8 +1256,9 @@ async def pending_commands_loop(
                         # The result has been posted; signal the host
                         # supervisor (native bridge on Android, reserved
                         # stdout marker on desktop) to run the one-shot update.
-                        # Android reports unsupported until a native updater
-                        # exists, so never signal on a failed result.
+                        # Android native update results are deferred/acknowledged
+                        # until the installer receiver reports terminal status, so
+                        # never signal on a failed result.
                         if result.get("status") in {"completed", "sent"}:
                             logger.info(
                                 "update_app: acknowledged; signaling host supervisor"

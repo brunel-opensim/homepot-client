@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AppProvider } from '../context/AppProvider'
 import { clearAllCachedTelemetry, setCachedTelemetry } from '../services/telemetryCache'
@@ -603,6 +603,81 @@ describe('DeviceInfo', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Update app/ }))
     await waitFor(() => expect(mockAndroidAgent.startAppUpdate).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(/Downloading update; confirm installation/)).toBeInTheDocument()
+  })
+
+  it('updates Android UI state from nested native appUpdateStatus payloads', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.startAppUpdate.mockResolvedValue(true)
+    let listener: ((data: unknown) => void) | undefined
+    mockAndroidAgent.addListener.mockImplementation(
+      (event: string, callback: (data: unknown) => void) => {
+        if (event === 'appUpdateStatus') listener = callback
+        return Promise.resolve({ remove: vi.fn() })
+      },
+    )
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    await waitFor(() => expect(listener).toBeDefined())
+    fireEvent.click(await screen.findByRole('button', { name: /Update app/ }))
+    await waitFor(() => expect(mockAndroidAgent.startAppUpdate).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/Downloading update; confirm installation/)).toBeInTheDocument()
+
+    await act(async () => {
+      listener?.({
+        event: 'appUpdateStatus',
+        payload: { status: 'error', message: 'Checksum mismatch' },
+      })
+    })
+    expect(await screen.findByText('Checksum mismatch')).toBeInTheDocument()
+  })
+
+  it('does not overwrite a newer native update status with the start acknowledgment', async () => {
+    mockAndroidAgent.available = true
+    let resolveStart: (value: boolean) => void = () => {}
+    mockAndroidAgent.startAppUpdate.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveStart = resolve
+        }),
+    )
+    let listener: ((data: unknown) => void) | undefined
+    mockAndroidAgent.addListener.mockImplementation(
+      (event: string, callback: (data: unknown) => void) => {
+        if (event === 'appUpdateStatus') listener = callback
+        return Promise.resolve({ remove: vi.fn() })
+      },
+    )
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+    await waitFor(() => expect(listener).toBeDefined())
+    fireEvent.click(await screen.findByRole('button', { name: /Update app/ }))
+    await waitFor(() => expect(mockAndroidAgent.startAppUpdate).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      listener?.({
+        event: 'appUpdateStatus',
+        payload: { status: 'error', message: 'Network down' },
+      })
+    })
+    expect(await screen.findByText('Network down')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveStart(true)
+    })
+    expect(screen.getByText('Network down')).toBeInTheDocument()
+    expect(screen.queryByText(/Downloading update; confirm installation/)).not.toBeInTheDocument()
   })
 
   it('refreshes the update state when Settings opens', async () => {
