@@ -1,6 +1,6 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4H. Keystore storage, native
+- **Status:** Implemented slices 1 through 4I. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
   in-app APK update/rollback, the separate `:agent` process with IPC, optional
   Android release signing support, and a debuggable-build rollback UI action
@@ -356,7 +356,9 @@ silently downgraded.
   `com.google.android.c2dm.permission.RECEIVE`, and
   `com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 - CI runs Android lint, JVM unit tests, debug/release APK builds, APK content
-  checks, and instrumented tests on an API 37 x86_64 emulator.
+  checks, instrumented tests on an API 37 x86_64 emulator, and arm64-v8a
+  translation instrumented tests using an arm64-only build on an API 35
+  Google APIs x86_64 emulator (`-PhomepotAbis=arm64-v8a`).
 - `google-services.json` is optional and git-ignored; AOSP builds without it
   exercise polling fallback.
 
@@ -436,3 +438,4 @@ UI integration notes:
 | 4F | Separate `:agent` process with control/store IPC, broadcasts, and `:agent` service/Python | Done |
 | 4G | Optional Android release signing config and CI signed-release staging with debug fallback | Done |
 | 4H | Dedicated Android rollback action in Device Info for debuggable builds | Done |
+| 4I | arm64-v8a translated emulator automation and arm64-only Gradle ABI override | Done |

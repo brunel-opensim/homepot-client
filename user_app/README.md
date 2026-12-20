@@ -162,7 +162,10 @@ cd user_app/android
 
 CI runs the unit tests as part of the `android` job and the instrumented tests
 on an API 37 emulator in the `android-tests` job of the same workflow. The
-instrumented job uploads an `android-instrumented-test-report` artifact.
+`android-tests-arm64` job builds an arm64-v8a-only debug APK
+(`-PhomepotAbis=arm64-v8a`) and runs the same instrumented suite on an API 35
+Google APIs emulator using ARM translation. Both instrumented jobs upload their
+test reports as artifacts.
 
 The Android shell currently provides the UI, enrollment, and device-credential
 proxy flows. The desktop-only setup path is labelled **Launch simulated device

@@ -53,6 +53,23 @@ if (hasAnyReleaseSigning && !releaseKeystoreFile.exists()) {
     )
 }
 
+// Default ships both ABIs. CI overrides this with -PhomepotAbis=arm64-v8a to
+// exercise the arm64-v8a-only build under the emulator's ARM translation.
+def packagedAbis = (findProperty("homepotAbis") ?: "x86_64,arm64-v8a")
+    .toString()
+    .split(",")
+    .collect { it.trim() }
+    .findAll { !it.isEmpty() }
+def supportedAbis = ["x86_64", "arm64-v8a"] as Set
+if (
+    packagedAbis.isEmpty() ||
+    packagedAbis.any { !supportedAbis.contains(it) }
+) {
+    throw new GradleException(
+        "homepotAbis must be a comma-separated subset of x86_64,arm64-v8a"
+    )
+}
+
 // Minimal embedded runtime staged from backend/src/homepot. Only the runtime
 // kernel is packaged: no FastAPI backend routers, SQLAlchemy models, CLI, or
 // tests. Keep this list aligned with docs/android-embedded-agent.md.
@@ -94,8 +111,8 @@ android {
         ndk {
             // Chaquopy packages a native CPython runtime per ABI, so only the
             // ABIs we ship are kept: x86_64 for the API 37 CI emulator and
-            // arm64-v8a for real devices.
-            abiFilters "x86_64", "arm64-v8a"
+            // arm64-v8a for real devices / the arm64 translation CI check.
+            abiFilters(*packagedAbis)
         }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

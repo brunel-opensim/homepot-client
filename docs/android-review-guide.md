@@ -23,6 +23,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery, feed parsing, same-origin redirect, Base64 checksum, and durable outbox logic tests; install confirmation notification covered by manifest/instrumented checks where permission allows) | Yes |
 | Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, and outbox persistence tested; PackageInstaller install requires real-device signing test; release builds reject lower-versionCode rollback) | Yes |
 | Separate `:agent` process and IPC | Yes (manifest/provider process assertions, instrumented lifecycle/status/cleanup and Python probes over ContentProvider IPC) | Yes, verify process isolation and boot-start behavior on OEM firmware |
+| arm64-v8a build/runtime | Yes (arm64-only Gradle override + API 35 emulator ARM translation instrumented tests) | Yes, verify native arm64 performance and Python runtime on a physical arm64 device |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
 | Background execution, Doze, notifications | No | Yes |
 | Credential storage (Keystore-backed native store) | Yes (storage and encryption instrumented tests) | Yes, verify persistence across app restart |
@@ -51,6 +52,10 @@ real device using `docs/test-results/android-device-template.md`.
   the native Electron bridge when present and otherwise the user agent (with the
   Android version parsed from `Android <version>`), defaults the device type to
   a POS terminal for Android, and includes an `Android POS` emulator profile.
+- **arm64-v8a CI coverage:** the `android-tests-arm64` job builds the debug
+  APK with `-PhomepotAbis=arm64-v8a` and runs the instrumented suite on an API
+  35 Google APIs x86_64 emulator with ARM translation enabled, covering the
+  shipped arm64 Python/runtime libraries without physical hardware.
 - **APK delivery:** the `android` job in `.github/workflows/user-app-build.yml`
   runs Android lint, JVM unit tests, builds debug and release test-signed APKs,
   verifies package name, version name/code, launchable activity, and debug/test

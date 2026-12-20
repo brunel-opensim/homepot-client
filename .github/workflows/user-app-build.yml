@@ -991,6 +991,87 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  android-tests-arm64:
+    name: Android arm64-v8a Translation Tests (API 35 emulator)
+    needs: [quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: user_app
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+          cache-dependency-path: user_app/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://homepot.cabera.com/api/v1' }}
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Run arm64-v8a instrumented tests on translated emulator
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          # ARM translation is supported by Google APIs x86_64 images on
+          # Android 11+; build an arm64-v8a-only APK so the emulator installs
+          # and translates the shipped arm64 Python/runtime libraries.
+          api-level: '35'
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 900
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
+            -no-boot-anim -camera-back none
+          disable-animations: true
+          working-directory: user_app/android
+          script: ./gradlew connectedDebugAndroidTest -PhomepotAbis=arm64-v8a --no-daemon
+
+      - name: Upload arm64 instrumented test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-instrumented-test-report
+          path: |
+            user_app/android/app/build/reports/androidTests/connected/**
+            user_app/android/app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   smoke:
     name: Smoke frozen binaries (${{ matrix.os }})
     needs: [quality]
