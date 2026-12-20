@@ -1179,7 +1179,7 @@ jobs:
           if [ -n "$TEST_APK" ]; then
             echo "Test APK: $TEST_APK"
             unzip -l "$TEST_APK" | head -20
-            unzip -p "$TEST_APK" classes.dex | strings | grep -E "ReleaseSmokeTest|AndroidJUnitRunner" | head -20 || true
+            unzip -p "$TEST_APK" classes.dex | strings | grep -E "ReleaseSmokeTest|AndroidJUnitRunner|releaseBuild|releaseProviders|org/junit/Test|RunWith|ActivityScenario|Startup" | head -60 || true
           fi
           python3 - <<'PY'
           import pathlib
