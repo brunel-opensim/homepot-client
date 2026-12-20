@@ -146,6 +146,7 @@ public class AgentLifecycleTest {
         );
         prefs
             .edit()
+            .clear()
             .putString("homepot_device_id", TEST_DEVICE_ID)
             .putString("homepot_api_key", "plaintext-api-key")
             .putString("homepot_site_id", TEST_SITE_ID)
@@ -528,11 +529,7 @@ public class AgentLifecycleTest {
     }
 
     private void clearAllPrefs() {
-        context
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit();
+        AgentRuntimeManager.get(context).getStore().clear();
     }
 
     private void grantNotificationPermission() {
