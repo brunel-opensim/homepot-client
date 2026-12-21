@@ -43,7 +43,7 @@ heartbeats. Use **v0.3.59 or newer** from the Dashboard Downloads page.
 On Windows:
 
 ```powershell
-certutil -hashfile "%USERPROFILE%\Downloads\homepot-agent-<version>-android.apk" SHA256
+certutil -hashfile "$env:USERPROFILE\Downloads\homepot-agent-<version>-android.apk" SHA256
 ```
 
 On macOS or Linux:
@@ -69,8 +69,7 @@ the same digests if the page is unavailable.
    browser or transferring the file).
 2. Open the APK from the device's Files or Downloads app.
 3. When Android asks, allow **Install unknown apps** for the browser or Files
-   app that is opening the APK. This permission is also needed later for
-   Dashboard-driven app updates.
+   app that is opening the APK. This grants sideloading for that app only.
 4. Confirm the install and open **HOMEPOT Agent**.
 
 ### Option B: install with adb
@@ -89,6 +88,21 @@ adb install homepot-agent-<version>-android.apk
 
 An uninstall clears local app data and enrollment. Re-enrol the device with
 the steps below.
+
+### Enable installs for HOMEPOT Agent updates
+
+Android grants **Install unknown apps** per app. Allowing your browser or Files
+app only lets you sideload the APK; it does not let HOMEPOT Agent install its
+own updates. After installing, open the device settings and allow **Install
+unknown apps** for **HOMEPOT Agent**:
+
+- **Settings -> Apps -> HOMEPOT Agent -> Install unknown apps**, or
+- **Settings -> Special app access -> Install unknown apps -> HOMEPOT Agent**
+  on Android versions that group the toggle there.
+
+Without this grant, Dashboard **Update User App** and **Roll Back User App**
+fail with `Allow Install unknown apps for HOMEPOT Agent before updating` (or
+the rollback equivalent).
 
 ## 4. Enrol the device
 
@@ -113,11 +127,16 @@ the steps below.
 6. Approve the Android permission prompts:
    - allow **Notifications** so the foreground service notification and alerts
      can be shown;
-   - allow **Install unknown apps** if prompted, for later app updates.
-7. On the Home screen confirm the **Agent Runtime** card shows:
+   - allow any other prompt the wizard raises.
+7. Confirm **Install unknown apps** is allowed for HOMEPOT Agent (see §3) so
+   Dashboard-driven updates and rollbacks can install.
+8. On the Home screen confirm the **Agent Runtime** card shows:
    - **State**: `Running`;
    - **Backend**: `Reachable` (or `Waiting for first heartbeat` briefly);
    - **Last heartbeat**: a recent time;
+   - **Push**: `FCM ready` when Firebase is configured, or
+     `Unavailable - polling fallback` on the current test APK (built without
+     `google-services.json`);
    - **Battery optimization**: `Not restricted` once exempted.
 
 If **Battery optimization** shows `May pause background work`, select
@@ -136,12 +155,14 @@ the agent to stay online reliably.
    - **OS**: starts with `Android` (for example `Android 14`), not `Linux`;
    - `os_family = android` and `management_mode = agent`;
    - `root_access` is unsupported; the other capabilities are listed;
-   - the push channel shows `fcm` when Firebase is configured, or a documented
-     polling fallback. The current test APK is built without
-     `google-services.json`, so **`Unavailable - polling fallback` is expected**
-     and commands still arrive over HTTP polling;
    - health and telemetry panels update with recent values.
-4. Confirm the device is still listed when you refresh the Dashboard page.
+4. In the app, confirm the **Agent Runtime** card's **Push** row. It shows
+   `FCM ready` when Firebase is configured, or
+   `Unavailable - polling fallback` on the current test APK (built without
+   `google-services.json`); commands still arrive over HTTP polling. This
+   fallback label is only shown in the app's Agent Runtime card (Home screen,
+   and Settings/Device Info), not on the Dashboard device detail page.
+5. Confirm the device is still listed when you refresh the Dashboard page.
 
 If the device is enrolled but stays offline, see §8 before removing it.
 
@@ -154,16 +175,26 @@ On the device detail page:
 - **Compose Command** opens the payload preview and lets you queue supported
   commands. Use **Health Check** first to confirm command delivery and terminal
   result reporting. **Notify User** tests the native notification path.
-  **Restart Agent** restarts the embedded runtime. **Update User App** and
-  **Roll Back User App** use the Android update feed.
+  **Update User App** and **Roll Back User App** are available on Android with
+  `command_execution`; they need the HOMEPOT Agent **Install unknown apps**
+  grant from §3 and open Android's installer confirmation. Rollback is only
+  available on debuggable/test builds.
+- **Restart Agent** remains gated on `root_access`. Because Android reports
+  `root_access` as unsupported, the Dashboard shows **Request Access** and
+  cannot queue this command for an Android device. Use the **Start agent** /
+  **Stop agent** controls in the app's **Agent Runtime** card
+  (Settings/Device Info) instead.
 - **Suspend Device** / **Resume Device** change lifecycle state.
 - **Unpair Device** revokes the device API key, hides the device from the
   active Dashboard, and keeps its history. The device app cleans up credentials
   on the next unpair wake-up; uninstall the app as well if the device is being
   returned or reimaged.
 - Commands require the matching device permissions. Android does not support
-  `root_access`, so root-only commands are denied cleanly rather than
-  downgraded. Update, rollback, and agent restart need `command_execution`.
+  `root_access`, so root-only commands (including Reboot, Shut Down, Run
+  Command, Run Script, Apply Configuration, Install/Update Program, and
+  Restart Agent) are denied cleanly rather than downgraded. Update and rollback
+  are the documented exception: the backend and Dashboard allow them on Android
+  with `command_execution`.
 
 Every command shows a terminal result (success, failure, or denied) in the
 command history. Never treat a queued command as successful until the result
@@ -199,8 +230,9 @@ screenshots and snapshots can contain site data; review them before sharing.
 | Device name is taken | Choose a unique name per site. |
 | Device appears but stays offline | Open the app and check **Agent Runtime**: start the agent if stopped, allow unrestricted battery use, confirm the device can reach `https://homepot.cabera.com`, and check the Backend line for errors. |
 | OS shows `Linux` instead of `Android` | The APK is an old build or the browser (not the app) was used. Install v0.3.59 or newer and enrol from the app. |
-| Push shows `Unavailable - polling fallback` | Expected for the current test APK without Firebase configuration. Commands still arrive over HTTP polling. |
-| App updates fail or report a signing mismatch | The app needs **Install unknown apps** permission and the debug-signed build cannot install over a build signed with a different key; uninstall and reinstall the target APK. |
+| Push shows `Unavailable - polling fallback` in the app's Agent Runtime card | Expected for the current test APK without Firebase configuration. Commands still arrive over HTTP polling. |
+| `Restart Agent` shows Request Access on the Dashboard | Expected on Android: restart stays root-gated and Android cannot grant `root_access`. Use the app's Start agent / Stop agent controls. |
+| App updates fail or report a signing mismatch | Confirm **Install unknown apps** is allowed for **HOMEPOT Agent** (not just the browser or Files app), and that notification permission is granted. The debug-signed build cannot install over a build signed with a different key; uninstall and reinstall the target APK. |
 | Device was unpaired or needs a fresh start | Unpair is permanent for that API key. Uninstall/reinstall the app if needed and enrol again with the same site credentials. |
 
 ## 9. What to send back to the project team

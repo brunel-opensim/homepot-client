@@ -118,7 +118,9 @@ the HOMEPOT icon on white instead of the stock Capacitor mark.
 
 3. Open the app and complete the SetupWizard with the site ID and bootstrap key,
    then confirm the Agent Runtime card is running and the device shows online in
-   the Dashboard.
+   the Dashboard. Allow **Install unknown apps** for **HOMEPOT Agent** itself
+   if Dashboard-driven updates or rollbacks will be tested; the browser/Files
+   grant only covers sideloading.
 
 For local development, run the User App in preview mode:
 
@@ -172,13 +174,16 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    - `os_family` is `android`
    - `management_mode` is `agent` when the embedded agent is connected
    - `root_access` is unsupported
-   - push channel is `fcm` when Firebase is configured, or shows the polling
-     fallback on builds without `google-services.json`
-5. If the device remains offline, check Agent Runtime status in the app,
+5. In the app, check the **Agent Runtime** card's **Push** row: it shows
+   `FCM ready` when Firebase is configured, or
+   `Unavailable - polling fallback` on builds without `google-services.json`.
+   This fallback label is displayed in the app, not on the Dashboard device
+   detail page.
+6. If the device remains offline, check Agent Runtime status in the app,
    confirm the agent is started and not battery-restricted, and review the app
    logs. The embedded Python runtime sends heartbeats and telemetry after
    provisioning; FCM push is optional and falls back to HTTP polling.
-6. For push testing, build the APK with a `google-services.json` matching the
+7. For push testing, build the APK with a `google-services.json` matching the
    Firebase project and configure backend FCM credentials.
 
 ## Troubleshooting
@@ -192,8 +197,14 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
   identity detection and environment variables.
 - **CORS errors in the User App:** Add `https://localhost` to
   `CORS_ORIGINS`.
-- **No push channel:** Expected on builds without `google-services.json` while
-  the polling fallback is active; configure Firebase for FCM delivery.
+- **No push channel / polling fallback:** Expected on builds without
+  `google-services.json` while the polling fallback is active; check the app's
+  Agent Runtime card Push row and configure Firebase for FCM delivery.
+- **Update or rollback fails:** Allow **Install unknown apps** for
+  **HOMEPOT Agent** itself (not just the browser or Files app), allow
+  notifications, and confirm the app has `command_execution`.
+- **Restart Agent shows Request Access on the Dashboard:** Expected on Android;
+  restart stays root-gated. Use the app's Start agent / Stop agent controls.
 - **Stale test device:** Unpair the device from the Dashboard (this revokes its
   API key and hides it from active views) and uninstall `com.homepot.agent` if
   the device is reimaged.

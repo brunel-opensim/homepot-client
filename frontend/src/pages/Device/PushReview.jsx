@@ -628,6 +628,20 @@ function resolveDefaultData(templates, templateKey, osDetails) {
   return override ? { ...base, ...override } : { ...base };
 }
 
+// Android reports root_access as unsupported, but the backend deliberately
+// allows APK update/rollback with the command_execution grant. Mirror that
+// exception here so the composer does not block those two commands behind a
+// permission Android can never grant. restart_agent stays root-gated.
+const ANDROID_COMMAND_EXECUTION_ACTIONS = new Set(['update_app', 'rollback_app']);
+
+function requiredPermissionForTemplate(template, osDetails) {
+  if (!template) return null;
+  if (osFamily(osDetails) === 'android' && ANDROID_COMMAND_EXECUTION_ACTIONS.has(template.action)) {
+    return 'command_execution';
+  }
+  return template.permission;
+}
+
 const PERMISSION_GROUPS = {
   monitor: {
     label: 'Monitor device',
@@ -889,7 +903,9 @@ export default function PushReview() {
   // keys, so only send them to simulated targets; otherwise every update_config
   // result is padded with "no OS action defined" entries.
   const isSimulator = device?.is_simulated === true || device?.device_source === 'emulator';
-  const requiredPermissions = [template?.permission].filter(Boolean);
+  const requiredPermissions = [requiredPermissionForTemplate(template, device?.os_details)].filter(
+    Boolean
+  );
   const missingPermissions = requiredPermissions.filter(
     (permission) => !device?.device_permissions?.[permission]
   );
