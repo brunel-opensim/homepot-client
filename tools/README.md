@@ -182,7 +182,9 @@ Captures reproducible snapshots for the real-device phases described in
 `docs/android-device-validation.md` (baseline, reboot, Doze, FCM, and signed
 update). The collector never changes device state; it wraps `adb` read
 commands, redacts common credential shapes, writes `summary.md` and
-`summary.json`, and can compare a snapshot with an earlier one.
+`summary.json`, and can compare a snapshot with an earlier one. `--with-ui`
+captures the screen that is already displayed; open the target screen on the
+device first.
 
 ```bash
 python tools/android-device-evidence.py --phase baseline --label pixel8 \

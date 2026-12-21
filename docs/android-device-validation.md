@@ -26,14 +26,16 @@ summaries and findings in the committed test report.
   power, battery, boot count, uptime, and device date;
 - filtered logcat for Homepot, Chaquopy, Python runtime, supervisor, updater,
   Firebase/FCM, and crash markers;
-- optional UI hierarchy, UI text, and screenshot (`--with-ui`);
+- optional capture of the currently displayed UI hierarchy, UI text, and
+  screenshot (`--with-ui`); the collector never opens or foregrounds the app;
 - optional installed APK certificate (`--verify-signature`) and candidate APK
   hash/certificate (`--apk`).
 
-The collector is read-only. It does not start or stop the agent, change Doze
-settings, install APKs, or call the backend. Logcat and UI text are passed
-through a redaction pass for common token, API-key, and credential shapes, but
-review screenshots and captured files before sharing them.
+The collector is read-only. It does not start or stop the agent, launch the app,
+change Doze settings, install APKs, or call the backend. Open the target screen
+manually before using `--with-ui`. Logcat and UI text are passed through a
+redaction pass for common token, API-key, and credential shapes, but review
+screenshots and captured files before sharing them.
 
 ## 2. Prerequisites
 
@@ -53,7 +55,8 @@ Use `--serial <serial>` when more than one device is connected, and `--adb` or
 
 ## 3. Quick start
 
-Capture a baseline snapshot with UI and installed-APK evidence:
+Open the app to the screen to capture (for example Device Info), then capture a
+baseline snapshot with UI and installed-APK evidence:
 
 ```bash
 python tools/android-device-evidence.py \
@@ -107,7 +110,8 @@ PID, version, and service state.
 
 ## 4. Phase baseline: identity and runtime
 
-1. Capture a baseline snapshot with `--with-ui --verify-signature`.
+1. Open the app to Device Info (or the target screen), then capture a baseline
+   snapshot with `--with-ui --verify-signature`.
 2. Fill the registration, permission, and setup sections of
    `docs/test-results/android-device-template.md`.
 3. Confirm the snapshot and Dashboard agree:
@@ -220,7 +224,8 @@ exempted by the operator.
 
 1. Confirm backend FCM credentials are configured and the device reports an
    FCM token or a documented polling fallback in the UI snapshot.
-2. Capture a baseline snapshot with `--with-ui`.
+2. Open the app to Device Info or the status screen, then capture a baseline
+   snapshot with `--with-ui`.
 3. Queue a visible/test notification or command from the Dashboard and keep
    `adb logcat` available while it is delivered.
 4. Capture the FCM snapshot:
@@ -232,9 +237,16 @@ exempted by the operator.
 5. Confirm in `logcat-filtered.txt` that
    `HomepotFirebaseMessagingService` receives the message and that the command
    reaches a terminal status. Record the visible notification evidence.
-6. Repeat with push unavailable (for example, temporarily disable the device
-   network, then re-enable it) and confirm HTTP polling delivers the queued
-   command. Capture the snapshot and record delivery time.
+6. Disable push delivery only, keeping backend HTTP access available. On the
+   test/staging backend, unset `FCM_SERVICE_ACCOUNT_PATH` and `FCM_PROJECT_ID`
+   (or the nested `PUSH__FCM_SERVICE_ACCOUNT_PATH` / `PUSH__FCM_PROJECT_ID`
+   settings) and restart the API. Do not disable device Wi-Fi or mobile data:
+   that also blocks HTTP polling and only tests reconnection. Keep the device
+   online, queue a fresh command rather than reusing the earlier one, and
+   confirm it reaches a terminal status without a
+   `HomepotFirebaseMessagingService` wake-up log line. Record the delivery time,
+   capture the snapshot with `--phase fcm`, and restore the backend FCM
+   credentials afterwards.
 7. Review all captured evidence for token or credential values before sharing.
    The collector redacts common secret shapes, but the review remains required.
 
@@ -245,8 +257,9 @@ Never use the CI debug fallback or the ephemeral test certificate for this
 phase.
 
 1. Install the previous release-signed build on the device and enroll it.
-2. Capture a baseline snapshot with `--verify-signature --with-ui`; record the
-   installed `certificate_sha256` and `version_code`.
+2. Open the app to Device Info, then capture a baseline snapshot with
+   `--verify-signature --with-ui`; record the installed `certificate_sha256` and
+   `version_code`.
 3. Record the candidate artifact without installing it:
 
    ```bash
@@ -266,7 +279,8 @@ phase.
    not install the candidate with `adb install`.
 6. Observe the system install confirmation (foreground) or notification
    (background), approve it, and wait for the new version to start.
-7. Capture the post-update snapshot with `--verify-signature --previous`:
+7. Open the app to Device Info again, then capture the post-update snapshot
+   with `--verify-signature --previous`:
 
    ```bash
    python tools/android-device-evidence.py \

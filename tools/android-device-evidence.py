@@ -34,7 +34,6 @@ import shutil
 import socket
 import subprocess  # noqa: S404
 import sys
-import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 APP_ID = "com.homepot.agent"
@@ -63,10 +62,14 @@ SECRET_PATTERNS = (
     (re.compile(r"ya29\.[0-9A-Za-z._-]+"), "[REDACTED_OAUTH_TOKEN]"),
     (
         re.compile(
-            r"(?i)\b(api[_-]?key|token|authorization|bearer|password|secret)"
-            r"(\s*[=:]\s*|\s+)([A-Za-z0-9._\-+/=]{8,})"
+            r"(?i)(?P<key_quote>[\"']?)\b"
+            r"(?P<key>api[_-]?key|token|authorization|bearer|password|secret)"
+            r"(?P=key_quote)(?P<separator>\s*[=:]\s*|\s+)"
+            r"(?P<value_quote>[\"']?)"
+            r"(?P<value>[A-Za-z0-9._\-+/=]{8,})(?P=value_quote)"
         ),
-        r"\1\2[REDACTED]",
+        r"\g<key_quote>\g<key>\g<key_quote>\g<separator>"
+        r"\g<value_quote>[REDACTED]\g<value_quote>",
     ),
 )
 
@@ -294,19 +297,33 @@ def parse_package(text: str) -> Dict[str, Any]:
     }
 
 
+def service_record_present(text: str) -> bool:
+    """Return True when dumpsys output contains an actual service record."""
+    component = (
+        r"(?:com\.homepot\.agent/\.HomepotAgentService"
+        r"|com\.homepot\.agent/com\.homepot\.agent\.HomepotAgentService)"
+    )
+    patterns = (
+        re.compile(r"ServiceRecord\{[^}]*" + component + r"[^}]*\}"),
+        re.compile(r"^\s*SERVICE\s+" + component + r"\b", re.MULTILINE),
+    )
+    return any(pattern.search(text) for pattern in patterns)
+
+
 def parse_runtime(
     pidof_text: str, processes_text: str, services_text: str
 ) -> Dict[str, Any]:
     """Summarize process and service state for the app."""
     pids = pidof_text.split()
     service_text = services_text.lower()
+    service_running = service_record_present(services_text)
     return {
         "pids": pids,
         "app_process_present": bool(pids),
         "agent_process_present": f"{APP_ID}:agent" in processes_text,
-        "service_running": "homepotagentservice" in service_text,
-        "service_foreground": "isforeground=true" in service_text,
-        "supervisor_started": "agentsupervisor" in service_text,
+        "service_running": service_running,
+        "service_foreground": service_running and "isforeground=true" in service_text,
+        "supervisor_started": service_running and "agentsupervisor" in service_text,
     }
 
 
@@ -321,11 +338,24 @@ def parse_deviceidle(text: str) -> Dict[str, Optional[str]]:
 
 
 def parse_battery(text: str) -> Dict[str, Optional[str]]:
-    """Extract battery level and charging state."""
+    """Extract battery level, status, and combined external-power state."""
+    sources = [
+        extract(r"^\s*AC powered:\s*(\w+)", text),
+        extract(r"^\s*USB powered:\s*(\w+)", text),
+        extract(r"^\s*Wireless powered:\s*(\w+)", text),
+    ]
+    known_sources = [source for source in sources if source is not None]
+    powered = extract(r"^\s*powered:\s*(\w+)", text)
+    if known_sources:
+        powered = (
+            "true"
+            if any(source.lower() == "true" for source in known_sources)
+            else "false"
+        )
     return {
         "level": extract(r"^\s*level:\s*(\d+)", text),
         "status": extract(r"^\s*status:\s*(\d+)", text),
-        "powered": extract(r"^\s*powered:\s*(\w+)", text),
+        "powered": powered,
     }
 
 
@@ -492,15 +522,7 @@ def pull_installed_apk(
 def capture_ui(
     adb: str, serial: str, out_dir: Path, screenshot: bool, timeout: int
 ) -> Dict[str, Any]:
-    """Launch the app, dump the UI hierarchy, and optionally screenshot it."""
-    launch = run_adb(
-        adb,
-        serial,
-        ["shell", "am", "start", "-W", "-n", f"{APP_ID}/.MainActivity"],
-        timeout=timeout,
-    )
-    write_text(out_dir / "ui-launch.txt", render_result(launch))
-    time.sleep(2)
+    """Capture the currently displayed UI hierarchy and optional screenshot."""
     remote_xml = "/sdcard/homepot-evidence-ui.xml"
     dump = run_adb(
         adb, serial, ["shell", "uiautomator", "dump", remote_xml], timeout=timeout
@@ -517,7 +539,6 @@ def capture_ui(
             texts.append(cleaned)
     write_text(out_dir / "ui-text.txt", "\n".join(texts))
     result: Dict[str, Any] = {
-        "launched": launch.ok,
         "dump_ok": dump.ok,
         "texts": texts,
     }
@@ -909,7 +930,6 @@ def write_summary_markdown(path: Path, summary: Dict[str, Any]) -> None:
             [
                 "## UI evidence",
                 "",
-                f"- App launch succeeded: {format_value(ui.get('launched'))}",
                 f"- UI dump succeeded: {format_value(ui.get('dump_ok'))}",
                 f"- Screenshot: {format_value(ui.get('screenshot'))}",
                 "",
@@ -1088,7 +1108,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--with-ui",
         action="store_true",
-        help="Launch the app and capture UI hierarchy and screenshot",
+        help=(
+            "Capture the currently displayed UI hierarchy and screenshot "
+            "without launching the app"
+        ),
     )
     parser.add_argument(
         "--no-screenshot",

@@ -166,7 +166,15 @@ class FakeAdb:
             )
         if key == ("shell", "dumpsys", "battery"):
             return self.module.AdbResult(
-                key, 0, "level: 88\nstatus: 2\npowered: true\n", ""
+                key,
+                0,
+                "Current Battery Service state:\n"
+                "  AC powered: false\n"
+                "  USB powered: true\n"
+                "  Wireless powered: false\n"
+                "  status: 2\n"
+                "  level: 88\n",
+                "",
             )
         if key == ("shell", "settings", "get", "global", "boot_count"):
             return self.module.AdbResult(key, 0, "42\n", "")
@@ -182,20 +190,13 @@ class FakeAdb:
                 0,
                 "12-20 22:00:00.000 1234 1234 I HomepotAgent: "
                 "heartbeat token=abc123456789 api_key=AIzaSyA1234567890abcdef\n"
+                "12-20 22:00:00.500 1234 1234 I HomepotAgent: "
+                '{"api_key": "abcdefgh12345678", "token": "quotedtoken9876"}\n'
                 "12-20 22:00:01.000 1234 1234 E AndroidRuntime: FATAL EXCEPTION: main\n"
                 "12-20 22:00:02.000 1000 1000 I ActivityManager: context line\n"
                 "12-20 22:00:03.000 1000 1000 I ActivityManager: far unrelated line\n",
                 "",
             )
-        if key == (
-            "shell",
-            "am",
-            "start",
-            "-W",
-            "-n",
-            "com.homepot.agent/.MainActivity",
-        ):
-            return self.module.AdbResult(key, 0, "Status: ok\n", "")
         if key == (
             "shell",
             "uiautomator",
@@ -252,11 +253,83 @@ def install_fake(
     fake = FakeAdb(module, overrides)
     monkeypatch.setattr(module, "run_adb", fake.text)
     monkeypatch.setattr(module, "run_adb_bytes", fake.raw)
-    monkeypatch.setattr(
-        module, "time", type("T", (), {"sleep": staticmethod(lambda _: None)})
-    )
     monkeypatch.setattr(module, "git_commit", lambda: "cafebabe")
     return fake
+
+
+def test_redact_handles_quoted_credentials() -> None:
+    """JSON and single-quoted key/value credentials are redacted."""
+    module = load_module()
+    text = (
+        '{"api_key": "abcdefgh12345678", "token": "quotedtoken9876"}\n'
+        "{'password': 'singlequotedpw'}\n"
+        "api_key=unquotedsecret\n"
+    )
+
+    redacted = module.redact(text)
+
+    assert "abcdefgh12345678" not in redacted
+    assert "quotedtoken9876" not in redacted
+    assert "singlequotedpw" not in redacted
+    assert "unquotedsecret" not in redacted
+    assert '"api_key": "[REDACTED]"' in redacted
+    assert '"token": "[REDACTED]"' in redacted
+    assert "'password': '[REDACTED]'" in redacted
+    assert "api_key=[REDACTED]" in redacted
+
+
+def test_parse_battery_combines_charging_sources() -> None:
+    """External power is true when any charging source is active."""
+    module = load_module()
+    plugged = (
+        "  AC powered: false\n"
+        "  USB powered: false\n"
+        "  Wireless powered: true\n"
+        "  level: 44\n"
+    )
+    unplugged = (
+        "  AC powered: false\n"
+        "  USB powered: false\n"
+        "  Wireless powered: false\n"
+        "  level: 43\n"
+    )
+
+    assert module.parse_battery(plugged)["powered"] == "true"
+    assert module.parse_battery(unplugged)["powered"] == "false"
+
+
+def test_absent_service_output_is_not_reported_as_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 'No services match' response reports the service as stopped."""
+    module = load_module()
+    absent = "No services match: com.homepot.agent/.HomepotAgentService\n"
+    install_fake(
+        monkeypatch,
+        module,
+        overrides={
+            ("shell", "dumpsys", "activity", "services", "com.homepot.agent"): absent,
+            (
+                "shell",
+                "dumpsys",
+                "activity",
+                "service",
+                "com.homepot.agent/.HomepotAgentService",
+            ): absent,
+        },
+    )
+
+    summary = module.capture_snapshot(
+        "adb",
+        "SERIAL",
+        tmp_path / "snapshot",
+        "reboot",
+        module.CaptureOptions(logcat_lines=100, timeout=5),
+    )
+
+    assert summary["runtime"]["service_running"] is False
+    assert summary["runtime"]["service_foreground"] is False
+    assert summary["runtime"]["supervisor_started"] is False
 
 
 def test_capture_snapshot_writes_evidence_and_summary(
@@ -264,7 +337,7 @@ def test_capture_snapshot_writes_evidence_and_summary(
 ) -> None:
     """A snapshot records device, app, runtime, logs, and UI evidence."""
     module = load_module()
-    install_fake(monkeypatch, module)
+    fake = install_fake(monkeypatch, module)
     out_dir = tmp_path / "baseline-20261220T220000Z"
 
     summary = module.capture_snapshot(
@@ -296,6 +369,16 @@ def test_capture_snapshot_writes_evidence_and_summary(
     assert summary["standby_bucket"] == "10"
     assert summary["deviceidle"]["state"] == "ACTIVE"
     assert summary["power"]["level"] == "88"
+    assert summary["power"]["powered"] == "true"
+    assert (
+        "shell",
+        "am",
+        "start",
+        "-W",
+        "-n",
+        "com.homepot.agent/.MainActivity",
+    ) not in fake.calls
+    assert "launched" not in summary["ui"]
     assert summary["ui"]["texts"] == [
         "Agent Runtime",
         "Online",
@@ -331,13 +414,19 @@ def test_capture_snapshot_writes_evidence_and_summary(
     assert "far unrelated line" not in logcat
     assert "abc123456789" not in logcat
     assert "AIzaSyA1234567890abcdef" not in logcat
+    assert "abcdefgh12345678" not in logcat
+    assert "quotedtoken9876" not in logcat
+    assert '"api_key": "[REDACTED]"' in logcat
+    assert '"token": "[REDACTED]"' in logcat
     assert "[REDACTED]" in logcat
+    assert not (out_dir / "ui-launch.txt").exists()
 
     report = (out_dir / "summary.md").read_text(encoding="utf-8")
     assert "Android validation evidence: baseline" in report
     assert "Pixel 8" in report
     assert "0.3.60" in report
     assert "- [ ] Device is enrolled and shows online in the Dashboard" in report
+    assert "App launch succeeded" not in report
     assert "## Evidence files" in report
 
     saved = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
