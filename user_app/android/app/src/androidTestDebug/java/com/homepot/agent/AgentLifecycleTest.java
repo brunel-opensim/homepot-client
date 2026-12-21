@@ -532,6 +532,11 @@ public class AgentLifecycleTest {
         assertTrue(metricsResult.has("memory_usage"));
         assertTrue(metricsResult.has("disk_usage"));
         assertTrue(metricsResult.has("uptime_seconds"));
+        assertTrue(metricsResult.has("network_connection_type"));
+        assertTrue(metricsResult.has("network_interface"));
+        assertTrue(metricsResult.has("network_ssid"));
+        assertTrue(metricsResult.has("network_download_bytes_s"));
+        assertTrue(metricsResult.has("network_upload_bytes_s"));
         assertEquals("android", metricsResult.getString("source"));
         assertFalse(metricsResult.isNull("cpu_usage"));
         double cpu = metricsResult.getDouble("cpu_usage");

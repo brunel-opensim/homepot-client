@@ -2,6 +2,11 @@ package com.homepot.agent;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.TrafficStats;
 import android.os.Process;
 import android.os.StatFs;
 import android.os.SystemClock;
@@ -28,12 +33,16 @@ final class SystemMetricsCollector {
     private static final String PROC_STAT = "/proc/stat";
     private static final long CPU_SAMPLE_INTERVAL_MS = 100L;
     private static final Object CPU_LOCK = new Object();
+    private static final Object NETWORK_LOCK = new Object();
 
     /** Cached [totalTicks, idleTicks] from the previous CPU sample. */
     private static long[] lastCpuTimes;
 
     /** Cached [cpuMillis, wallMillis] for the process-CPU fallback. */
     private static long[] lastProcessCpuSample;
+
+    /** Cached [rxBytes, txBytes, wallMillis] for network throughput. */
+    private static long[] lastNetworkSample;
 
     /** Once /proc/stat is denied, skip it on later cycles to avoid log spam. */
     private static boolean procStatUnavailable;
@@ -54,6 +63,7 @@ final class SystemMetricsCollector {
         result.put("memory_usage", memory == null ? JSONObject.NULL : memory);
         Double disk = readDiskUsagePercent(context);
         result.put("disk_usage", disk == null ? JSONObject.NULL : disk);
+        putNetworkMetrics(context, result);
         result.put("source", "android");
         return result;
     }
@@ -222,6 +232,156 @@ final class SystemMetricsCollector {
             );
         }
         return null;
+    }
+
+    /** Compute download/upload bytes per second between two TrafficStats samples. */
+    static double[] computeNetworkRates(
+        long previousRx,
+        long previousTx,
+        long previousWallMillis,
+        long currentRx,
+        long currentTx,
+        long currentWallMillis
+    ) {
+        long wallDelta = currentWallMillis - previousWallMillis;
+        if (wallDelta <= 0L) {
+            return null;
+        }
+        long rxDelta = Math.max(0L, currentRx - previousRx);
+        long txDelta = Math.max(0L, currentTx - previousTx);
+        double download = (1000.0 * (double) rxDelta) / (double) wallDelta;
+        double upload = (1000.0 * (double) txDelta) / (double) wallDelta;
+        return new double[] { round1(download), round1(upload) };
+    }
+
+    private static void putNetworkMetrics(
+        Context context,
+        JSONObject result
+    ) throws JSONException {
+        String connectionType = null;
+        String interfaceName = null;
+        try {
+            if (context != null) {
+                ConnectivityManager manager =
+                    (ConnectivityManager) context.getSystemService(
+                        Context.CONNECTIVITY_SERVICE
+                    );
+                if (manager != null) {
+                    Network active = manager.getActiveNetwork();
+                    if (active != null) {
+                        NetworkCapabilities capabilities =
+                            manager.getNetworkCapabilities(active);
+                        if (capabilities != null) {
+                            if (
+                                capabilities.hasTransport(
+                                    NetworkCapabilities.TRANSPORT_WIFI
+                                )
+                            ) {
+                                connectionType = "wifi";
+                            } else if (
+                                capabilities.hasTransport(
+                                    NetworkCapabilities.TRANSPORT_CELLULAR
+                                )
+                            ) {
+                                connectionType = "cellular";
+                            } else if (
+                                capabilities.hasTransport(
+                                    NetworkCapabilities.TRANSPORT_ETHERNET
+                                )
+                            ) {
+                                connectionType = "ethernet";
+                            } else if (
+                                capabilities.hasTransport(
+                                    NetworkCapabilities.TRANSPORT_VPN
+                                )
+                            ) {
+                                connectionType = "vpn";
+                            } else {
+                                connectionType = "unknown";
+                            }
+                        }
+                        LinkProperties properties =
+                            manager.getLinkProperties(active);
+                        if (properties != null) {
+                            interfaceName = properties.getInterfaceName();
+                        }
+                    }
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(
+                TAG,
+                "Unable to read Android network info: " + error.getMessage()
+            );
+        }
+        result.put(
+            "network_connection_type",
+            connectionType == null ? JSONObject.NULL : connectionType
+        );
+        result.put(
+            "network_interface",
+            interfaceName == null ? JSONObject.NULL : interfaceName
+        );
+        // SSID requires location/nearby-Wi-Fi permission on modern Android.
+        result.put("network_ssid", JSONObject.NULL);
+
+        double[] rates = readNetworkRates();
+        result.put(
+            "network_download_bytes_s",
+            rates == null ? JSONObject.NULL : rates[0]
+        );
+        result.put(
+            "network_upload_bytes_s",
+            rates == null ? JSONObject.NULL : rates[1]
+        );
+    }
+
+    private static double[] readNetworkRates() {
+        synchronized (NETWORK_LOCK) {
+            try {
+                long rx = TrafficStats.getTotalRxBytes();
+                long tx = TrafficStats.getTotalTxBytes();
+                long wall = SystemClock.elapsedRealtime();
+                if (
+                    rx == TrafficStats.UNSUPPORTED ||
+                    tx == TrafficStats.UNSUPPORTED
+                ) {
+                    return null;
+                }
+                if (lastNetworkSample == null) {
+                    lastNetworkSample = new long[] { rx, tx, wall };
+                    if (!sleepForSample()) {
+                        return null;
+                    }
+                    rx = TrafficStats.getTotalRxBytes();
+                    tx = TrafficStats.getTotalTxBytes();
+                    wall = SystemClock.elapsedRealtime();
+                    if (
+                        rx == TrafficStats.UNSUPPORTED ||
+                        tx == TrafficStats.UNSUPPORTED
+                    ) {
+                        return null;
+                    }
+                }
+                long[] previous = lastNetworkSample;
+                lastNetworkSample = new long[] { rx, tx, wall };
+                return computeNetworkRates(
+                    previous[0],
+                    previous[1],
+                    previous[2],
+                    rx,
+                    tx,
+                    wall
+                );
+            } catch (Throwable error) {
+                Log.w(
+                    TAG,
+                    "Unable to read Android network traffic: " +
+                    error.getMessage()
+                );
+                return null;
+            }
+        }
     }
 
     private static Double readMemoryUsagePercent(Context context) {

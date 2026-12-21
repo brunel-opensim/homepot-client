@@ -114,6 +114,21 @@ def _native_percent_metric(
     return number
 
 
+def _native_nonnegative_metric(
+    native: Optional[Dict[str, Any]], key: str
+) -> Optional[float]:
+    """Return a finite non-negative native metric for ``key``, else ``None``."""
+    if not native:
+        return None
+    value = native.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0.0:
+        return None
+    return number
+
+
 def _native_uptime_seconds(native: Optional[Dict[str, Any]]) -> Optional[int]:
     """Return a non-negative native uptime in whole seconds, else ``None``."""
     if not native:
@@ -250,7 +265,7 @@ def _network_io_bytes_per_second() -> Tuple[float, float]:
         return (download, upload)
 
 
-def collect_system_telemetry() -> Dict[str, float]:
+def collect_system_telemetry() -> Dict[str, Any]:
     """Collect basic CPU, memory, disk, network, and uptime metrics from the host.
 
     ``cpu_usage`` is the average utilization since the previous call in the
@@ -262,10 +277,24 @@ def collect_system_telemetry() -> Dict[str, float]:
     the telemetry cadence, so they stay meaningful even when other loops
     sample metrics in between. On Android, the embedded runtime prefers the
     native ``get_system_metrics`` action for CPU, memory, data-partition disk
-    usage, and uptime, falling back to psutil for values the bridge omits.
+    usage, uptime, and network throughput, falling back to psutil for values
+    the bridge omits.
     """
     native = _android_native_system_metrics()
-    download, upload = _network_io_bytes_per_second()
+    if native is not None:
+        download = _native_nonnegative_metric(native, "network_download_bytes_s")
+        upload = _native_nonnegative_metric(native, "network_upload_bytes_s")
+        if download is None and upload is None:
+            # Native network traffic is unavailable; do not present psutil's
+            # sandbox-blocked zeros as genuine throughput.
+            download = None
+            upload = None
+        elif download is None:
+            download = 0.0
+        elif upload is None:
+            upload = 0.0
+    else:
+        download, upload = _network_io_bytes_per_second()
     native_cpu = _native_percent_metric(native, "cpu_usage")
     if native_cpu is not None:
         cpu_usage = round(native_cpu, 1)
@@ -299,8 +328,12 @@ def collect_system_telemetry() -> Dict[str, float]:
         "memory_usage": float(memory_usage),
         "disk_usage": float(disk_usage),
         "disk_io_bytes_s": float(round(_disk_io_bytes_per_second(), 1)),
-        "network_download_bytes_s": float(round(download, 1)),
-        "network_upload_bytes_s": float(round(upload, 1)),
+        "network_download_bytes_s": (
+            float(round(download, 1)) if download is not None else None
+        ),
+        "network_upload_bytes_s": (
+            float(round(upload, 1)) if upload is not None else None
+        ),
         "uptime_seconds": uptime_seconds,
     }
 

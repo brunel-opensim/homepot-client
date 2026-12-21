@@ -205,8 +205,10 @@ never claim false success.
   app UID can read it (falling back to app-process CPU via
   `Process.getElapsedCpuTime()` when stock Android denies `/proc/stat`), memory
   usage from `ActivityManager.MemoryInfo`, storage usage from `StatFs` on the
-  app data partition, and uptime from `SystemClock.elapsedRealtime()` for
-  telemetry and status snapshots;
+  app data partition, uptime from `SystemClock.elapsedRealtime()`, network
+  connection type/interface from `ConnectivityManager`, and receive/transmit
+  throughput from `TrafficStats` for telemetry, status snapshots, and Live
+  Logs;
 - `update_app` / `rollback_app`: starts the native APK updater via
   `ApkUpdateManager` (requires the Install unknown apps permission and reports
   explicit errors when unavailable or busy).
@@ -287,9 +289,10 @@ command history use the non-root `manage_access` Manage-tier grant.
   battery, network test, support bundle, and similar) run in the Python runtime
   where libraries work on Android. Telemetry and status snapshots use the
   native `get_system_metrics` action for CPU, memory, data-partition disk usage,
-  and uptime, plus the native battery read; restricted `psutil` data the
-  sandbox cannot expose (for example network throughput and sysfs sensors)
-  degrades to honest zero/unknown values instead of failing the runtime.
+  uptime, network type, and network throughput, plus the native battery read.
+  Fields the sandbox cannot expose (for example SSID/RSSI, temperatures,
+  CPU speed, and active connection count) are omitted from Live Logs or
+  reported as unavailable instead of misleading zeros.
 - `restart_agent` stays gated on `root_access`, which Android does not support,
   so the Dashboard shows Request Access for it on Android; use the app's Agent
   Runtime Start/Stop controls instead.

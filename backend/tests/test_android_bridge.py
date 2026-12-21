@@ -1407,6 +1407,8 @@ def test_android_system_metrics_prefer_native_bridge() -> None:
                     "memory_usage": 45.6,
                     "disk_usage": 16.0,
                     "uptime_seconds": 1234,
+                    "network_download_bytes_s": 2048.0,
+                    "network_upload_bytes_s": 512.0,
                     "source": "android",
                 },
             }
@@ -1421,9 +1423,48 @@ def test_android_system_metrics_prefer_native_bridge() -> None:
     assert metrics["memory_usage"] == 45.6
     assert metrics["disk_usage"] == 16.0
     assert metrics["uptime_seconds"] == 1234
+    assert metrics["network_download_bytes_s"] == 2048.0
+    assert metrics["network_upload_bytes_s"] == 512.0
     assert telemetry.collect_uptime_seconds() == 1234
     assert calls
     assert all(action == "get_system_metrics" for action, _ in calls)
+
+
+def test_android_network_info_uses_native_bridge_and_omits_connection_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Android Live Logs network fields come from native APIs, not blocked /proc."""
+    monkeypatch.setattr(
+        "homepot.agent.utils.device_dna.get_local_ip",
+        lambda: "192.0.2.10",
+    )
+
+    def native_action(action: str, _payload: str) -> str:
+        if action != "get_system_metrics":
+            return json.dumps({"ok": False, "error": f"unexpected action {action}"})
+        return json.dumps(
+            {
+                "ok": True,
+                "result": {
+                    "network_connection_type": "wifi",
+                    "network_interface": "wlan0",
+                    "network_ssid": None,
+                },
+            }
+        )
+
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=native_action,
+    )
+    cp._sensor_cache.clear()
+    info = cp.get_network_connection_info()
+    assert info["connection_type"] == "wifi"
+    assert info["interface"] == "wlan0"
+    assert info["ip_address"] == "192.0.2.10"
+    cp._sensor_cache.clear()
+    assert cp.get_active_connections() is None
 
 
 def test_android_system_metrics_fall_back_when_native_action_fails(

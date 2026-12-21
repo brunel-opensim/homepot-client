@@ -147,11 +147,18 @@ execution, connectivity issues, security findings) as they occur.
 
 Status report lines include (when available):
 - Battery: `bat X% (charging)` or `bat X%`
-- Network: `net wifi (SSID)` or `net ethernet`, plus `down X/s up X/s`
+- Network: `net wifi (SSID)`, `net wifi`, or `net ethernet`, plus
+  `down X/s up X/s`
 - Wi-Fi: `wifi -XdBm` signal strength
 - Connections: `N conns`
 - Temperature: `cpu X C`, `sys X C`, `gpu X C`
 - CPU speed: `X.XGHz`
+
+On Android, the embedded runtime supplies battery, network connection type
+(`ConnectivityManager`), and download/upload throughput (`TrafficStats`)
+natively. SSID/RSSI, temperatures, CPU speed, and active connection counts
+remain omitted when the app sandbox cannot expose them instead of showing
+misleading zeros.
 
 Device detail metrics (uptime, CPU %, memory %, disk %, IP, OS, hostname) are
 shown separately on the device details page and are excluded from the live log
