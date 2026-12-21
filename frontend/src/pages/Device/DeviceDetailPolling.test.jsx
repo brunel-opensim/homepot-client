@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 // The page fans out to many widgets on mount. Only the polling cadence is under
@@ -116,5 +116,22 @@ describe('Device detail polling cadence', () => {
 
   it('keeps posture well behind the telemetry cadence', () => {
     expect(POSTURE_POLL_INTERVAL_MS).toBeGreaterThan(DEVICE_POLL_INTERVAL_MS * 5);
+  });
+
+  it('shows core device actions for the other/unknown device role', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      device_id: '1',
+      name: 'Android POS',
+      device_type: 'other',
+      lifecycle_state: 'active',
+      connectivity_state: 'online',
+      device_permissions: {},
+    });
+    renderPage();
+    await settle();
+
+    expect(screen.getByRole('button', { name: 'Request Status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compose Command' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Suspend Device' })).toBeInTheDocument();
   });
 });

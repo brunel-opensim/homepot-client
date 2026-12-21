@@ -913,7 +913,7 @@ export default function Device() {
   // Unpair is a lifecycle action available to every device type, so it is
   // appended once here rather than duplicated in each DEVICE_ACTIONS entry.
   const actions = [
-    ...(DEVICE_ACTIONS[device?.device_type] || []),
+    ...(DEVICE_ACTIONS[device?.device_type] || DEVICE_ACTIONS.unknown),
     { key: 'unpair', label: 'Unpair Device' },
   ].filter((action) => {
     if (action.key === 'suspend') {
