@@ -1,8 +1,9 @@
 # Android Device Testing Template
 
 Standardised testing template for the first Android device and User App test.
-Pair this with `docs/android-review-guide.md` and
-`docs/android-device-validation.md`. Capture read-only snapshots with
+Pair this with `docs/android-engineer-quickstart.md`,
+`docs/android-review-guide.md`, and `docs/android-device-validation.md`.
+Capture read-only snapshots with
 `tools/android-device-evidence.py` (raw snapshots stay under the git-ignored
 `soak-runs/android-evidence/` directory) and summarize reviewed findings in the
 filled report. Copy this file to
@@ -30,7 +31,7 @@ filled report. Copy this file to
 - [ ] Device Details shows OS beginning with "Android" (not "Linux")
 - [ ] Device record has `os_family = android` and `management_mode = agent`
 - [ ] Capabilities: `root_access` not supported; other four capabilities enabled
-- [ ] Push channel shows `fcm`
+- [ ] Push channel shows `fcm`, or the documented polling fallback is recorded on a build without Firebase configuration
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
 - [ ] APK installed from the Dashboard Downloads page (Android test build), the CI `release-android` artifact, or a partner build
 - [ ] If updating a previous build whose signing key differs (including the debug fallback), uninstalled `com.homepot.agent` before reinstalling
@@ -43,12 +44,12 @@ filled report. Copy this file to
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
 | 1.1 | Device shows as "online" in Dashboard | Green indicator, last_seen recent | | |
-| 1.2 | Device Details → Source shows agent/app version | e.g. "0.3.58" | | |
+| 1.2 | Device Details → Source shows agent/app version | e.g. "0.3.59" | | |
 | 1.3 | Device Details → OS shows Android version | Starts with "Android", not "Linux" | | |
 | 1.4 | Device record `os_family` | `android` | | |
 | 1.5 | Device record `management_mode` | `agent` | | |
 | 1.6 | Capabilities shown for the device | `root_access` unsupported/disabled; other four enabled | | |
-| 1.7 | Push channel shows FCM | `fcm` | | |
+| 1.7 | Push channel shows FCM or documented polling fallback | `fcm` when Firebase configured; polling fallback otherwise | | |
 | 1.8 | Site Details and Agents page show the device | Version and mode displayed | | |
 
 ## 2. Permissions & Capabilities

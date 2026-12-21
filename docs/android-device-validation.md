@@ -42,7 +42,8 @@ screenshots and captured files before sharing them.
 - `adb` installed and a physical Android device connected with USB debugging
   authorized; `adb devices` lists it as `device`.
 - The User App APK installed (`com.homepot.agent`), enrolled, and showing
-  online in the Dashboard.
+  online in the Dashboard. Engineer install and enrolment steps are in
+  `docs/android-engineer-quickstart.md`.
 - Access to the Dashboard for the site and device under test.
 - For the update phase, the production signing environment described in
   `docs/user-app-releases.md` is activated and a previous release-signed build

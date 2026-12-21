@@ -239,5 +239,6 @@ releaseDate: '2026-12-17T00:00:00Z'
     expect(link.getAttribute('href')).toContain(apk);
     expect(await screen.findByTestId('sha256-android')).toHaveTextContent('c'.repeat(64));
     expect(screen.getByText(/Android test build/i)).toBeInTheDocument();
+    expect(screen.getByText(/64-bit ARM/i)).toBeInTheDocument();
   });
 });
