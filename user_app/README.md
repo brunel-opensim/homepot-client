@@ -179,10 +179,12 @@ described in
 provisioning, the `HomepotAgent` plugin starts a foreground service in the
 `:agent` process that sends registration, heartbeats, telemetry, live logs, and
 polling/FCM wake-ups. Credential storage uses Android Keystore AES-GCM
-encryption, and Settings exposes Agent Runtime start/stop/status, battery
-guidance, remote unpair handling, APK update, and a debuggable-build rollback
-action. Native FCM delivery still depends on backend service-account
-configuration; polling and the pending wake-up queue remain the fallback. See
+encryption. Home and Settings match the desktop UI (no in-app Agent Runtime
+card); runtime status is reported to the backend and shown on the Dashboard
+Device Details page (heartbeat, uptime, restarts, push channel). Settings keeps
+remote unpair handling, APK update, and a debuggable-build rollback action.
+Native FCM delivery still depends on backend service-account configuration;
+polling and the pending wake-up queue remain the fallback. See
 [`docs/android-review-guide.md`](../docs/android-review-guide.md) for the
 real-device validation checklist.
 

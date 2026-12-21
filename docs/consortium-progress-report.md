@@ -255,7 +255,9 @@ rather than Linux. Credential storage uses the Keystore-encrypted
 access). The APK embeds the staged Python agent runtime with a foreground
 service, supervisor, FCM wake-up/token bridge, native action bridge, boot
 gating, and battery-settings help; the React UI starts the agent after
-provisioning and shows runtime status/battery guidance. APK self-update/rollback, the
+provisioning, while Home and Settings match desktop UI parity and runtime status
+(heartbeat, uptime, restarts, push) is shown on the Dashboard Device Details
+page with battery optimization managed in Android system settings. APK self-update/rollback, the
 separate `:agent` process with cross-process IPC, optional CI release signing
 configuration with signed release-variant instrumentation (and debug-signed
 fallback until production signing secrets are provisioned), and arm64-v8a

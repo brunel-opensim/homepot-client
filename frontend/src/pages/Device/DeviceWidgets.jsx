@@ -500,6 +500,16 @@ export const MonitoringWidget = () => (
   </Card>
 );
 
+function pushStatusLabel(device) {
+  const channel = String(device?.push_channel || '').toLowerCase();
+  const tokenPresent = Boolean(device?.push_token);
+  if (channel === 'fcm') return tokenPresent ? 'FCM ready' : 'FCM token pending';
+  if (channel === 'wns') return tokenPresent ? 'WNS ready' : 'WNS token pending';
+  if (channel === 'apns') return tokenPresent ? 'APNs ready' : 'APNs token pending';
+  if (channel) return channel.toUpperCase();
+  return device?.os_family === 'android' ? 'Unavailable - polling fallback' : 'Polling';
+}
+
 export const DeviceInfoWidget = ({ device }) => {
   const catalog = useDeviceCatalog();
   return (
@@ -696,6 +706,10 @@ export const DeviceInfoWidget = ({ device }) => {
         <div className="flex justify-between">
           <span className="text-slate-400">Site</span>
           <span className="text-teal-400">{device?.site_name || device?.site_id || 'N/A'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-slate-400">Push</span>
+          <span className="text-slate-200 text-xs mt-0.5">{pushStatusLabel(device)}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-slate-400">Heartbeat</span>

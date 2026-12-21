@@ -182,7 +182,7 @@ describe('HomeDashboard', () => {
     }
   })
 
-  it('shows embedded Android agent runtime status and battery guidance', async () => {
+  it('does not render an Agent Runtime card on Android home', async () => {
     mockAndroidAgent.available = true
     mockAndroidAgent.status.mockResolvedValue({
       state: 'running',
@@ -203,45 +203,13 @@ describe('HomeDashboard', () => {
       unpaired: false,
       notificationPermission: true,
     })
-    mockAndroidAgent.openBattery.mockResolvedValue(true)
     routeDeviceApi(statusOk())
     renderWithProviders(<HomeDashboard />)
 
-    expect(await screen.findByText('Agent Runtime')).toBeInTheDocument()
-    expect(await screen.findByText('Running')).toBeInTheDocument()
-    expect(screen.getByText('Reachable')).toBeInTheDocument()
-    expect(screen.getByText('Unavailable - polling fallback')).toBeInTheDocument()
-    expect(screen.getByText('May pause background work')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Open battery settings' }))
-    await waitFor(() => expect(mockAndroidAgent.openBattery).toHaveBeenCalledTimes(1))
-  })
-
-  it('does not claim backend reachability before the first heartbeat', async () => {
-    mockAndroidAgent.available = true
-    mockAndroidAgent.status.mockResolvedValue({
-      state: 'running',
-      running: true,
-      runtimeVersion: '0.3.58',
-      osDetails: 'Android 14',
-      lastHeartbeat: null,
-      lastBackendError: null,
-      restartCount: 0,
-      pushTokenPresent: false,
-      pushAvailable: false,
-      pushChannel: 'unavailable',
-      pollingFallback: true,
-      batteryOptimizationIgnored: true,
-      provisioned: true,
-      deviceId: 'test-device',
-      siteId: 'site-1',
-      unpaired: false,
-      notificationPermission: true,
-    })
-    routeDeviceApi(statusOk())
-    renderWithProviders(<HomeDashboard />)
-
-    expect(await screen.findByText('Waiting for first heartbeat')).toBeInTheDocument()
-    expect(screen.queryByText('Reachable')).not.toBeInTheDocument()
+    expect(await screen.findByText('SECURE — ONLINE')).toBeInTheDocument()
+    expect(screen.queryByText('Agent Runtime')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open battery settings' })).not.toBeInTheDocument()
+    expect(mockAndroidAgent.openBattery).not.toHaveBeenCalled()
   })
 
   it('shows connecting while a resumed device reconnects', async () => {
@@ -447,14 +415,14 @@ describe('DeviceInfo', () => {
     expect(await screen.findByRole('button', { name: /Disconnect & Unpair Device$/ })).toBeInTheDocument()
   })
 
-  it('starts and stops the embedded Android agent from settings', async () => {
+  it('does not render an Agent Runtime card or start/stop controls in settings', async () => {
     mockAndroidAgent.available = true
-    let agentStatus = {
-      state: 'stopped',
-      running: false,
+    mockAndroidAgent.status.mockResolvedValue({
+      state: 'running',
+      running: true,
       runtimeVersion: '0.3.58',
       osDetails: 'Android 14',
-      lastHeartbeat: null,
+      lastHeartbeat: '2026-12-20T10:00:00Z',
       lastBackendError: null,
       restartCount: 0,
       pushTokenPresent: false,
@@ -467,15 +435,6 @@ describe('DeviceInfo', () => {
       siteId: 'site-1',
       unpaired: false,
       notificationPermission: true,
-    }
-    mockAndroidAgent.status.mockImplementation(() => Promise.resolve(agentStatus))
-    mockAndroidAgent.start.mockImplementation(() => {
-      agentStatus = { ...agentStatus, state: 'starting', running: true }
-      return Promise.resolve(agentStatus)
-    })
-    mockAndroidAgent.stop.mockImplementation(() => {
-      agentStatus = { ...agentStatus, state: 'stopped', running: false }
-      return Promise.resolve(agentStatus)
     })
     routeDeviceApi({
       device_id: 'test-device',
@@ -486,15 +445,12 @@ describe('DeviceInfo', () => {
     })
     renderWithProviders(<DeviceInfo />)
 
-    expect(await screen.findByText('Agent Runtime')).toBeInTheDocument()
-    expect(await screen.findByText('Stopped')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Start agent' }))
-    await waitFor(() => expect(mockAndroidAgent.start).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText('Starting')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Stop agent' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Stop agent' }))
-    await waitFor(() => expect(mockAndroidAgent.stop).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText('Stopped')).toBeInTheDocument()
+    expect(await screen.findByText('HOMEPOT Agent')).toBeInTheDocument()
+    await waitFor(() => expect(mockAndroidAgent.status).toHaveBeenCalled())
+    expect(screen.queryByText('Agent Runtime')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start agent' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop agent' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open battery settings' })).not.toBeInTheDocument()
   })
 
   it('stops and cleans the native Android agent before clearing credentials on unpair', async () => {
@@ -760,7 +716,7 @@ describe('DeviceInfo', () => {
       lifecycle_state: 'active',
     })
     renderWithProviders(<DeviceInfo />)
-    expect(await screen.findByText('Running')).toBeInTheDocument()
+    await waitFor(() => expect(mockAndroidAgent.status).toHaveBeenCalled())
     expect(screen.queryByRole('button', { name: /Roll back app/ })).not.toBeInTheDocument()
   })
 

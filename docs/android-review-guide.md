@@ -108,11 +108,13 @@ real device using `docs/test-results/android-device-template.md`.
   The runtime supports start/stop/status/cleanup, heartbeat/telemetry/command
   polling, FCM wake-ups with polling fallback, native notifications/battery
   status, and boot start when explicitly enabled. The React UI starts the agent
-  after provisioning, shows Agent Runtime status/battery guidance on the
-  Dashboard and Settings pages, and handles the native remote-unpair event.
-  Runtime guidance remains visible until real-device heartbeat/telemetry
-  evidence is recorded. The setup wizard labels the desktop-only path **Launch
-  simulated device (desktop app)**.
+  after provisioning and handles the native remote-unpair event. Home and
+  Settings match the desktop UI and do not render an in-app Agent Runtime card;
+  runtime status is reported to the backend and shown on the Dashboard Device
+  Details page (heartbeat, uptime, restarts, push channel), and battery
+  optimization is adjusted in Android system settings. Runtime guidance remains
+  visible until real-device heartbeat/telemetry evidence is recorded. The setup
+  wizard labels the desktop-only path **Launch simulated device (desktop app)**.
 - **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
   provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
   It reuses the FCM HTTP v1 transport and service-account authentication from
@@ -350,8 +352,10 @@ value checks are:
    Android capability map (`root_access` not granted).
 2. SetupWizard detects Android and selects the POS device type.
 3. Enrollment succeeds; the embedded agent starts and heartbeat, telemetry,
-   and Live Logs are checked. Record Agent Runtime state, whether the device
-   becomes online, and battery-optimization or FCM fallback details if not.
+   and Live Logs are checked. Record whether the device becomes online and the
+   Dashboard Device Details runtime fields (heartbeat, uptime, restarts, push
+   status), plus the Android battery-optimization state if the device remains
+   offline.
 4. Allowed commands complete and root-gated commands are denied cleanly.
 5. Offline/reconnect and background/Doze behaviour (heartbeat resumes after the
    screen is off).
@@ -375,7 +379,7 @@ Run it on the server with `./scripts/query-db.sh sql "<query>"`.
 
 | Gap | Impact | What to record |
 |---|---|---|
-| Embedded agent is not yet verified on physical Android hardware | Device may show offline/no telemetry if runtime startup, battery optimization, or FCM is restricted | Agent Runtime state, online/offline status, battery optimization, and FCM/polling path |
+| Embedded agent is not yet verified on physical Android hardware | Device may show offline/no telemetry if runtime startup, battery optimization, or FCM is restricted | Online/offline status, Dashboard heartbeat/uptime/restarts, Android battery-optimization state, and FCM/polling path |
 | FCM service-account credentials may not be configured on the server | Native FCM wake-up is skipped; command arrives via polling or pending queue | Whether command arrives via polling or pending queue |
 | Keystore migration edge cases (legacy plaintext values, key invalidation) | Encrypted values persist and legacy values migrate on access | Verify persistence across restart and legacy migration on a real device |
 | Server `CORS_ORIGINS` must include `https://localhost` | App API calls fail CORS check if omitted | Browser/WebView network error in logs |

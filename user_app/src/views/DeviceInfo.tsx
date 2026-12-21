@@ -10,10 +10,10 @@ import type { DeviceRecord } from '../services/api'
 import type { UpdateState, UpdateStatePayload } from '../services/credentialStorage'
 import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
-import AndroidAgentCard from '../components/AndroidAgentCard'
 import {
   addAndroidAgentListener,
   cleanupAndroidAgent,
+  getAndroidAgentStatus,
   isAndroidNativeAgentAvailable,
   startAndroidAppRollback,
   startAndroidAppUpdate,
@@ -51,6 +51,9 @@ export default function DeviceInfo() {
   const navigate = useNavigate()
   const { setIsProvisioned, setIsEmulatorRunning } = useApp()
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: 'idle' })
+  // Native Android runtime status is only read once here to decide whether
+  // the debuggable-build rollback action is available; runtime details are
+  // shown on the Dashboard instead of an in-app Agent Runtime card.
   const [androidStatus, setAndroidStatus] = useState<AndroidAgentStatus | null>(null)
   const lastAndroidActionRef = useRef<'update' | 'rollback' | null>(null)
   const [appVersion, setAppVersion] = useState('0.1.0')
@@ -61,6 +64,21 @@ export default function DeviceInfo() {
   const [dnaRows, setDnaRows] = useState<DnaRow[]>([])
   const [loginItemEnabled, setLoginItemEnabled] = useState(false)
   const [loginItemSupported, setLoginItemSupported] = useState(false)
+
+  useEffect(() => {
+    if (!isAndroidNativeAgentAvailable()) return
+    let cancelled = false
+    Promise.resolve(getAndroidAgentStatus())
+      .then((status) => {
+        if (!cancelled) setAndroidStatus(status)
+      })
+      .catch(() => {
+        // Status is best-effort; the rollback action stays hidden on failure.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Best-effort read of the macOS login item so the Launch Settings toggle
   // reflects the OS state (source of truth) rather than a local copy.
@@ -505,8 +523,6 @@ export default function DeviceInfo() {
             ))}
           </div>
         </div>
-
-        <AndroidAgentCard showControls onStatusChange={setAndroidStatus} />
 
         {/* Launch Settings */}
         {loginItemSupported && (
