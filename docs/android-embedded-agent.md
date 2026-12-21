@@ -228,6 +228,10 @@ Python runtime keep one credential copy.
 - Unpair cleanup removes credential/config keys while preserving
   `agent_identity` and the migration marker.
 
+The native config overlay returned to Python includes `app_version` from
+`BuildConfig.VERSION_NAME`, so device-DNA registration reports `agent_version`
+alongside desktop devices and the Dashboard can show `REAL v<version>` for
+Android devices.
 The frontend `AndroidKeystoreStorage` class uses the `HomepotAgent` plugin
 methods `secureGet`, `secureSetMany`, `secureRemove`, and `secureKeys`.
 Python uses the store's `readAllJson` / `writeAllJson` / `clear` JSON adapter.

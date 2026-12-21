@@ -663,6 +663,27 @@ public class AgentLifecycleTest {
     }
 
     @Test
+    public void configOverlayIncludesInstalledAppVersion() throws Exception {
+        JSONObject config = new JSONObject(
+            AgentConfigStore.withAppVersion("{\"site_id\":\"site-1\"}")
+        );
+        assertEquals("site-1", config.getString("site_id"));
+        assertEquals(
+            BuildConfig.VERSION_NAME,
+            config.getString("app_version")
+        );
+
+        JSONObject empty = new JSONObject(
+            AgentConfigStore.withAppVersion("   ")
+        );
+        assertEquals(
+            BuildConfig.VERSION_NAME,
+            empty.getString("app_version")
+        );
+        assertEquals(1, empty.length());
+    }
+
+    @Test
     public void cleanupClearsCredentialsAndStateButPreservesIdentity()
         throws Exception {
         provisionTestDevice();

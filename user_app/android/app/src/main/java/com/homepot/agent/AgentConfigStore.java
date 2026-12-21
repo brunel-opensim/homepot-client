@@ -899,23 +899,53 @@ public class AgentConfigStore {
         }
     }
 
+    /**
+     * Return the config overlay JSON with the installed app version attached.
+     *
+     * <p>Python reports {@code config["app_version"]} as {@code agent_version}
+     * in device DNA registration. Desktop injects it from Electron's
+     * {@code app.getVersion()}; the embedded Android runtime injects
+     * {@link BuildConfig#VERSION_NAME} here so the Dashboard can show the
+     * Android User App version too.
+     */
+    static String withAppVersion(String rawConfigJson) {
+        String raw = rawConfigJson;
+        if (raw == null || raw.trim().isEmpty()) {
+            raw = "{}";
+        }
+        try {
+            JSONObject config = new JSONObject(raw);
+            config.put("app_version", BuildConfig.VERSION_NAME);
+            return config.toString();
+        } catch (JSONException error) {
+            Log.w(
+                TAG,
+                "Native config overlay is not valid JSON: " +
+                error.getMessage()
+            );
+            return raw;
+        }
+    }
+
     /** Return the optional native config overlay JSON, or an empty object. */
     public String getConfigJson() {
         if (remote) {
-            return providerString(
-                AgentStoreProvider.METHOD_GET_CONFIG_JSON,
-                null,
-                null,
-                "{}"
+            return withAppVersion(
+                providerString(
+                    AgentStoreProvider.METHOD_GET_CONFIG_JSON,
+                    null,
+                    null,
+                    "{}"
+                )
             );
         }
         synchronized (STORE_LOCK) {
             ensureReady();
             String raw = preferences.getString(CONFIG_KEY, null);
             if (raw == null || raw.trim().isEmpty()) {
-                return "{}";
+                return withAppVersion("{}");
             }
-            return decryptIfNeeded(CONFIG_KEY, raw);
+            return withAppVersion(decryptIfNeeded(CONFIG_KEY, raw));
         }
     }
 }
