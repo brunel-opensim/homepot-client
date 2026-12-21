@@ -293,6 +293,41 @@ it('shows unknown state when fetch fails', async () => {
     expect(await screen.findByText('CONNECTING…')).toBeInTheDocument()
   })
 
+  it('does not prompt for access when Android manage_access and Monitor are granted', async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/permissions')) {
+        return ok({
+          data: {
+            permissions: {
+              root_access: false,
+              manage_access: true,
+              command_execution: true,
+              filesystem_access: true,
+              process_monitoring: true,
+              network_monitoring: true,
+            },
+            capabilities: {
+              root_access: false,
+              manage_access: true,
+              command_execution: true,
+              filesystem_access: true,
+              process_monitoring: true,
+              network_monitoring: true,
+            },
+          },
+        })
+      }
+      if (String(url).includes('/metrics')) return metricsOk()
+      if (String(url).includes('/status')) return statusOk()
+      return ok({ data: [] })
+    })
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('SECURE — ONLINE')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText(/Grant Monitor & Manage access/)).not.toBeInTheDocument(),
+    )
+  })
+
   it('shows offline when the browser reports it lost connectivity', async () => {
     routeDeviceApi(statusOk({ last_heartbeat_at: new Date().toISOString() }))
     renderWithProviders(<HomeDashboard />)
@@ -955,6 +990,104 @@ describe('Permissions', () => {
     )
     expect(deprovision).toBeDefined()
     expect(patchIndex).toBeGreaterThan(-1)
+  })
+
+  it('enables the Manage toggle for Android manage_access without OS elevation', async () => {
+    const install = vi.fn().mockResolvedValue({ installed: true, reason: null })
+    const deprovision = vi.fn().mockResolvedValue({ deprovisioned: true, reason: null })
+    ;(window as unknown as { electronAPI?: unknown }).electronAPI = {
+      elevation: { install, deprovision, supported: vi.fn(), status: vi.fn() },
+    } as never
+
+    const androidState = {
+      data: {
+        permissions: {
+          root_access: false,
+          manage_access: false,
+          command_execution: true,
+          filesystem_access: true,
+          process_monitoring: true,
+          network_monitoring: true,
+        },
+        capabilities: {
+          root_access: false,
+          manage_access: true,
+          command_execution: true,
+          filesystem_access: true,
+          process_monitoring: true,
+          network_monitoring: true,
+        },
+      },
+    }
+    mockFetch.mockImplementation(() => ok(androidState))
+
+    const { container } = renderWithProviders(<Permissions />)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await screen.findByText('Permissions & Access Control')).toBeInTheDocument()
+    expect(screen.getByText(/Android does not grant root access/)).toBeInTheDocument()
+
+    const toggles = Array.from(container.querySelectorAll('button')).filter(
+      (b) => !b.textContent || b.textContent.trim() === '',
+    )
+    expect(toggles).toHaveLength(2)
+    expect(toggles[1]).not.toBeDisabled()
+    fireEvent.click(toggles[1])
+
+    await waitFor(() => {
+      const patch = mockFetch.mock.calls.find(
+        ([, init]) => init?.method === 'PATCH',
+      )
+      expect(patch).toBeDefined()
+      expect(JSON.parse(String(patch?.[1].body))).toEqual({
+        permissions: { manage_access: true },
+      })
+    })
+    expect(install).not.toHaveBeenCalled()
+    expect(deprovision).not.toHaveBeenCalled()
+  })
+
+  it('clears Android manage_access when Monitor is switched off', async () => {
+    const androidState = {
+      data: {
+        permissions: {
+          root_access: false,
+          manage_access: true,
+          command_execution: true,
+          filesystem_access: true,
+          process_monitoring: true,
+          network_monitoring: true,
+        },
+        capabilities: {
+          root_access: false,
+          manage_access: true,
+          command_execution: true,
+          filesystem_access: true,
+          process_monitoring: true,
+          network_monitoring: true,
+        },
+      },
+    }
+    mockFetch.mockImplementation(() => ok(androidState))
+
+    const { container } = renderWithProviders(<Permissions />)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await screen.findByText('Permissions & Access Control')).toBeInTheDocument()
+
+    const toggles = Array.from(container.querySelectorAll('button')).filter(
+      (b) => !b.textContent || b.textContent.trim() === '',
+    )
+    fireEvent.click(toggles[0])
+
+    await waitFor(() => {
+      const patch = mockFetch.mock.calls.find(
+        ([, init]) => init?.method === 'PATCH',
+      )
+      expect(patch).toBeDefined()
+      const body = JSON.parse(String(patch?.[1].body))
+      expect(body.permissions.manage_access).toBe(false)
+      expect(body.permissions.command_execution).toBe(false)
+      expect(body.permissions.root_access).toBeUndefined()
+    })
   })
 
   it('shows override notice when server permissions change externally', async () => {

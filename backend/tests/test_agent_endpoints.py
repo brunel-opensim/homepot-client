@@ -713,6 +713,40 @@ def test_command_history_requires_manage_permission(client: TestClient):
     assert denied.status_code == 403
 
 
+def test_command_history_accepts_android_manage_access(client: TestClient):
+    """Android command history reads accept the non-root manage_access grant."""
+    site = _create_site("site-activity-commands-manage-android")
+    device_id = "activity-command-device-manage-android"
+    api_key = _create_device(device_id, int(site.id))
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter(Device.device_id == device_id).first()
+        assert device is not None
+        device.os_details = "Android 14"
+        db.commit()
+    finally:
+        db.close()
+    _set_device_permissions(
+        device_id,
+        {
+            "root_access": False,
+            "manage_access": True,
+            "command_execution": True,
+            "process_monitoring": True,
+            "filesystem_access": True,
+            "network_monitoring": True,
+        },
+    )
+    _seed_command(device_id, "notify_user", {"title": "Hi"})
+
+    response = client.get(
+        f"/api/v1/agent/{device_id}/commands",
+        headers=_device_headers(device_id, api_key),
+    )
+    assert response.status_code == 200
+    assert len(response.json()["data"]) == 1
+
+
 def test_command_history_rejects_other_devices_and_missing_credentials(
     client: TestClient,
 ):

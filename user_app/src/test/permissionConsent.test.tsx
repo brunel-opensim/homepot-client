@@ -331,6 +331,82 @@ describe('PermissionConsentPrompt', () => {
       expect(events.indexOf('fetch:PATCH')).toBeLessThan(events.indexOf('elevation:deprovision'))
     })
 
+    it('grants Android manage_access without installing OS elevation', async () => {
+      const elevation = mockElevationBridge()
+      const androidCommand = {
+        ...pendingCommand,
+        payload: {
+          data: {
+            permission: 'manage_access',
+            action: 'grant',
+            requested_by: 'admin@example.com',
+          },
+        },
+      }
+      mockFetch
+        .mockResolvedValueOnce(
+          ok({
+            data: {
+              permissions: {},
+              capabilities: {
+                root_access: false,
+                manage_access: true,
+                command_execution: true,
+                filesystem_access: true,
+                process_monitoring: true,
+                network_monitoring: true,
+              },
+            },
+          }),
+        ) // GET /permissions
+        .mockResolvedValueOnce(ok([androidCommand])) // GET /pending
+        .mockResolvedValueOnce(ok({})) // PATCH permissions
+        .mockResolvedValueOnce(ok({})) // audit
+        .mockResolvedValueOnce(ok({})) // PUT status
+      render(<PermissionConsentPrompt />)
+      expect(await screen.findByText(/Manage device \(app management\)/)).toBeInTheDocument()
+      fireEvent.click(screen.getByText('Allow'))
+
+      await waitFor(() => {
+        const patch = mockFetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
+        expect(patch).toBeTruthy()
+        expect(JSON.parse(String(patch![1].body))).toEqual({
+          permissions: { manage_access: true },
+        })
+      })
+      expect(elevation.install).not.toHaveBeenCalled()
+      expect(elevation.deprovision).not.toHaveBeenCalled()
+    })
+
+    it('treats root_access as unsupported on an Android capability map', async () => {
+      const elevation = mockElevationBridge()
+      mockFetch
+        .mockResolvedValueOnce(
+          ok({
+            data: {
+              permissions: {},
+              capabilities: {
+                root_access: false,
+                manage_access: true,
+                command_execution: true,
+              },
+            },
+          }),
+        ) // GET /permissions
+        .mockResolvedValueOnce(ok([pendingCommand])) // GET /pending (root_access grant)
+        .mockResolvedValueOnce(ok({})) // PUT status (failed)
+      render(<PermissionConsentPrompt />)
+      expect(await screen.findByText(/not supported on this device/)).toBeInTheDocument()
+      expect(screen.queryByText('Allow')).not.toBeInTheDocument()
+      expect(elevation.install).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByText('Close'))
+      await waitFor(() => {
+        const put = mockFetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+        expect(put).toBeTruthy()
+        expect(JSON.parse(String(put![1].body)).status).toBe('failed')
+      })
+    })
+
     it('does not install OS elevation for emulated devices', async () => {
       // Emulated enrollment simulates the whole permission flow in-process and
       // must never surface the OS admin prompt / sudo layer.

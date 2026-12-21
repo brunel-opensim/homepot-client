@@ -30,7 +30,7 @@ filled report. Copy this file to
 - [ ] Device enrolled and showing as "online" in Dashboard
 - [ ] Device Details shows OS beginning with "Android" (not "Linux")
 - [ ] Device record has `os_family = android` and `management_mode = agent`
-- [ ] Capabilities: `root_access` not supported; other four capabilities enabled
+- [ ] Capabilities: `root_access` not supported; `manage_access` and the other four capabilities enabled
 - [ ] Dashboard Device Details **Push** row shows `FCM ready`, `FCM token pending`, or `Unavailable - polling fallback` is recorded on a build without Firebase configuration
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
 - [ ] APK installed from the Dashboard Downloads page (Android test build), the CI `release-android` artifact, or a partner build
@@ -48,7 +48,7 @@ filled report. Copy this file to
 | 1.3 | Device Details → OS shows Android version | Starts with "Android", not "Linux" | | |
 | 1.4 | Device record `os_family` | `android` | | |
 | 1.5 | Device record `management_mode` | `agent` | | |
-| 1.6 | Capabilities shown for the device | `root_access` unsupported/disabled; other four enabled | | |
+| 1.6 | Capabilities shown for the device | `root_access` unsupported/disabled; `manage_access` and the other four enabled | | |
 | 1.7 | Dashboard Device Details Push row shows FCM or documented polling fallback | `FCM ready` when a token is registered; `FCM token pending` / `Unavailable - polling fallback` otherwise | | |
 | 1.8 | Site Details and Agents page show the device | Version and mode displayed | | |
 | 1.9 | User App Home and Settings match desktop UI parity | No in-app Agent Runtime card or Android-only start/stop/battery controls; runtime details are on the Dashboard | | |
@@ -57,9 +57,9 @@ filled report. Copy this file to
 
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
-| 2.1 | Monitor/Manage toggles shown | Available for supported capabilities | | |
+| 2.1 | Monitor/Manage toggles shown | Available for supported capabilities; Monitor must be on before Manage can be enabled | | |
 | 2.2 | `root_access` state | Not supported / cannot be granted | | |
-| 2.3 | Granting Manage does not trigger Windows elevation | No `homepot-ctl` or scheduled task prompt | | |
+| 2.3 | Granting Manage does not trigger Windows elevation | Manage PATCHes `manage_access`; no `homepot-ctl` or scheduled task prompt | | |
 | 2.4 | `request_permission` command flow | Result reported back to dashboard | | |
 | 2.5 | Root-gated command (e.g. `restart`) without root | Denied cleanly with a permission message | | |
 | 2.6 | Revoking a permission stops its commands | Command denied after revoke | | |
@@ -79,8 +79,9 @@ filled report. Copy this file to
 
 ## 4. Compose Commands (Capability-Aware)
 
-Allowed commands (capability `command_execution`, `process_monitoring`,
-`network_monitoring`):
+Allowed commands (capabilities `command_execution`, `process_monitoring`,
+`filesystem_access`, `network_monitoring`, and Manage-tier `manage_access`
+for app update/rollback):
 
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
@@ -109,7 +110,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | 4.18 | Push "Scan Filesystem" | Denied cleanly (root_access) | | |
 | 4.19 | Push "Install/Uninstall/Update Program" | Denied cleanly (root_access) | | |
 | 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
-| 4.21 | Push "Update User App" with `command_execution` | Composer queues the command; Android installer confirmation opens; result reported | | |
+| 4.21 | Push "Update User App" with `manage_access` | Composer queues the command; Android installer confirmation opens; result reported | | |
 | 4.22 | Push "Roll Back User App" on debuggable build | Composer queues the command; rollback flow starts (or reports unsupported cleanly) | | |
 | 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows Request Access (root-gated); reopen the app or restart the device if runtime recovery is needed | | |
 | 4.24 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |

@@ -1317,11 +1317,11 @@ def test_android_update_commands_start_native_updater(tmp_path: Path) -> None:
     )
     update = cp.process_command(
         {"command_id": "cmd-update", "command_type": "update_app"},
-        {"command_execution": True, "root_access": False},
+        {"manage_access": True, "root_access": False},
     )
     rollback = cp.process_command(
         {"command_id": "cmd-rollback", "command_type": "rollback_app"},
-        {"command_execution": True, "root_access": False},
+        {"manage_access": True, "root_access": False},
     )
 
     assert update["status"] == "sent"

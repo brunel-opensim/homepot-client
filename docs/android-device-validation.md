@@ -118,7 +118,8 @@ PID, version, and service state.
 3. Confirm the snapshot and Dashboard agree:
    - `app.version_name` and `app.version_code` match the installed artifact;
    - `os_details` starts with `Android` and `os_family` is `android`;
-   - `root_access` is unsupported and the other four capabilities are enabled;
+   - `root_access` is unsupported; `manage_access` and the other four
+     capabilities are enabled;
    - the Dashboard Device Details **Push** row shows `FCM ready`,
      `FCM token pending`, or `Unavailable - polling fallback` (record which);
    - the Dashboard shows a recent **Heartbeat**, advancing **Agent Uptime**,
@@ -283,8 +284,10 @@ phase.
 4. Confirm the candidate and installed certificate SHA-256 digests match.
    A mismatch means the device has a differently signed build; reinstall the
    previous release-signed build before testing the update.
-5. Queue `update_app` from the Dashboard (or use Settings -> Update app). Do
-   not install the candidate with `adb install`.
+5. In the app's Permissions page enable **Monitor** and **Manage** so the
+   device owner grants `manage_access`, and confirm **Install unknown apps**
+   is allowed for HOMEPOT Agent. Queue `update_app` from the Dashboard (or use
+   Settings -> Update app). Do not install the candidate with `adb install`.
 6. Observe the system install confirmation (foreground) or notification
    (background), approve it, and wait for the new version to start.
 7. Open the app to Device Info again, then capture the post-update snapshot

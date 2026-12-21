@@ -838,8 +838,9 @@ const PERMISSION_GROUPS = [
   {
     key: 'manage',
     label: 'Managing Access',
-    keys: ['root_access'],
-    commands: 'Run Command, Run Script, Scan Filesystem, Update Config/Firmware, Reboot, Shut Down',
+    keys: ['root_access', 'manage_access'],
+    commands:
+      'Run Command, Run Script, Scan Filesystem, Update Config/Firmware, Reboot, Shut Down, App Update/Rollback',
   },
 ];
 
