@@ -128,7 +128,10 @@ PID, version, and service state.
    - the foreground notification is present in `notifications.txt`;
    - `power.level` matches the device and the Android battery-optimization
      state is recorded from system settings/evidence (Home and Settings do not
-     show an Agent Runtime card).
+     show an Agent Runtime card);
+   - Dashboard telemetry cards show live CPU, memory, disk, and uptime values
+     (CPU is not stuck at 0, disk reflects the data partition rather than the
+     read-only system root, and uptime matches the device boot time).
 4. Record the baseline `standby_bucket` and `deviceidle.state` values for later
    phases. Restore the bucket to this value after the Doze test.
 

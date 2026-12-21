@@ -4930,7 +4930,6 @@ def build_status_report(config: Dict[str, Any]) -> Dict[str, Any]:
     """
     from homepot.agent.utils.telemetry import (
         collect_system_telemetry,
-        collect_uptime_seconds,
         utc_now_iso,
     )
 
@@ -4965,7 +4964,7 @@ def build_status_report(config: Dict[str, Any]) -> Dict[str, Any]:
         "os_details": config.get("os_details", ""),
         "local_ip": config.get("local_ip", ""),
         "firmware_version": config.get("firmware_version") or _host_firmware_version(),
-        "uptime_seconds": collect_uptime_seconds(),
+        "uptime_seconds": metrics["uptime_seconds"],
         "cpu_usage": metrics["cpu_usage"],
         "memory_usage": metrics["memory_usage"],
         "disk_usage": metrics["disk_usage"],

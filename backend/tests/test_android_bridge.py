@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess  # noqa: S404 - runs an isolated import verification
 import sys
 import threading
+import time
 from typing import Any, Dict, Mapping, Optional
 from unittest.mock import patch
 
@@ -36,7 +37,7 @@ from homepot.agent.credential_storage import (
     create_credential_storage,
 )
 from homepot.agent.utils import command_poller as cp
-from homepot.agent.utils import elevation, os_identity
+from homepot.agent.utils import elevation, os_identity, telemetry
 from homepot.agent.utils.push_listener import (
     PushWakeupListener,
     request_push_wake,
@@ -1388,6 +1389,72 @@ def test_android_battery_status_uses_native_action(tmp_path: Path) -> None:
     snapshot = cp.get_battery_snapshot()
     assert snapshot["percent"] == 73.5
     assert snapshot["charging"] is True
+
+
+def test_android_system_metrics_prefer_native_bridge() -> None:
+    """Android telemetry uses the native system metrics action when available."""
+    calls: list[tuple[str, Dict[str, Any]]] = []
+
+    def native_action(action: str, payload_json: str) -> str:
+        calls.append((action, json.loads(payload_json)))
+        if action != "get_system_metrics":
+            return json.dumps({"ok": False, "error": f"unexpected action {action}"})
+        return json.dumps(
+            {
+                "ok": True,
+                "result": {
+                    "cpu_usage": 12.3,
+                    "memory_usage": 45.6,
+                    "disk_usage": 16.0,
+                    "uptime_seconds": 1234,
+                    "source": "android",
+                },
+            }
+        )
+
+    configure_android_runtime(
+        android_release="14",
+        native_action_callback=native_action,
+    )
+    metrics = telemetry.collect_system_telemetry()
+    assert metrics["cpu_usage"] == 12.3
+    assert metrics["memory_usage"] == 45.6
+    assert metrics["disk_usage"] == 16.0
+    assert metrics["uptime_seconds"] == 1234
+    assert telemetry.collect_uptime_seconds() == 1234
+    assert calls
+    assert all(action == "get_system_metrics" for action, _ in calls)
+
+
+def test_android_system_metrics_fall_back_when_native_action_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed native metrics action falls back to psutil values."""
+    configure_android_runtime(
+        files_dir=tmp_path,
+        android_release="14",
+        native_action_callback=lambda _action, _payload: json.dumps(
+            {"ok": False, "error": "native metrics unavailable"}
+        ),
+    )
+    monkeypatch.setattr(telemetry.psutil, "cpu_percent", lambda interval=None: 33.3)
+    monkeypatch.setattr(
+        telemetry.psutil,
+        "virtual_memory",
+        lambda: type("Mem", (), {"percent": 44.4})(),
+    )
+    monkeypatch.setattr(
+        telemetry.psutil,
+        "disk_usage",
+        lambda path: type("Disk", (), {"percent": 55.5})(),
+    )
+    monkeypatch.setattr(telemetry.psutil, "boot_time", lambda: time.time() - 60.0)
+
+    metrics = telemetry.collect_system_telemetry()
+    assert metrics["cpu_usage"] == 33.3
+    assert metrics["memory_usage"] == 44.4
+    assert metrics["disk_usage"] == 55.5
+    assert metrics["uptime_seconds"] >= 59
 
 
 def test_android_battery_status_without_native_bridge_fails_explicitly(

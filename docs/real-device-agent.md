@@ -52,6 +52,10 @@ The telemetry loop sends:
 - `network_latency_ms` comes from `measure_network_latency_ms` and backs the
   PF-LAT KPI.
 - `uptime_seconds` and `collection_interval_seconds` support PF-04 and EQ-02.
+- On Android, the embedded runtime prefers the native `get_system_metrics`
+  action for `cpu_usage`, `memory_usage`, `disk_usage` (app data partition),
+  and `uptime_seconds`; psutil remains the fallback for platforms or values
+  the native bridge does not provide.
 - A `pos` block is included only when `pos_signals_source` is configured; it is
   gated so unverified POS signals cannot be presented as pilot evidence.
 

@@ -143,7 +143,8 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | 7.2 | Device Details shows Agent Restarts | Number (0 on fresh start) | | |
 | 7.3 | Device Details shows Last Offline Reason | Populated or "N/A" | | |
 | 7.4 | Telemetry charts show CPU/memory/disk | Charts populated | | |
-| 7.5 | Health check passes | Metrics returned | | |
+| 7.5 | CPU, memory, disk, and uptime values are realistic | CPU is not stuck at 0, disk is not stuck at 100 from the read-only system root, uptime increases after boot | | |
+| 7.6 | Health check passes | Metrics returned | | |
 
 ## 8. Offline, Background & Resilience
 

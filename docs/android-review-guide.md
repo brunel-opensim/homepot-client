@@ -107,14 +107,15 @@ real device using `docs/test-results/android-device-template.md`.
   action executor, encrypted `AgentConfigStore`, and a gated `BootReceiver`.
   The runtime supports start/stop/status/cleanup, heartbeat/telemetry/command
   polling, FCM wake-ups with polling fallback, native notifications/battery
-  status, and boot start when explicitly enabled. The React UI starts the agent
-  after provisioning and handles the native remote-unpair event. Home and
-  Settings match the desktop UI and do not render an in-app Agent Runtime card;
-  runtime status is reported to the backend and shown on the Dashboard Device
-  Details page (heartbeat, uptime, restarts, push channel), and battery
-  optimization is adjusted in Android system settings. Runtime guidance remains
-  visible until real-device heartbeat/telemetry evidence is recorded. The setup
-  wizard labels the desktop-only path **Launch simulated device (desktop app)**.
+  status, native CPU/memory/disk/uptime metrics for telemetry, and boot start
+  when explicitly enabled. The React UI starts the agent after provisioning and
+  handles the native remote-unpair event. Home and Settings match the desktop
+  UI and do not render an in-app Agent Runtime card; runtime status is reported
+  to the backend and shown on the Dashboard Device Details page (heartbeat,
+  uptime, restarts, push channel), and battery optimization is adjusted in
+  Android system settings. Runtime guidance remains visible until real-device
+  heartbeat/telemetry evidence is recorded. The setup wizard labels the
+  desktop-only path **Launch simulated device (desktop app)**.
 - **FCM provider:** `backend/src/homepot/push_notifications/fcm_android.py`
   provides `FCMAndroidProvider`, registered as `fcm_android` by the factory.
   It reuses the FCM HTTP v1 transport and service-account authentication from

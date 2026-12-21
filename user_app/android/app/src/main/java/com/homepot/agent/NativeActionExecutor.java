@@ -43,6 +43,9 @@ final class NativeActionExecutor {
             if ("get_battery_status".equals(name)) {
                 return ok(batteryStatus(context));
             }
+            if ("get_system_metrics".equals(name)) {
+                return ok(SystemMetricsCollector.collect(context));
+            }
             if ("update_app".equals(name)) {
                 return startAppUpdate(context, false, payload);
             }
