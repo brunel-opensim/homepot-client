@@ -5,14 +5,21 @@ the emulator path used for backend development and the User App path used for
 onboarding tests, then the steps needed to move from emulation to a real Android
 device.
 
+**Installing and enrolling a real Android device for test engineers:** follow
+`docs/android-engineer-quickstart.md`. It is the authoritative step-by-step
+procedure for downloading the APK, verifying its checksum, enrolling the device,
+confirming it is online in the Dashboard, and managing it from the Dashboard.
+
 ## Prerequisites
 
 - A site ID and bootstrap key from the Dashboard (`Sites` -> site -> Bootstrap Key).
 - Backend `CORS_ORIGINS` includes `https://localhost` when the User App Android
   shell is used.
 - For published APK installs, a release that includes
-  `homepot-agent-<version>-android.apk` (the v0.3.58 release used the legacy
-  `homepot-agent-0.3.58-android-debug.apk` name) and `latest-android.yml`.
+  `homepot-agent-<version>-android.apk` and `latest-android.yml`. Use
+  **v0.3.59 or newer**; v0.3.58 used the legacy
+  `homepot-agent-0.3.58-android-debug.apk` name and predates the embedded agent
+  runtime.
 
 ## Backend classification
 
@@ -23,7 +30,9 @@ Android is a first-class OS family. The backend derives these values from
 - `root_access`: not supported
 - `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring`: supported
-- push channel: `fcm`
+- push channel: `fcm` when Firebase is configured and the device registers a
+  token; otherwise the app reports `pollingFallback=true` and commands arrive
+  over HTTP polling
 
 A Python agent running under Termux must report `Android <version>`, not
 `Linux`. The helper in `backend/src/homepot/agent/utils/os_identity.py` handles
@@ -55,10 +64,12 @@ Stop it with `Ctrl+C` or `kill -TERM <pid>`. It sends a final offline
 heartbeat. Remove `~/.homepot/emulators/<device name>.json` after testing if
 the device is no longer needed.
 
-## Option 2: User App Android shell (onboarding and UI testing)
+## Option 2: Android User App with embedded agent (real devices)
 
-Use this to test the Capacitor Android app, setup wizard, credential
-persistence, and dashboard connectivity.
+Use this for real Android devices and for testing the Capacitor Android app,
+setup wizard, credential persistence, embedded runtime, and Dashboard
+connectivity. The full engineer procedure is in
+`docs/android-engineer-quickstart.md`.
 
 1. Build or download the APK:
    - CI artifact: `release-android`
@@ -105,8 +116,13 @@ The launcher icon and splash screen are generated from
 gradient behind the HOMEPOT shield, and all portrait/landscape splash PNGs show
 the HOMEPOT icon on white instead of the stock Capacitor mark.
 
-3. Open the app and complete the SetupWizard with the site ID and bootstrap key.
-4. For local development, run the User App in preview mode:
+3. Open the app and complete the SetupWizard with the site ID and bootstrap key,
+   then confirm the Agent Runtime card is running and the device shows online in
+   the Dashboard. Allow **Install unknown apps** for **HOMEPOT Agent** itself
+   if Dashboard-driven updates or rollbacks will be tested; the browser/Files
+   grant only covers sideloading.
+
+For local development, run the User App in preview mode:
 
 ```bash
 cd user_app
@@ -133,9 +149,10 @@ guidance until real-device heartbeat/telemetry evidence is recorded:
   offline, so `First heartbeat — waiting` is not mistaken for a transient
   network issue.
 
-## Option 3: Termux Python agent (real Android heartbeats)
+## Option 3: Termux Python agent (fallback and manual testing)
 
-Use this when a real Android device must appear online in the Dashboard.
+Use this only when the embedded Android app runtime cannot be used and a manual
+Python agent is needed for backend testing.
 
 1. Install Termux on the Android device.
 2. Install Python and the required packages.
@@ -149,21 +166,25 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 
 1. Confirm the emulator device shows the expected Android classification and
    capabilities.
-2. Install and open the Android User App on the real device.
-3. Enrol the device using the site ID and bootstrap key.
+2. Install and open the Android User App (v0.3.59 or newer) on the real device.
+3. Enrol the device using the site ID and bootstrap key; see
+   `docs/android-engineer-quickstart.md`.
 4. Verify the device row in the Dashboard:
    - `os_details` begins with `Android`
    - `os_family` is `android`
-   - `management_mode` is `agent` when an agent is connected
+   - `management_mode` is `agent` when the embedded agent is connected
    - `root_access` is unsupported
-   - push channel is `fcm` when registered
-5. If the device remains offline, check Agent Runtime status on the Dashboard
-   and Settings, confirm the agent is started and not battery-restricted, and
-   review the app logs. The embedded Python runtime sends heartbeats and
-   telemetry after provisioning; FCM push is optional and falls back to HTTP
-   polling.
-6. For push testing, configure FCM credentials on the backend and register a
-   device token.
+5. In the app, check the **Agent Runtime** card's **Push** row: it shows
+   `FCM ready` when Firebase is configured, or
+   `Unavailable - polling fallback` on builds without `google-services.json`.
+   This fallback label is displayed in the app, not on the Dashboard device
+   detail page.
+6. If the device remains offline, check Agent Runtime status in the app,
+   confirm the agent is started and not battery-restricted, and review the app
+   logs. The embedded Python runtime sends heartbeats and telemetry after
+   provisioning; FCM push is optional and falls back to HTTP polling.
+7. For push testing, build the APK with a `google-services.json` matching the
+   Firebase project and configure backend FCM credentials.
 
 ## Troubleshooting
 
@@ -176,14 +197,23 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
   identity detection and environment variables.
 - **CORS errors in the User App:** Add `https://localhost` to
   `CORS_ORIGINS`.
-- **No push channel:** Register an FCM token or use the pending push queue.
-- **Stale test device:** Remove the local credential file and delete the device
-  from the Dashboard if it is no longer needed.
+- **No push channel / polling fallback:** Expected on builds without
+  `google-services.json` while the polling fallback is active; check the app's
+  Agent Runtime card Push row and configure Firebase for FCM delivery.
+- **Update or rollback fails:** Allow **Install unknown apps** for
+  **HOMEPOT Agent** itself (not just the browser or Files app), allow
+  notifications, and confirm the app has `command_execution`.
+- **Restart Agent shows Request Access on the Dashboard:** Expected on Android;
+  restart stays root-gated. Use the app's Start agent / Stop agent controls.
+- **Stale test device:** Unpair the device from the Dashboard (this revokes its
+  API key and hides it from active views) and uninstall `com.homepot.agent` if
+  the device is reimaged.
 - **`INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** The installed APK was signed with a
   different debug key. Run `adb uninstall com.homepot.agent` and reinstall.
 
 ## Related documentation
 
+- `docs/android-engineer-quickstart.md` (install, enrol, verify, and manage)
 - `docs/android-embedded-agent.md` (as-built architecture for packaging the agent inside the
   Android User App)
 - `docs/android-device-validation.md`

@@ -205,7 +205,11 @@ Practical consequence: never hand-copy an installer into the server's
 5. Verify the release:
    - **16 assets**, including `checksums.json`, the Android APK (`homepot-agent-<version>-android.apk`), its feed, and the three blockmaps;
    - every manifest entry matches the release's own digests and sizes;
-   - each feed's `sha512` matches the manifest, and its `version:` matches.
+   - each feed's `sha512` matches the manifest, and its `version:` matches;
+   - the Android APK contains the embedded agent runtime (for example
+     `lib/arm64-v8a/libpython3.13.so`, `assets/chaquopy/`, and
+     `HomepotAgentService`); the build job asserts this, and a missing runtime
+     means devices will enrol but never send heartbeats.
 6. Dry-run the mirror on the server, then install it (running the script from
    the deployed checkout, not from a `~/bin` copy):
    ```bash

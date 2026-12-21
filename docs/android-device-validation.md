@@ -42,7 +42,8 @@ screenshots and captured files before sharing them.
 - `adb` installed and a physical Android device connected with USB debugging
   authorized; `adb devices` lists it as `device`.
 - The User App APK installed (`com.homepot.agent`), enrolled, and showing
-  online in the Dashboard.
+  online in the Dashboard. Engineer install and enrolment steps are in
+  `docs/android-engineer-quickstart.md`.
 - Access to the Dashboard for the site and device under test.
 - For the update phase, the production signing environment described in
   `docs/user-app-releases.md` is activated and a previous release-signed build
@@ -118,7 +119,8 @@ PID, version, and service state.
    - `app.version_name` and `app.version_code` match the installed artifact;
    - `os_details` starts with `Android` and `os_family` is `android`;
    - `root_access` is unsupported and the other four capabilities are enabled;
-   - the push channel is `fcm`, or polling fallback is explicitly recorded;
+   - the app's Agent Runtime card shows `FCM ready`, or
+     `Unavailable - polling fallback` is explicitly recorded;
    - `runtime.agent_process_present` and `runtime.service_running` are `yes`;
    - the foreground notification is present in `notifications.txt`;
    - `power.level` and the battery guidance on Device Info match the device.
@@ -222,8 +224,9 @@ exempted by the operator.
 
 ## 7. Phase FCM: push delivery and polling fallback
 
-1. Confirm backend FCM credentials are configured and the device reports an
-   FCM token or a documented polling fallback in the UI snapshot.
+1. Confirm backend FCM credentials are configured and the app's Agent Runtime
+   card shows `FCM ready` or `Unavailable - polling fallback` (confirm the app
+   window is in the UI snapshot).
 2. Open the app to Device Info or the status screen, then capture a baseline
    snapshot with `--with-ui`.
 3. Queue a visible/test notification or command from the Dashboard and keep

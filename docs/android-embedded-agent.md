@@ -272,6 +272,9 @@ silently downgraded.
   battery, network test, support bundle, and similar) run in the Python runtime
   where libraries work on Android. Restricted `psutil` data degrades to honest
   empty/unknown values.
+- `restart_agent` stays gated on `root_access`, which Android does not support,
+  so the Dashboard shows Request Access for it on Android; use the app's Agent
+  Runtime Start/Stop controls instead.
 - `notify_user` routes through the native notification path.
 - `get_battery_status`, battery alert checks, status snapshots, and telemetry
   use the native Android battery read. Battery alert policy files live in the
@@ -290,7 +293,9 @@ silently downgraded.
   unknown apps" permission for `com.homepot.agent`; failures (including
   debug-signing mismatches) are reported explicitly to the command log. On
   Android, update/rollback commands require the Android-supported
-  `command_execution` owner grant rather than `root_access`. The poller leaves
+  `command_execution` owner grant rather than `root_access`; the Dashboard
+  Compose Command page mirrors that exception so those two commands can be
+  queued without `root_access`. The poller leaves
   the command in its acknowledged state and skips a status write while the
   native updater downloads/installs, so a fast native failure cannot be
   overwritten; `ApkInstallReceiver` is the only terminal result writer.

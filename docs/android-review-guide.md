@@ -134,6 +134,7 @@ real device using `docs/test-results/android-device-template.md`.
 # (v0.3.58 still uses the legacy homepot-agent-0.3.58-android-debug.apk name.)
 # Then on the Android device:
 #   Settings -> enable "Install unknown apps" for the browser/file manager
+#   (for sideloading) and for HOMEPOT Agent itself (for in-app updates)
 adb install -r homepot-agent-<version>-android.apk
 
 # If an older build used a different CI debug signing key:
@@ -209,13 +210,15 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
       `restart`, `shutdown`, `run_command`, `run_script`, `update_config`,
       `scan_filesystem`, `install_program`, `uninstall_program`,
       `update_program`, `upgrade_all_programs`, `start_program`, `stop_program`,
-      `restart_service`, `set_service_state`, `restart_agent`, `update_app`,
-      `rollback_app`, and policy commands.
+      `restart_service`, `set_service_state`, `restart_agent`, and policy
+      commands. On Android, `update_app` and `rollback_app` are the documented
+      exception and are allowed with `command_execution`.
 - [ ] Confirm allowed commands work: `health_check`, `list_processes`,
       `list_connections`, `list_drives`, `get_system_info`, `get_battery_status`,
       `list_installed_programs`, `network_test`, `run_command_unprivileged`,
       `notify_user`, `lock_screen`, `tail_system_log`, `list_sessions`,
-      `collect_support_bundle`, `disk_cleanup`, `set_battery_alert`.
+      `collect_support_bundle`, `disk_cleanup`, `set_battery_alert`, plus
+      `update_app` and `rollback_app` with `command_execution`.
 
 ### 3.4 Push and delivery
 

@@ -1,0 +1,74 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+
+vi.mock('@/services/api', () => ({
+  default: {
+    devices: {
+      getDeviceById: vi.fn(),
+      getCommands: vi.fn(() => Promise.resolve([])),
+      triggerAction: vi.fn(),
+      requestPermission: vi.fn(),
+    },
+    ai: {
+      getComposeTemplates: vi.fn(() => Promise.resolve({ templates: {} })),
+    },
+  },
+}));
+
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { email: 'engineer@example.com' } }),
+}));
+
+import api from '@/services/api';
+import PushReview from './PushReview';
+
+const ANDROID_DEVICE = {
+  id: 'device-android-1',
+  name: 'Android POS',
+  os_details: 'Android 14',
+  is_simulated: false,
+  device_permissions: {
+    root_access: false,
+    command_execution: true,
+    process_monitoring: true,
+    filesystem_access: true,
+    network_monitoring: true,
+  },
+};
+
+function renderCompose(command) {
+  return render(
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: '/device/device-android-1/compose',
+          state: { initialCommand: command },
+        },
+      ]}
+    >
+      <Routes>
+        <Route path="/device/:id/compose" element={<PushReview />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe('PushReview Android command permissions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.devices.getDeviceById.mockResolvedValue(ANDROID_DEVICE);
+  });
+
+  it('allows update_app with the command_execution grant on Android', async () => {
+    renderCompose('UPDATE_APP');
+    expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps restart_agent gated on root_access on Android', async () => {
+    renderCompose('RESTART_AGENT');
+    expect(await screen.findByRole('button', { name: /Request Access/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Queue Command/i })).not.toBeInTheDocument();
+  });
+});
