@@ -18,7 +18,7 @@ A blocked plan is recorded as such (``status='blocked'``) and never executed.
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from sqlalchemy.orm import Session as SASession
 
@@ -63,6 +63,28 @@ def _lifecycle_value(device: Device) -> Any:
 def _permissions(device: Device) -> Dict[str, bool]:
     perms = device.device_permissions
     return perms if isinstance(perms, dict) else {}
+
+
+def _required_permissions(device: Device, command_type: str) -> List[str]:
+    """Return the permissions required for a command on this device's OS."""
+    from homepot.agent.utils.command_poller import required_permissions_for_command
+    from homepot.app.schemas.os_capabilities import os_family
+
+    return required_permissions_for_command(
+        command_type,
+        is_android_device=os_family(cast(Optional[str], device.os_details))
+        == "android",
+    )
+
+
+def _missing_permissions(device: Device, command_type: str) -> List[str]:
+    """Return required permission keys the device has not granted."""
+    perms = _permissions(device)
+    return [
+        key
+        for key in _required_permissions(device, command_type)
+        if not perms.get(key, False)
+    ]
 
 
 def is_maintenance_window(db: SASession, device: Device) -> bool:
@@ -143,12 +165,9 @@ def evaluate_plan(
                 f"(state '{_lifecycle_value(device)}')."
             )
 
-        if spec.required_permission and not _permissions(device).get(
-            spec.required_permission, False
-        ):
+        for missing_permission in _missing_permissions(device, spec.command_type):
             reasons.append(
-                f"Device '{device_id}' has not granted "
-                f"'{spec.required_permission}'."
+                f"Device '{device_id}' has not granted " f"'{missing_permission}'."
             )
 
     distinct_devices = {d for d in devices.values() if d is not None}
@@ -202,11 +221,9 @@ def evaluate_step(
             f"(state '{_lifecycle_value(device)}')."
         )
 
-    if spec.required_permission and not _permissions(device).get(
-        spec.required_permission, False
-    ):
+    for missing_permission in _missing_permissions(device, spec.command_type):
         reasons.append(
-            f"Device '{device_id}' has not granted " f"'{spec.required_permission}'."
+            f"Device '{device_id}' has not granted " f"'{missing_permission}'."
         )
 
     # Evaluate preconditions if present

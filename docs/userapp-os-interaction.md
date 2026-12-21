@@ -110,9 +110,11 @@ Rationale:
    GET /devices/pending          (device-credential authenticated)
 4. The local dispatch service re-checks device_permissions
    - Monitor tier -> command_execution / process_monitoring / network_monitoring
-   - Manage tier  -> root_access (commands/scripts, scan_filesystem,
-                     update_config, restart, shutdown) via the scoped
-                     homepot-ctl helper / sudo
+   - Manage tier  -> root_access on desktop (commands/scripts,
+                     scan_filesystem, update_config, restart, shutdown)
+                     via the scoped homepot-ctl helper / sudo; on Android
+                     manage_access (app update/rollback, command history)
+                     without root
 5. The dispatch service executes against the host OS
    - renderer -> IPC -> main process -> OS call
 6. The app reports the terminal result

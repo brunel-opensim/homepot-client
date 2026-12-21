@@ -4,8 +4,9 @@ These helpers enforce the Monitor-vs-Manage model on device-data collection:
 
 * ``Monitor`` — read-only diagnostics (metrics, logs, audit, alerts). Granted
   when the device owner has enabled at least one of the monitor keys.
-* ``Manage`` — elevated ``root_access`` used by modifying operations (command
-  history). Granted only when the owner has enabled ``root_access``.
+* ``Manage`` — owner consent for modifying operations (command history).
+  Desktop OSes grant it through elevated ``root_access``; Android grants it
+  through the non-root ``manage_access`` tier. Granted when either key is on.
 """
 
 from typing import Any, Dict
@@ -17,6 +18,8 @@ from homepot.models import Device
 # Mirrors the owner-facing tier groups in the User App
 # (user_app/src/services/permissionsEvents.ts).
 MANAGE_KEY = "root_access"
+MANAGE_ACCESS_KEY = "manage_access"
+MANAGE_KEYS = [MANAGE_KEY, MANAGE_ACCESS_KEY]
 MONITOR_KEYS = [
     "command_execution",
     "filesystem_access",
@@ -50,8 +53,8 @@ def require_monitor(device: Device) -> None:
 def require_manage(device: Device) -> None:
     """Raise ``403`` unless the device owner granted the Manage tier."""
     permissions = normalise_permissions(device.device_permissions)
-    if not permissions.get(MANAGE_KEY, False):
+    if not any(permissions.get(key, False) for key in MANAGE_KEYS):
         raise HTTPException(
             status_code=403,
-            detail="Manage (root_access) permission is required to view command history",
+            detail="Manage permission is required to view command history",
         )

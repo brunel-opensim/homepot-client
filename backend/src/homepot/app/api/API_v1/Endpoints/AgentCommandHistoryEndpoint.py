@@ -2,8 +2,9 @@
 
 The device (or emulator) owner views command history in the HOMEPOT User App.
 Devices authenticate via ``X-Device-ID`` / ``X-API-Key`` and may only read
-their own command history. Reading is gated behind the Manage (``root_access``)
-permission so the Monitor-vs-Manage access model governs history collection.
+their own command history. Reading is gated behind the Manage tier
+(``root_access`` on desktop, ``manage_access`` on Android) so the
+Monitor-vs-Manage access model governs history collection.
 """
 
 import logging
@@ -42,8 +43,9 @@ async def get_device_command_history(
 ) -> Dict[str, Any]:
     """Return the latest commands for the authenticated device.
 
-    Requires the device owner to have granted the Manage (``root_access``)
-    permission. The device can only read its own command history.
+    Requires the device owner to have granted the Manage tier
+    (``root_access`` on desktop, ``manage_access`` on Android). The device can
+    only read its own command history.
     """
     if current_device.device_id != device_id:
         raise HTTPException(

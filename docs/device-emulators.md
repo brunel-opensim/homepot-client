@@ -74,7 +74,7 @@ The Dashboard immediately shows the emulated device with its mock DNA, online st
 | Web Browser | — | Web | `virtual_terminal` |
 | MQTT Sensor | — | Linux | `mobile_scanner` |
 
-**Linux POS**, **Android POS**, **Windows POS**, **macOS POS** and **iOS** are implemented. They are thin wrappers around the shared engine in `emulators/pos_engine.py`. Each OS only overrides identity defaults (e.g. Android: `Android 16`, mock MAC `02:42:ac:11:00:03`; Windows: `Windows 11`; iOS uses device type `tablet`); each one's OS capability map is derived from the OS string (Linux/macOS keep root access; Android/Windows/iOS do not; iOS is further restricted to network monitoring only). Each future emulator targets a specific OS and may include OS-specific behaviours (e.g. WNS push on Windows, FCM on Android).
+**Linux POS**, **Android POS**, **Windows POS**, **macOS POS** and **iOS** are implemented. They are thin wrappers around the shared engine in `emulators/pos_engine.py`. Each OS only overrides identity defaults (e.g. Android: `Android 16`, mock MAC `02:42:ac:11:00:03`; Windows: `Windows 11`; iOS uses device type `tablet`); each one's OS capability map is derived from the OS string (Linux/macOS/Windows expose root access; Android and iOS do not; Android exposes the non-root Manage-tier `manage_access` key instead; iOS is further restricted to network monitoring only). Each future emulator targets a specific OS and may include OS-specific behaviours (e.g. WNS push on Windows, FCM on Android).
 
 ## How an emulator works
 
@@ -232,10 +232,11 @@ Composed push commands (`update_config`, `restart`, `health_check`, custom) have
 The emulator models the **device-side consent** half of the platform permission
 model (see `backend/src/homepot/app/schemas/os_capabilities.py` — the single
 source of truth that the backend and `emulators/pos_engine.py` share). The
-five permission keys are `root_access`, `command_execution`,
+six permission keys are `root_access`, `manage_access`, `command_execution`,
 `process_monitoring`, `filesystem_access`, `network_monitoring`; which keys a
 device can support are derived from its `os_details`, so changing the emulated
-OS changes the capabilities the Dashboard shows.
+OS changes the capabilities the Dashboard shows. On Android, `manage_access`
+is supported and `root_access` is not; desktop OSes mirror that in reverse.
 
 On the emulator:
 

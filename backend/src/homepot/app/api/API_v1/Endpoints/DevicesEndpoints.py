@@ -30,7 +30,11 @@ from homepot.app.auth_utils import (
     verify_site_access_for_user,
 )
 from homepot.app.models import AnalyticsModel as analytics_models
-from homepot.app.schemas.permissions import os_family
+from homepot.app.schemas.permissions import (
+    ALL_PERMISSION_KEYS,
+    derive_capabilities,
+    os_family,
+)
 from homepot.app.utils.os_eol import os_eol_info
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.canonical_ids import generate_device_id
@@ -154,6 +158,23 @@ def _device_management_mode_view(device: Device) -> str:
         os_family(cast(Optional[str], device.os_details)) or device.os_family,
     )
     return resolve_management_mode(_device_role_view(device), family)
+
+
+def _device_capabilities_view(device: Device) -> Dict[str, bool]:
+    """Return device capabilities, deriving missing keys from OS details.
+
+    Older registrations stored capabilities before newer permission keys
+    existed (for example ``manage_access`` on Android); merging with the
+    derived map keeps the Dashboard accurate without a DB migration.
+    """
+    stored: Dict[str, Any] = (
+        device.capabilities if isinstance(device.capabilities, dict) else {}
+    )
+    derived = derive_capabilities(cast(Optional[str], device.os_details))
+    return {
+        key: bool(stored.get(key, derived.get(key, False)))
+        for key in ALL_PERMISSION_KEYS
+    }
 
 
 router = APIRouter()
@@ -694,19 +715,8 @@ async def get_device(
                     )
                 ),
                 "device_permissions": device.device_permissions
-                or {
-                    "root_access": False,
-                    "process_monitoring": False,
-                    "filesystem_access": False,
-                    "network_monitoring": False,
-                },
-                "capabilities": device.capabilities
-                or {
-                    "root_access": False,
-                    "process_monitoring": False,
-                    "filesystem_access": False,
-                    "network_monitoring": False,
-                },
+                or {key: False for key in ALL_PERMISSION_KEYS},
+                "capabilities": _device_capabilities_view(device),
                 "is_monitored": device.is_monitored,
                 "monitor_dismissed_until": (
                     device.monitor_dismissed_until.isoformat()

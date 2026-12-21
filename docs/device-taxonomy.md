@@ -76,12 +76,13 @@ untested path is visible.
 ## Capabilities
 
 **OS family capabilities** (platform limits): `root_access`,
-`command_execution`, `process_monitoring`, `filesystem_access`,
-`network_monitoring`.
+`manage_access`, `command_execution`, `process_monitoring`,
+`filesystem_access`, `network_monitoring`.
 
 | Capability | Windows | macOS | Linux | Android | iOS |
 |---|---|---|---|---|---|
-| root_access | yes | yes | yes | device-owner only | no |
+| root_access | yes | yes | yes | no | no |
+| manage_access | no | no | no | yes | no |
 | command_execution | yes | yes | yes | yes | yes |
 | process_monitoring | yes | yes | yes | own process scope | own process scope |
 | filesystem_access | yes | yes | yes | app sandbox | app sandbox |
@@ -161,7 +162,7 @@ GET /api/v1/device-catalog
                         "peripherals": true, "os_actions": true }
     }
   ],
-  "family_capabilities": { "android": { "root_access": false } }
+  "family_capabilities": { "android": { "root_access": false, "manage_access": true } }
 }
 ```
 

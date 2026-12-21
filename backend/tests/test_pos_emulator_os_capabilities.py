@@ -300,3 +300,41 @@ def test_status_log_omits_graph_metrics():
     assert "uptime" in message
     assert cfg.mock_firmware in message
     assert cfg.mock_ip in message
+
+
+def test_emulator_android_update_commands_use_manage_access():
+    """Android emulator gates app update/rollback on manage_access, not root."""
+    cfg = emu.build_config(emu.parse_args([], defaults=None), defaults=None)
+    cfg.os_details = "Android 14"
+    eng = emu.POSEmulator(cfg)
+    eng._granted = {key: False for key in emu.ALL_PERMISSION_KEYS}
+    eng._granted["manage_access"] = True
+
+    for command_type in ("update_app", "rollback_app"):
+        assert eng._permission_denial(command_type, {}) is None
+        assert (
+            eng._permission_denial("restart", {})
+            == "Permission denied: root_access not granted"
+        )
+
+    eng._granted["manage_access"] = False
+    for command_type in ("update_app", "rollback_app"):
+        assert (
+            eng._permission_denial(command_type, {})
+            == "Permission denied: manage_access not granted"
+        )
+
+
+def test_emulator_desktop_update_commands_still_require_root():
+    """Desktop emulators keep update/rollback gated on root_access."""
+    cfg = emu.build_config(emu.parse_args([], defaults=None), defaults=None)
+    eng = emu.POSEmulator(cfg)
+    eng._granted = {key: False for key in emu.ALL_PERMISSION_KEYS}
+    eng._granted["manage_access"] = True
+
+    assert (
+        eng._permission_denial("update_app", {})
+        == "Permission denied: root_access not granted"
+    )
+    eng._granted["root_access"] = True
+    assert eng._permission_denial("update_app", {}) is None
