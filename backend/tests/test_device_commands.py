@@ -399,10 +399,10 @@ def test_run_command_queues_after_root_grant(client: TestClient) -> None:
     assert resp.json()["command_type"] == "run_command"
 
 
-def test_android_update_commands_use_command_execution_grant(
+def test_android_update_commands_use_manage_access_grant(
     client: TestClient,
 ) -> None:
-    """Android update/rollback queue with command_execution, not root_access."""
+    """Android update/rollback queue with manage_access, not root_access."""
     ctx = _setup_site_and_device(client)
     device_id = ctx["device_id"]
     db = homepot.database.SessionLocal()
@@ -412,7 +412,7 @@ def test_android_update_commands_use_command_execution_grant(
         device.os_details = "Android 14"
         device.device_permissions = {
             "root_access": False,
-            "command_execution": True,
+            "manage_access": True,
         }
         db.commit()
     finally:
@@ -429,7 +429,7 @@ def test_android_update_commands_use_command_execution_grant(
 
     _set_permissions(
         device_id,
-        {"root_access": False, "command_execution": False},
+        {"root_access": False, "manage_access": False},
     )
     denied = client.post(
         f"/api/v1/devices/{device_id}/commands",
@@ -437,7 +437,7 @@ def test_android_update_commands_use_command_execution_grant(
         headers=ctx["auth_headers"],
     )
     assert denied.status_code == 403
-    assert denied.json()["detail"]["missing_permissions"] == ["command_execution"]
+    assert denied.json()["detail"]["missing_permissions"] == ["manage_access"]
 
 
 def test_queueing_command_sends_wakeup(client, monkeypatch) -> None:

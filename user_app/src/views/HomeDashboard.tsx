@@ -6,13 +6,12 @@ import MetricsHistoryChart from '../components/MetricsHistoryChart'
 import { credentialStorage } from '../services/credentialStorage'
 import { fetchDeviceStatus, fetchDeviceMetrics, fetchDeviceMetricsHistory, fetchPermissions } from '../services/api'
 import { getCachedTelemetry, setCachedTelemetry } from '../services/telemetryCache'
-import { MANAGE_KEY, MONITOR_KEYS, onPermissionsChanged } from '../services/permissionsEvents'
+import { MONITOR_KEYS, onPermissionsChanged, resolveManageKey } from '../services/permissionsEvents'
 import type { DeviceStatus, DeviceMetrics } from '../services/api'
 import { PERMISSIONS_POLL_MS } from '../config/polling'
 import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import { isAndroidAppShell } from '../utils/deviceIdentity'
 import { isAndroidNativeAgentAvailable } from '../services/androidAgent'
-import AndroidAgentCard from '../components/AndroidAgentCard'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'
@@ -125,6 +124,7 @@ export default function HomeDashboard() {
   const [metrics, setMetrics] = useState<DeviceMetrics | null>(null)
   const [history, setHistory] = useState<DeviceMetrics[]>([])
   const [devicePermissions, setDevicePermissions] = useState<Record<string, boolean> | null>(null)
+  const [deviceCapabilities, setDeviceCapabilities] = useState<Record<string, boolean> | null>(null)
   const [recentlyResumed, setRecentlyResumed] = useState(false)
   // Set when the last status request failed. The app must not keep showing a
   // cached "SECURE — ONLINE" badge after the device loses its internet
@@ -220,6 +220,7 @@ export default function HomeDashboard() {
       try {
         const res = await fetchPermissions(dId, aKey)
         setDevicePermissions(res.permissions)
+        setDeviceCapabilities(res.capabilities ?? null)
       } catch {
         // silently degrade
       }
@@ -346,7 +347,8 @@ export default function HomeDashboard() {
   // no telemetry flows, so the CPU/Memory/Disk gauges stay empty.
   const monitorGranted =
     !!devicePermissions && MONITOR_KEYS.every((k) => devicePermissions[k] === true)
-  const manageGranted = !!devicePermissions && devicePermissions[MANAGE_KEY] === true
+  const manageGranted =
+    !!devicePermissions && devicePermissions[resolveManageKey(deviceCapabilities)] === true
   const showAccessPrompt = isOnline && devicePermissions !== null && !(monitorGranted && manageGranted)
 
   const statusStyles = isOnline
@@ -433,8 +435,6 @@ export default function HomeDashboard() {
             connectivity={connectivity}
           />
         )}
-
-        <AndroidAgentCard />
 
         {androidShell && !isOnline && (
           <div className="px-5 pt-2">

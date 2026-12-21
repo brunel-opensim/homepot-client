@@ -17,13 +17,19 @@ from typing import Dict, Optional
 
 ALL_PERMISSION_KEYS = [
     "root_access",
+    "manage_access",
     "command_execution",
     "process_monitoring",
     "filesystem_access",
     "network_monitoring",
 ]
 
-DEFAULT_CAPABILITIES: Dict[str, bool] = {k: True for k in ALL_PERMISSION_KEYS}
+# Every permission key supported by a full desktop agent. ``manage_access`` is
+# the non-root Manage-tier consent used where the OS supports management but
+# cannot grant root (Android), so it is not part of the desktop default.
+DEFAULT_CAPABILITIES: Dict[str, bool] = {
+    key: key != "manage_access" for key in ALL_PERMISSION_KEYS
+}
 
 
 def os_family(os_details: Optional[str]) -> Optional[str]:
@@ -71,6 +77,7 @@ def derive_capabilities(os_details: Optional[str]) -> Dict[str, bool]:
     if family in ("android", "windows"):
         return {
             "root_access": True if family == "windows" else False,
+            "manage_access": family == "android",
             "command_execution": True,
             "process_monitoring": True,
             "filesystem_access": True,
@@ -80,6 +87,7 @@ def derive_capabilities(os_details: Optional[str]) -> Dict[str, bool]:
     if family == "ios":
         return {
             "root_access": False,
+            "manage_access": False,
             "command_execution": False,
             "process_monitoring": False,
             "filesystem_access": False,

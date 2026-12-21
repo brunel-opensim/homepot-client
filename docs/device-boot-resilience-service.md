@@ -66,9 +66,11 @@ the app falls back to the existing child-process model.
 The device owner grants access through the User App's **Monitor** and **Manage**
 toggles, which map to `device_permissions` on the backend:
 
-- **Monitor** — `process_monitoring`, `filesystem_access`, `network_monitoring`.
-- **Manage** — `root_access` (plus `command_execution`); Manage depends on
-  Monitor, so revoking Monitor also clears Manage.
+- **Monitor** — `command_execution`, `process_monitoring`, `filesystem_access`,
+  `network_monitoring`.
+- **Manage** — `root_access` on desktop/server OSes, or the non-root
+  `manage_access` key on Android (app update/rollback and command history).
+  Manage depends on Monitor, so revoking Monitor also clears Manage.
 
 This is the single authority and is **unchanged** by the service model:
 

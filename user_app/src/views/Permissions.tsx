@@ -6,7 +6,9 @@ import { PERMISSIONS_PAGE_POLL_MS } from "../config/polling";
 import {
   onPermissionsChanged,
   MANAGE_KEY,
+  MANAGE_ACCESS_KEY,
   MONITOR_KEYS,
+  resolveManageKey,
 } from "../services/permissionsEvents";
 import {
   fetchPermissions as fetchPermissionsApi,
@@ -27,6 +29,11 @@ const PERMISSION_DEFS: { key: string; label: string; description: string }[] = [
     key: "root_access",
     label: "Root / Full Access",
     description: "Allow approved commands and scripts to use sudo",
+  },
+  {
+    key: "manage_access",
+    label: "Device Management",
+    description: "Allow app updates, rollback, and command history without root",
   },
   {
     key: "command_execution",
@@ -141,7 +148,14 @@ export default function Permissions() {
               MONITOR_KEYS.filter((k) => list.find((p) => p.key === k)?.supported).every(
                 (k) => list.find((p) => p.key === k)?.enabled,
               ),
-            manage: list.find((p) => p.key === MANAGE_KEY)?.enabled ?? false,
+            manage:
+              list.find(
+                (p) =>
+                  p.key ===
+                  resolveManageKey(
+                    Object.fromEntries(list.map((entry) => [entry.key, entry.supported])),
+                  ),
+              )?.enabled ?? false,
           });
           const prev = tierState(current);
           const next = tierState(entries);
@@ -203,7 +217,7 @@ export default function Permissions() {
       clearInterval(refresh);
       offPermissionsChanged();
     };
-  }, [fetchPermissions]);
+  }, [fetchPermissions, fetchLifecycle]);
 
   // --- Grouped (owner-facing) toggles ----------------------------------------
 
@@ -215,10 +229,13 @@ export default function Permissions() {
     monitorSupported.every(
       (key) => permissions.find((p) => p.key === key)?.enabled,
     );
+  const manageKey = resolveManageKey(
+    Object.fromEntries(permissions.map((entry) => [entry.key, entry.supported])),
+  );
   const manageSupported =
-    permissions.find((p) => p.key === MANAGE_KEY)?.supported ?? false;
+    permissions.find((p) => p.key === manageKey)?.supported ?? false;
   const manageEnabled =
-    permissions.find((p) => p.key === MANAGE_KEY)?.enabled ?? false;
+    permissions.find((p) => p.key === manageKey)?.enabled ?? false;
 
   const syncGroup = useCallback(
     async (keys: string[], enabled: boolean, group: string) => {
@@ -229,17 +246,24 @@ export default function Permissions() {
       setSavingGroup(group);
       const patch: Record<string, boolean> = {};
       for (const key of keys) patch[key] = enabled;
-      const isManage = group === "manage" || (keys.length === 1 && keys[0] === MANAGE_KEY);
-      // Manage is revoked not only by its own toggle but also when monitoring is
-      // switched off (manage depends on it), so strip elevation whenever the
-      // patch clears root_access.
-      const manageRevoked = !enabled && keys.includes(MANAGE_KEY);
+      const isManage =
+        group === "manage" ||
+        keys.some((k) => k === MANAGE_KEY || k === MANAGE_ACCESS_KEY);
+      // Only desktop root_access requires OS elevation. Android's manage_access
+      // is an app-level consent with no sudo/helper layer to install or remove.
+      const clearsRootAccess = !enabled && keys.includes(MANAGE_KEY);
       // Emulated devices simulate everything in-process; never surface the OS
       // admin prompt or sudo layer for them.
       const isRealDevice =
         (await credentialStorage.getMetadata("enrollment_method")) !== "emulated";
       try {
-        if (isManage && enabled && isRealDevice && window.electronAPI?.elevation) {
+        if (
+          isManage &&
+          enabled &&
+          keys.includes(MANAGE_KEY) &&
+          isRealDevice &&
+          window.electronAPI?.elevation
+        ) {
           // Grant first, then install OS elevation. Installing before granting
           // races with the agent's periodic elevation sync: the agent tears the
           // helper down whenever it observes root_access=false, so a marker the
@@ -258,7 +282,7 @@ export default function Permissions() {
         } else {
           await updatePermissions(dId, aKey, patch);
         }
-        if (manageRevoked && isRealDevice && window.electronAPI?.elevation) {
+        if (clearsRootAccess && isRealDevice && window.electronAPI?.elevation) {
           // Autonomously strip the OS elevation after the backend revoke lands.
           const res = await window.electronAPI.elevation.deprovision();
           if (res && res.deprovisioned === false) {
@@ -287,7 +311,7 @@ export default function Permissions() {
     // Turning monitoring OFF also clears manage (manage depends on it).
     const keys = nextEnabled
       ? supportedKeys
-      : [...supportedKeys, MANAGE_KEY].filter(
+      : [...supportedKeys, manageKey].filter(
           (k) => permissions.find((p) => p.key === k)?.supported,
         );
     setPermissions((prev) => {
@@ -305,12 +329,12 @@ export default function Permissions() {
     const nextEnabled = !manageEnabled;
     setPermissions((prev) => {
       const next = prev.map((p) =>
-        p.key === MANAGE_KEY ? { ...p, enabled: nextEnabled } : p,
+        p.key === manageKey ? { ...p, enabled: nextEnabled } : p,
       );
       latestPermissionsRef.current = next;
       return next;
     });
-    syncGroup([MANAGE_KEY], nextEnabled, "manage");
+    syncGroup([manageKey], nextEnabled, "manage");
   }
 
   if (loading) {
@@ -423,7 +447,9 @@ export default function Permissions() {
               </span>
               <span className="text-slate-500 text-xs">
                 {manageSupported
-                  ? "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system."
+                  ? manageKey === MANAGE_ACCESS_KEY
+                    ? "Update or roll back the HOMEPOT app, and view command history. Android does not grant root access."
+                    : "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system."
                   : "Not supported on this OS"}
               </span>
             </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 vi.mock('@/services/api', () => ({
@@ -30,6 +30,7 @@ const ANDROID_DEVICE = {
   is_simulated: false,
   device_permissions: {
     root_access: false,
+    manage_access: true,
     command_execution: true,
     process_monitoring: true,
     filesystem_access: true,
@@ -60,10 +61,35 @@ describe('PushReview Android command permissions', () => {
     api.devices.getDeviceById.mockResolvedValue(ANDROID_DEVICE);
   });
 
-  it('allows update_app with the command_execution grant on Android', async () => {
+  it('allows update_app with the manage_access grant on Android', async () => {
     renderCompose('UPDATE_APP');
     expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+  });
+
+  it('allows rollback_app with the manage_access grant on Android', async () => {
+    renderCompose('ROLLBACK_APP');
+    expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+  });
+
+  it('requests manage_access for update_app when Manage is denied on Android', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      ...ANDROID_DEVICE,
+      device_permissions: { ...ANDROID_DEVICE.device_permissions, manage_access: false },
+    });
+    renderCompose('UPDATE_APP');
+    const request = await screen.findByRole('button', { name: /Request Access/i });
+    expect(screen.queryByRole('button', { name: /Queue Command/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Manage device/i)).toBeInTheDocument();
+    api.devices.requestPermission.mockResolvedValue({});
+    fireEvent.click(request);
+    await waitFor(() =>
+      expect(api.devices.requestPermission).toHaveBeenCalledWith(
+        'device-android-1',
+        'manage_access'
+      )
+    );
   });
 
   it('keeps restart_agent gated on root_access on Android', async () => {

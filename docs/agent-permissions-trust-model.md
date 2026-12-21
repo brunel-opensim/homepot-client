@@ -16,7 +16,7 @@ uses two complementary channels:
  (trust plane)              (enforcement)                (operational plane)
       |                          |                              |
       |  PATCH /permissions      |                              |
-      |  {root_access: true}     |                              |
+      |  {Manage key: true}      |                              |
       |------------------------->|                              |
       |                          | store device_permissions     |
       |                          |                              |
@@ -24,12 +24,13 @@ uses two complementary channels:
       |                          |<-----------------------------|
       |                          |                              |
       |                          | check device_permissions     |
-      |                          | root_access == true? ──yes──→ send to device
+      |                          | Manage key granted? ──yes──→ send to device
       |                          |                              |
 ```
 
-The User App does **not** replace push notifications. The User App
-**governs** what push notifications are allowed to do on that specific
+The Manage key is `root_access` on desktop/server OSes and `manage_access`
+on Android. The User App does **not** replace push notifications. The User
+App **governs** what push notifications are allowed to do on that specific
 device.
 
 ## Permission lifecycle
@@ -47,24 +48,26 @@ device.
    reaches the device
 6. **Agent executes** only commands that pass the permission gate (U5)
 
-Technician command and script execution is always elevated: it requires
-`root_access` and runs through non-interactive `sudo`; an unavailable or
-disallowed sudo policy fails the command rather than prompting on the device.
+On desktop/server OSes, technician command and script execution is always
+elevated: it requires `root_access` and runs through non-interactive `sudo`;
+an unavailable or disallowed sudo policy fails the command rather than
+prompting on the device. Android does not support root access and exposes the
+non-root `manage_access` key for its Manage tier instead.
 
 ## Heterogeneous device handling
 
 Each OS platform exposes different capabilities. The architecture handles
 this through device-reported OS DNA (set at provision/registration time):
 
-| OS | `root_access` | `command_execution` | `process_monitoring` | `filesystem_access` | `network_monitoring` |
-|---|---|---|---|---|---|
-| Linux | Yes | Yes | Yes | Yes | Yes |
-| Windows | No | Yes | Yes | Yes | Yes |
-| iOS (non-jailbroken) | No | No | No | No | Yes |
-| Android | No | Yes | Yes | Yes | Yes |
+| OS | `root_access` | `manage_access` | `command_execution` | `process_monitoring` | `filesystem_access` | `network_monitoring` |
+|---|---|---|---|---|---|---|
+| Linux | Yes | No | Yes | Yes | Yes | Yes |
+| Windows | Yes | No | Yes | Yes | Yes | Yes |
+| iOS (non-jailbroken) | No | No | No | No | No | Yes |
+| Android | No | Yes | Yes | Yes | Yes | Yes |
 
-A future capability-to-permission mapping layer will reject PATCH requests
-for permissions the device's OS cannot support.
+The permission endpoints validate PATCH requests against these capabilities
+and reject grants for permissions the device's OS cannot support.
 
 ## Command-to-permission mapping
 
@@ -77,9 +80,11 @@ re-checks it **before** executing.
 ### Privileged commands
 
 Commands are classified into **two owner-facing tiers**: read-only monitoring
-(Monitor device) and elevated execution / system control (Manage device). All
-command/script execution is elevated — it runs through `sudo` and is gated on
-`root_access`.
+(Monitor device) and management access (Manage device). On desktop/server OSes
+all command/script execution is elevated — it runs through `sudo` and is
+gated on `root_access`. On Android, app update/rollback and command history
+are gated on the non-root `manage_access` key; root-gated commands remain
+denied.
 
 | Command type | Required permission | Tier | Notes |
 |---|---|---|---|
@@ -91,8 +96,8 @@ command/script execution is elevated — it runs through `sudo` and is gated on
 | `restart_agent` | `root_access` | Manage | restart the agent process |
 | `restart_service` | `root_access` | Manage | restart a named OS service |
 | `set_service_state` | `root_access` | Manage | enable/disable/start/stop a named OS service |
-| `update_app` | `root_access` | Manage | update the User App to latest release |
-| `rollback_app` | `root_access` | Manage | roll back the User App to previous release |
+| `update_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | update the User App to latest release |
+| `rollback_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | roll back the User App to previous release |
 | `bootstrap_winget` | `root_access` | Manage | ensure winget is installed (Windows) |
 | `update_config` | `root_access` | Manage | config / firmware / settings |
 | `restart` | `root_access` | Manage | reboot the host system |
@@ -136,6 +141,8 @@ command/script execution is elevated — it runs through `sudo` and is gated on
 | List Installed Programs | `list_installed_programs` | `command_execution` |
 | Update Program | `update_program` | `root_access` |
 | Upgrade All Programs | `upgrade_all_programs` | `root_access` |
+| Update User App | `update_app` | `root_access` (desktop) / `manage_access` (Android) |
+| Roll Back User App | `rollback_app` | `root_access` (desktop) / `manage_access` (Android) |
 | Start Program | `start_program` | `root_access` |
 | Stop Program | `stop_program` | `root_access` |
 | Health Check | `health_check` | `command_execution` |
@@ -177,18 +184,20 @@ Characteristics and limits:
 ### User App presentation (owner-facing)
 
 The User App presents permissions to the device owner as **two grouped
-toggles** rather than the five raw keys — owners don't reason about the
-per-command granularity, they decide whether the Dashboard may manage the
-device and whether that may include root:
+toggles** rather than the six raw keys — owners don't reason about the
+per-command granularity, they decide whether the Dashboard may monitor or
+manage the device:
 
 | User App toggle | Maps to permissions | Enables |
 |---|---|---|
 | **Allow Dashboard to monitor this device** | `command_execution`, `filesystem_access`, `process_monitoring`, `network_monitoring` | run diagnostics, view processes & network |
-| **Allow Dashboard to manage this device** | `root_access` | run commands/scripts with sudo, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system (only available when monitoring is on) |
+| **Allow Dashboard to manage this device** | `root_access` on desktop/server; `manage_access` on Android | On desktop: run commands/scripts with sudo, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system. On Android: update/roll back the app and view command history without root (only available when monitoring is on) |
 
 The backend still enforces the strict **per-command** permission checks; the
-two-toggles are purely the owner-facing simplification. `root_access` is only
-granted by the User App when managing is enabled.
+two-toggles are purely the owner-facing simplification. Only the OS-supported
+Manage key is granted by the User App when managing is enabled. Android's
+`manage_access` is an app-level consent with no OS elevation step; desktop
+`root_access` provisions and tears down scoped OS elevation.
 
 ## Command dispatch flow (end-to-end)
 

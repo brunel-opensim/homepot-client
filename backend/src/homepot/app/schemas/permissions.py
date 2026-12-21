@@ -32,6 +32,7 @@ class DeviceCapabilities(BaseModel):
     """Which permission flags a device's OS can support."""
 
     root_access: bool = Field(default=False)
+    manage_access: bool = Field(default=False)
     command_execution: bool = Field(default=False)
     process_monitoring: bool = Field(default=False)
     filesystem_access: bool = Field(default=False)
@@ -42,6 +43,13 @@ class DevicePermissions(BaseModel):
     """Device permission grants schema."""
 
     root_access: bool = Field(default=False, description="Can execute commands as root")
+    manage_access: bool = Field(
+        default=False,
+        description=(
+            "Owner consent for non-root device management (Android app "
+            "update/rollback and command history)"
+        ),
+    )
     command_execution: bool = Field(
         default=False, description="Can execute technician commands and scripts"
     )

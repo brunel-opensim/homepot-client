@@ -273,9 +273,13 @@ def required_permissions_for_command(
     *,
     is_android_device: bool = False,
 ) -> List[str]:
-    """Return every user grant required to execute a command."""
+    """Return every user grant required to execute a command.
+
+    On Android the APK updater runs without root, so app update/rollback use
+    the Android Manage-tier ``manage_access`` consent instead of root_access.
+    """
     if is_android_device and command_type in {"update_app", "rollback_app"}:
-        return ["command_execution"]
+        return ["manage_access"]
     required: List[str] = []
     base_permission = REQUIRED_PERMISSION.get(command_type)
     if base_permission:

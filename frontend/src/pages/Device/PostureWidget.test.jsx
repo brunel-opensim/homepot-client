@@ -131,4 +131,18 @@ describe('DeviceInfoWidget device-level signals', () => {
     expect(container.textContent).not.toContain('Peripherals');
     expect(container.textContent).not.toContain('OS support');
   });
+
+  it('surfaces push channel status from the device record', () => {
+    const { container, rerender } = render(
+      <DeviceInfoWidget device={{ push_channel: 'fcm', push_token: 'token-abc' }} />
+    );
+    expect(container.textContent).toContain('Push');
+    expect(container.textContent).toContain('FCM ready');
+
+    rerender(<DeviceInfoWidget device={{ push_channel: 'fcm', push_token: null }} />);
+    expect(container.textContent).toContain('FCM token pending');
+
+    rerender(<DeviceInfoWidget device={{ os_family: 'android', push_channel: null }} />);
+    expect(container.textContent).toContain('Unavailable - polling fallback');
+  });
 });

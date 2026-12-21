@@ -98,6 +98,8 @@ COMMAND_PERMISSIONS = {
     "list_processes": "process_monitoring",
     "list_connections": "network_monitoring",
     "scan_filesystem": "root_access",
+    "update_app": "root_access",
+    "rollback_app": "root_access",
 }
 
 
@@ -386,9 +388,14 @@ class POSEmulator:
 
     def _permission_denial(self, command_type: str, payload: object) -> str | None:
         required: list[str] = []
-        base_permission = COMMAND_PERMISSIONS.get(command_type)
-        if base_permission:
-            required.append(base_permission)
+        if _os_capabilities.os_family(
+            self.config.os_details
+        ) == "android" and command_type in {"update_app", "rollback_app"}:
+            required.append("manage_access")
+        else:
+            base_permission = COMMAND_PERMISSIONS.get(command_type)
+            if base_permission:
+                required.append(base_permission)
         missing = [key for key in required if not self._granted.get(key, False)]
         if missing:
             return f"Permission denied: {', '.join(missing)} not granted"

@@ -230,6 +230,32 @@ def test_policy_blocks_missing_permission():
         db.close()
 
 
+def test_policy_accepts_android_manage_access_for_update_app():
+    """Android update_app accepts manage_access instead of root_access."""
+    db = homepot.database.SessionLocal()
+    try:
+        seed = _seed(db)
+        seed["device"].os_details = "Android 14"
+        seed["device"].device_permissions = {
+            "root_access": False,
+            "manage_access": True,
+        }
+        db.commit()
+        result = evaluate_plan(db, _make_plan(db, "POS-A", action="update_app"))
+        assert result.allowed, result.reasons
+
+        seed["device"].device_permissions = {
+            "root_access": True,
+            "manage_access": False,
+        }
+        db.commit()
+        denied = evaluate_plan(db, _make_plan(db, "POS-A", action="update_app"))
+        assert not denied.allowed
+        assert any("manage_access" in reason for reason in denied.reasons)
+    finally:
+        db.close()
+
+
 def test_policy_blocks_unknown_action():
     """An action not declared in the registry is refused."""
     db = homepot.database.SessionLocal()

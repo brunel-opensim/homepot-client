@@ -29,7 +29,8 @@ Implemented runtime features:
   polling, command results, and the file-backed retry queue using the same
   Python agent implementation as desktop;
 - an Android identity that reports `Android <release>` rather than `Linux`,
-  with `os_family=android` and `root_access=false` on the backend;
+  with `os_family=android`, `root_access=false`, and `manage_access=true` on
+  the backend;
 - FCM token acquisition/refresh, data-only wake-ups, visible push
   notifications, and explicit polling fallback status;
 - a request-response native action bridge for notifications and battery
@@ -46,12 +47,15 @@ Implemented runtime features:
   permission and notification permission for background confirmation).
 
 The React UI is wired to the plugin on native Android: SetupWizard starts the
-agent after provisioning, HomeDashboard and DeviceInfo show runtime state,
-heartbeat, backend reachability, restart count, push availability, and battery
-optimization guidance, and DeviceInfo can start/stop the runtime and open
-battery settings. The old "no agent yet" note is replaced by factual runtime
-guidance and remains visible until real-device heartbeat/telemetry evidence is
-recorded.
+agent after provisioning, DeviceInfo queries native status to decide whether the
+debuggable-build rollback action is available, and AppProvider listens for the
+remote-unpair event. HomeDashboard and DeviceInfo do not render an in-app Agent
+Runtime card, start/stop controls, or battery settings button, keeping Android
+UI parity with desktop. Runtime status (heartbeat, uptime, restart count, and
+push channel) is reported to the backend and shown on the Dashboard Device
+Details page; battery optimization is adjusted in Android system settings. The
+old "no agent yet" note is replaced by factual runtime guidance and remains
+visible until real-device heartbeat/telemetry evidence is recorded.
 
 ## 2. Architecture
 
@@ -271,8 +275,9 @@ never probes `/etc/machine-id` or POSIX home paths on Android.
 
 The backend permission gate remains authoritative. The agent re-fetches
 `device_permissions` and refuses ungranted commands before ACK or execution.
-Android reports `root_access=false`; root-gated commands are denied, not
-silently downgraded.
+Android reports `root_access=false` and `manage_access=true`; root-gated
+commands are denied, not silently downgraded, while app update/rollback and
+command history use the non-root `manage_access` Manage-tier grant.
 
 - Diagnostic commands (health check, process/network/listings, system info,
   battery, network test, support bundle, and similar) run in the Python runtime
@@ -301,10 +306,10 @@ silently downgraded.
   confirmation cannot be surfaced. The app must have the operator's "Install
   unknown apps" permission for `com.homepot.agent`; failures (including
   debug-signing mismatches) are reported explicitly to the command log. On
-  Android, update/rollback commands require the Android-supported
-  `command_execution` owner grant rather than `root_access`; the Dashboard
-  Compose Command page mirrors that exception so those two commands can be
-  queued without `root_access`. The poller leaves
+  Android, update/rollback commands require the non-root Manage-tier
+  `manage_access` owner grant rather than `root_access`; the Dashboard Compose
+  Command page mirrors that rule so those two commands can be queued without
+  `root_access`. The poller leaves
   the command in its acknowledged state and skips a status write while the
   native updater downloads/installs, so a fast native failure cannot be
   overwritten; `ApkInstallReceiver` is the only terminal result writer.
@@ -334,8 +339,9 @@ silently downgraded.
   stored state before starting the non-exported service.
 - `openBatteryOptimizationSettings()` opens the system settings list. The app
   does not request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` on install; status
-  reports the current `batteryOptimizationIgnored` boolean so the UI can guide
-  the operator honestly.
+  reports the current `batteryOptimizationIgnored` boolean for native
+  diagnostics. Operators adjust battery optimization in Android system settings
+  (Settings -> Apps -> HOMEPOT Agent -> Battery -> Unrestricted).
 
 ## 8. Build, packaging, and CI
 
@@ -418,10 +424,11 @@ silently downgraded.
   confirm the background notification path and durable result retry on-device.
   A dedicated Roll back app action is shown in Settings when the native status
   reports rollback support (debuggable builds).
-- **Real-device UI/telemetry evidence:** validate the wired start/stop/status,
-  battery guidance, and remote-unpair flows on a real device, then remove the
-  remaining Android shell guidance after heartbeat/telemetry evidence; keep the
-  desktop-only simulator label.
+- **Real-device UI/telemetry evidence:** validate agent startup after
+  provisioning, Dashboard runtime fields (heartbeat, uptime, restarts, push
+  status), Android battery-optimization state, and remote unpair on a real
+  device, then remove the remaining Android shell guidance after
+  heartbeat/telemetry evidence; keep the desktop-only simulator label.
 - **Release signing and distribution:** optional Gradle/CI release signing
   support is implemented, but provisioning the production release keystore and
   secrets, validating signed-release updates end-to-end on a real device, Play
@@ -436,10 +443,13 @@ UI integration notes:
 - SetupWizard starts the embedded agent immediately after successful
   provisioning and shows a `Continue to Dashboard` path if the persisted agent
   start fails.
-- HomeDashboard and DeviceInfo poll status and subscribe to `statusChanged`
-  events through the shared `HomepotAgent` plugin proxy.
-- DeviceInfo provides explicit Start/Stop controls and opens the system battery
-  optimization list when Android reports restricted background behavior.
+- HomeDashboard and Settings do not display an Agent Runtime card: runtime
+  state, heartbeat, restart count, uptime, and push status live on the
+  Dashboard Device Details page, and battery optimization is managed from
+  Android system settings.
+- DeviceInfo queries native status once on mount only to decide whether the
+  debuggable-build rollback action is available; it does not poll or render
+  runtime state.
 - DeviceInfo's Update app action starts the native Android updater and listens
   for `appUpdateStatus` progress. On debuggable builds where native status
   reports `rollbackSupported=true`, DeviceInfo also shows a Roll back app action
@@ -469,3 +479,4 @@ UI integration notes:
 | 4I | arm64-v8a translated emulator automation and arm64-only Gradle ABI override | Done |
 | 4J | Signed release-variant black-box instrumented smoke coverage under production R8 rules and production signing activation/update validation guide | Done |
 | 4K | Read-only device validation evidence collector and runbook for baseline, reboot, Doze, FCM, and signed-update phases | Done |
+| 4L | Android UI parity: removed in-app Agent Runtime card from Home and Settings; Dashboard Device Details surfaces heartbeat, uptime, restarts, and push status | Done |
