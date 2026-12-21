@@ -172,8 +172,10 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
       `user-app-build.yml`, validates release signing (real environment-signed
       release on trusted `main`, ephemeral test-signed on PRs), and uploads the
       selected or fallback APK as the `release-android` artifact.
-- [x] v0.3.58 is published and mirrored (legacy filename
-      `homepot-agent-0.3.58-android-debug.apk`); later releases use
+- [x] v0.3.59 is published and mirrored as
+      `homepot-agent-0.3.59-android.apk` with the embedded Python runtime;
+      v0.3.58 remains available under its legacy
+      `homepot-agent-0.3.58-android-debug.apk` filename. Later releases use
       `homepot-agent-<version>-android.apk` on the Dashboard Downloads page.
 - [ ] Confirm the tester will install the CI APK (release-signed when signing
       secrets are configured, otherwise the debug-signed fallback) or the

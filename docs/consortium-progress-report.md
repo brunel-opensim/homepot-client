@@ -2,7 +2,7 @@
 
 > **Project:** HOMEPOT Client Demonstrator
 > **Reporting period:** December 2026
-> **Platform version:** 0.3.58
+> **Platform version:** 0.3.59
 > **UK Consortium lead:** Brunel University London
 > **Status:** Draft for ITEA review
 > **UK demonstrator:** Food Industry use case
@@ -28,7 +28,7 @@ are in place.
 Key headline results:
 
 - An integrated, deployed platform (backend, frontend, user app, agent, AI)
-  at version 0.3.58, with **35 database tables**, **224 API endpoints**, and
+  at version 0.3.59, with **35 database tables**, **224 API endpoints**, and
   **2,118 automated tests** (1,957 backend, 161 frontend).
 - A **boot-resilient Windows agent** that runs as a SYSTEM service from a
   second frozen PyInstaller binary, with no Python runtime and no NSSM/WinSW on
@@ -138,7 +138,7 @@ delegation, and KPI export.
   `docs/consortium-data-sharing.md`, `docs/kpi-export.md`,
   `docs/api-testing-guide.md`.
 - Live health endpoint: `GET /api/v1/health` returns
-  `{"status":"healthy","client_connected":true,"version":"0.3.58"}`.
+  `{"status":"healthy","client_connected":true,"version":"0.3.59"}`.
 
 **Limitations:** MFA is not implemented; JWT expiry is long
 (87,600 h); `COOKIE_SECURE` is not enforced in production; device-facing
@@ -479,7 +479,7 @@ review implementations. Those are the gated milestones in section 5.
 
 | Metric | Value | Source |
 |---|---|---|
-| Platform version | 0.3.58 | `backend/src/homepot/__init__.py`, `frontend/package.json`, `user_app/package.json` |
+| Platform version | 0.3.59 | `backend/src/homepot/__init__.py`, `frontend/package.json`, `user_app/package.json` |
 | Database tables | 35 | production database |
 | Alembic migrations | 32 | `backend/src/homepot/migrations/versions/` |
 | API endpoints | 224 | route decorators in `backend/src/homepot/app/api/` |
