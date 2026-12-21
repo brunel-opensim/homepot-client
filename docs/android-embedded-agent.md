@@ -197,6 +197,10 @@ never claim false success.
 - `get_battery_status`: reads Android battery state, honoring
   `BatteryManager.EXTRA_PRESENT=false` so batteryless terminals return
   `has_battery=false` and null readings without a capacity fallback;
+- `get_system_metrics`: supplies CPU usage from `/proc/stat` deltas, memory
+  usage from `ActivityManager.MemoryInfo`, storage usage from `StatFs` on the
+  app data partition, and uptime from `SystemClock.elapsedRealtime()` for
+  telemetry and status snapshots;
 - `update_app` / `rollback_app`: starts the native APK updater via
   `ApkUpdateManager` (requires the Install unknown apps permission and reports
   explicit errors when unavailable or busy).
@@ -270,8 +274,11 @@ silently downgraded.
 
 - Diagnostic commands (health check, process/network/listings, system info,
   battery, network test, support bundle, and similar) run in the Python runtime
-  where libraries work on Android. Restricted `psutil` data degrades to honest
-  empty/unknown values.
+  where libraries work on Android. Telemetry and status snapshots use the
+  native `get_system_metrics` action for CPU, memory, data-partition disk usage,
+  and uptime, plus the native battery read; restricted `psutil` data the
+  sandbox cannot expose (for example network throughput and sysfs sensors)
+  degrades to honest zero/unknown values instead of failing the runtime.
 - `restart_agent` stays gated on `root_access`, which Android does not support,
   so the Dashboard shows Request Access for it on Android; use the app's Agent
   Runtime Start/Stop controls instead.

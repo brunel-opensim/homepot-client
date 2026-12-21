@@ -107,7 +107,8 @@ real device using `docs/test-results/android-device-template.md`.
   action executor, encrypted `AgentConfigStore`, and a gated `BootReceiver`.
   The runtime supports start/stop/status/cleanup, heartbeat/telemetry/command
   polling, FCM wake-ups with polling fallback, native notifications/battery
-  status, and boot start when explicitly enabled. The React UI starts the agent
+  status, native CPU/memory/disk/uptime metrics for telemetry, and boot start
+  when explicitly enabled. The React UI starts the agent
   after provisioning, shows Agent Runtime status/battery guidance on the
   Dashboard and Settings pages, and handles the native remote-unpair event.
   Runtime guidance remains visible until real-device heartbeat/telemetry

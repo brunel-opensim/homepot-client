@@ -521,6 +521,32 @@ public class AgentLifecycleTest {
         );
         assertTrue(viaCallback.getBoolean("ok"));
 
+        JSONObject metrics = NativeActionExecutor.execute(
+            context,
+            "get_system_metrics",
+            "{}"
+        );
+        assertTrue(metrics.getBoolean("ok"));
+        JSONObject metricsResult = metrics.getJSONObject("result");
+        assertTrue(metricsResult.has("cpu_usage"));
+        assertTrue(metricsResult.has("memory_usage"));
+        assertTrue(metricsResult.has("disk_usage"));
+        assertTrue(metricsResult.has("uptime_seconds"));
+        assertEquals("android", metricsResult.getString("source"));
+        assertFalse(metricsResult.isNull("cpu_usage"));
+        double cpu = metricsResult.getDouble("cpu_usage");
+        assertTrue(cpu >= 0.0 && cpu <= 100.0);
+        double memory = metricsResult.getDouble("memory_usage");
+        assertTrue(memory >= 0.0 && memory <= 100.0);
+        double disk = metricsResult.getDouble("disk_usage");
+        assertTrue(disk >= 0.0 && disk <= 100.0);
+        assertTrue(metricsResult.getLong("uptime_seconds") > 0L);
+
+        JSONObject metricsViaCallback = new JSONObject(
+            bridgeCallback.executeAction("get_system_metrics", "{}")
+        );
+        assertTrue(metricsViaCallback.getBoolean("ok"));
+
         JSONObject emptyNotify = NativeActionExecutor.execute(
             context,
             "notify_user",

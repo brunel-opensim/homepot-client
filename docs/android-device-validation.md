@@ -123,7 +123,10 @@ PID, version, and service state.
      `Unavailable - polling fallback` is explicitly recorded;
    - `runtime.agent_process_present` and `runtime.service_running` are `yes`;
    - the foreground notification is present in `notifications.txt`;
-   - `power.level` and the battery guidance on Device Info match the device.
+   - `power.level` and the battery guidance on Device Info match the device;
+   - Dashboard telemetry cards show live CPU, memory, disk, and uptime values
+     (CPU is not stuck at 0, disk reflects the data partition rather than the
+     read-only system root, and uptime matches the device boot time).
 4. Record the baseline `standby_bucket` and `deviceidle.state` values for later
    phases. Restore the bucket to this value after the Doze test.
 

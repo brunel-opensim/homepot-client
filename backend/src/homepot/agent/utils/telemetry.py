@@ -12,6 +12,7 @@ until a data-source agreement and side-by-side source validation exist;
 from collections import deque
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 from threading import Lock
 import time
@@ -30,8 +31,9 @@ _DISK_IO_MAX_SAMPLES = 10_000
 
 # Seed psutil's blocked-CPU baseline at import so the first interval-average
 # sample reflects utilization since process start instead of returning 0.0.
-# Android app sandboxes commonly deny /proc/stat; telemetry collection must
-# still import and degrade to 0.0 instead of crashing the runtime.
+# Android app sandboxes commonly restrict psutil reads; the embedded runtime
+# prefers the native get_system_metrics action and keeps psutil as fallback so
+# telemetry still imports and degrades cleanly instead of crashing.
 try:
     psutil.cpu_percent(interval=None)
 except Exception:  # noqa: BLE001 - restricted /proc permissions on Android
@@ -75,12 +77,67 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _android_native_system_metrics() -> Optional[Dict[str, Any]]:
+    """Return native Android system metrics when the embedded bridge is active.
+
+    Returns ``None`` outside Android or when the bridge callback is missing,
+    failed, or returned a non-object result so callers can fall back to
+    psutil without crashing the telemetry loop.
+    """
+    try:
+        from homepot.agent.android_bridge import execute_native_action
+        from homepot.agent.utils.os_identity import is_android
+
+        if not is_android():
+            return None
+        response = execute_native_action("get_system_metrics", {})
+    except Exception:  # noqa: BLE001 - bridge/import errors fall back to psutil
+        return None
+    if not isinstance(response, dict) or not response.get("ok"):
+        return None
+    result = response.get("result")
+    return result if isinstance(result, dict) else None
+
+
+def _native_percent_metric(
+    native: Optional[Dict[str, Any]], key: str
+) -> Optional[float]:
+    """Return a finite 0-100 native percentage for ``key``, else ``None``."""
+    if not native:
+        return None
+    value = native.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0.0 or number > 100.0:
+        return None
+    return number
+
+
+def _native_uptime_seconds(native: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Return a non-negative native uptime in whole seconds, else ``None``."""
+    if not native:
+        return None
+    value = native.get("uptime_seconds")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0.0:
+        return None
+    return int(number)
+
+
 def collect_uptime_seconds() -> int:
     """Return host OS uptime in whole seconds derived from the boot time.
 
-    The backend ``AgentTelemetryRequest`` schema expects ``uptime_seconds``
-    as an integer, so the fractional part is truncated here.
+    Android uses the native runtime's ``SystemClock.elapsedRealtime()`` value
+    when available because psutil cannot reliably read boot time from the app
+    sandbox. The backend ``AgentTelemetryRequest`` schema expects
+    ``uptime_seconds`` as an integer, so the fractional part is truncated.
     """
+    native_uptime = _native_uptime_seconds(_android_native_system_metrics())
+    if native_uptime is not None:
+        return native_uptime
     try:
         return int(max(0.0, time.time() - psutil.boot_time()))
     except Exception:
@@ -203,21 +260,40 @@ def collect_system_telemetry() -> Dict[str, float]:
     second) and ``network_download_bytes_s`` / ``network_upload_bytes_s`` the
     network receive/transmit throughput, each over a sliding window matching
     the telemetry cadence, so they stay meaningful even when other loops
-    sample metrics in between.
+    sample metrics in between. On Android, the embedded runtime prefers the
+    native ``get_system_metrics`` action for CPU, memory, data-partition disk
+    usage, and uptime, falling back to psutil for values the bridge omits.
     """
+    native = _android_native_system_metrics()
     download, upload = _network_io_bytes_per_second()
-    try:
-        cpu_usage = round(max(0.0, psutil.cpu_percent(interval=None)), 1)
-    except Exception:  # noqa: BLE001 - restricted /proc/stat on Android
-        cpu_usage = 0.0
-    try:
-        memory_usage = psutil.virtual_memory().percent
-    except Exception:  # noqa: BLE001 - restricted /proc/meminfo on Android
-        memory_usage = 0.0
-    try:
-        disk_usage = psutil.disk_usage("/").percent
-    except Exception:  # noqa: BLE001 - storage stat may be denied on Android
-        disk_usage = 0.0
+    native_cpu = _native_percent_metric(native, "cpu_usage")
+    if native_cpu is not None:
+        cpu_usage = round(native_cpu, 1)
+    else:
+        try:
+            cpu_usage = round(max(0.0, psutil.cpu_percent(interval=None)), 1)
+        except Exception:  # noqa: BLE001 - restricted /proc/stat on Android
+            cpu_usage = 0.0
+    native_memory = _native_percent_metric(native, "memory_usage")
+    if native_memory is not None:
+        memory_usage = native_memory
+    else:
+        try:
+            memory_usage = psutil.virtual_memory().percent
+        except Exception:  # noqa: BLE001 - restricted /proc/meminfo on Android
+            memory_usage = 0.0
+    native_disk = _native_percent_metric(native, "disk_usage")
+    if native_disk is not None:
+        disk_usage = native_disk
+    else:
+        try:
+            disk_usage = psutil.disk_usage("/").percent
+        except Exception:  # noqa: BLE001 - storage stat may be denied on Android
+            disk_usage = 0.0
+    native_uptime = _native_uptime_seconds(native)
+    uptime_seconds = (
+        native_uptime if native_uptime is not None else collect_uptime_seconds()
+    )
     return {
         "cpu_usage": float(cpu_usage),
         "memory_usage": float(memory_usage),
@@ -225,7 +301,7 @@ def collect_system_telemetry() -> Dict[str, float]:
         "disk_io_bytes_s": float(round(_disk_io_bytes_per_second(), 1)),
         "network_download_bytes_s": float(round(download, 1)),
         "network_upload_bytes_s": float(round(upload, 1)),
-        "uptime_seconds": collect_uptime_seconds(),
+        "uptime_seconds": uptime_seconds,
     }
 
 
