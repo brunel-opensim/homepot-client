@@ -10,14 +10,15 @@ relies on:
 """
 
 import asyncio
+from datetime import datetime
 import os
 import tempfile
 from typing import Any, Generator
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from homepot.app.auth_utils import hash_password
 from homepot.app.models.AnalyticsModel import Alert
@@ -265,11 +266,31 @@ def test_unpair_resolves_active_alerts(
     finally:
         db.close()
 
-    res = client.post(
-        f"/api/v1/devices/device/{device_id}/unpair",
-        headers=_device_headers(device_id),
-        json={"reason": "User-initiated unpair", "idempotency_key": "unpair-alert-1"},
-    )
+    # PostgreSQL's asyncpg rejects an aware datetime for Alert.resolved_at
+    # because the column is timestamp without time zone. Fail the flush here if
+    # the endpoint assigns one, so SQLite tests catch the regression too.
+    def reject_aware_alert_resolved_at(
+        session: Session, flush_context: Any, instances: Any
+    ) -> None:
+        for obj in list(session.new) + list(session.dirty):
+            if not isinstance(obj, Alert):
+                continue
+            resolved_at = obj.resolved_at
+            if isinstance(resolved_at, datetime) and resolved_at.tzinfo is not None:
+                raise TypeError("Alert.resolved_at must be timezone-naive UTC")
+
+    event.listen(Session, "before_flush", reject_aware_alert_resolved_at)
+    try:
+        res = client.post(
+            f"/api/v1/devices/device/{device_id}/unpair",
+            headers=_device_headers(device_id),
+            json={
+                "reason": "User-initiated unpair",
+                "idempotency_key": "unpair-alert-1",
+            },
+        )
+    finally:
+        event.remove(Session, "before_flush", reject_aware_alert_resolved_at)
     assert res.status_code == 200
 
     db = homepot.database.SessionLocal()

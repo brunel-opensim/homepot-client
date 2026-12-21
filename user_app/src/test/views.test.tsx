@@ -516,6 +516,81 @@ describe('DeviceInfo', () => {
     expect(cleanupOrder).toBeLessThan(clearOrder)
   })
 
+  it('completes local teardown when the Dashboard says the device is already unpaired', async () => {
+    const credStorageModule = await import('../services/credentialStorage')
+    vi.mocked(credStorageModule.credentialStorage.clear).mockClear()
+    const device = {
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+      connectivity_state: 'offline',
+    }
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/permissions')) {
+        return ok({ data: { permissions: {}, capabilities: {} } })
+      }
+      if (String(url).includes('/unpair')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              detail:
+                "Device lifecycle state is 'unpaired'; only 'active' or 'pending' devices may authenticate",
+            }),
+            { status: 403 },
+          ),
+        )
+      }
+      return ok(device)
+    })
+    renderWithProviders(<DeviceInfo />)
+    fireEvent.click(await screen.findByRole('button', { name: /Disconnect & Unpair Device$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Yes, Unpair/ }))
+
+    await waitFor(() =>
+      expect(credStorageModule.credentialStorage.clear).toHaveBeenCalled(),
+    )
+    expect(await screen.findByText('Disconnected')).toBeInTheDocument()
+    expect(screen.queryByText('Unpair failed')).not.toBeInTheDocument()
+  })
+
+  it('performs a local reset with revocation pending when the Dashboard returns 500', async () => {
+    const credStorageModule = await import('../services/credentialStorage')
+    vi.mocked(credStorageModule.credentialStorage.clear).mockClear()
+    const device = {
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+      connectivity_state: 'offline',
+    }
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/permissions')) {
+        return ok({ data: { permissions: {}, capabilities: {} } })
+      }
+      if (String(url).includes('/unpair')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ detail: 'Internal Server Error' }), {
+            status: 500,
+          }),
+        )
+      }
+      return ok(device)
+    })
+    renderWithProviders(<DeviceInfo />)
+    fireEvent.click(await screen.findByRole('button', { name: /Disconnect & Unpair Device$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Yes, Unpair/ }))
+
+    await waitFor(() =>
+      expect(credStorageModule.credentialStorage.clear).toHaveBeenCalled(),
+    )
+    expect(await screen.findByText(/Local reset/)).toBeInTheDocument()
+    expect(screen.getByText(/server revocation pending/)).toBeInTheDocument()
+    expect(screen.queryByText('Unpair failed')).not.toBeInTheDocument()
+  })
+
   it('reports an error without completing teardown when native cleanup fails', async () => {
     mockAndroidAgent.available = true
     mockAndroidAgent.stop.mockResolvedValue({})
