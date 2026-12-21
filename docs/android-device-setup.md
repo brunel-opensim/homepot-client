@@ -107,10 +107,12 @@ The APK embeds CPython (Chaquopy), packages `httpx`, `psutil`, and
 `platformdirs`, and includes the on-device agent runtime, foreground service,
 supervisor, `HomepotAgent` Capacitor plugin, FCM wake-up service, native action
 bridge, Keystore-encrypted credential store, and gated boot receiver. The React
-UI starts the agent after provisioning and shows runtime status, heartbeat,
-push fallback, and battery guidance on the Dashboard and Settings pages. Local
-Android builds need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is
-3.13) because Chaquopy runs `pip` on the build machine; CI installs 3.13 with
+UI starts the agent after provisioning and matches the desktop UI (no in-app
+Agent Runtime card); runtime status is reported to the backend and shown on the
+Dashboard Device Details page (heartbeat, uptime, restarts, push channel), while
+battery optimization is adjusted in Android system settings. Local Android
+builds need Python 3.13 on `PATH` (`python3.13`, or `python3` when it is 3.13)
+because Chaquopy runs `pip` on the build machine; CI installs 3.13 with
 `actions/setup-python`.
 
 The launcher icon and splash screen are generated from
@@ -119,10 +121,11 @@ gradient behind the HOMEPOT shield, and all portrait/landscape splash PNGs show
 the HOMEPOT icon on white instead of the stock Capacitor mark.
 
 3. Open the app and complete the SetupWizard with the site ID and bootstrap key,
-   then confirm the Agent Runtime card is running and the device shows online in
-   the Dashboard. Allow **Install unknown apps** for **HOMEPOT Agent** itself
-   if Dashboard-driven updates or rollbacks will be tested; the browser/Files
-   grant only covers sideloading.
+   then confirm the device shows online in the Dashboard and Device Details
+   reports a recent heartbeat, advancing uptime, and push status. Allow
+   **Install unknown apps** for **HOMEPOT Agent** itself if Dashboard-driven
+   updates or rollbacks will be tested; the browser/Files grant only covers
+   sideloading.
 
 For local development, run the User App in preview mode:
 
@@ -139,14 +142,17 @@ credential storage, and the packaged embedded runtime described in
 `docs/android-embedded-agent.md`: a foreground service owns the staged Python
 runtime, and the `HomepotAgent` plugin exposes start, stop, status, cleanup,
 native actions, FCM wake-ups, boot gating, and battery-settings help. The React
-UI starts the agent after provisioning and shows Agent Runtime status on the
-Dashboard and Settings pages. The setup wizard and dashboard still show runtime
+UI starts the agent after provisioning. Home and Settings match the desktop UI
+and do not render an in-app Agent Runtime card; runtime status is visible on
+the Dashboard Device Details page, and battery optimization is adjusted in
+Android system settings. The setup wizard and dashboard still show runtime
 guidance until real-device heartbeat/telemetry evidence is recorded:
 
 - The desktop-only option is labelled **Launch simulated device (desktop app)**
   and is blocked outside the Electron app.
 - The setup method/review steps explain that the embedded runtime is included
-  and point the operator to Agent Runtime status and battery settings.
+  and point the operator to Dashboard Device Details and Android battery
+  settings.
 - The dashboard repeats that guidance while the Android device is connecting or
   offline, so `First heartbeat — waiting` is not mistaken for a transient
   network issue.
@@ -177,15 +183,14 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    - `management_mode` is `agent` when the embedded agent is connected
    - `root_access` is unsupported
    - `manage_access` is supported
-5. In the app, check the **Agent Runtime** card's **Push** row: it shows
-   `FCM ready` when Firebase is configured, or
-   `Unavailable - polling fallback` on builds without `google-services.json`.
-   This fallback label is displayed in the app, not on the Dashboard device
-   detail page.
-6. If the device remains offline, check Agent Runtime status in the app,
-   confirm the agent is started and not battery-restricted, and review the app
-   logs. The embedded Python runtime sends heartbeats and telemetry after
-   provisioning; FCM push is optional and falls back to HTTP polling.
+5. On the Dashboard Device Details page, check the **Push** row: it shows
+   `FCM ready` when a token is registered, `FCM token pending` on builds
+   without `google-services.json`, or `Unavailable - polling fallback`.
+6. If the device remains offline, check the Dashboard **Heartbeat** and
+   **Agent Uptime**, confirm the app is running and not battery-restricted in
+   Android system settings, and review the app logs. The embedded Python runtime
+   sends heartbeats and telemetry after provisioning; FCM push is optional and
+   falls back to HTTP polling.
 7. For push testing, build the APK with a `google-services.json` matching the
    Firebase project and configure backend FCM credentials.
 
@@ -201,13 +206,14 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 - **CORS errors in the User App:** Add `https://localhost` to
   `CORS_ORIGINS`.
 - **No push channel / polling fallback:** Expected on builds without
-  `google-services.json` while the polling fallback is active; check the app's
-  Agent Runtime card Push row and configure Firebase for FCM delivery.
+  `google-services.json` while the polling fallback is active; check the
+  Dashboard Device Details **Push** row and configure Firebase for FCM delivery.
 - **Update or rollback fails:** Allow **Install unknown apps** for
   **HOMEPOT Agent** itself (not just the browser or Files app), allow
   notifications, and confirm the app has the Manage grant (`manage_access`).
 - **Restart Agent shows Request Access on the Dashboard:** Expected on Android;
-  restart stays root-gated. Use the app's Start agent / Stop agent controls.
+  restart stays root-gated. Reopen the HOMEPOT Agent app or restart the device
+  if the embedded runtime needs recovery.
 - **Stale test device:** Unpair the device from the Dashboard (this revokes its
   API key and hides it from active views) and uninstall `com.homepot.agent` if
   the device is reimaged.

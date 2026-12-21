@@ -31,7 +31,7 @@ filled report. Copy this file to
 - [ ] Device Details shows OS beginning with "Android" (not "Linux")
 - [ ] Device record has `os_family = android` and `management_mode = agent`
 - [ ] Capabilities: `root_access` not supported; `manage_access` and the other four capabilities enabled
-- [ ] Agent Runtime card in the app shows Push `FCM ready`, or `Unavailable - polling fallback` is recorded on a build without Firebase configuration
+- [ ] Dashboard Device Details **Push** row shows `FCM ready`, `FCM token pending`, or `Unavailable - polling fallback` is recorded on a build without Firebase configuration
 - [ ] Monitor/Manage permissions reviewed (no Windows elevation or service prompt)
 - [ ] APK installed from the Dashboard Downloads page (Android test build), the CI `release-android` artifact, or a partner build
 - [ ] If updating a previous build whose signing key differs (including the debug fallback), uninstalled `com.homepot.agent` before reinstalling
@@ -49,8 +49,9 @@ filled report. Copy this file to
 | 1.4 | Device record `os_family` | `android` | | |
 | 1.5 | Device record `management_mode` | `agent` | | |
 | 1.6 | Capabilities shown for the device | `root_access` unsupported/disabled; `manage_access` and the other four enabled | | |
-| 1.7 | Agent Runtime card Push row shows FCM or documented polling fallback | `FCM ready` when Firebase configured; `Unavailable - polling fallback` otherwise | | |
+| 1.7 | Dashboard Device Details Push row shows FCM or documented polling fallback | `FCM ready` when a token is registered; `FCM token pending` / `Unavailable - polling fallback` otherwise | | |
 | 1.8 | Site Details and Agents page show the device | Version and mode displayed | | |
+| 1.9 | User App Home and Settings match desktop UI parity | No in-app Agent Runtime card or Android-only start/stop/battery controls; runtime details are on the Dashboard | | |
 
 ## 2. Permissions & Capabilities
 
@@ -111,7 +112,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
 | 4.21 | Push "Update User App" with `manage_access` | Composer queues the command; Android installer confirmation opens; result reported | | |
 | 4.22 | Push "Roll Back User App" on debuggable build | Composer queues the command; rollback flow starts (or reports unsupported cleanly) | | |
-| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows Request Access (root-gated); use app Agent Runtime Start/Stop controls | | |
+| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows Request Access (root-gated); reopen the app or restart the device if runtime recovery is needed | | |
 | 4.24 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |
 | 4.25 | Push History reuse derives correct template | Reused command has correct params | | |
 
@@ -119,7 +120,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
-| 5.1 | Device reports push status | Agent Runtime card shows `FCM ready` or `Unavailable - polling fallback`; backend push channel recorded | | |
+| 5.1 | Device reports push status | Dashboard Device Details Push row shows `FCM ready` or `FCM token pending` / `Unavailable - polling fallback`; backend push channel recorded | | |
 | 5.2 | Queued command wakes the device | Delivered by FCM wake-up, pending queue, or polling | | |
 | 5.3 | Fallback when push does not arrive | HTTP polling still delivers command | | |
 | 5.4 | Push pending queue inspected if delayed | `/api/v1/push/pending` shows wake-up | | |
@@ -180,18 +181,19 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 ### Android
 - `root_access` is not available without device-owner/DPC privileges; root-gated
   commands are expected to be denied cleanly.
-- Push status is shown on the device's Agent Runtime card (`FCM ready` or
-  `Unavailable - polling fallback`); the Dashboard device detail page does not
-  render that fallback label. The `fcm_android` provider is implemented, but
-  native delivery requires server-side FCM credentials and a build with
-  `google-services.json`; pending-queue and HTTP polling delivery are valid
-  fallbacks when credentials are absent.
+- Push status is shown on the Dashboard Device Details **Push** row
+  (`FCM ready`, `FCM token pending`, or `Unavailable - polling fallback`). The
+  `fcm_android` provider is implemented, but native delivery requires
+  server-side FCM credentials and a build with `google-services.json`;
+  pending-queue and HTTP polling delivery are valid fallbacks when credentials
+  are absent.
 - The Capacitor Android shell (`user_app/android/`, app id `com.homepot.agent`)
   provides the UI, enrollment, and credential-proxy flows. The APK embeds the
   staged Python agent runtime and `HomepotAgent` foreground service/plugin; the
-  React UI starts it after provisioning and shows runtime status/battery
-  guidance on the Dashboard and Settings pages. Verify heartbeats/telemetry and
-  the runtime status card on the device.
+  React UI starts it after provisioning. Home and Settings match desktop UI
+  parity and do not render an in-app Agent Runtime card; runtime status
+  (heartbeat, uptime, restarts, push) is verified on the Dashboard Device
+  Details page and battery optimization in Android system settings.
 - Credential storage uses the Keystore-backed `AgentConfigStore` (AES-GCM key in
   Android Keystore, values in the shared `CapacitorStorage` namespace) so
   credentials survive app restarts; verify legacy plaintext migration on an

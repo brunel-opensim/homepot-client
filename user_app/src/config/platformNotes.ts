@@ -2,7 +2,7 @@
 // the UI keeps guidance visible until real-device heartbeat and telemetry
 // evidence is recorded.
 export const ANDROID_SHELL_NOTE =
-  'Android app shell: device enrolment works and the embedded agent runtime is included. Check Agent Runtime status on the Dashboard; if the device stays offline, start the agent or review battery optimization settings.'
+  'Android app shell: device enrolment works and the embedded agent runtime is included. Check heartbeat and push status on the Dashboard Device Details page; if the device stays offline, review Android battery optimization settings and reopen the app.'
 
 // Browser sessions on Android cannot start the embedded native runtime.
 export const ANDROID_BROWSER_NO_AGENT_NOTE =

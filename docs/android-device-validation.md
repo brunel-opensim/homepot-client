@@ -118,12 +118,17 @@ PID, version, and service state.
 3. Confirm the snapshot and Dashboard agree:
    - `app.version_name` and `app.version_code` match the installed artifact;
    - `os_details` starts with `Android` and `os_family` is `android`;
-   - `root_access` is unsupported; `manage_access` and the other four capabilities are enabled;
-   - the app's Agent Runtime card shows `FCM ready`, or
-     `Unavailable - polling fallback` is explicitly recorded;
+   - `root_access` is unsupported; `manage_access` and the other four
+     capabilities are enabled;
+   - the Dashboard Device Details **Push** row shows `FCM ready`,
+     `FCM token pending`, or `Unavailable - polling fallback` (record which);
+   - the Dashboard shows a recent **Heartbeat**, advancing **Agent Uptime**,
+     and the expected **Agent Restarts** count;
    - `runtime.agent_process_present` and `runtime.service_running` are `yes`;
    - the foreground notification is present in `notifications.txt`;
-   - `power.level` and the battery guidance on Device Info match the device.
+   - `power.level` matches the device and the Android battery-optimization
+     state is recorded from system settings/evidence (Home and Settings do not
+     show an Agent Runtime card).
 4. Record the baseline `standby_bucket` and `deviceidle.state` values for later
    phases. Restore the bucket to this value after the Doze test.
 
@@ -224,9 +229,10 @@ exempted by the operator.
 
 ## 7. Phase FCM: push delivery and polling fallback
 
-1. Confirm backend FCM credentials are configured and the app's Agent Runtime
-   card shows `FCM ready` or `Unavailable - polling fallback` (confirm the app
-   window is in the UI snapshot).
+1. Confirm backend FCM credentials are configured and the Dashboard Device
+   Details **Push** row shows `FCM ready` or `FCM token pending` /
+   `Unavailable - polling fallback` (record which; do not expect an in-app
+   Agent Runtime card).
 2. Open the app to Device Info or the status screen, then capture a baseline
    snapshot with `--with-ui`.
 3. Queue a visible/test notification or command from the Dashboard and keep

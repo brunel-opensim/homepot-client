@@ -12,7 +12,6 @@ import { PERMISSIONS_POLL_MS } from '../config/polling'
 import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import { isAndroidAppShell } from '../utils/deviceIdentity'
 import { isAndroidNativeAgentAvailable } from '../services/androidAgent'
-import AndroidAgentCard from '../components/AndroidAgentCard'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'
@@ -436,8 +435,6 @@ export default function HomeDashboard() {
             connectivity={connectivity}
           />
         )}
-
-        <AndroidAgentCard />
 
         {androidShell && !isOnline && (
           <div className="px-5 pt-2">

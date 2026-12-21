@@ -130,20 +130,17 @@ the rollback equivalent).
    - allow any other prompt the wizard raises.
 7. Confirm **Install unknown apps** is allowed for HOMEPOT Agent (see §3) so
    Dashboard-driven updates and rollbacks can install.
-8. On the Home screen confirm the **Agent Runtime** card shows:
-   - **State**: `Running`;
-   - **Backend**: `Reachable` (or `Waiting for first heartbeat` briefly);
-   - **Last heartbeat**: a recent time;
-   - **Push**: `FCM ready` when Firebase is configured, or
-     `Unavailable - polling fallback` on the current test APK (built without
-     `google-services.json`);
-   - **Battery optimization**: `Not restricted` once exempted.
-
-If **Battery optimization** shows `May pause background work`, select
-**Open battery settings** and allow unrestricted battery use for HOMEPOT Agent.
-On some manufacturers' firmware also disable app auto-start or background
-power-saving restrictions for HOMEPOT Agent. These settings are required for
-the agent to stay online reliably.
+8. On the Home screen confirm the app shows its normal status and telemetry
+   gauges. The app matches the desktop UI and does not show an Android-only
+   **Agent Runtime** card; confirm the embedded runtime is healthy from the
+   Dashboard Device Details page in §5 (recent **Heartbeat**, **Agent Uptime**,
+   **Agent Restarts**, and **Push** status).
+   Battery optimization is adjusted in Android system settings: open
+   **Settings -> Apps -> HOMEPOT Agent -> Battery -> Unrestricted** (or
+   **Settings -> Battery optimization -> All apps -> HOMEPOT Agent**).
+   On some manufacturers' firmware also disable app auto-start or background
+   power-saving restrictions for HOMEPOT Agent. These settings are required for
+   the agent to stay online reliably.
 
 ## 5. Verify the device on the Dashboard
 
@@ -156,13 +153,13 @@ the agent to stay online reliably.
    - `os_family = android` and `management_mode = agent`;
    - `root_access` is unsupported; `manage_access` and the other four
      capabilities are supported;
+   - **Heartbeat** is recent, **Agent Uptime** is advancing, and
+     **Agent Restarts** is shown in Device Info;
    - health and telemetry panels update with recent values.
-4. In the app, confirm the **Agent Runtime** card's **Push** row. It shows
-   `FCM ready` when Firebase is configured, or
-   `Unavailable - polling fallback` on the current test APK (built without
-   `google-services.json`); commands still arrive over HTTP polling. This
-   fallback label is only shown in the app's Agent Runtime card (Home screen,
-   and Settings/Device Info), not on the Dashboard device detail page.
+4. In Device Info, confirm the **Push** row. It shows `FCM ready` when a token
+   is registered, `FCM token pending` when Firebase is not configured in the
+   test APK (built without `google-services.json`), or
+   `Unavailable - polling fallback`; commands still arrive over HTTP polling.
 5. Confirm the device is still listed when you refresh the Dashboard page.
 
 If the device is enrolled but stays offline, see §8 before removing it.
@@ -184,9 +181,9 @@ On the device detail page:
   first and then **Manage** to grant `manage_access`.
 - **Restart Agent** remains gated on `root_access`. Because Android reports
   `root_access` as unsupported, the Dashboard shows **Request Access** and
-  cannot queue this command for an Android device. Use the **Start agent** /
-  **Stop agent** controls in the app's **Agent Runtime** card
-  (Settings/Device Info) instead.
+  cannot queue this command for an Android device. The embedded runtime starts
+  automatically after provisioning and is owned by the foreground service; if
+  it needs recovery, reopen the HOMEPOT Agent app or restart the device.
 - **Suspend Device** / **Resume Device** change lifecycle state.
 - **Unpair Device** revokes the device API key, hides the device from the
   active Dashboard, and keeps its history. The device app cleans up credentials
@@ -231,10 +228,10 @@ screenshots and snapshots can contain site data; review them before sharing.
 | `App not installed` / install blocked | Allow **Install unknown apps** for the app opening the APK. |
 | `Site ID or bootstrap key is incorrect` | Re-copy both values from the site's Bootstrap Key dialog. A regenerated key invalidates the old one; do not regenerate it while devices are being enrolled. |
 | Device name is taken | Choose a unique name per site. |
-| Device appears but stays offline | Open the app and check **Agent Runtime**: start the agent if stopped, allow unrestricted battery use, confirm the device can reach `https://homepot.cabera.com`, and check the Backend line for errors. |
+| Device appears but stays offline | Check the Dashboard Device Details **Heartbeat** and **Agent Uptime**, allow unrestricted battery use for HOMEPOT Agent in Android system settings, confirm the device can reach `https://homepot.cabera.com`, and reopen the app or restart the device if the embedded runtime is stopped. |
 | OS shows `Linux` instead of `Android` | The APK is an old build or the browser (not the app) was used. Install v0.3.59 or newer and enrol from the app. |
-| Push shows `Unavailable - polling fallback` in the app's Agent Runtime card | Expected for the current test APK without Firebase configuration. Commands still arrive over HTTP polling. |
-| `Restart Agent` shows Request Access on the Dashboard | Expected on Android: restart stays root-gated and Android cannot grant `root_access`. Use the app's Start agent / Stop agent controls. |
+| Dashboard **Push** row shows `FCM token pending` or `Unavailable - polling fallback` | Expected for the current test APK without Firebase configuration. Commands still arrive over HTTP polling. |
+| `Restart Agent` shows Request Access on the Dashboard | Expected on Android: restart stays root-gated and Android cannot grant `root_access`. Reopen the HOMEPOT Agent app or restart the device if agent recovery is needed. |
 | App updates fail or report a signing mismatch | Confirm the Manage toggle (Monitor then Manage) is enabled in the app to grant `manage_access`, **Install unknown apps** is allowed for **HOMEPOT Agent** (not just the browser or Files app), and notification permission is granted. The debug-signed build cannot install over a build signed with a different key; uninstall and reinstall the target APK. |
 | Device was unpaired or needs a fresh start | Unpair is permanent for that API key. Uninstall/reinstall the app if needed and enrol again with the same site credentials. |
 
@@ -243,7 +240,7 @@ screenshots and snapshots can contain site data; review them before sharing.
 For each enrolled device, report:
 
 - device manufacturer, model, Android version/build, and ABI (`adb shell getprop ro.product.cpu.abilist`);
-- app version from Dashboard Device Details and the **Agent Runtime** card;
+- app version from Dashboard Device Details;
 - device name, site ID, and Dashboard device ID (never the bootstrap key, API
   key, or push token);
 - baseline snapshot directory name and the completed test report path;
