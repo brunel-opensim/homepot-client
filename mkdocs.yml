@@ -229,6 +229,7 @@ nav:
       - Verify with Emulators: verify-user-app-with-emulators.md
       - Android Review Without a Device: android-review-guide.md
       - Adding Android Devices: android-device-setup.md
+      - Android Device Validation: android-device-validation.md
       - Embedded Python Agent for Android: android-embedded-agent.md
       - Trust Model & OS Elevation: user-app-trust-and-elevation.md
       - Host OS Interaction: userapp-os-interaction.md
