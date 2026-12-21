@@ -71,4 +71,36 @@ public class SystemMetricsCollectorTest {
         );
         assertNull(SystemMetricsCollector.computeCpuPercent(null, null));
     }
+
+    @Test
+    public void computesProcessCpuPercentFromCpuAndWallDeltas() {
+        assertEquals(
+            25.0,
+            SystemMetricsCollector.computeProcessCpuPercent(
+                100L,
+                150L,
+                1000L,
+                1200L
+            ),
+            0.001
+        );
+        assertEquals(
+            100.0,
+            SystemMetricsCollector.computeProcessCpuPercent(
+                0L,
+                500L,
+                1000L,
+                1100L
+            ),
+            0.001
+        );
+        assertNull(
+            SystemMetricsCollector.computeProcessCpuPercent(
+                100L,
+                150L,
+                1000L,
+                1000L
+            )
+        );
+    }
 }

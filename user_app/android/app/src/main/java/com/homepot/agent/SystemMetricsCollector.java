@@ -2,6 +2,7 @@ package com.homepot.agent;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.os.Process;
 import android.os.StatFs;
 import android.os.SystemClock;
 import android.util.Log;
@@ -30,6 +31,12 @@ final class SystemMetricsCollector {
 
     /** Cached [totalTicks, idleTicks] from the previous CPU sample. */
     private static long[] lastCpuTimes;
+
+    /** Cached [cpuMillis, wallMillis] for the process-CPU fallback. */
+    private static long[] lastProcessCpuSample;
+
+    /** Once /proc/stat is denied, skip it on later cycles to avoid log spam. */
+    private static boolean procStatUnavailable;
 
     private SystemMetricsCollector() {}
 
@@ -107,28 +114,90 @@ final class SystemMetricsCollector {
         return round1(percent);
     }
 
+    /** Compute app-process CPU utilization between two samples. */
+    static Double computeProcessCpuPercent(
+        long previousCpuMillis,
+        long currentCpuMillis,
+        long previousWallMillis,
+        long currentWallMillis
+    ) {
+        long wallDelta = currentWallMillis - previousWallMillis;
+        if (wallDelta <= 0L) {
+            return null;
+        }
+        long cpuDelta = Math.max(0L, currentCpuMillis - previousCpuMillis);
+        double percent = (100.0 * (double) cpuDelta) / (double) wallDelta;
+        return round1(clampPercent(percent));
+    }
+
     private static Double readCpuUsagePercent() {
         synchronized (CPU_LOCK) {
-            long[] current = readProcStatCpuTimes();
-            if (current == null) {
-                return null;
+            if (!procStatUnavailable) {
+                long[] current = readProcStatCpuTimes();
+                if (current != null) {
+                    if (lastCpuTimes == null) {
+                        lastCpuTimes = current;
+                        if (!sleepForSample()) {
+                            return null;
+                        }
+                        current = readProcStatCpuTimes();
+                        if (current == null) {
+                            return readProcessCpuUsagePercent();
+                        }
+                    }
+                    Double percent = computeCpuPercent(
+                        lastCpuTimes,
+                        current
+                    );
+                    lastCpuTimes = current;
+                    if (percent != null) {
+                        return percent;
+                    }
+                }
             }
-            if (lastCpuTimes == null) {
-                lastCpuTimes = current;
-                try {
-                    Thread.sleep(CPU_SAMPLE_INTERVAL_MS);
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
+            return readProcessCpuUsagePercent();
+        }
+    }
+
+    private static Double readProcessCpuUsagePercent() {
+        try {
+            long cpuMillis = Process.getElapsedCpuTime();
+            long wallMillis = SystemClock.elapsedRealtime();
+            if (lastProcessCpuSample == null) {
+                lastProcessCpuSample = new long[] {
+                    cpuMillis,
+                    wallMillis,
+                };
+                if (!sleepForSample()) {
                     return null;
                 }
-                current = readProcStatCpuTimes();
-                if (current == null) {
-                    return null;
-                }
+                cpuMillis = Process.getElapsedCpuTime();
+                wallMillis = SystemClock.elapsedRealtime();
             }
-            Double percent = computeCpuPercent(lastCpuTimes, current);
-            lastCpuTimes = current;
-            return percent;
+            long[] previous = lastProcessCpuSample;
+            lastProcessCpuSample = new long[] { cpuMillis, wallMillis };
+            return computeProcessCpuPercent(
+                previous[0],
+                cpuMillis,
+                previous[1],
+                wallMillis
+            );
+        } catch (Throwable error) {
+            Log.w(
+                TAG,
+                "Unable to read process CPU time: " + error.getMessage()
+            );
+            return null;
+        }
+    }
+
+    private static boolean sleepForSample() {
+        try {
+            Thread.sleep(CPU_SAMPLE_INTERVAL_MS);
+            return true;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -145,9 +214,11 @@ final class SystemMetricsCollector {
                 }
             }
         } catch (IOException | SecurityException error) {
+            procStatUnavailable = true;
             Log.w(
                 TAG,
-                "Unable to read /proc/stat: " + error.getMessage()
+                "Unable to read /proc/stat; using process CPU fallback: " +
+                error.getMessage()
             );
         }
         return null;

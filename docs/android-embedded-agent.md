@@ -197,7 +197,9 @@ never claim false success.
 - `get_battery_status`: reads Android battery state, honoring
   `BatteryManager.EXTRA_PRESENT=false` so batteryless terminals return
   `has_battery=false` and null readings without a capacity fallback;
-- `get_system_metrics`: supplies CPU usage from `/proc/stat` deltas, memory
+- `get_system_metrics`: supplies CPU usage from `/proc/stat` deltas when the
+  app UID can read it (falling back to app-process CPU via
+  `Process.getElapsedCpuTime()` when stock Android denies `/proc/stat`), memory
   usage from `ActivityManager.MemoryInfo`, storage usage from `StatFs` on the
   app data partition, and uptime from `SystemClock.elapsedRealtime()` for
   telemetry and status snapshots;
