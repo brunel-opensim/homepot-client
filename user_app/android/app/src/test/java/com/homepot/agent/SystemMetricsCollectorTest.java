@@ -73,6 +73,41 @@ public class SystemMetricsCollectorTest {
     }
 
     @Test
+    public void computesNetworkRatesFromTrafficStatsDeltas() {
+        double[] rates = SystemMetricsCollector.computeNetworkRates(
+            1000L,
+            500L,
+            1000L,
+            3000L,
+            1500L,
+            2000L
+        );
+        assertEquals(2000.0, rates[0], 0.001);
+        assertEquals(1000.0, rates[1], 0.001);
+
+        double[] clamped = SystemMetricsCollector.computeNetworkRates(
+            1000L,
+            500L,
+            1000L,
+            900L,
+            400L,
+            2000L
+        );
+        assertEquals(0.0, clamped[0], 0.001);
+        assertEquals(0.0, clamped[1], 0.001);
+        assertNull(
+            SystemMetricsCollector.computeNetworkRates(
+                0L,
+                0L,
+                1000L,
+                10L,
+                10L,
+                1000L
+            )
+        );
+    }
+
+    @Test
     public void computesProcessCpuPercentFromCpuAndWallDeltas() {
         assertEquals(
             25.0,

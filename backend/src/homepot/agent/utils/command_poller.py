@@ -4468,6 +4468,25 @@ def get_network_connection_info() -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
 
+    if is_android():
+        try:
+            response = execute_native_action("get_system_metrics", {})
+        except Exception:  # noqa: BLE001 - native bridge optional
+            response = None
+        if isinstance(response, dict) and response.get("ok"):
+            native = response.get("result")
+            if isinstance(native, dict):
+                connection_type = native.get("network_connection_type")
+                if isinstance(connection_type, str) and connection_type:
+                    info["connection_type"] = connection_type
+                    interface = native.get("network_interface")
+                    if isinstance(interface, str) and interface:
+                        info["interface"] = interface
+                    ssid = native.get("network_ssid")
+                    if isinstance(ssid, str) and ssid:
+                        info["ssid"] = ssid
+                    return info
+
     if _is_windows_platform():
         # Try netsh wlan to detect Wi-Fi
         try:
@@ -4884,8 +4903,12 @@ def get_active_connections() -> Optional[int]:
 
     ``psutil.net_connections(kind="inet")`` needs root on macOS to map
     sockets to owning PIDs, so on failure we count the current user's sockets
-    via ``lsof``.  Returns None when the count cannot be determined.
+    via ``lsof``.  Returns None when the count cannot be determined. On Android
+    the app sandbox blocks ``/proc/net`` so psutil returns an empty list rather
+    than a real count; report None instead of a misleading ``0 conns``.
     """
+    if is_android():
+        return None
     try:
         return len(psutil.net_connections(kind="inet"))
     except (psutil.AccessDenied, OSError):
