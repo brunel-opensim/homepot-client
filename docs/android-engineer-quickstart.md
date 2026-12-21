@@ -154,7 +154,8 @@ the agent to stay online reliably.
 3. Open the device detail page and confirm:
    - **OS**: starts with `Android` (for example `Android 14`), not `Linux`;
    - `os_family = android` and `management_mode = agent`;
-   - `root_access` is unsupported; the other capabilities are listed;
+   - `root_access` is unsupported; `manage_access` and the other four
+     capabilities are supported;
    - health and telemetry panels update with recent values.
 4. In the app, confirm the **Agent Runtime** card's **Push** row. It shows
    `FCM ready` when Firebase is configured, or
@@ -176,9 +177,11 @@ On the device detail page:
   commands. Use **Health Check** first to confirm command delivery and terminal
   result reporting. **Notify User** tests the native notification path.
   **Update User App** and **Roll Back User App** are available on Android with
-  `command_execution`; they need the HOMEPOT Agent **Install unknown apps**
-  grant from §3 and open Android's installer confirmation. Rollback is only
-  available on debuggable/test builds.
+  the device owner's Manage grant (`manage_access`, no root or OS elevation);
+  they need the HOMEPOT Agent **Install unknown apps** grant from §3 and open
+  Android's installer confirmation. Rollback is only available on
+  debuggable/test builds. In the app's Permissions page, enable **Monitor**
+  first and then **Manage** to grant `manage_access`.
 - **Restart Agent** remains gated on `root_access`. Because Android reports
   `root_access` as unsupported, the Dashboard shows **Request Access** and
   cannot queue this command for an Android device. Use the **Start agent** /
@@ -194,7 +197,7 @@ On the device detail page:
   Command, Run Script, Apply Configuration, Install/Update Program, and
   Restart Agent) are denied cleanly rather than downgraded. Update and rollback
   are the documented exception: the backend and Dashboard allow them on Android
-  with `command_execution`.
+  with the non-root `manage_access` Manage-tier grant.
 
 Every command shows a terminal result (success, failure, or denied) in the
 command history. Never treat a queued command as successful until the result
@@ -232,7 +235,7 @@ screenshots and snapshots can contain site data; review them before sharing.
 | OS shows `Linux` instead of `Android` | The APK is an old build or the browser (not the app) was used. Install v0.3.59 or newer and enrol from the app. |
 | Push shows `Unavailable - polling fallback` in the app's Agent Runtime card | Expected for the current test APK without Firebase configuration. Commands still arrive over HTTP polling. |
 | `Restart Agent` shows Request Access on the Dashboard | Expected on Android: restart stays root-gated and Android cannot grant `root_access`. Use the app's Start agent / Stop agent controls. |
-| App updates fail or report a signing mismatch | Confirm **Install unknown apps** is allowed for **HOMEPOT Agent** (not just the browser or Files app), and that notification permission is granted. The debug-signed build cannot install over a build signed with a different key; uninstall and reinstall the target APK. |
+| App updates fail or report a signing mismatch | Confirm the Manage toggle (Monitor then Manage) is enabled in the app to grant `manage_access`, **Install unknown apps** is allowed for **HOMEPOT Agent** (not just the browser or Files app), and notification permission is granted. The debug-signed build cannot install over a build signed with a different key; uninstall and reinstall the target APK. |
 | Device was unpaired or needs a fresh start | Unpair is permanent for that API key. Uninstall/reinstall the app if needed and enrol again with the same site credentials. |
 
 ## 9. What to send back to the project team

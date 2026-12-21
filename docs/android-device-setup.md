@@ -28,6 +28,8 @@ Android is a first-class OS family. The backend derives these values from
 
 - `os_family`: `android`
 - `root_access`: not supported
+- `manage_access`: supported (Android non-root Manage tier for app
+  update/rollback and command history)
 - `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring`: supported
 - push channel: `fcm` when Firebase is configured and the device registers a
@@ -174,6 +176,7 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    - `os_family` is `android`
    - `management_mode` is `agent` when the embedded agent is connected
    - `root_access` is unsupported
+   - `manage_access` is supported
 5. In the app, check the **Agent Runtime** card's **Push** row: it shows
    `FCM ready` when Firebase is configured, or
    `Unavailable - polling fallback` on builds without `google-services.json`.
@@ -202,7 +205,7 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
   Agent Runtime card Push row and configure Firebase for FCM delivery.
 - **Update or rollback fails:** Allow **Install unknown apps** for
   **HOMEPOT Agent** itself (not just the browser or Files app), allow
-  notifications, and confirm the app has `command_execution`.
+  notifications, and confirm the app has the Manage grant (`manage_access`).
 - **Restart Agent shows Request Access on the Dashboard:** Expected on Android;
   restart stays root-gated. Use the app's Start agent / Stop agent controls.
 - **Stale test device:** Unpair the device from the Dashboard (this revokes its

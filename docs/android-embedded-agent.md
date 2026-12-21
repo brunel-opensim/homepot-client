@@ -29,7 +29,8 @@ Implemented runtime features:
   polling, command results, and the file-backed retry queue using the same
   Python agent implementation as desktop;
 - an Android identity that reports `Android <release>` rather than `Linux`,
-  with `os_family=android` and `root_access=false` on the backend;
+  with `os_family=android`, `root_access=false`, and `manage_access=true` on
+  the backend;
 - FCM token acquisition/refresh, data-only wake-ups, visible push
   notifications, and explicit polling fallback status;
 - a request-response native action bridge for notifications and battery
@@ -265,8 +266,9 @@ never probes `/etc/machine-id` or POSIX home paths on Android.
 
 The backend permission gate remains authoritative. The agent re-fetches
 `device_permissions` and refuses ungranted commands before ACK or execution.
-Android reports `root_access=false`; root-gated commands are denied, not
-silently downgraded.
+Android reports `root_access=false` and `manage_access=true`; root-gated
+commands are denied, not silently downgraded, while app update/rollback and
+command history use the non-root `manage_access` Manage-tier grant.
 
 - Diagnostic commands (health check, process/network/listings, system info,
   battery, network test, support bundle, and similar) run in the Python runtime
@@ -292,10 +294,10 @@ silently downgraded.
   confirmation cannot be surfaced. The app must have the operator's "Install
   unknown apps" permission for `com.homepot.agent`; failures (including
   debug-signing mismatches) are reported explicitly to the command log. On
-  Android, update/rollback commands require the Android-supported
-  `command_execution` owner grant rather than `root_access`; the Dashboard
-  Compose Command page mirrors that exception so those two commands can be
-  queued without `root_access`. The poller leaves
+  Android, update/rollback commands require the non-root Manage-tier
+  `manage_access` owner grant rather than `root_access`; the Dashboard Compose
+  Command page mirrors that rule so those two commands can be queued without
+  `root_access`. The poller leaves
   the command in its acknowledged state and skips a status write while the
   native updater downloads/installs, so a fast native failure cannot be
   overwritten; `ApkInstallReceiver` is the only terminal result writer.

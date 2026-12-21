@@ -172,7 +172,8 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
             "Update the HOMEPOT User App on a device to the latest published "
             "release. The app checks the server-hosted feed, downloads, and "
             "restarts to install in one action. Briefly interrupts telemetry "
-            "during the restart. Requires root_access."
+            "during the restart. Requires the Manage permission (root_access "
+            "on desktop, manage_access on Android)."
         ),
         required_params=(),
     ),
@@ -187,8 +188,9 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
             "served release. The app checks the server-hosted 'previous' "
             "channel, downloads, and restarts to install the older version in "
             "one action. Use only when a newly installed release is broken. "
-            "Briefly interrupts telemetry during the restart. Requires "
-            "root_access."
+            "Briefly interrupts telemetry during the restart. Requires the "
+            "Manage permission (root_access on desktop, manage_access on "
+            "Android)."
         ),
         required_params=(),
     ),

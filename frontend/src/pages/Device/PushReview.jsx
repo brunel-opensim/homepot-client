@@ -629,15 +629,15 @@ function resolveDefaultData(templates, templateKey, osDetails) {
 }
 
 // Android reports root_access as unsupported, but the backend deliberately
-// allows APK update/rollback with the command_execution grant. Mirror that
-// exception here so the composer does not block those two commands behind a
-// permission Android can never grant. restart_agent stays root-gated.
-const ANDROID_COMMAND_EXECUTION_ACTIONS = new Set(['update_app', 'rollback_app']);
+// allows APK update/rollback with the Android Manage-tier manage_access grant.
+// Mirror that exception here so the composer does not block those two commands
+// behind a permission Android can never grant. restart_agent stays root-gated.
+const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app']);
 
 function requiredPermissionForTemplate(template, osDetails) {
   if (!template) return null;
-  if (osFamily(osDetails) === 'android' && ANDROID_COMMAND_EXECUTION_ACTIONS.has(template.action)) {
-    return 'command_execution';
+  if (osFamily(osDetails) === 'android' && ANDROID_MANAGE_ACCESS_ACTIONS.has(template.action)) {
+    return 'manage_access';
   }
   return template.permission;
 }
@@ -649,7 +649,7 @@ const PERMISSION_GROUPS = {
   },
   manage: {
     label: 'Manage device',
-    keys: ['root_access'],
+    keys: ['root_access', 'manage_access'],
   },
 };
 const PERMISSION_TO_GROUP = Object.fromEntries(
@@ -911,10 +911,15 @@ export default function PushReview() {
   );
 
   // Owner-facing groups required / missing for this command (ties the
-  // Dashboard's request/approval to the User App's two toggles).
+  // Dashboard's request/approval to the User App's two toggles). Check the
+  // command's actual required permission(s) rather than every key in the
+  // group: Android devices grant manage_access, not root_access.
   const requiredGroups = [...new Set(requiredPermissions.map((p) => PERMISSION_TO_GROUP[p]))];
   const missingGroups = requiredGroups.filter((group) =>
-    PERMISSION_GROUPS[group].keys.some((key) => !device?.device_permissions?.[key])
+    requiredPermissions.some(
+      (permission) =>
+        PERMISSION_TO_GROUP[permission] === group && !device?.device_permissions?.[permission]
+    )
   );
   const groupLabel = (group) => PERMISSION_GROUPS[group].label;
 

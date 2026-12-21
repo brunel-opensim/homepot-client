@@ -39,11 +39,14 @@ from homepot.models import Base, Device, LifecycleState, Site
 
 ANDROID_PERMISSIONS: dict[str, bool] = {
     "root_access": False,
+    "manage_access": True,
     "command_execution": True,
     "process_monitoring": True,
     "filesystem_access": True,
     "network_monitoring": True,
 }
+
+ANDROID_UPDATE_COMMANDS = ["update_app", "rollback_app"]
 
 ROOT_GATED_COMMANDS = [
     "restart",
@@ -60,8 +63,6 @@ ROOT_GATED_COMMANDS = [
     "restart_service",
     "set_service_state",
     "restart_agent",
-    "update_app",
-    "rollback_app",
     "set_app_policy",
     "set_wifi_policy",
     "set_screen_lock_policy",
@@ -161,13 +162,22 @@ def _device_headers(device_id: str, api_key: str) -> dict[str, str]:
 
 
 def test_android_capability_map_disables_root_only() -> None:
-    """Android supports diagnostics/management but not root access."""
+    """Android supports non-root management but not root access."""
     capabilities = derive_capabilities("Android 14")
     assert capabilities["root_access"] is False
+    assert capabilities["manage_access"] is True
     for key in ALL_PERMISSION_KEYS:
         if key != "root_access":
             assert capabilities[key] is True
     assert derive_push_channel("Android 14") == "fcm"
+
+
+def test_desktop_capabilities_keep_root_and_disable_manage_access() -> None:
+    """Desktop OSes keep root_access and do not expose Android manage_access."""
+    for os_details in ("Linux 6.8.0 (Debian 12)", "macOS 14", "Windows 11"):
+        capabilities = derive_capabilities(os_details)
+        assert capabilities["root_access"] is True
+        assert capabilities["manage_access"] is False
 
 
 def test_device_permissions_endpoint_rejects_root_grant_on_android(
@@ -201,6 +211,7 @@ def test_device_permissions_endpoint_allows_supported_android_grants(
         f"/api/v1/devices/device/{device_id}/permissions",
         json={
             "permissions": {
+                "manage_access": True,
                 "command_execution": True,
                 "process_monitoring": True,
                 "filesystem_access": True,
@@ -213,7 +224,9 @@ def test_device_permissions_endpoint_allows_supported_android_grants(
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["capabilities"]["root_access"] is False
+    assert data["capabilities"]["manage_access"] is True
     assert data["permissions"]["root_access"] is False
+    assert data["permissions"]["manage_access"] is True
     for key in (
         "command_execution",
         "process_monitoring",
@@ -237,7 +250,7 @@ def test_device_permissions_endpoint_allows_supported_android_grants(
 
 
 def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:
-    """Every root-gated command is denied for the Android permission set."""
+    """Every desktop root-gated command is denied for the Android permission set."""
     assert set(ROOT_GATED_COMMANDS).issubset(REQUIRED_PERMISSION)
 
     for command_type in ROOT_GATED_COMMANDS:
@@ -246,6 +259,24 @@ def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:
         assert denial is not None
         assert denial == (
             f"Permission denied: root_access not granted for '{command_type}'"
+        )
+
+
+def test_android_update_commands_require_manage_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Android update/rollback use manage_access, not root_access."""
+    monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
+    for command_type in ANDROID_UPDATE_COMMANDS:
+        assert required_permissions_for_command(
+            command_type, is_android_device=True
+        ) == ["manage_access"]
+        assert _check_permission(command_type, ANDROID_PERMISSIONS) is None
+        denial = _check_permission(
+            command_type, {**ANDROID_PERMISSIONS, "manage_access": False}
+        )
+        assert denial == (
+            f"Permission denied: manage_access not granted for '{command_type}'"
         )
 
 

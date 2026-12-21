@@ -204,7 +204,8 @@ export default function Logs() {
       setCommandHistory(await fetchDeviceCommandHistory(deviceId, apiKey, 50))
       setCommandHistoryGated(false)
     } catch (err) {
-      // A 403 means Manage (root_access) has not been granted for this device.
+      // A 403 means the Manage tier (root_access on desktop, manage_access on
+      // Android) has not been granted for this device.
       setCommandHistoryGated(err instanceof ApiError && err.status === 403)
     }
   }, [])
@@ -334,7 +335,7 @@ export default function Logs() {
               </p>
               <Row
                 title="Manage access not granted"
-                subtitle="Grant the Manage (root access) permission to view command history."
+                subtitle="Grant Manage access to view command history."
                 meta=""
                 dot="bg-slate-500"
               />

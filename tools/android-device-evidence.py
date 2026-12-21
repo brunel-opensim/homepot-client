@@ -77,7 +77,7 @@ PHASE_CHECKS: Dict[str, List[str]] = {
     "baseline": [
         "Device is enrolled and shows online in the Dashboard",
         "Device Details OS starts with Android and os_family is android",
-        "Capabilities show root_access unsupported and the other four enabled",
+        "Capabilities show root_access unsupported, manage_access enabled, and the other four enabled",
         "Push channel shows fcm, or polling fallback is explicitly expected",
         "Agent Runtime shows running with a recent heartbeat",
         "Foreground notification is present and the agent process is :agent",

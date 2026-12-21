@@ -8,11 +8,17 @@ import {
   reportPermissionAudit,
 } from '../services/api'
 import type { PendingCommand } from '../services/api'
-import { emitPermissionsChanged, MANAGE_KEY, MONITOR_KEYS } from '../services/permissionsEvents'
+import {
+  emitPermissionsChanged,
+  MANAGE_KEY,
+  MANAGE_KEYS,
+  MONITOR_KEYS,
+} from '../services/permissionsEvents'
 import { CONSENT_PROMPT_POLL_MS } from '../config/polling'
 
 const PERMISSION_LABELS: Record<string, string> = {
   root_access: 'Manage device (root/sudo access)',
+  manage_access: 'Manage device (app management)',
   command_execution: 'Monitor device (diagnostics)',
   process_monitoring: 'Monitor device (processes)',
   filesystem_access: 'Monitor device (files)',
@@ -43,7 +49,7 @@ export default function PermissionConsentPrompt() {
   const isRevoke = action === 'revoke'
 
   // A grant cannot succeed for a permission the device's OS doesn't support
-  // (e.g. root_access on an Android emulator) — surface that instead of leaving
+  // (e.g. root_access on an Android device) — surface that instead of leaving
   // the request stuck pending. Only treat a permission as unsupported once the
   // capabilities are actually loaded (a transient fetch failure must not mark
   // a supported grant as unsupported).
@@ -158,11 +164,13 @@ export default function PermissionConsentPrompt() {
       // Manage tier: granting root_access must surface in the OS, not just the
       // backend. Elevation is installed here (one admin prompt) *before* the
       // backend grant so a cancelled/failed setup aborts the grant itself.
-      const isManage = permission === MANAGE_KEY && capabilities[MANAGE_KEY]
+      // Android's manage_access is non-root and skips the elevation layer.
+      const isManageTier = MANAGE_KEYS.includes(permission)
+      const isRootManage = permission === MANAGE_KEY && capabilities[MANAGE_KEY]
       // Emulated devices simulate everything in-process; never surface the OS
       // admin prompt or sudo layer for them.
       const isRealDevice = enrollmentMethodRef.current !== 'emulated'
-      if (isManage && granted && isRealDevice && window.electronAPI?.elevation) {
+      if (isRootManage && granted && isRealDevice && window.electronAPI?.elevation) {
         const res = await window.electronAPI.elevation.install()
         if (!res.installed) {
           throw new Error(
@@ -173,7 +181,7 @@ export default function PermissionConsentPrompt() {
       // The owner-facing decision is per tier, so resolving a request updates
       // the whole (supported) group — accepting "Monitor device" turns on every
       // monitor key, keeping the Permissions page toggles consistent.
-      const groupKeys = permission === MANAGE_KEY ? [MANAGE_KEY] : MONITOR_KEYS
+      const groupKeys = isManageTier ? [permission] : MONITOR_KEYS
       const patch: Record<string, boolean> = {}
       for (const key of groupKeys) {
         if (capabilities[key]) patch[key] = granted
@@ -192,7 +200,7 @@ export default function PermissionConsentPrompt() {
       // Revoking Manage strips the OS elevation autonomously (no prompt). The
       // backend revoke already blocked dispatch, so a failed strip is surfaced
       // as a warning, never as a failed request.
-      if (isManage && !granted && isRealDevice && window.electronAPI?.elevation) {
+      if (isRootManage && !granted && isRealDevice && window.electronAPI?.elevation) {
         const res = await window.electronAPI.elevation.deprovision()
         if (res && res.deprovisioned === false) {
           console.warn('Managed elevation deprovision on revoke failed:', res.reason)

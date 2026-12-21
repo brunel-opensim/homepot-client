@@ -38,8 +38,8 @@ real device using `docs/test-results/android-device-template.md`.
 - **Backend taxonomy:** Android is a first-class OS family (`android`). Roles
   `pos`, `self_service_kiosk`, `kitchen_display`, `tablet`, `scanner`, and
   `other` are supported in `agent` mode on Android (`docs/device-taxonomy.md`).
-- **Capabilities:** Android derives `root_access: false` and
-  `command_execution`, `process_monitoring`, `filesystem_access`, and
+- **Capabilities:** Android derives `root_access: false`, `manage_access: true`,
+  and `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring: true` (`backend/src/homepot/app/schemas/os_capabilities.py`).
 - **Push channel:** Android derives `fcm` as its push channel.
 - **EOL data:** Android 13 is listed as end-of-life from 2026-08-01; Android 14
@@ -161,7 +161,8 @@ Python on Android (including Termux) commonly reports
 `ro.build.version.release` property, or `getprop`, falling back to `Android`.
 Bootstrap, config loading, device DNA, system info, and firmware reporting use
 it, so a Python agent on Android registers as `Android <version>` and receives
-the Android capability map (`root_access: false`) rather than Linux defaults.
+the Android capability map (`root_access: false`, `manage_access: true`)
+rather than Linux defaults.
 
 ## 3. Blind review checklist (do before the device test)
 
@@ -200,11 +201,13 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
 
 ### 3.3 Permissions and capabilities
 
-- [ ] Confirm `root_access` is `false` / not supported for the Android device.
-- [ ] Confirm the Monitor and Manage toggles do not attempt Windows elevation
-      or service installation. In the Electron shell this is guarded by
-      `window.electronAPI?.elevation`; in a Capacitor or browser shell there is
-      no Electron bridge, so elevation calls are skipped.
+- [ ] Confirm `root_access` is `false` / not supported and `manage_access` is
+      `true` / supported for the Android device.
+- [ ] Confirm the Manage toggle is enabled and PATCHes `manage_access` (not
+      `root_access`), and that Monitor and Manage do not attempt Windows
+      elevation or service installation. In the Electron shell this is guarded
+      by `window.electronAPI?.elevation`; in a Capacitor or browser shell there
+      is no Electron bridge, so elevation calls are skipped.
 - [ ] Confirm root-gated commands fail cleanly with a permission-denied message
       rather than crashing or appearing successful:
       `restart`, `shutdown`, `run_command`, `run_script`, `update_config`,
@@ -212,13 +215,13 @@ the Android capability map (`root_access: false`) rather than Linux defaults.
       `update_program`, `upgrade_all_programs`, `start_program`, `stop_program`,
       `restart_service`, `set_service_state`, `restart_agent`, and policy
       commands. On Android, `update_app` and `rollback_app` are the documented
-      exception and are allowed with `command_execution`.
+      exception and are allowed with `manage_access`.
 - [ ] Confirm allowed commands work: `health_check`, `list_processes`,
       `list_connections`, `list_drives`, `get_system_info`, `get_battery_status`,
       `list_installed_programs`, `network_test`, `run_command_unprivileged`,
       `notify_user`, `lock_screen`, `tail_system_log`, `list_sessions`,
       `collect_support_bundle`, `disk_cleanup`, `set_battery_alert`, plus
-      `update_app` and `rollback_app` with `command_execution`.
+      `update_app` and `rollback_app` with `manage_access`.
 
 ### 3.4 Push and delivery
 
@@ -328,8 +331,8 @@ without hardware. It does not replace the User App shell or Android OS APIs.
 ```
 
 5. In the Dashboard, verify the device shows `Android 14`, endpoint family
-   `android`, management mode `agent`, capabilities with `root_access` disabled,
-   and push channel `fcm`.
+   `android`, management mode `agent`, capabilities with `root_access` disabled
+   and `manage_access` enabled, and push channel `fcm`.
 6. Queue both an allowed command (`health_check`, `list_processes`) and a
    root-gated command (`restart`, `run_command`). The allowed commands should
    complete; root-gated commands should be denied with a permission message.
@@ -347,7 +350,8 @@ Record results in `docs/test-results/android-device-template.md`. The highest
 value checks are:
 
 1. Device Details shows `Android <version>` and the dashboard derives the
-   Android capability map (`root_access` not granted).
+   Android capability map (`root_access` unsupported, `manage_access`
+   supported).
 2. SetupWizard detects Android and selects the POS device type.
 3. Enrollment succeeds; the embedded agent starts and heartbeat, telemetry,
    and Live Logs are checked. Record Agent Runtime state, whether the device

@@ -22,23 +22,27 @@ scoped to specific operations and tied to the consent lifecycle.
 
 | Layer | What it is | Where it lives | Revocable? |
 |---|---|---|---|
-| **Consent (logical)** | `device_permissions` flags (`root_access`, monitor keys) that decide whether the platform may *attempt* a privileged operation | Backend database | Yes — owner toggles it in the User App; operator `admin-override` is revoke-only |
+| **Consent (logical)** | `device_permissions` flags (`root_access` on desktop, `manage_access` on Android, monitor keys) that decide whether the platform may *attempt* an operation | Backend database | Yes — owner toggles it in the User App; operator `admin-override` is revoke-only |
 | **Elevation (physical)** | The OS-level capability that actually lets a command run elevated (`sudo -n`, a privileged helper, an entitlement) | The device operating system | **Yes** — provisioned and torn down by the User App, tied to the consent lifecycle |
 
 These two layers are deliberately decoupled **in the backend**, but the User App
 now couples them **on the device**:
 
 ```
-Manage toggle ──▶ backend device_permissions.root_access = true     (consent; OS unaware)
-              └─> User App installs scoped elevation (homepot-ctl +  (physical)
-                  /etc/sudoers.d/homepot NOPASSWD drop-in) under a
-                  one-time macOS admin prompt
+Desktop Manage toggle ──▶ device_permissions.root_access = true     (consent; OS unaware)
+                      └─> User App installs scoped elevation (homepot-ctl +  (physical)
+                          /etc/sudoers.d/homepot NOPASSWD drop-in) under a
+                          one-time macOS admin prompt
 actual root ──▶  sudo -n /usr/local/homepot/homepot-ctl run <op>      (scoped, at execution time)
+
+Android Manage toggle ──▶ device_permissions.manage_access = true     (consent only; no elevation)
 ```
 
 Granting consent therefore authorises the **attempt**; the OS decides the
 actual privilege based on its own configuration — and revoking consent now
-tears the OS capability back down.
+tears the OS capability back down. Android has no root capability, so its
+Manage toggle grants only the non-root `manage_access` consent (app
+update/rollback and command history) and never calls OS elevation.
 
 ## Permission toggles (owner-facing groups)
 
@@ -47,7 +51,10 @@ The User App exposes two toggles that map onto the capability keys:
 - **Monitor** — a group: `command_execution`, `process_monitoring`,
   `filesystem_access`, `network_monitoring`. Read-heavy diagnostics and
   introspection; no OS elevation.
-- **Manage** — `root_access`. Scoped elevated/host-modifying operations only.
+- **Manage** — `root_access` on desktop/server OSes (scoped elevated or
+  host-modifying operations) or `manage_access` on Android (non-root app
+  update/rollback and command history). The Manage toggle stays disabled
+  where the OS supports neither key.
 
 Only the **device owner** can grant or revoke these. The Dashboard can only
 **request** a grant; operators may revoke (never grant) via `admin-override`.
@@ -57,7 +64,10 @@ Only the **device owner** can grant or revoke these. The Dashboard can only
 ### Consent plane (implemented, verified)
 
 - Device owner grants/revokes Monitor and Manage in the User App
-  (`PATCH /devices/device/{id}/permissions`, device-credential auth).
+  (`PATCH /devices/device/{id}/permissions`, device-credential auth). On
+  Android the Manage toggle PATCHes `manage_access` directly with no OS
+  elevation step; on desktop it PATCHes `root_access` and drives the scoped
+  elevation lifecycle below.
 - Toggling off is picked up on the agent's next permission poll (~15–30 s).
 - Backend rejects commands whose required permission is not granted **before**
   queueing (`required_permissions_for_command` → 403 listing
@@ -146,7 +156,7 @@ Recorded evidence from a live run against `DEVICE-P9CQ-TTBX-NFPJ`:
 | 1 | ~~OS elevation not provisioned by the app~~ | **Closed** — User App provisions scoped `homepot-ctl` + `/etc/sudoers.d/homepot` NOPASSWD drop-in on Manage grant (one-time owner admin prompt) | — |
 | 2 | ~~Revoking Manage does not remove OS capability~~ | **Closed** — owner revoke triggers autonomous deprovision that removes the drop-in and allowlist (binary intentionally retained) | — |
 | 3 | No privileged-helper channel | Privileged commands run in-process via `sudo -n homepot-ctl` (free-form `exec`, power ops) | Introduce a small root helper (LaunchDaemon / `SMJobBless`) exposed over IPC, keeping the agent itself unprivileged (preferred, audit-friendly) |
-| 4 | Mobile platforms cannot honour `root_access` | Capability table already marks `root_access` No on iOS/Android | Keep elevation desktop/server-only; expose the Manage tier only where the OS supports it |
+| 4 | Mobile platforms cannot honour `root_access` | Desktop/server elevation stays desktop-only. Android exposes the non-root Manage-tier `manage_access` key for app update/rollback and command history; iOS exposes no Manage capability | Keep elevation desktop/server-only; expose the Manage tier only through an OS-supported key (`root_access` or Android `manage_access`) |
 
 ## Recommended elevation design
 
