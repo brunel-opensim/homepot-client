@@ -20,8 +20,8 @@ summaries and findings in the committed test report.
   fingerprint, build type, and ABI;
 - package state for `com.homepot.agent`, including versionName, versionCode,
   install/update times, flags, and component entries;
-- process and service state, including the main process, `:agent`, the
-  foreground service, and the supervisor;
+- process and service state, including the main process, `:agent`, and the
+  foreground service;
 - notification records, Doze state, device-idle whitelist, standby bucket,
   power, battery, boot count, uptime, and device date;
 - filtered logcat for Homepot, Chaquopy, Python runtime, supervisor, updater,
@@ -234,8 +234,8 @@ exempted by the operator.
    python tools/android-device-evidence.py --phase fcm --label pixel8
    ```
 
-5. Confirm in `logcat-filtered.txt` that
-   `HomepotFirebaseMessagingService` receives the message and that the command
+5. Confirm in `logcat-filtered.txt` that the `HomepotFcmService` tag emits the
+   credential-free `FCM push payload received` marker and that the command
    reaches a terminal status. Record the visible notification evidence.
 6. Disable push delivery only, keeping backend HTTP access available. On the
    test/staging backend, unset `FCM_SERVICE_ACCOUNT_PATH` and `FCM_PROJECT_ID`
@@ -243,10 +243,10 @@ exempted by the operator.
    settings) and restart the API. Do not disable device Wi-Fi or mobile data:
    that also blocks HTTP polling and only tests reconnection. Keep the device
    online, queue a fresh command rather than reusing the earlier one, and
-   confirm it reaches a terminal status without a
-   `HomepotFirebaseMessagingService` wake-up log line. Record the delivery time,
-   capture the snapshot with `--phase fcm`, and restore the backend FCM
-   credentials afterwards.
+   confirm it reaches a terminal status without the `HomepotFcmService`
+   `FCM push payload received` marker or a visible push notification. Record the
+   delivery time, capture the snapshot with `--phase fcm`, and restore the
+   backend FCM credentials afterwards.
 7. Review all captured evidence for token or credential values before sharing.
    The collector redacts common secret shapes, but the review remains required.
 

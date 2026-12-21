@@ -56,6 +56,7 @@ public class HomepotFirebaseMessagingService extends FirebaseMessagingService {
      * path without Google Play services.
      */
     static void handlePushPayload(Context context, String title, String body) {
+        Log.i(TAG, "FCM push payload received");
         AgentRuntimeManager.get(context).onPushWakeup();
         boolean hasTitle = title != null && !title.trim().isEmpty();
         boolean hasBody = body != null && !body.trim().isEmpty();

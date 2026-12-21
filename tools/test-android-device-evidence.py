@@ -119,7 +119,7 @@ class FakeAdb:
                 key,
                 0,
                 "ServiceRecord{abc com.homepot.agent/.HomepotAgentService} "
-                "isForeground=true\nAgentSupervisor started\n",
+                "isForeground=true\n",
                 "",
             )
         if key == (
@@ -192,6 +192,8 @@ class FakeAdb:
                 "heartbeat token=abc123456789 api_key=AIzaSyA1234567890abcdef\n"
                 "12-20 22:00:00.500 1234 1234 I HomepotAgent: "
                 '{"api_key": "abcdefgh12345678", "token": "quotedtoken9876"}\n'
+                "12-20 22:00:00.700 1234 1234 I HomepotFcmService: "
+                "FCM push payload received\n"
                 "12-20 22:00:01.000 1234 1234 E AndroidRuntime: FATAL EXCEPTION: main\n"
                 "12-20 22:00:02.000 1000 1000 I ActivityManager: context line\n"
                 "12-20 22:00:03.000 1000 1000 I ActivityManager: far unrelated line\n",
@@ -260,8 +262,11 @@ def install_fake(
 def test_redact_handles_quoted_credentials() -> None:
     """JSON and single-quoted key/value credentials are redacted."""
     module = load_module()
+    fcm_token = "abcdefghijk123456789:APA91bFCMTOKEN1234567890"
     text = (
         '{"api_key": "abcdefgh12345678", "token": "quotedtoken9876"}\n'
+        f'{{"token": "{fcm_token}"}}\n'
+        f"token={fcm_token}\n"
         "{'password': 'singlequotedpw'}\n"
         "api_key=unquotedsecret\n"
     )
@@ -270,6 +275,8 @@ def test_redact_handles_quoted_credentials() -> None:
 
     assert "abcdefgh12345678" not in redacted
     assert "quotedtoken9876" not in redacted
+    assert fcm_token not in redacted
+    assert "APA91bFCMTOKEN" not in redacted
     assert "singlequotedpw" not in redacted
     assert "unquotedsecret" not in redacted
     assert '"api_key": "[REDACTED]"' in redacted
@@ -364,6 +371,7 @@ def test_capture_snapshot_writes_evidence_and_summary(
     assert summary["runtime"]["agent_process_present"] is True
     assert summary["runtime"]["service_running"] is True
     assert summary["runtime"]["service_foreground"] is True
+    assert summary["runtime"]["supervisor_started"] is None
     assert summary["boot"]["boot_count"] == 42
     assert summary["boot"]["uptime_seconds"] == 1000.5
     assert summary["standby_bucket"] == "10"
@@ -410,6 +418,7 @@ def test_capture_snapshot_writes_evidence_and_summary(
 
     logcat = (out_dir / "logcat-filtered.txt").read_text(encoding="utf-8")
     assert "HomepotAgent" in logcat
+    assert "HomepotFcmService: FCM push payload received" in logcat
     assert "FATAL EXCEPTION" in logcat
     assert "far unrelated line" not in logcat
     assert "abc123456789" not in logcat

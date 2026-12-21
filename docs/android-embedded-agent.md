@@ -247,7 +247,9 @@ never probes `/etc/machine-id` or POSIX home paths on Android.
 - Data-only high-priority messages call the runtime wake bridge
   (`AgentRuntimeManager.onPushWakeup` -> `AgentSupervisor.wake` -> Python
   `request_push_wake`) and emit a `pushWakeup` plugin event. Visible payloads
-  post a native user notification.
+  post a native user notification. Each received payload emits the
+  credential-free `HomepotFcmService` log marker `FCM push payload received` so
+  device validation can distinguish FCM delivery from HTTP polling.
 - Native token forwarding uses a single-thread executor and reads the latest
   persisted token at delivery time; Python deduplicates identical token
   updates.

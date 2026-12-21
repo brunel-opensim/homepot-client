@@ -66,7 +66,7 @@ SECRET_PATTERNS = (
             r"(?P<key>api[_-]?key|token|authorization|bearer|password|secret)"
             r"(?P=key_quote)(?P<separator>\s*[=:]\s*|\s+)"
             r"(?P<value_quote>[\"']?)"
-            r"(?P<value>[A-Za-z0-9._\-+/=]{8,})(?P=value_quote)"
+            r"(?P<value>[A-Za-z0-9._\-+/=:]{8,})(?P=value_quote)"
         ),
         r"\g<key_quote>\g<key>\g<key_quote>\g<separator>"
         r"\g<value_quote>[REDACTED]\g<value_quote>",
@@ -323,7 +323,9 @@ def parse_runtime(
         "agent_process_present": f"{APP_ID}:agent" in processes_text,
         "service_running": service_running,
         "service_foreground": service_running and "isforeground=true" in service_text,
-        "supervisor_started": service_running and "agentsupervisor" in service_text,
+        # The service dump does not expose supervisor state; report unknown
+        # while the service exists instead of inferring a stopped supervisor.
+        "supervisor_started": None if service_running else False,
     }
 
 
