@@ -229,18 +229,19 @@ visible at `/build-info.json`
 
 | Version | Notes |
 |---|---|
-| `v0.3.58` | Latest. First release that publishes the Android debug-signed APK (`homepot-agent-0.3.58-android-debug.apk`, legacy filename from before the Android naming alignment) plus `latest-android.yml` on the Downloads page; 16 assets total. |
-| `v0.3.57` | Previous release; no Android asset. |
+| `v0.3.59` | Latest. First release of the embedded-agent Android APK (`homepot-agent-0.3.59-android.apk`, debug-signed fallback) with `latest-android.yml` and aligned desktop installer names (`homepot-agent-0.3.59-<platform>-<arch>.<ext>`); 16 assets total. |
+| `v0.3.58` | Previous. First release that publishes the Android debug-signed APK (`homepot-agent-0.3.58-android-debug.apk`, legacy filename from before the Android naming alignment) plus `latest-android.yml` on the Downloads page; 16 assets total. |
+| `v0.3.57` | Release before Android APK delivery; no Android asset. |
 | `v0.3.2` | First release carrying blockmaps and `checksums.json`. |
 | `v0.3.1` | Has `checksums.json`, no blockmaps. Never mirrored. |
 | `v0.3.0` | Predates `checksums.json`; existed as two byte-sets. Superseded. |
 
-From the first publish after the Android naming alignment, the Android asset is
+Starting with `v0.3.59`, the Android asset is
 `homepot-agent-<version>-android.apk` (matching the `app-version-platform`
 pattern used by the desktop installers). The `v0.3.58` release keeps its
 original `homepot-agent-0.3.58-android-debug.apk` filename.
 
-Desktop artifacts from the next publish use
+Starting with `v0.3.59`, desktop artifacts use
 `homepot-agent-<version>-<platform>-<arch>.<ext>`; `v0.3.58` retains the legacy
 Windows name `homepot-agent-setup-0.3.58.exe`.
 
