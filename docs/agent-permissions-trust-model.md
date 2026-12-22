@@ -203,7 +203,9 @@ The backend still enforces the strict **per-command** permission checks; the
 two-toggles are purely the owner-facing simplification. Only the OS-supported
 Manage key is granted by the User App when managing is enabled. Android's
 `manage_access` is an app-level consent with no OS elevation step; desktop
-`root_access` provisions and tears down scoped OS elevation.
+`root_access` provisions and tears down scoped OS elevation. See
+`docs/android-manage-capabilities.md` for Android command details, device-admin
+vs device-owner roles, and known limitations.
 
 ## Command dispatch flow (end-to-end)
 
