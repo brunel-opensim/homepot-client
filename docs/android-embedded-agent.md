@@ -250,6 +250,93 @@ Identity uses the stable native `agent_identity` key. Android OS identity is
 reported as `Android <Build.VERSION.RELEASE>` through `os_identity`; Python
 never probes `/etc/machine-id` or POSIX home paths on Android.
 
+### On-device storage layout
+
+Android has no shared `~/.homepot` or `ProgramData` equivalent. The main app
+process and the `:agent` process share the package-private sandbox:
+
+```text
+/data/user/0/com.homepot.agent/
+```
+
+Secondary users use `/data/user/<user-id>/com.homepot.agent/`. Nothing is
+written to shared or external storage, and `android:allowBackup="false"`
+prevents ADB/cloud backup of the sandbox. The installed APK and its embedded
+Chaquopy/Python runtime live under `/data/app/...` and are managed by Android
+Package Manager and Chaquopy.
+
+| Windows location | Android location | Purpose |
+|---|---|---|
+| `~/.homepot` | `shared_prefs/CapacitorStorage.xml` via `AgentConfigStore` | Credentials, configuration overlay, stable identity, push/TLS values |
+| `C:\ProgramData\Homepot` | `files/` | Rotating agent log, submission log, retry queue, restart counter, shutdown marker |
+| Installed binaries | `/data/app/...` (APK) | App and embedded Python runtime packaged in the APK |
+| Update staging | `cache/updates/` | Temporary APK downloads deleted after install |
+
+#### Credentials, configuration, and identity
+
+`AgentConfigStore` owns:
+
+```text
+/data/user/0/com.homepot.agent/shared_prefs/CapacitorStorage.xml
+```
+
+- `homepot_*` keys and known managed logical keys are encrypted at rest as
+  `enc:v1:...` with AES-GCM using the Android Keystore key
+  `homepot_agent_store_key`.
+- This includes credentials, `backend_url`, the `homepot_agent_config`
+  overlay, push/FCM tokens, TLS material, and the agent enabled state.
+- `agent_identity` remains plaintext because it is the stable
+  pre-provisioning identity; `__homepot_keystore_version` is the migration
+  marker.
+- The `:agent` process reads and writes through the non-exported
+  `AgentStoreProvider`; no second plaintext credential copy is written under
+  `files/`.
+- Copying `CapacitorStorage.xml` off the device does not reveal the credentials
+  without the non-exportable Keystore key.
+- Unpair clears credential/config keys while preserving `agent_identity` and
+  the migration marker.
+
+#### Runtime state, logs, and update artefacts
+
+`PythonRuntimeHost` passes the app-private `files/` directory to Python:
+
+```text
+files/
+  logs/
+    agent.log
+    agent.log.1 ... agent.log.5
+  submissions.jsonl
+  .agent_submissions.jsonl       (legacy/fallback submission log)
+  .agent_retry_queue.json
+  .agent_restart_count
+  clean-shutdown.marker
+```
+
+- `logs/agent.log` is the rotating file log; rotation is 10 MiB per file with
+  5 backups.
+- `submissions.jsonl` is the active submission-attempt log; `.agent_retry_queue.json`
+  is the offline retry queue.
+- Local unpair/cleanup removes these state files and the `logs/` directory.
+- APK updates download into `cache/updates/` and delete the APK after install.
+- Native update state and the durable install-result outbox live in
+  `shared_prefs/homepot_apk_update_state.xml` and
+  `shared_prefs/homepot_apk_result_outbox.xml`.
+
+#### Inspecting on a device
+
+The sandbox is private to the app. On a debuggable build it can be inspected
+with `run-as`:
+
+```bash
+adb shell run-as com.homepot.agent ls -la files
+adb shell run-as com.homepot.agent ls -la files/logs
+adb shell run-as com.homepot.agent ls -la shared_prefs
+```
+
+Release builds are not readable without root; use the Dashboard Device Details
+and Live Logs pages for runtime visibility. Native logcat tags include
+`HomepotAgentRuntime`, `HomepotAgentManager`, and `HomepotApkUpdate`.
+
 ## 5. FCM push wake-ups and token lifecycle
 
 - `HomepotFirebaseMessagingService` is a non-exported

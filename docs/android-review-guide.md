@@ -246,8 +246,26 @@ rather than Linux defaults.
       in the shared `CapacitorStorage` namespace. Verify legacy plaintext values
       migrate during an upgrade install and that `agent_identity` and unrelated
       preferences remain plaintext.
+- [ ] Confirm the app-private sandbox is used, with no shared or external
+      storage files:
+      - Credentials/config/identity:
+        `/data/user/0/com.homepot.agent/shared_prefs/CapacitorStorage.xml`
+        through `AgentConfigStore` and Android Keystore.
+      - Runtime state/logs: `/data/user/0/com.homepot.agent/files/`
+        (`logs/agent.log`, `submissions.jsonl`, `.agent_retry_queue.json`,
+        `.agent_restart_count`, `clean-shutdown.marker`).
+      - Update downloads: `/data/user/0/com.homepot.agent/cache/updates/`
+        (temporary APK files deleted after install).
+      - Native update state/result outbox:
+        `shared_prefs/homepot_apk_update_state.xml` and
+        `shared_prefs/homepot_apk_result_outbox.xml`.
+- [ ] On a debuggable build, inspect the sandbox with `adb shell run-as
+      com.homepot.agent ls -la files shared_prefs` and
+      `adb shell run-as com.homepot.agent ls -la files/logs`.
 - [ ] Confirm no Windows paths (`%PROGRAMDATA%`, `homepot-ctl.ps1`, service
-      registration) appear or are attempted on Android.
+      registration) appear or are attempted on Android. See
+      [On-device storage layout](android-embedded-agent.md#on-device-storage-layout)
+      for the full layout and Windows-to-Android mapping.
 
 ### 3.6 Automated checks (pass locally, 2026-12-17)
 
