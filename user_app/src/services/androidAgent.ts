@@ -37,12 +37,6 @@ export async function startAndroidAppUpdate(): Promise<boolean> {
   return Boolean(result?.started)
 }
 
-export async function startAndroidAppRollback(): Promise<boolean> {
-  if (!isAndroidNativeAgentAvailable()) return false
-  const result = await HomepotAgent.startAppRollback()
-  return Boolean(result?.started)
-}
-
 export async function openAndroidBatteryOptimizationSettings(): Promise<boolean> {
   if (!isAndroidNativeAgentAvailable()) return false
   const result = await HomepotAgent.openBatteryOptimizationSettings()

@@ -1,10 +1,10 @@
 # Embedded Python Agent for Android
 
-- **Status:** Implemented slices 1 through 4K. Keystore storage, native
+- **Status:** Implemented slices 1 through 4M. Keystore storage, native
   actions, FCM wake-ups, boot gating, battery settings help, UI integration,
-  in-app APK update/rollback, the separate `:agent` process with IPC, optional
-  Android release signing support, and a debuggable-build rollback UI action
-  are in place.
+  in-app APK update, the separate `:agent` process with IPC, and optional
+  Android release signing support are in place. Rollback is initiated from the
+  Dashboard only, not from User App Settings.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-device-setup.md`,
@@ -47,11 +47,11 @@ Implemented runtime features:
   permission and notification permission for background confirmation).
 
 The React UI is wired to the plugin on native Android: SetupWizard starts the
-agent after provisioning, DeviceInfo queries native status to decide whether the
-debuggable-build rollback action is available, and AppProvider listens for the
-remote-unpair event. HomeDashboard and DeviceInfo do not render an in-app Agent
-Runtime card, start/stop controls, or battery settings button, keeping Android
-UI parity with desktop. Runtime status (heartbeat, uptime, restart count, and
+agent after provisioning, DeviceInfo offers the Update app action, and
+AppProvider listens for the remote-unpair event. HomeDashboard and DeviceInfo
+do not render an in-app Agent Runtime card, start/stop controls, or battery
+settings button, keeping Android UI parity with desktop. Rollback is a managed
+Dashboard action and is not offered in User App Settings. Runtime status (heartbeat, uptime, restart count, and
 push channel) is reported to the backend and shown on the Dashboard Device
 Details page; battery optimization is adjusted in Android system settings. The
 old "no agent yet" note is replaced by factual runtime guidance and remains
@@ -429,8 +429,8 @@ command history use the non-root `manage_access` Manage-tier grant.
   validate the full install on a real device with a stable signing key (the
   debug-signed CI APK requires uninstall/reinstall when the key changes), and
   confirm the background notification path and durable result retry on-device.
-  A dedicated Roll back app action is shown in Settings when the native status
-  reports rollback support (debuggable builds).
+  Rollback is exercised from the Dashboard `rollback_app` command, not from
+  User App Settings.
 - **Real-device UI/telemetry evidence:** validate agent startup after
   provisioning, Dashboard runtime fields (heartbeat, uptime, restarts, push
   status), Android battery-optimization state, and remote unpair on a real
@@ -454,15 +454,11 @@ UI integration notes:
   state, heartbeat, restart count, uptime, and push status live on the
   Dashboard Device Details page, and battery optimization is managed from
   Android system settings.
-- DeviceInfo queries native status once on mount only to decide whether the
-  debuggable-build rollback action is available; it does not poll or render
-  runtime state.
+- DeviceInfo does not query or render native runtime state.
 - DeviceInfo's Update app action starts the native Android updater and listens
-  for `appUpdateStatus` progress. On debuggable builds where native status
-  reports `rollbackSupported=true`, DeviceInfo also shows a Roll back app action
-  that starts the previous release feed; release builds continue to reject
-  lower-versionCode rollbacks and can use the `rollback_app` command for the
-  same explicit unsupported error.
+  for `appUpdateStatus` progress. Rollback is not offered in User App Settings;
+  it is initiated from the Dashboard `rollback_app` command. Release builds
+  continue to reject lower-versionCode rollbacks.
 - AppProvider listens for the native `deviceUnpaired` event, clears local
   credentials, and returns to Setup.
 
@@ -487,3 +483,4 @@ UI integration notes:
 | 4J | Signed release-variant black-box instrumented smoke coverage under production R8 rules and production signing activation/update validation guide | Done |
 | 4K | Read-only device validation evidence collector and runbook for baseline, reboot, Doze, FCM, and signed-update phases | Done |
 | 4L | Android UI parity: removed in-app Agent Runtime card from Home and Settings; Dashboard Device Details surfaces heartbeat, uptime, restarts, and push status | Done |
+| 4M | Android UI parity: removed the Roll back app action from User App Settings; rollback is Dashboard/MDM-only | Done |

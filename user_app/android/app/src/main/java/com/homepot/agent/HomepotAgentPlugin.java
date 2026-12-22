@@ -296,16 +296,10 @@ public class HomepotAgentPlugin extends Plugin {
     /** Start a native Android APK update (download, verify, confirm install). */
     @PluginMethod
     public void startAppUpdate(PluginCall call) {
-        startNativeAppUpdate(call, false);
+        startNativeAppUpdate(call);
     }
 
-    /** Start a native Android rollback through the previous feed. */
-    @PluginMethod
-    public void startAppRollback(PluginCall call) {
-        startNativeAppUpdate(call, true);
-    }
-
-    private void startNativeAppUpdate(PluginCall call, boolean rollback) {
+    private void startNativeAppUpdate(PluginCall call) {
         Context context = getContext();
         if (context == null) {
             call.reject("Capacitor context is not available");
@@ -313,27 +307,17 @@ public class HomepotAgentPlugin extends Plugin {
         }
         if (!context.getPackageManager().canRequestPackageInstalls()) {
             call.reject(
-                "Allow Install unknown apps for HOMEPOT Agent before " +
-                (rollback ? "rolling back" : "updating")
+                "Allow Install unknown apps for HOMEPOT Agent before updating"
             );
             return;
         }
-        if (rollback) {
-            String unsupported = ApkUpdateManager.rollbackUnsupportedReason(
-                context
-            );
-            if (unsupported != null) {
-                call.reject(unsupported);
-                return;
-            }
-        }
-        if (!AgentRuntimeManager.get(context).startApkUpdate(rollback, "")) {
+        if (!AgentRuntimeManager.get(context).startApkUpdate(false, "")) {
             call.reject("An app update is already in progress");
             return;
         }
         JSObject result = new JSObject();
         result.put("started", true);
-        result.put("mode", rollback ? "rollback" : "update");
+        result.put("mode", "update");
         call.resolve(result);
     }
 
