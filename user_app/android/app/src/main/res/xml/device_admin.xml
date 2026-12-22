@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Policies HOMEPOT Agent may use as a device admin. force-lock backs the
+     Lock Screen command (DevicePolicyManager.lockNow()). Reboot needs the
+     device-owner role and no extra policy entry. -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

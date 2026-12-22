@@ -104,7 +104,7 @@ describe('PushReview Android command permissions', () => {
         network_monitoring: true,
       },
     });
-    renderCompose('REBOOT_SYSTEM');
+    renderCompose('RUN_SCRIPT');
     const button = await screen.findByRole('button', { name: /Not Supported/i });
     expect(button).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
@@ -122,6 +122,12 @@ describe('PushReview Android command permissions', () => {
     renderCompose('REBOOT_SYSTEM');
     expect(await screen.findByRole('button', { name: /Request Access/i })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /Not Supported/i })).not.toBeInTheDocument();
+  });
+
+  it('allows Reboot System with the manage_access grant on Android', async () => {
+    renderCompose('REBOOT_SYSTEM');
+    expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
   });
 
   it('keeps restart_agent gated on root_access on Android', async () => {

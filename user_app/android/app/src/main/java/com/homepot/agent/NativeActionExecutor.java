@@ -1,5 +1,7 @@
 package com.homepot.agent;
 
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -8,6 +10,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
@@ -53,6 +57,12 @@ final class NativeActionExecutor {
             if ("get_battery_status".equals(name)) {
                 return ok(batteryStatus(context));
             }
+            if ("lock_screen".equals(name)) {
+                return lockScreen(context);
+            }
+            if ("reboot".equals(name)) {
+                return reboot(context);
+            }
             if ("list_installed_programs".equals(name)) {
                 return ok(installedPrograms(context));
             }
@@ -81,6 +91,92 @@ final class NativeActionExecutor {
                 )
             );
         }
+    }
+
+    /** Seconds between acknowledging a reboot and performing it. */
+    static final int REBOOT_DELAY_SECONDS = 5;
+
+    /**
+     * Lock the screen through DevicePolicyManager. Requires HOMEPOT Agent to
+     * be an active device admin; otherwise prompts the user with a
+     * notification and returns an explicit error.
+     */
+    private static JSONObject lockScreen(Context context) throws JSONException {
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        if (dpm == null) {
+            return error("Device policy service is unavailable");
+        }
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        if (!dpm.isAdminActive(admin)) {
+            Intent activate = new Intent(
+                DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN
+            );
+            activate.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+            activate.putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Lets your HOMEPOT administrator lock this device's screen."
+            );
+            boolean prompted =
+                AgentNotifications.showDeviceAdminActivationNotification(
+                    context,
+                    activate
+                );
+            return error(
+                "Screen lock needs HOMEPOT Agent to be a device admin. " +
+                (
+                    prompted
+                        ? "Tap the HOMEPOT notification on the device to " +
+                          "activate it, then send Lock Screen again."
+                        : "Enable it under Settings > Security > Device " +
+                          "admin apps, then send Lock Screen again."
+                )
+            );
+        }
+        dpm.lockNow();
+        JSONObject result = new JSONObject();
+        result.put("message", "screen locked");
+        result.put("method", "DevicePolicyManager.lockNow");
+        return ok(result);
+    }
+
+    /**
+     * Reboot through DevicePolicyManager. Only the device owner may reboot,
+     * so other devices get an explicit error. The reboot is delayed briefly
+     * so the agent can report the result first.
+     */
+    private static JSONObject reboot(Context context) throws JSONException {
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        if (dpm == null) {
+            return error("Device policy service is unavailable");
+        }
+        if (!dpm.isDeviceOwnerApp(context.getPackageName())) {
+            return error(
+                "Reboot needs HOMEPOT Agent to be the device owner. Provision " +
+                "it with 'adb shell dpm set-device-owner " +
+                "com.homepot.agent/.HomepotDeviceAdminReceiver' on a device " +
+                "with no accounts."
+            );
+        }
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        new Handler(Looper.getMainLooper()).postDelayed(
+            () -> {
+                try {
+                    dpm.reboot(admin);
+                } catch (RuntimeException failure) {
+                    Log.w(TAG, "Reboot failed: " + failure.getMessage());
+                }
+            },
+            REBOOT_DELAY_SECONDS * 1000L
+        );
+        JSONObject result = new JSONObject();
+        result.put("message", "reboot scheduled");
+        result.put("delay_seconds", REBOOT_DELAY_SECONDS);
+        result.put("method", "DevicePolicyManager.reboot");
+        return ok(result);
     }
 
     /**

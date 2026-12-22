@@ -833,6 +833,124 @@ def test_list_installed_programs_android_reports_bridge_failures(
     assert expected_error in result["result"]["error"]
 
 
+@pytest.mark.parametrize(
+    "runner, native_action, described_type, described",
+    [
+        (
+            "lock",
+            "lock_screen",
+            "lock_screen",
+            "DevicePolicyManager.lockNow() (Android device admin)",
+        ),
+        (
+            "reboot",
+            "reboot",
+            "restart",
+            "DevicePolicyManager.reboot() (Android device owner)",
+        ),
+    ],
+)
+def test_android_lock_and_reboot_use_device_policy_bridge(
+    runner, native_action, described_type, described
+):
+    """Android lock/reboot go through the native bridge, never a subprocess."""
+    from homepot.agent.utils.command_poller import (
+        _describe_executed_command,
+        _run_lock_screen,
+        _system_control,
+    )
+
+    native = {"ok": True, "result": {"message": "done"}}
+    with (
+        patch(
+            "homepot.agent.utils.command_poller.is_android",
+            return_value=True,
+        ),
+        patch(
+            "homepot.agent.utils.command_poller.execute_native_action",
+            return_value=native,
+        ) as action,
+        patch("homepot.agent.utils.command_poller.subprocess.run") as run,
+    ):
+        result = (
+            _run_lock_screen({}) if runner == "lock" else _system_control("restart")
+        )
+        text = _describe_executed_command(
+            described_type, {"command_type": described_type, "payload": {}}
+        )
+
+    action.assert_called_once_with(native_action, {})
+    run.assert_not_called()
+    assert result == {"status": "completed", "result": {"message": "done"}}
+    assert text == described
+
+
+@pytest.mark.parametrize(
+    "native, expected_error",
+    [
+        (None, "without a native bridge callback"),
+        (
+            {
+                "ok": False,
+                "error": "Screen lock needs HOMEPOT Agent to be a device admin.",
+            },
+            "device admin",
+        ),
+        ({"ok": True, "result": "bad"}, "returned no result"),
+    ],
+)
+def test_android_lock_screen_reports_native_failures(native, expected_error):
+    """A missing device admin or bridge is an explicit failure, never success."""
+    from homepot.agent.utils.command_poller import _run_lock_screen
+
+    with (
+        patch(
+            "homepot.agent.utils.command_poller.is_android",
+            return_value=True,
+        ),
+        patch(
+            "homepot.agent.utils.command_poller.execute_native_action",
+            return_value=native,
+        ),
+    ):
+        result = _run_lock_screen({})
+
+    assert result["status"] == "failed"
+    assert expected_error in result["result"]["error"]
+
+
+def test_android_shutdown_stays_unsupported():
+    """Only reboot is routed natively on Android; shutdown stays refused."""
+    from homepot.agent.utils.command_poller import _system_control
+
+    with (
+        patch(
+            "homepot.agent.utils.command_poller.is_android",
+            return_value=True,
+        ),
+        patch("homepot.agent.utils.command_poller.execute_native_action") as action,
+    ):
+        result = _system_control("shutdown")
+
+    action.assert_not_called()
+    assert result["status"] == "failed"
+    assert "not supported on Android" in result["result"]["error"]
+
+
+def test_restart_permission_is_manage_access_only_on_android():
+    """Android reboot uses manage_access; every other OS keeps root_access."""
+    assert required_permissions_for_command("restart") == ["root_access"]
+    assert required_permissions_for_command("restart", is_android_device=True) == [
+        "manage_access"
+    ]
+    assert required_permissions_for_command("shutdown", is_android_device=True) == [
+        "root_access"
+    ]
+    assert required_permissions_for_command(
+        "restart_agent", is_android_device=True
+    ) == ["root_access"]
+
+
 def test_lock_screen_in_command_types_and_permission():
     """lock_screen is registered and gated on command_execution."""
     assert "lock_screen" in COMMAND_TYPES

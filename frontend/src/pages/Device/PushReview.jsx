@@ -629,10 +629,12 @@ function resolveDefaultData(templates, templateKey, osDetails) {
 }
 
 // Android reports root_access as unsupported, but the backend deliberately
-// allows APK update/rollback with the Android Manage-tier manage_access grant.
-// Mirror that exception here so the composer does not block those two commands
-// behind a permission Android can never grant. restart_agent stays root-gated.
-const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app']);
+// allows APK update/rollback and reboot (DevicePolicyManager, device owner)
+// with the Android Manage-tier manage_access grant. Mirror that exception here
+// (agent: ANDROID_MANAGE_ACCESS_COMMANDS) so the composer does not block those
+// commands behind a permission Android can never grant. restart_agent stays
+// root-gated.
+const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app', 'restart']);
 
 function requiredPermissionForTemplate(template, osDetails) {
   if (!template) return null;

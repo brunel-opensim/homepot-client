@@ -267,6 +267,11 @@ def _command_data(command: Dict[str, Any]) -> Dict[str, Any]:
     return data if isinstance(data, dict) else payload
 
 
+# Commands that Android runs through native, non-root APIs and therefore gate
+# on the Android Manage-tier ``manage_access`` consent instead of root_access.
+ANDROID_MANAGE_ACCESS_COMMANDS = frozenset({"update_app", "rollback_app", "restart"})
+
+
 def required_permissions_for_command(
     command_type: str,
     payload: Optional[Dict[str, Any]] = None,
@@ -277,8 +282,10 @@ def required_permissions_for_command(
 
     On Android the APK updater runs without root, so app update/rollback use
     the Android Manage-tier ``manage_access`` consent instead of root_access.
+    Reboot on Android goes through ``DevicePolicyManager.reboot()`` (device
+    owner), not root, so it uses the same Manage-tier consent.
     """
-    if is_android_device and command_type in {"update_app", "rollback_app"}:
+    if is_android_device and command_type in ANDROID_MANAGE_ACCESS_COMMANDS:
         return ["manage_access"]
     required: List[str] = []
     base_permission = REQUIRED_PERMISSION.get(command_type)
@@ -2139,13 +2146,45 @@ def _run_disk_cleanup(data: Dict[str, Any]) -> Dict[str, Any]:
 # --- lock_screen ------------------------------------------------------------
 
 
+def _run_android_device_action(action: str, label: str) -> Dict[str, Any]:
+    """Run a DevicePolicyManager-backed native action and report honestly."""
+    response = execute_native_action(action, {})
+    if response is None:
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    f"{label} is unavailable on Android without a native "
+                    "bridge callback"
+                )
+            },
+        }
+    if not response.get("ok"):
+        return {
+            "status": "failed",
+            "result": {"error": str(response.get("error") or f"{label} failed")},
+        }
+    native_result = response.get("result")
+    if not isinstance(native_result, dict):
+        return {
+            "status": "failed",
+            "result": {"error": f"{label} returned no result"},
+        }
+    return {"status": "completed", "result": native_result}
+
+
 def _run_lock_screen(data: Dict[str, Any]) -> Dict[str, Any]:
     """Lock the terminal's screen (session lock).
 
     Windows locks the workstation via ``rundll32``; macOS sleeps the display
     (``pmset``); Linux locks the session via ``loginctl``. No elevation is
     required — locking is a per-session action.
+
+    Android locks through the native ``DevicePolicyManager.lockNow()`` action,
+    which needs HOMEPOT Agent to be an active device admin.
     """
+    if is_android():
+        return _run_android_device_action("lock_screen", "lock screen")
     if _is_windows_platform():
         argv = ["rundll32.exe", "user32.dll,LockWorkStation"]
     elif platform.system() == "Darwin":
@@ -3024,6 +3063,8 @@ def _apply_config(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 def _system_control(command_type: str) -> Dict[str, Any]:
     """Reboot or power off the host system via elevation."""
     if is_android():
+        if command_type == "restart":
+            return _run_android_device_action("reboot", "reboot")
         return {
             "status": "failed",
             "result": {
@@ -5125,10 +5166,14 @@ def _describe_executed_command(
         return str(data.get("command") or data.get("script") or command_type)
 
     if command_type == "restart":
+        if is_android():
+            return "DevicePolicyManager.reboot() (Android device owner)"
         return "shutdown /r /t 0" if windows else "shutdown -r now"
     if command_type == "shutdown":
         return "shutdown /s /t 0" if windows else "shutdown -h now"
     if command_type == "lock_screen":
+        if is_android():
+            return "DevicePolicyManager.lockNow() (Android device admin)"
         return (
             "rundll32.exe user32.dll,LockWorkStation"
             if windows
