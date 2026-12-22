@@ -22,8 +22,9 @@ export function emitPermissionsChanged(): void {
 // maps to the OS-specific management grant:
 // - desktop/server: root_access (scoped elevation; command/script execution,
 //   filesystem scans, config/firmware updates, reboot/shutdown);
-// - Android: manage_access (non-root app update/rollback and command history;
-//   Android deliberately has no root_access capability).
+// - Android: manage_access (non-root Manage tier for app update/rollback,
+//   configuration, screen-lock/app policies, app controls, agent restart,
+//   and device-owner reboot; Android deliberately has no root_access).
 export const MANAGE_KEY = 'root_access'
 export const MANAGE_ACCESS_KEY = 'manage_access'
 export const MANAGE_KEYS = [MANAGE_KEY, MANAGE_ACCESS_KEY]

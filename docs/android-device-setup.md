@@ -29,7 +29,8 @@ Android is a first-class OS family. The backend derives these values from
 - `os_family`: `android`
 - `root_access`: not supported
 - `manage_access`: supported (Android non-root Manage tier for app
-  update/rollback and command history)
+  update/rollback, supported configuration, screen-lock/app policy, app
+  launch/suspend, agent restart, and device-owner reboot)
 - `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring`: supported
 - push channel: `fcm` when Firebase is configured and the device registers a
@@ -209,6 +210,12 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    - `management_mode` is `agent` when the embedded agent is connected
    - `root_access` is unsupported
    - `manage_access` is supported
+   - HOMEPOT Agent is an active device admin for lock screen and screen-lock
+     timeout; provisioning it as device owner additionally enables reboot,
+     app hide/suspend policies, app launch, brightness, and password policy.
+     Commands with no Android API (root shell, shutdown, OS services, winget
+     installs, Wi-Fi policy, full filesystem scan) stay root-gated and show
+     Not Supported.
 5. On the Dashboard Device Details page, check the **Push** row: it shows
    `FCM ready` when a token is registered, `FCM token pending` on builds
    without `google-services.json`, or `Unavailable - polling fallback`.

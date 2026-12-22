@@ -69,7 +69,8 @@ toggles, which map to `device_permissions` on the backend:
 - **Monitor** — `command_execution`, `process_monitoring`, `filesystem_access`,
   `network_monitoring`.
 - **Manage** — `root_access` on desktop/server OSes, or the non-root
-  `manage_access` key on Android (app update/rollback and command history).
+  `manage_access` key on Android (app update/rollback and supported
+  DevicePolicyManager/AudioManager/Settings/PackageManager controls).
   Manage depends on Monitor, so revoking Monitor also clears Manage.
 
 This is the single authority and is **unchanged** by the service model:

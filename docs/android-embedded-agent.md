@@ -374,9 +374,10 @@ and Live Logs pages for runtime visibility. Native logcat tags include
 
 The backend permission gate remains authoritative. The agent re-fetches
 `device_permissions` and refuses ungranted commands before ACK or execution.
-Android reports `root_access=false` and `manage_access=true`; root-gated
-commands are denied, not silently downgraded, while app update/rollback and
-command history use the non-root `manage_access` Manage-tier grant.
+Android reports `root_access=false` and `manage_access=true`. Commands
+implemented with non-root Android APIs use the `manage_access` Manage-tier
+grant; commands Android cannot perform remain root-gated and are denied rather
+than silently downgraded.
 
 - Diagnostic commands (health check, process/network/listings, system info,
   battery, network test, support bundle, and similar) run in the Python runtime
@@ -386,9 +387,35 @@ command history use the non-root `manage_access` Manage-tier grant.
   Fields the sandbox cannot expose (for example SSID/RSSI, temperatures,
   CPU speed, and active connection count) are omitted from Live Logs or
   reported as unavailable instead of misleading zeros.
-- `restart_agent` stays gated on `root_access`, which Android does not support,
-  so the Dashboard shows Request Access for it on Android; use the app's Agent
-  Runtime Start/Stop controls instead.
+- Android Manage-tier commands map to `manage_access` and use native
+  DevicePolicyManager/AudioManager/Settings/PackageManager actions:
+  - `update_app` and `rollback_app` use `ApkUpdateManager` (see below).
+  - `restart` uses `DevicePolicyManager.reboot()` (device owner required).
+  - `restart_agent` stops the embedded runtime with
+    `AgentLifecycleResult.RESTART_REQUESTED`; `AgentSupervisor` respawns it.
+  - `update_config` applies `volume` with `AudioManager.setStreamVolume`,
+    `brightness` with `DevicePolicyManager.setSystemSetting` (device owner)
+    or `Settings.System` with Modify system settings access, and downloads +
+    verifies firmware URLs through the shared Python helper. Keys without an
+    Android action are reported as `unsupported` per key.
+  - `set_screen_lock_policy` applies `timeout_minutes` with
+    `DevicePolicyManager.setMaximumTimeToLock` (device admin) and
+    `require_password` with `setRequiredPasswordComplexity` (Android 12+,
+    device owner) or `setPasswordQuality` (older releases, device owner).
+  - `set_app_policy` uses `DevicePolicyManager.setApplicationHidden` (device
+    owner) to hide blocked packages or non-system user apps not on an allowlist,
+    and unhides packages previously hidden by the agent. System packages are
+    kept in allowlist mode to avoid hiding the launcher/settings/system UI.
+  - `start_program` launches the app package with a PackageManager launch
+    intent (device owner, so background activity launch is allowed) and
+    resumes a suspended package first. `stop_program` suspends the app package
+    with `setPackagesSuspended` (device owner). Both expect `package`.
+  - `lock_screen` uses `DevicePolicyManager.lockNow()` (device admin).
+- Commands with no standard Android non-root API remain root-gated and the
+  Dashboard marks them Not Supported on Android: `run_command`, `run_script`,
+  `scan_filesystem`, `shutdown`, `restart_service`, `set_service_state`,
+  `set_wifi_policy`, `bootstrap_winget`, and
+  `install_program`/`uninstall_program`/`update_program`/`upgrade_all_programs`.
 - `notify_user` routes through the native notification path.
 - `get_battery_status`, battery alert checks, status snapshots, and telemetry
   use the native Android battery read. Battery alert policy files live in the
@@ -408,8 +435,9 @@ command history use the non-root `manage_access` Manage-tier grant.
   debug-signing mismatches) are reported explicitly to the command log. On
   Android, update/rollback commands require the non-root Manage-tier
   `manage_access` owner grant rather than `root_access`; the Dashboard Compose
-  Command page mirrors that rule so those two commands can be queued without
-  `root_access`. The poller leaves
+  Command page mirrors the Android Manage-tier mapping so supported commands
+  can be queued without `root_access` while unsupported root-gated commands
+  show Not Supported. The poller leaves
   the command in its acknowledged state and skips a status write while the
   native updater downloads/installs, so a fast native failure cannot be
   overwritten; `ApkInstallReceiver` is the only terminal result writer.
@@ -472,9 +500,10 @@ command history use the non-root `manage_access` Manage-tier grant.
   updates; keep the environment restricted to `main` (optionally with required
   reviewers) and back up the key outside the repository.
 - Expected APK permissions are asserted exactly:
-  `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
-  `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`,
-  `RECEIVE_BOOT_COMPLETED`, `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`,
+  `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`,
+  `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`,
+  `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`,
   `com.google.android.c2dm.permission.RECEIVE`, and
   `com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 - CI runs Android lint, JVM unit tests, debug/release APK builds, APK content

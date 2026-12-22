@@ -74,7 +74,7 @@ const FALLBACK_COMMAND_TEMPLATES = {
       brightness: 75,
     },
     description:
-      'Update system settings with root privileges. Volume uses the Windows legacy audio API (may not move the modern master slider on all systems); brightness uses DDC/CI with a WMI fallback and reports failure when the panel does not support software control.',
+      'Update system settings. On desktop/server this needs root access; on Android the Manage grant applies media volume (AudioManager) and brightness (device owner or Modify system settings). Unsupported keys are reported per key.',
   },
   REBOOT_SYSTEM: {
     label: 'Reboot System',
@@ -82,7 +82,8 @@ const FALLBACK_COMMAND_TEMPLATES = {
     group: 'System',
     permission: 'root_access',
     defaultData: {},
-    description: 'Reboot the system the User App runs on. The reboot begins immediately.',
+    description:
+      'Reboot the system the User App runs on. The reboot begins immediately. On Android this requires HOMEPOT Agent to be the device owner.',
   },
   RESTART_AGENT: {
     label: 'Restart Agent',
@@ -133,8 +134,11 @@ const FALLBACK_COMMAND_TEMPLATES = {
       path: 'notepad.exe',
       args: [],
     },
+    defaultDataByOS: {
+      android: { package: 'com.example.app' },
+    },
     description:
-      'Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments.',
+      'Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments. On Android, provide the app package name (device owner required).',
   },
   STOP_PROGRAM: {
     label: 'Stop Program',
@@ -145,8 +149,11 @@ const FALLBACK_COMMAND_TEMPLATES = {
       name: 'notepad.exe',
       force: false,
     },
+    defaultDataByOS: {
+      android: { package: 'com.example.app' },
+    },
     description:
-      'Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped.',
+      'Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped. On Android, suspends the app package (device owner required); Start Program resumes it.',
   },
   BOOTSTRAP_WINGET: {
     label: 'Bootstrap Winget (App Installer)',
@@ -306,8 +313,16 @@ const FALLBACK_COMMAND_TEMPLATES = {
       enforce: true,
       notify_user: true,
     },
+    defaultDataByOS: {
+      android: {
+        mode: 'blocklist',
+        apps: [{ name: 'Example App', package: 'com.example.app' }],
+        enforce: true,
+        notify_user: false,
+      },
+    },
     description:
-      'Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps.',
+      'Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps. On Android, device owner hides/unhides app packages.',
   },
   SET_WIFI_POLICY: {
     label: 'Set Wi-Fi Policy',
@@ -333,7 +348,7 @@ const FALLBACK_COMMAND_TEMPLATES = {
       require_password: true,
     },
     description:
-      'Configure screen lock: inactivity timeout before lock and whether a PIN/password is required to unlock.',
+      'Configure screen lock: inactivity timeout before lock and whether a PIN/password is required to unlock. On Android, timeout needs device admin and require_password needs device owner.',
   },
   COLLECT_SUPPORT_BUNDLE: {
     label: 'Collect Support Bundle',
@@ -365,7 +380,8 @@ const FALLBACK_COMMAND_TEMPLATES = {
     group: 'System',
     permission: 'root_access',
     defaultData: {},
-    description: 'Shut down the system the User App runs on. The shutdown begins immediately.',
+    description:
+      'Shut down the system the User App runs on. The shutdown begins immediately. Not supported on Android (use Reboot System with a device owner).',
   },
   DISK_CLEANUP: {
     label: 'Disk Cleanup',
@@ -628,13 +644,26 @@ function resolveDefaultData(templates, templateKey, osDetails) {
   return override ? { ...base, ...override } : { ...base };
 }
 
-// Android reports root_access as unsupported, but the backend deliberately
-// allows APK update/rollback and reboot (DevicePolicyManager, device owner)
-// with the Android Manage-tier manage_access grant. Mirror that exception here
+// Android reports root_access as unsupported, but the backend allows the
+// Android Manage-tier manage_access grant for commands implemented through
+// non-root native APIs: app update/rollback, device-owner reboot, agent
+// restart, configuration (volume/brightness/firmware verification), screen
+// lock policy, app policy, and app launch/suspend. Mirror that exception here
 // (agent: ANDROID_MANAGE_ACCESS_COMMANDS) so the composer does not block those
-// commands behind a permission Android can never grant. restart_agent stays
-// root-gated.
-const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app', 'restart']);
+// commands behind a permission Android can never grant. Commands Android cannot
+// perform (root shell, shutdown, services, winget, Wi-Fi policy, filesystem
+// scan) stay root-gated and show Not Supported.
+const ANDROID_MANAGE_ACCESS_ACTIONS = new Set([
+  'update_app',
+  'rollback_app',
+  'restart',
+  'restart_agent',
+  'update_config',
+  'set_screen_lock_policy',
+  'set_app_policy',
+  'start_program',
+  'stop_program',
+]);
 
 function requiredPermissionForTemplate(template, osDetails) {
   if (!template) return null;

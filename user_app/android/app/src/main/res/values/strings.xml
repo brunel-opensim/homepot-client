@@ -4,5 +4,5 @@
     <string name="title_activity_main">HOMEPOT Agent</string>
     <string name="package_name">com.homepot.agent</string>
     <string name="custom_url_scheme">com.homepot.agent</string>
-    <string name="device_admin_description">Lets your HOMEPOT administrator lock this device\'s screen remotely.</string>
+    <string name="device_admin_description">Lets your HOMEPOT administrator lock this device\'s screen and apply screen-lock policies remotely.</string>
 </resources>

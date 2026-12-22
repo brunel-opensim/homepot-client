@@ -106,13 +106,15 @@ Root-gated commands (expected denied on Android; Reboot System is the exception 
 | 4.14 | Push "Shut Down System" | Denied cleanly (root_access) | | |
 | 4.15 | Push "Run Command" (privileged) | Denied cleanly (root_access) | | |
 | 4.16 | Push "Run Script" | Denied cleanly (root_access) | | |
-| 4.17 | Push "Apply Configuration" | Denied cleanly (root_access) | | |
+| 4.17 | Push "Apply Configuration" with `manage_access` | Volume applies via AudioManager; brightness applies with device owner or reports explicit access error; unsupported keys are reported per key | | |
 | 4.18 | Push "Scan Filesystem" | Denied cleanly (root_access) | | |
-| 4.19 | Push "Install/Uninstall/Update Program" | Denied cleanly (root_access) | | |
-| 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
+| 4.19 | Push "Install/Uninstall/Update/Upgrade Program" | Denied cleanly (root_access) | | |
+| 4.20 | Push "Start/Stop Program" with `manage_access` | Device owner starts the app package or suspends it for Stop; non-owner reports an explicit device-owner error | | |
 | 4.21 | Push "Update User App" with `manage_access` | Composer queues the command; Android installer confirmation opens; result reported | | |
 | 4.22 | Push "Roll Back User App" on debuggable build | Composer queues the command; rollback flow starts (or reports unsupported cleanly) | | |
-| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows "not supported on this device's OS" with the button disabled (root-gated, no access request sent); reopen the app or restart the device if runtime recovery is needed | | |
+| 4.23 | Push "Restart Agent" with `manage_access` | Composer queues; embedded supervisor restarts the runtime and the device returns online | | |
+| 4.23a | Push "Set Screen Lock Policy" with `manage_access` | Device admin timeout applies; require_password needs device owner or fails explicitly | | |
+| 4.23b | Push "Set App Policy" with `manage_access` | Device owner hides/unhides app packages; non-owner fails explicitly | | |
 | 4.24 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |
 | 4.25 | Push History reuse derives correct template | Reused command has correct params | | |
 

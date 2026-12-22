@@ -106,7 +106,9 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         description=(
             "Change device settings: volume, brightness, log_level, or hostname. "
             "The 'config' param is a dict of settings to apply; reversible via "
-            "snapshot; requires the owner's root_access grant."
+            "snapshot. Requires the owner's Manage grant (root_access on "
+            "desktop, manage_access on Android; Android applies volume and "
+            "brightness and reports unsupported keys)."
         ),
         required_params=("config",),
     ),
@@ -117,8 +119,9 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         reversible=True,
         required_permission="root_access",
         description=(
-            "Restart the device or host. Recovers to the prior running state; "
-            "requires the owner's root_access grant."
+            "Restart the device or host. Recovers to the prior running state. "
+            "Requires the owner's Manage grant (root_access on desktop, "
+            "manage_access on Android; Android needs device owner)."
         ),
         required_params=(),
     ),
@@ -145,7 +148,8 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
             "Restart the on-device agent process. The agent exits and its "
             "supervisor respawns it, briefly interrupting heartbeat/telemetry. "
             "Useful for recovering an online-but-misbehaving agent. Requires "
-            "root_access."
+            "the Manage grant (root_access on desktop, manage_access on "
+            "Android through the embedded supervisor)."
         ),
         required_params=(),
     ),
@@ -210,7 +214,10 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         risk_tier="T2",
         reversible=True,
         required_permission="root_access",
-        description="Start a program. Use 'path' (executable path or name on PATH) and optional 'args'.",
+        description=(
+            "Start a program. Use 'path' (executable path or name on PATH) and "
+            "optional 'args'. On Android use 'package' (device owner required)."
+        ),
         required_params=("path",),
     ),
     "stop_program": ActionSpec(
@@ -221,7 +228,8 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         required_permission="root_access",
         description=(
             "Stop a running process. Use 'name' (process name) or 'pid'. "
-            "Set 'force' to terminate immediately."
+            "Set 'force' to terminate immediately. On Android use 'package' "
+            "(device owner suspends the app; Start Program resumes it)."
         ),
         required_params=("name",),
     ),
@@ -378,7 +386,8 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
             "Configure application allow/block policy on the device. Supports "
             "blocklist (block specific apps) and allowlist (only allow specific "
             "apps) modes. Kills running instances of blocked apps and persists "
-            "the policy. Read-only diagnostic; requires root_access."
+            "the policy. Requires the Manage grant; on Android device owner "
+            "hides/unhides app packages (use 'package' entries)."
         ),
         required_params=("mode", "apps"),
     ),
@@ -391,7 +400,8 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         description=(
             "Configure screen lock policy: inactivity timeout before lock and "
             "whether a PIN/password is required to unlock. Persists policy. "
-            "Requires root_access."
+            "Requires the Manage grant; on Android timeout needs device admin "
+            "and require_password needs device owner."
         ),
         required_params=(),
     ),
