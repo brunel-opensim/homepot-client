@@ -59,6 +59,14 @@ final class NativeActionExecutor {
                 "Native action failed: " + failure.getMessage()
             );
             String detail = failure.getMessage();
+            AppEventLog.warning(
+                context,
+                "native_action",
+                "Native action " +
+                (action == null || action.trim().isEmpty() ? "unknown" : action.trim()) +
+                " failed: " +
+                (detail == null || detail.trim().isEmpty() ? "unknown error" : detail)
+            );
             return error(
                 "Native action failed: " +
                 (

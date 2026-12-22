@@ -68,6 +68,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            AppEventLog.info(this, "service", "Agent stop requested");
             manager.setAgentEnabledBestEffort(false);
             manager.stop();
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -79,18 +80,29 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             started = manager.start();
         } catch (RuntimeException error) {
             Log.w(TAG, "Unable to start embedded agent: " + error.getMessage());
+            AppEventLog.error(
+                this,
+                "service",
+                "Unable to start embedded agent: " + error.getMessage()
+            );
             started = false;
         }
         if (!started) {
             // The service may have been launched with startForegroundService;
             // enter foreground briefly before stopping so Android's 5-second
             // contract is always satisfied even when credentials were cleared.
+            AppEventLog.warning(
+                this,
+                "service",
+                "Agent service could not start; credentials missing or unpaired"
+            );
             startForegroundWithStatus(manager.getStatus());
             stopForeground(STOP_FOREGROUND_REMOVE);
             foregroundStarted = false;
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        AppEventLog.info(this, "service", "Agent service started");
         startForegroundWithStatus(manager.getStatus());
         return START_STICKY;
     }
@@ -106,6 +118,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             foregroundStarted = false;
         }
         serviceRunning = false;
+        AppEventLog.info(this, "service", "Agent service stopped");
         super.onDestroy();
     }
 
@@ -135,6 +148,11 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
 
     @Override
     public void onUnpaired() {
+        AppEventLog.info(
+            this,
+            "unpair",
+            "Agent service stopped after remote unpair"
+        );
         stopSelf();
     }
 

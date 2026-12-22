@@ -15,6 +15,7 @@ import {
   checkAndroidAppUpdate,
   cleanupAndroidAgent,
   isAndroidNativeAgentAvailable,
+  recordAndroidAppEvent,
   startAndroidAppUpdate,
   stopAndroidAgent,
 } from '../services/androidAgent'
@@ -415,6 +416,7 @@ export default function DeviceInfo() {
     setUnpairStatus('disconnecting')
     setUnpairError('')
     setShowConfirm(false)
+    void recordAndroidAppEvent('info', 'unpair', 'Disconnect and unpair requested')
     try {
       const deviceId = await credentialStorage.getDeviceId()
       const apiKey = await credentialStorage.getApiKey()

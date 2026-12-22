@@ -305,6 +305,8 @@ files/
   logs/
     agent.log
     agent.log.1 ... agent.log.5
+    app-events.jsonl
+    app-events.jsonl.1 ... app-events.jsonl.2
   submissions.jsonl
   .agent_submissions.jsonl       (legacy/fallback submission log)
   .agent_retry_queue.json
@@ -312,8 +314,12 @@ files/
   clean-shutdown.marker
 ```
 
-- `logs/agent.log` is the rotating file log; rotation is 10 MiB per file with
-  5 backups.
+- `logs/agent.log` is the rotating Python agent file log; rotation is 10 MiB
+  per file with 5 backups.
+- `logs/app-events.jsonl` is the bounded native application event log shown
+  under **Application Events** on the User App Logs page. It records native
+  lifecycle events such as service start/stop, FCM, updates, unpair, setup,
+  permissions, and errors. It rotates at 1 MiB with 2 backups.
 - `submissions.jsonl` is the active submission-attempt log; `.agent_retry_queue.json`
   is the offline retry queue.
 - Local unpair/cleanup removes these state files and the `logs/` directory.
@@ -550,6 +556,9 @@ UI integration notes:
   builds continue to reject lower-versionCode rollbacks.
 - AppProvider listens for the native `deviceUnpaired` event, clears local
   credentials, and returns to Setup.
+- The User App Logs page reads the bounded native `files/logs/app-events.jsonl`
+  log through the `HomepotAgent.getRecentLogs` bridge on Android, matching the
+  desktop Application Events section.
 
 ## 11. Delivery history
 

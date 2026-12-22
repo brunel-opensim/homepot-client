@@ -17,9 +17,19 @@ import type {
   JobHistoryEntry,
 } from '../services/api'
 import { ApiError } from '../services/api'
+import {
+  getRecentAndroidLogs,
+  isAndroidNativeAgentAvailable,
+} from '../services/androidAgent'
 import { DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
 
-type AppLogEntry = Awaited<ReturnType<NonNullable<Window['electronAPI']>['app']['getRecentLogs']>>[number]
+interface AppLogEntry {
+  id: string
+  timestamp: string
+  level: string
+  category: string
+  message: string
+}
 
 // The device emits a status report roughly every 30s, so a larger window is
 // just a wall of near-identical lines. The Logs page only surfaces the latest
@@ -141,12 +151,17 @@ export default function Logs() {
   const [error, setError] = useState('')
 
   const refresh = useCallback(async () => {
-    const getRecentLogs = window.electronAPI?.app.getRecentLogs
-    if (!getRecentLogs) {
-      setError('Application logs are available in the desktop app.')
-      return
-    }
     try {
+      if (isAndroidNativeAgentAvailable()) {
+        setLogs(await getRecentAndroidLogs(15))
+        setError('')
+        return
+      }
+      const getRecentLogs = window.electronAPI?.app.getRecentLogs
+      if (!getRecentLogs) {
+        setError('Application logs are available in the desktop app.')
+        return
+      }
       setLogs(await getRecentLogs(15))
       setError('')
     } catch (err) {

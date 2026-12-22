@@ -5,11 +5,19 @@ import { AppProvider } from '../context/AppProvider'
 import Logs from '../views/Logs'
 
 const getRecentLogs = vi.fn()
+const getRecentAndroidLogs = vi.fn()
+const mockAndroidAgent = vi.hoisted(() => ({ available: false }))
 const fetchDeviceLogs = vi.fn()
 const fetchDeviceAuditEvents = vi.fn()
 const fetchDeviceCommandHistory = vi.fn()
 const fetchDeviceAlerts = vi.fn()
 const fetchDeviceJobHistory = vi.fn()
+
+vi.mock('../services/androidAgent', () => ({
+  isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+  getRecentAndroidLogs: (...args: unknown[]) => getRecentAndroidLogs(...args),
+  addAndroidAgentListener: vi.fn().mockResolvedValue(null),
+}))
 
 vi.mock('../services/credentialStorage', () => ({
   credentialStorage: {
@@ -65,6 +73,9 @@ describe('Logs', () => {
   beforeEach(() => {
     getRecentLogs.mockReset()
     getRecentLogs.mockResolvedValue([])
+    getRecentAndroidLogs.mockReset()
+    getRecentAndroidLogs.mockResolvedValue([])
+    mockAndroidAgent.available = false
     fetchDeviceLogs.mockReset()
     fetchDeviceLogs.mockResolvedValue([])
     fetchDeviceAuditEvents.mockReset()
@@ -86,6 +97,26 @@ describe('Logs', () => {
     expect(await screen.findByText('Application Logs')).toBeInTheDocument()
     expect(await screen.findByText('HOMEPOT Agent started')).toBeInTheDocument()
     expect(getRecentLogs).toHaveBeenCalledWith(15)
+  })
+
+  it('renders native Android application events without the Electron bridge', async () => {
+    mockAndroidAgent.available = true
+    window.electronAPI = undefined
+    getRecentAndroidLogs.mockResolvedValue([
+      {
+        id: 'android-event-1',
+        timestamp: '2026-12-22T10:00:00.000Z',
+        category: 'service',
+        level: 'info',
+        message: 'Agent service started',
+      },
+    ])
+    renderWithProviders(<Logs />)
+    expect(await screen.findByText('Agent service started')).toBeInTheDocument()
+    expect(getRecentAndroidLogs).toHaveBeenCalledWith(15)
+    expect(
+      screen.queryByText('Application logs are available in the desktop app.'),
+    ).not.toBeInTheDocument()
   })
 
   it('shows empty state when there is no data', async () => {

@@ -62,6 +62,11 @@ final class AgentPushTokens {
     static void requestTokenAsync(Context context) {
         if (!isAvailable(context)) {
             Log.i(TAG, "Firebase not configured; FCM push fallback to polling");
+            AppEventLog.info(
+                context,
+                "push",
+                "Firebase not configured; FCM fallback to polling"
+            );
             return;
         }
         Context appContext = context.getApplicationContext();
@@ -71,10 +76,17 @@ final class AgentPushTokens {
                 .addOnCompleteListener(task -> {
                     if (!task.isSuccessful()) {
                         Throwable error = task.getException();
+                        String detail = error != null
+                            ? error.getMessage()
+                            : "unknown";
                         Log.w(
                             TAG,
-                            "FCM token request failed: " +
-                            (error != null ? error.getMessage() : "unknown")
+                            "FCM token request failed: " + detail
+                        );
+                        AppEventLog.warning(
+                            appContext,
+                            "push",
+                            "FCM token request failed: " + detail
                         );
                         return;
                     }
@@ -84,10 +96,12 @@ final class AgentPushTokens {
                     }
                 });
         } catch (Throwable error) {
-            Log.w(
-                TAG,
-                "FCM unavailable: " +
-                (error != null ? error.getMessage() : "unknown")
+            String detail = error != null ? error.getMessage() : "unknown";
+            Log.w(TAG, "FCM unavailable: " + detail);
+            AppEventLog.warning(
+                context,
+                "push",
+                "FCM unavailable: " + detail
             );
         }
     }
@@ -104,11 +118,21 @@ final class AgentPushTokens {
             boolean changed = !value.equals(store.getPushToken());
             store.savePushToken(value);
             if (changed) {
+                AppEventLog.info(
+                    appContext,
+                    "push",
+                    "FCM registration token refreshed"
+                );
                 AgentRuntimeManager.get(appContext).onPushTokenChanged(value);
             }
         } catch (RuntimeException error) {
             Log.w(
                 TAG,
+                "Unable to persist FCM token: " + error.getMessage()
+            );
+            AppEventLog.warning(
+                appContext,
+                "push",
                 "Unable to persist FCM token: " + error.getMessage()
             );
         }

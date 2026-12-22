@@ -2,12 +2,14 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import {
   HomepotAgent,
   type AndroidAgentStatus,
+  type AndroidAppEventEntry,
   type AndroidAppUpdateCheck,
 } from './homepotAgentPlugin'
 
 export type {
   AndroidAgentStatus,
   AndroidAgentState,
+  AndroidAppEventEntry,
   AndroidAppUpdateCheck,
 } from './homepotAgentPlugin'
 
@@ -45,6 +47,27 @@ export async function startAndroidAppUpdate(): Promise<boolean> {
   if (!isAndroidNativeAgentAvailable()) return false
   const result = await HomepotAgent.startAppUpdate()
   return Boolean(result?.started)
+}
+
+export async function getRecentAndroidLogs(
+  limit = 15,
+): Promise<AndroidAppEventEntry[]> {
+  if (!isAndroidNativeAgentAvailable()) return []
+  const result = await HomepotAgent.getRecentLogs({ limit })
+  return Array.isArray(result?.logs) ? result.logs : []
+}
+
+export async function recordAndroidAppEvent(
+  level: string,
+  category: string,
+  message: string,
+): Promise<void> {
+  if (!isAndroidNativeAgentAvailable()) return
+  try {
+    await HomepotAgent.recordAppEvent({ level, category, message })
+  } catch {
+    // Native event logging is best-effort and must never break the UI flow.
+  }
 }
 
 export async function openAndroidBatteryOptimizationSettings(): Promise<boolean> {

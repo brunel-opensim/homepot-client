@@ -15,6 +15,7 @@ import {
   fetchDeviceStatus,
   updatePermissions,
 } from "../services/api";
+import { recordAndroidAppEvent } from "../services/androidAgent";
 
 interface PermissionEntry {
   key: string;
@@ -289,6 +290,13 @@ export default function Permissions() {
             console.warn("Managed elevation deprovision on toggle-off failed:", res.reason);
           }
         }
+        void recordAndroidAppEvent(
+          "info",
+          "permissions",
+          `${group === "monitor" ? "Monitor" : "Manage"} access ${
+            enabled ? "enabled" : "disabled"
+          }`,
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Sync failed";
         setError(msg);

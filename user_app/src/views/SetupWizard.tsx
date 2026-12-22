@@ -6,7 +6,11 @@ import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
 import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
-import { isAndroidNativeAgentAvailable, startAndroidAgent } from '../services/androidAgent'
+import {
+  isAndroidNativeAgentAvailable,
+  recordAndroidAppEvent,
+  startAndroidAgent,
+} from '../services/androidAgent'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [
@@ -449,6 +453,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       markCredentialsSaved()
       if (!(await startProvisionedAgent())) return
       await window.electronAPI?.agent.start()
+      void recordAndroidAppEvent('info', 'setup', 'Device setup completed')
       setLoading(false)
       setIsProvisioned(true)
       navigate('/home')
