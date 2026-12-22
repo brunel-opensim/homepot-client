@@ -47,9 +47,19 @@ public class BootReceiver extends BroadcastReceiver {
         }
         try {
             HomepotAgentService.start(context.getApplicationContext());
+            AppEventLog.info(
+                context,
+                "boot",
+                "Boot start requested agent service"
+            );
             return true;
         } catch (RuntimeException error) {
             Log.w(TAG, "Boot start unavailable: " + error.getMessage());
+            AppEventLog.warning(
+                context,
+                "boot",
+                "Boot start unavailable: " + error.getMessage()
+            );
             return false;
         }
     }

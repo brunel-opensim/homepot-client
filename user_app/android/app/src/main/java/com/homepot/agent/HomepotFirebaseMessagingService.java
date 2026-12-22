@@ -60,6 +60,13 @@ public class HomepotFirebaseMessagingService extends FirebaseMessagingService {
         AgentRuntimeManager.get(context).onPushWakeup();
         boolean hasTitle = title != null && !title.trim().isEmpty();
         boolean hasBody = body != null && !body.trim().isEmpty();
+        AppEventLog.info(
+            context,
+            "push",
+            hasTitle || hasBody
+                ? "Push notification received"
+                : "Push wake-up received"
+        );
         if (hasTitle || hasBody) {
             AgentNotifications.showUserNotification(
                 context,

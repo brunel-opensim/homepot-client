@@ -35,6 +35,14 @@ export interface AndroidAppUpdateCheck {
   message?: string | null
 }
 
+export interface AndroidAppEventEntry {
+  id: string
+  timestamp: string
+  level: string
+  category: string
+  message: string
+}
+
 export interface AndroidAgentPlugin {
   start(): Promise<AndroidAgentStatus>
   stop(): Promise<AndroidAgentStatus>
@@ -42,6 +50,12 @@ export interface AndroidAgentPlugin {
   cleanup(): Promise<AndroidAgentStatus>
   checkAppUpdate(): Promise<AndroidAppUpdateCheck>
   startAppUpdate(): Promise<{ started: boolean; mode: string }>
+  getRecentLogs(options: { limit: number }): Promise<{ logs: AndroidAppEventEntry[] }>
+  recordAppEvent(options: {
+    level?: string
+    category?: string
+    message: string
+  }): Promise<{ recorded: boolean }>
   openBatteryOptimizationSettings(): Promise<{ opened: boolean }>
   secureGet(options: { key: string }): Promise<{ value: string | null }>
   secureSetMany(options: { values: Record<string, string> }): Promise<void>

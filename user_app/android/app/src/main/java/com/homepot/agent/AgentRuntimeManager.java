@@ -864,6 +864,13 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     @Override
     public void onError(String message) {
         Log.w(TAG, message);
+        AppEventLog.warning(
+            appContext,
+            "agent",
+            message == null || message.trim().isEmpty()
+                ? "Embedded agent reported an error"
+                : message
+        );
         notifyStatusChanged();
         dispatchEvent(
             "agentError",

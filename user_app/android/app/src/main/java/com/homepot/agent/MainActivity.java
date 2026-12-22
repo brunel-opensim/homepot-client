@@ -11,5 +11,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HomepotAgentPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        AppEventLog.info(
+            this,
+            "application",
+            "HOMEPOT Agent " + BuildConfig.VERSION_NAME + " UI started"
+        );
     }
 }

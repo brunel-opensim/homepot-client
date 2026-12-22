@@ -30,6 +30,12 @@ public class ApkInstallReceiver extends BroadcastReceiver {
         boolean rollback = intent.getBooleanExtra(EXTRA_ROLLBACK, false);
         int sessionId = intent.getIntExtra(EXTRA_SESSION_ID, -1);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            AppEventLog.info(
+                context,
+                "app_update",
+                "Install confirmation requested for version " +
+                (version == null ? "unknown" : version)
+            );
             AgentRuntimeManager.get(context).dispatchAppUpdateStatus(
                 "awaiting_confirmation",
                 version,
@@ -91,6 +97,11 @@ public class ApkInstallReceiver extends BroadcastReceiver {
         );
         if (status == PackageInstaller.STATUS_SUCCESS) {
             String label = rollback ? "Rollback installed" : "Update installed";
+            AppEventLog.info(
+                context,
+                "app_update",
+                version == null ? label : label + " " + version
+            );
             ApkUpdateManager.reportResult(
                 context,
                 commandId,
@@ -109,6 +120,11 @@ public class ApkInstallReceiver extends BroadcastReceiver {
             statusMessage == null || statusMessage.trim().isEmpty()
                 ? "Install failed (status " + status + ")"
                 : statusMessage.trim()
+        );
+        AppEventLog.error(
+            context,
+            "app_update",
+            "Install failed: " + detail
         );
         ApkUpdateManager.reportResult(
             context,
@@ -131,6 +147,11 @@ public class ApkInstallReceiver extends BroadcastReceiver {
         int sessionId,
         String detail
     ) {
+        AppEventLog.error(
+            context,
+            "app_update",
+            "Install confirmation failed: " + detail
+        );
         ApkUpdateManager.abandonSession(context, sessionId);
         AgentRuntimeManager.get(context).onApkInstallFinished(sessionId);
         ApkUpdateManager.reportResult(

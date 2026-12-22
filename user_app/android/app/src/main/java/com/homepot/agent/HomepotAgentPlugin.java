@@ -188,8 +188,21 @@ public class HomepotAgentPlugin extends Plugin {
         manager.cleanup((success, errorMessage) -> {
             mainHandler.post(() -> {
                 if (success) {
+                    AppEventLog.info(
+                        context,
+                        "unpair",
+                        "Local credentials and agent state cleared"
+                    );
                     call.resolve(statusToJSObject(manager.getStatus()));
                 } else {
+                    AppEventLog.warning(
+                        context,
+                        "unpair",
+                        "Local cleanup failed: " +
+                        (errorMessage != null
+                            ? errorMessage
+                            : "unknown error")
+                    );
                     call.reject(
                         errorMessage != null
                             ? errorMessage
@@ -198,6 +211,49 @@ public class HomepotAgentPlugin extends Plugin {
                 }
             });
         });
+    }
+
+    /** Return recent native application events for the User App Logs page. */
+    @PluginMethod
+    public void getRecentLogs(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        int limit = call.getInt("limit", AppEventLog.DEFAULT_LIMIT);
+        JSArray logs = new JSArray();
+        for (JSONObject entry : AppEventLog.readRecent(context, limit)) {
+            JSObject item = new JSObject();
+            item.put("id", entry.optString("id", ""));
+            item.put("timestamp", entry.optString("timestamp", ""));
+            item.put("level", entry.optString("level", "info"));
+            item.put("category", entry.optString("category", "application"));
+            item.put("message", entry.optString("message", ""));
+            logs.put(item);
+        }
+        JSObject result = new JSObject();
+        result.put("logs", logs);
+        call.resolve(result);
+    }
+
+    /** Record one native application event from the WebView UI. */
+    @PluginMethod
+    public void recordAppEvent(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        AppEventLog.record(
+            context,
+            call.getString("level", "info"),
+            call.getString("category", "application"),
+            call.getString("message", "")
+        );
+        JSObject result = new JSObject();
+        result.put("recorded", true);
+        call.resolve(result);
     }
 
     /** Read one decrypted value from the Keystore-backed native store. */

@@ -755,6 +755,23 @@ public class AgentLifecycleTest {
         assertFalse(AgentRuntimeManager.get(context).getStore().isProvisioned());
     }
 
+    @Test
+    public void appEventLogPersistsNativeEventsNewestFirst() throws Exception {
+        AppEventLog.info(context, "test", "first native event");
+        AppEventLog.warning(context, "test", "second native event");
+
+        List<JSONObject> events = AppEventLog.readRecent(context, 15);
+
+        assertTrue(events.size() >= 2);
+        assertEquals("second native event", events.get(0).getString("message"));
+        assertEquals("warning", events.get(0).getString("level"));
+        assertEquals("test", events.get(0).getString("category"));
+        assertNotNull(events.get(0).getString("timestamp"));
+        assertNotNull(events.get(0).getString("id"));
+        assertEquals("first native event", events.get(1).getString("message"));
+        assertEquals("info", events.get(1).getString("level"));
+    }
+
     private void provisionTestDevice() throws Exception {
         JSONObject values = new JSONObject();
         values.put("homepot_device_id", TEST_DEVICE_ID);

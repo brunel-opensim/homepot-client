@@ -26,6 +26,8 @@ vi.mock('../services/androidAgent', () => ({
   stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
   cleanupAndroidAgent: (...args: unknown[]) => mockAndroidAgent.cleanup(...args),
   startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
+  getRecentAndroidLogs: vi.fn().mockResolvedValue([]),
+  recordAndroidAppEvent: vi.fn().mockResolvedValue(undefined),
   openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
     mockAndroidAgent.openBattery(...args),
   addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),

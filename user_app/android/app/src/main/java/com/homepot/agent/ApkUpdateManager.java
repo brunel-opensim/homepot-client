@@ -233,6 +233,12 @@ final class ApkUpdateManager {
             } else if (!feed.isNewerThan(current)) {
                 throw new IllegalStateException("Already up to date");
             }
+            AppEventLog.info(
+                appContext,
+                "app_update",
+                (rollback ? "Rollback" : "Update") +
+                " started for version " + version
+            );
             notifyStatus("downloading", version, "Downloading version " + version);
             File updatesDir = new File(appContext.getCacheDir(), "updates");
             if (!updatesDir.isDirectory() && !updatesDir.mkdirs()) {
@@ -269,6 +275,11 @@ final class ApkUpdateManager {
                 detail = "Unable to " + mode + " app";
             }
             Log.w(TAG, "APK " + mode + " failed: " + detail);
+            AppEventLog.error(
+                appContext,
+                "app_update",
+                "APK " + mode + " failed: " + detail
+            );
             notifyStatus("error", version, detail);
             reportResult(appContext, commandId, "failed", detail, version);
             return false;
