@@ -231,6 +231,7 @@ nav:
       - Android Engineer Quickstart: android-engineer-quickstart.md
       - Adding Android Devices: android-device-setup.md
       - Android Device Validation: android-device-validation.md
+      - Android Manage Details & Limitations: android-manage-capabilities.md
       - Embedded Python Agent for Android: android-embedded-agent.md
       - Trust Model & OS Elevation: user-app-trust-and-elevation.md
       - Host OS Interaction: userapp-os-interaction.md

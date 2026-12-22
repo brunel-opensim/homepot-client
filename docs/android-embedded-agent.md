@@ -7,8 +7,9 @@
   Dashboard only, not from User App Settings.
 - **Goal:** run the HOMEPOT agent on an Android device inside the User App APK,
   without Termux, a user-installed Python, or a repository checkout.
-- **Companions:** `docs/android-device-setup.md`,
-  `docs/android-review-guide.md`, `docs/user-app-trust-and-elevation.md`,
+- **Companions:** `docs/android-manage-capabilities.md`,
+  `docs/android-device-setup.md`, `docs/android-review-guide.md`,
+  `docs/user-app-trust-and-elevation.md`,
   `docs/device-boot-resilience-service.md`.
 
 ## 1. What is implemented
@@ -378,6 +379,11 @@ Android reports `root_access=false` and `manage_access=true`. Commands
 implemented with non-root Android APIs use the `manage_access` Manage-tier
 grant; commands Android cannot perform remain root-gated and are denied rather
 than silently downgraded.
+
+For the full Android Manage command details, device-admin vs device-owner
+roles, known limitations, and follow-up areas, see
+`docs/android-manage-capabilities.md`. The summary below covers the runtime
+behaviour.
 
 - Diagnostic commands (health check, process/network/listings, system info,
   battery, network test, support bundle, and similar) run in the Python runtime

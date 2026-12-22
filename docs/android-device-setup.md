@@ -30,7 +30,9 @@ Android is a first-class OS family. The backend derives these values from
 - `root_access`: not supported
 - `manage_access`: supported (Android non-root Manage tier for app
   update/rollback, supported configuration, screen-lock/app policy, app
-  launch/suspend, agent restart, and device-owner reboot)
+  launch/suspend, agent restart, and device-owner reboot). See
+  `docs/android-manage-capabilities.md` for command details, role requirements,
+  and known limitations.
 - `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring`: supported
 - push channel: `fcm` when Firebase is configured and the device registers a
