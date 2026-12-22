@@ -393,6 +393,7 @@ jobs:
           allowed_permissions = {
               "android.permission.INTERNET",
               "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
               "android.permission.POST_NOTIFICATIONS",
@@ -410,10 +411,10 @@ jobs:
               sys.exit(1)
           print(
               "  ok: permissions = INTERNET, ACCESS_NETWORK_STATE, "
-              "FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE, "
-              "POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED, "
-              "REQUEST_INSTALL_PACKAGES, WAKE_LOCK, c2dm.RECEIVE, "
-              "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              "MODIFY_AUDIO_SETTINGS, FOREGROUND_SERVICE, "
+              "FOREGROUND_SERVICE_SPECIAL_USE, POST_NOTIFICATIONS, "
+              "RECEIVE_BOOT_COMPLETED, REQUEST_INSTALL_PACKAGES, WAKE_LOCK, "
+              "c2dm.RECEIVE, DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           )
 
           with zipfile.ZipFile(debug_apk) as archive:

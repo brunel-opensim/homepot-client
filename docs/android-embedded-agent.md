@@ -500,9 +500,10 @@ than silently downgraded.
   updates; keep the environment restricted to `main` (optionally with required
   reviewers) and back up the key outside the repository.
 - Expected APK permissions are asserted exactly:
-  `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`,
-  `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`,
-  `RECEIVE_BOOT_COMPLETED`, `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`,
+  `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`,
+  `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`,
+  `REQUEST_INSTALL_PACKAGES`, `WAKE_LOCK`,
   `com.google.android.c2dm.permission.RECEIVE`, and
   `com.homepot.agent.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 - CI runs Android lint, JVM unit tests, debug/release APK builds, APK content
