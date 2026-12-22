@@ -97,6 +97,21 @@ def derive_capabilities(os_details: Optional[str]) -> Dict[str, bool]:
     return {k: False for k in ALL_PERMISSION_KEYS}
 
 
+def resolve_capabilities(
+    os_details: Optional[str], stored: Optional[Dict[str, bool]] = None
+) -> Dict[str, bool]:
+    """Return authoritative capabilities for a known OS, else stored fallback.
+
+    Derived capabilities are authoritative for a recognised OS family so an
+    outdated stored capability map cannot keep exposing ``root_access`` on
+    Android or hide ``manage_access`` from it. Stored capabilities are only
+    used as a fallback when the OS string is missing or unrecognised.
+    """
+    if os_family(os_details) is not None or not isinstance(stored, dict):
+        return derive_capabilities(os_details)
+    return {key: bool(stored.get(key, False)) for key in ALL_PERMISSION_KEYS}
+
+
 def derive_push_channel(os_details: Optional[str]) -> Optional[str]:
     """Derive the push-notification channel from the OS details string.
 

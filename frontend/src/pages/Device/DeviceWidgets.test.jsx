@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
-import { DirectConnectWidget, Sparkline } from './DeviceWidgets';
+import { CapabilitiesMatrix, DirectConnectWidget, Sparkline } from './DeviceWidgets';
 
 function pathOf(container) {
   const path = container.querySelector('path[stroke]');
@@ -42,6 +42,53 @@ describe('Sparkline', () => {
   it('renders the empty svg when there are no numeric samples', () => {
     const { container } = render(<Sparkline data={[null, undefined]} height={40} />);
     expect(container.querySelector('path')).toBeNull();
+  });
+});
+
+describe('CapabilitiesMatrix', () => {
+  const capabilities = {
+    root_access: false,
+    manage_access: true,
+    command_execution: true,
+    process_monitoring: true,
+    filesystem_access: true,
+    network_monitoring: true,
+  };
+  const permissions = { ...capabilities };
+
+  it('shows Managing Access granted for Android manage_access', () => {
+    render(<CapabilitiesMatrix device={{ capabilities, device_permissions: permissions }} />);
+
+    const row = screen.getByText('Managing Access').closest('div');
+    expect(within(row).getByText('granted')).toBeInTheDocument();
+  });
+
+  it('treats root_access and manage_access as alternative Manage grants', () => {
+    render(
+      <CapabilitiesMatrix
+        device={{
+          capabilities: { ...capabilities, root_access: true },
+          device_permissions: { ...permissions, root_access: false },
+        }}
+      />
+    );
+
+    const row = screen.getByText('Managing Access').closest('div');
+    expect(within(row).getByText('granted')).toBeInTheDocument();
+  });
+
+  it('shows Managing Access none when manage_access is not granted', () => {
+    render(
+      <CapabilitiesMatrix
+        device={{
+          capabilities,
+          device_permissions: { ...permissions, manage_access: false },
+        }}
+      />
+    );
+
+    const row = screen.getByText('Managing Access').closest('div');
+    expect(within(row).getByText('none')).toBeInTheDocument();
   });
 });
 

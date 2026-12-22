@@ -833,25 +833,31 @@ const PERMISSION_GROUPS = [
     key: 'monitor',
     label: 'Monitoring Access',
     keys: ['command_execution', 'filesystem_access', 'process_monitoring', 'network_monitoring'],
+    match: 'all',
     commands: 'Health Check, List Processes, List Network Connections',
   },
   {
     key: 'manage',
     label: 'Managing Access',
     keys: ['root_access', 'manage_access'],
+    // root_access (desktop) and manage_access (Android) are alternative
+    // Manage-tier grants for the same owner toggle.
+    match: 'any',
     commands:
       'Run Command, Run Script, Scan Filesystem, Update Config/Firmware, Reboot, Shut Down, App Update/Rollback',
   },
 ];
 
-const CapabilitiesMatrix = ({ device }) => {
+export const CapabilitiesMatrix = ({ device }) => {
   const permissions = device?.device_permissions || {};
   const capabilities = device?.capabilities || {};
 
   const groupState = (group) => {
     const supported = group.keys.filter((key) => capabilities[key]);
     const capable = supported.length > 0;
-    const granted = capable && supported.every((key) => permissions[key]);
+    const grants = supported.map((key) => Boolean(permissions[key]));
+    const granted =
+      capable && (group.match === 'any' ? grants.some(Boolean) : grants.every(Boolean));
     return { capable, granted };
   };
 
