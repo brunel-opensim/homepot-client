@@ -12,14 +12,12 @@ import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
 import {
   addAndroidAgentListener,
+  checkAndroidAppUpdate,
   cleanupAndroidAgent,
-  getAndroidAgentStatus,
   isAndroidNativeAgentAvailable,
-  startAndroidAppRollback,
   startAndroidAppUpdate,
   stopAndroidAgent,
 } from '../services/androidAgent'
-import type { AndroidAgentStatus } from '../services/homepotAgentPlugin'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
@@ -60,12 +58,8 @@ export default function DeviceInfo() {
   const navigate = useNavigate()
   const { setIsProvisioned, setIsEmulatorRunning } = useApp()
   const [updateState, setUpdateState] = useState<UpdateState>({ kind: 'idle' })
-  // Native Android runtime status is only read once here to decide whether
-  // the debuggable-build rollback action is available; runtime details are
-  // shown on the Dashboard instead of an in-app Agent Runtime card.
-  const [androidStatus, setAndroidStatus] = useState<AndroidAgentStatus | null>(null)
-  const lastAndroidActionRef = useRef<'update' | 'rollback' | null>(null)
   const [appVersion, setAppVersion] = useState('0.1.0')
+  const appVersionRef = useRef('0.1.0')
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
   const [unpairStatus, setUnpairStatus] = useState<'idle' | 'disconnecting' | 'disconnected' | 'pending-revocation' | 'error'>('idle')
@@ -73,21 +67,6 @@ export default function DeviceInfo() {
   const [dnaRows, setDnaRows] = useState<DnaRow[]>([])
   const [loginItemEnabled, setLoginItemEnabled] = useState(false)
   const [loginItemSupported, setLoginItemSupported] = useState(false)
-
-  useEffect(() => {
-    if (!isAndroidNativeAgentAvailable()) return
-    let cancelled = false
-    Promise.resolve(getAndroidAgentStatus())
-      .then((status) => {
-        if (!cancelled) setAndroidStatus(status)
-      })
-      .catch(() => {
-        // Status is best-effort; the rollback action stays hidden on failure.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   // Best-effort read of the macOS login item so the Launch Settings toggle
   // reflects the OS state (source of truth) rather than a local copy.
@@ -132,14 +111,17 @@ export default function DeviceInfo() {
 
       const localDna = window.electronAPI ? await window.electronAPI.device.dna() : null
       const detectedVersion = window.electronAPI ? await window.electronAPI.app.getVersion() : null
-      if (detectedVersion) setAppVersion(detectedVersion)
+      if (detectedVersion) {
+        appVersionRef.current = detectedVersion
+        setAppVersion(detectedVersion)
+      }
 
       const build = (backend: DeviceRecord | null) => {
         let hostname: string
         let mac: string
         let ip: string
         let os: string
-        let version = 'v0.1.0'
+        const version = `v${detectedVersion ?? appVersionRef.current}`
         let lifecycle: string | null = null
 
         if (localDna) {
@@ -147,7 +129,6 @@ export default function DeviceInfo() {
           mac = backend?.mac_address || localDna.mac
           ip = backend?.local_ip || localDna.ip
           os = backend?.os_details ? formatOs(backend.os_details) : formatOs(localDna.platform)
-          version = `v${detectedVersion ?? '0.1.0'}`
         } else {
           hostname = backend?.name || deviceName || 'My-Device'
           mac = backend?.mac_address || '—'
@@ -193,17 +174,16 @@ export default function DeviceInfo() {
     loadDna()
   }, [])
 
-  async function startAndroidAppAction(rollback: boolean) {
-    lastAndroidActionRef.current = rollback ? 'rollback' : 'update'
+  async function startAndroidAppAction() {
     setUpdateState({ kind: 'checking' })
     try {
-      const started = rollback ? await startAndroidAppRollback() : await startAndroidAppUpdate()
+      const started = await startAndroidAppUpdate()
       if (!started) {
         setUpdateState((prev) =>
           prev.kind === 'checking'
             ? {
                 kind: 'error',
-                message: rollback ? 'Rollback did not start' : 'Update did not start',
+                message: 'Update did not start',
               }
             : prev,
         )
@@ -212,9 +192,7 @@ export default function DeviceInfo() {
           prev.kind === 'checking'
             ? {
                 kind: 'updating',
-                detail: rollback
-                  ? 'Downloading previous version; confirm installation when prompted'
-                  : 'Downloading update; confirm installation when prompted',
+                detail: 'Downloading update; confirm installation when prompted',
               }
             : prev,
         )
@@ -224,24 +202,61 @@ export default function DeviceInfo() {
         prev.kind === 'checking'
           ? {
               kind: 'error',
-              message: err instanceof Error ? err.message : rollback ? 'Rollback failed' : 'Update failed',
+              message: err instanceof Error ? err.message : 'Update failed',
             }
           : prev,
       )
     }
   }
 
-  async function handleRollbackNow() {
-    if (!isAndroidNativeAgentAvailable()) return
-    await startAndroidAppAction(true)
+  async function checkAndroidUpdate() {
+    setUpdateState({ kind: 'checking' })
+    try {
+      const result = await checkAndroidAppUpdate()
+      if (!result) {
+        setUpdateState({ kind: 'idle' })
+        return
+      }
+      if (result.currentVersion) {
+        const currentVersion = result.currentVersion
+        appVersionRef.current = currentVersion
+        setAppVersion(currentVersion)
+        setDnaRows((rows) =>
+          rows.map((row) =>
+            row.label === 'Agent Ver' ? { ...row, value: `v${currentVersion}` } : row,
+          ),
+        )
+      }
+      if (result.status === 'available') {
+        setUpdateState({ kind: 'available', version: result.version ?? '' })
+      } else if (result.status === 'up-to-date') {
+        setUpdateState({ kind: 'not-available' })
+      } else {
+        setUpdateState({
+          kind: 'error',
+          message: result.message || 'Update check failed',
+        })
+      }
+      setLastCheckedAt(new Date().toISOString())
+    } catch (err) {
+      setUpdateState({
+        kind: 'error',
+        message: err instanceof Error ? err.message : 'Update check failed',
+      })
+    }
+  }
+
+  async function handleUpdateRefresh() {
+    if (isAndroidNativeAgentAvailable()) {
+      await checkAndroidUpdate()
+      return
+    }
+    await handleUpdateNow()
   }
 
   async function handleUpdateRetry() {
-    if (
-      isAndroidNativeAgentAvailable() &&
-      lastAndroidActionRef.current === 'rollback'
-    ) {
-      await handleRollbackNow()
+    if (isAndroidNativeAgentAvailable()) {
+      await checkAndroidUpdate()
       return
     }
     await handleUpdateNow()
@@ -249,7 +264,7 @@ export default function DeviceInfo() {
 
   async function handleUpdateNow() {
     if (isAndroidNativeAgentAvailable()) {
-      await startAndroidAppAction(false)
+      await startAndroidAppAction()
       return
     }
     if (!window.electronAPI) {
@@ -289,11 +304,7 @@ export default function DeviceInfo() {
       } else if (payload.status === 'error') {
         setUpdateState({
           kind: 'error',
-          message:
-            payload.message ||
-            (lastAndroidActionRef.current === 'rollback'
-              ? 'Rollback failed'
-              : 'Update failed'),
+          message: payload.message || 'Update failed',
         })
       } else if (payload.status === 'installed') {
         setUpdateState({
@@ -314,6 +325,13 @@ export default function DeviceInfo() {
       cancelled = true
       if (handle) void handle.remove()
     }
+  }, [])
+
+  useEffect(() => {
+    if (!isAndroidNativeAgentAvailable()) return
+    void checkAndroidUpdate()
+    // Match desktop Settings: check once on open so the card starts from the
+    // real feed state instead of an unverified idle button.
   }, [])
 
   // Subscribe to authoritative update-status events pushed from the main
@@ -670,7 +688,7 @@ export default function DeviceInfo() {
                   </p>
                 </div>
                 <button
-                  onClick={handleUpdateNow}
+                  onClick={handleUpdateRefresh}
                   title="Check again"
                   aria-label="Check again"
                   className="flex shrink-0 items-center justify-center h-7 w-7 rounded-lg border border-slate-600 bg-slate-700/60 hover:bg-slate-600 text-slate-300 transition-colors"
@@ -690,22 +708,6 @@ export default function DeviceInfo() {
               <>↺  Update app</>
             </button>
           )}
-          {isAndroidNativeAgentAvailable() &&
-            androidStatus?.rollbackSupported === true &&
-            !['checking', 'downloading', 'downloaded', 'updating'].includes(updateState.kind) && (
-              <div className="mt-2 flex flex-col gap-2 rounded-xl border border-amber-800/60 bg-amber-950/30 p-3">
-                <p className="text-amber-200 text-xs text-center">
-                  Install the previous release from the rollback feed. Available on debuggable builds.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void handleRollbackNow()}
-                  className="w-full py-2 rounded-lg border border-amber-700 bg-amber-900/40 hover:bg-amber-900/60 text-amber-200 text-xs font-medium transition-colors"
-                >
-                  Roll back app
-                </button>
-              </div>
-            )}
           {lastCheckedAt && (
             <p className="text-slate-500 text-[10px] text-center mt-1">
               Last checked: {new Date(lastCheckedAt).toLocaleString()}
