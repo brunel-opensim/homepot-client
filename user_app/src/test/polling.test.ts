@@ -6,7 +6,8 @@ const { envNumber } = polling
 describe('config/polling defaults', () => {
   // Regression guard: each default equals the literal it replaced.
   it.each([
-    ['LOGS_POLL_MS', 15000],
+    ['LOGS_POLL_MS', 5000],
+    ['APP_EVENTS_POLL_MS', 2000],
     ['PERMISSIONS_POLL_MS', 30000],
     ['PERMISSIONS_PAGE_POLL_MS', 15000],
     ['CONSENT_PROMPT_POLL_MS', 10000],

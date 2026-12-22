@@ -773,6 +773,19 @@ public class AgentLifecycleTest {
         assertEquals("info", events.get(1).getString("level"));
     }
 
+    @Test
+    public void appEventLogReturnsNewestRequestedLimit() throws Exception {
+        for (int index = 0; index < 20; index++) {
+            AppEventLog.info(context, "test", "event-" + index);
+        }
+
+        List<JSONObject> events = AppEventLog.readRecent(context, 15);
+
+        assertEquals(15, events.size());
+        assertEquals("event-19", events.get(0).getString("message"));
+        assertEquals("event-5", events.get(14).getString("message"));
+    }
+
     private void provisionTestDevice() throws Exception {
         JSONObject values = new JSONObject();
         values.put("homepot_device_id", TEST_DEVICE_ID);
