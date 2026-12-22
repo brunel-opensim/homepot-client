@@ -629,10 +629,12 @@ function resolveDefaultData(templates, templateKey, osDetails) {
 }
 
 // Android reports root_access as unsupported, but the backend deliberately
-// allows APK update/rollback with the Android Manage-tier manage_access grant.
-// Mirror that exception here so the composer does not block those two commands
-// behind a permission Android can never grant. restart_agent stays root-gated.
-const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app']);
+// allows APK update/rollback and reboot (DevicePolicyManager, device owner)
+// with the Android Manage-tier manage_access grant. Mirror that exception here
+// (agent: ANDROID_MANAGE_ACCESS_COMMANDS) so the composer does not block those
+// commands behind a permission Android can never grant. restart_agent stays
+// root-gated.
+const ANDROID_MANAGE_ACCESS_ACTIONS = new Set(['update_app', 'rollback_app', 'restart']);
 
 function requiredPermissionForTemplate(template, osDetails) {
   if (!template) return null;
@@ -922,6 +924,16 @@ export default function PushReview() {
     )
   );
   const groupLabel = (group) => PERMISSION_GROUPS[group].label;
+  // On Android, a permission the OS cannot grant (root_access) must not offer
+  // "Request Access": the User App can only show "not supported" and close,
+  // so the request is a dead end. Scoped to Android so every other OS keeps
+  // its existing request flow. Only trust an explicit false from the
+  // backend's capability view.
+  const isAndroidDevice = osFamily(device?.os_details) === 'android';
+  const unsupportedPermissions = isAndroidDevice
+    ? missingPermissions.filter((permission) => device?.capabilities?.[permission] === false)
+    : [];
+  const commandUnsupported = unsupportedPermissions.length > 0;
 
   const payloadPreview = {
     title: payloadConfig.title,
@@ -1052,14 +1064,19 @@ export default function PushReview() {
           </div>
           <Button
             onClick={missingGroups.length ? handleRequestAccess : handleSend}
-            disabled={sending || !!jsonError}
-            className={`px-4 h-9 ${jsonError ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
+            disabled={sending || !!jsonError || commandUnsupported}
+            className={`px-4 h-9 ${jsonError || commandUnsupported ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
           >
             {sending ? (
               'Sending...'
             ) : (
               <>
-                {missingGroups.length ? (
+                {commandUnsupported ? (
+                  <>
+                    <ShieldAlert className="h-4 w-4 mr-2" />
+                    Not Supported
+                  </>
+                ) : missingGroups.length ? (
                   <>
                     <ShieldAlert className="h-4 w-4 mr-2" />
                     Request Access
@@ -1120,8 +1137,10 @@ export default function PushReview() {
                   }`}
                 >
                   Required: {requiredGroups.map(groupLabel).join(' + ')}
-                  {missingGroups.length > 0 &&
-                    ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
+                  {commandUnsupported
+                    ? ` — not supported on this device's OS (${unsupportedPermissions.join(', ')} cannot be granted)`
+                    : missingGroups.length > 0 &&
+                      ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
                 </div>
 
                 {/* JSON Data Editor */}

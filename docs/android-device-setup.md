@@ -157,6 +157,32 @@ guidance until real-device heartbeat/telemetry evidence is recorded:
   offline, so `First heartbeat — waiting` is not mistaken for a transient
   network issue.
 
+### Lock Screen and Reboot (device admin and device owner)
+
+Android only lets an app lock or reboot the device through
+`DevicePolicyManager`, so these two commands need extra roles. Every other
+command works without them.
+
+| Command | Needs | How to enable |
+|---|---|---|
+| Lock Screen | HOMEPOT Agent as an active **device admin** | Send Lock Screen once: the device shows a "Allow HOMEPOT to lock the screen" notification. Tap it and choose **Activate**, then send Lock Screen again. Or, for testing: `adb shell dpm set-active-admin com.homepot.agent/.HomepotDeviceAdminReceiver` |
+| Reboot System | HOMEPOT Agent as the **device owner**, plus the Manage grant | Only on a freshly reset device with no accounts: `adb shell dpm set-device-owner com.homepot.agent/.HomepotDeviceAdminReceiver` |
+
+Without the role, the command fails with a message that says what is missing;
+it never reports a false success. Reboot waits about 5 seconds so the result
+reaches the Dashboard before the device restarts.
+
+Notes:
+
+- An active device admin must be deactivated before the app can be
+  uninstalled: **Settings > Security > Device admin apps > HOMEPOT Agent >
+  Deactivate**, or `adb shell dpm remove-active-admin
+  com.homepot.agent/.HomepotDeviceAdminReceiver`.
+- Device owner is meant for dedicated POS or kiosk devices. On a debug build it
+  can usually be removed only by a factory reset (or by wiping the emulator),
+  so do not provision a personal phone as device owner.
+- Shutdown and other root-gated commands stay unsupported on Android.
+
 ## Option 3: Termux Python agent (fallback and manual testing)
 
 Use this only when the embedded Android app runtime cannot be used and a manual

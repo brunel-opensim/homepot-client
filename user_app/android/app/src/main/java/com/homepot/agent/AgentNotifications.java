@@ -20,6 +20,7 @@ final class AgentNotifications {
     static final String RUNTIME_CHANNEL_ID = "homepot_agent_runtime";
     static final String USER_CHANNEL_ID = "homepot_agent_notifications";
     static final int INSTALL_CONFIRMATION_NOTIFICATION_ID = 4200;
+    static final int DEVICE_ADMIN_NOTIFICATION_ID = 4210;
     private static final String RUNTIME_CHANNEL_NAME = "Agent runtime";
     private static final String USER_CHANNEL_NAME = "Agent notifications";
     private static final AtomicInteger USER_NOTIFICATION_COUNTER =
@@ -192,6 +193,49 @@ final class AgentNotifications {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build();
         manager.notify(INSTALL_CONFIRMATION_NOTIFICATION_ID, notification);
+        return true;
+    }
+
+    /**
+     * Ask the user to activate HOMEPOT Agent as a device admin. Tapping the
+     * notification opens the system "Activate device admin app" screen.
+     */
+    @SuppressLint("MissingPermission")
+    static boolean showDeviceAdminActivationNotification(
+        Context context,
+        Intent activationIntent
+    ) {
+        if (activationIntent == null) return false;
+        ensureChannels(context);
+        if (!canPostNotifications(context)) {
+            return false;
+        }
+        NotificationManager manager = context.getSystemService(
+            NotificationManager.class
+        );
+        if (manager == null || !manager.areNotificationsEnabled()) {
+            return false;
+        }
+        Intent launch = new Intent(activationIntent);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pending = PendingIntent.getActivity(
+            context,
+            4400,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        Notification notification = new NotificationCompat.Builder(
+            context,
+            USER_CHANNEL_ID
+        )
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Allow HOMEPOT to lock the screen")
+            .setContentText("Tap to activate HOMEPOT Agent as a device admin")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build();
+        manager.notify(DEVICE_ADMIN_NOTIFICATION_ID, notification);
         return true;
     }
 

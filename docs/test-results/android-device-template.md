@@ -94,15 +94,15 @@ for app update/rollback):
 | 4.7 | Push "Network Test" | Connectivity result returned | | |
 | 4.8 | Push "Run Command (Unprivileged)" | Command runs as app user | | |
 | 4.9 | Push "Notify User" | Android notification shown | | |
-| 4.10 | Push "Lock Screen" | Device screen locks | | |
+| 4.10 | Push "Lock Screen" | First time: fails with "needs HOMEPOT Agent to be a device admin" and a notification appears; tap it and Activate, resend, and the screen locks | | |
 | 4.11 | Push "Collect Support Bundle" | Bundle returned | | |
 | 4.12 | Push "Disk Cleanup" | Cleanup result returned | | |
 
-Root-gated commands (expected denied on Android without device-owner privileges):
+Root-gated commands (expected denied on Android; Reboot System is the exception and uses Manage plus device owner, see 4.13):
 
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
-| 4.13 | Push "Reboot System" | Denied cleanly (root_access) | | |
+| 4.13 | Push "Reboot System" (needs Manage) | Device owner: "reboot scheduled", device reboots after about 5 s and comes back online. Not device owner: fails with "needs HOMEPOT Agent to be the device owner" | | |
 | 4.14 | Push "Shut Down System" | Denied cleanly (root_access) | | |
 | 4.15 | Push "Run Command" (privileged) | Denied cleanly (root_access) | | |
 | 4.16 | Push "Run Script" | Denied cleanly (root_access) | | |
@@ -112,7 +112,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
 | 4.21 | Push "Update User App" with `manage_access` | Composer queues the command; Android installer confirmation opens; result reported | | |
 | 4.22 | Push "Roll Back User App" on debuggable build | Composer queues the command; rollback flow starts (or reports unsupported cleanly) | | |
-| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows Request Access (root-gated); reopen the app or restart the device if runtime recovery is needed | | |
+| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows "not supported on this device's OS" with the button disabled (root-gated, no access request sent); reopen the app or restart the device if runtime recovery is needed | | |
 | 4.24 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |
 | 4.25 | Push History reuse derives correct template | Reused command has correct params | | |
 
