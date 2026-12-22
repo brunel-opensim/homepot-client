@@ -25,6 +25,15 @@ function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())
 }
 
+/** True when the backend refused auth because the device is already unpaired. */
+function isAlreadyUnpairedError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 403 &&
+    /lifecycle state is '(?:unpaired|retired)'/i.test(err.message)
+  )
+}
+
 interface DnaRow {
   label: string
   value: string
@@ -444,7 +453,21 @@ export default function DeviceInfo() {
         setUnpairStatus('disconnected')
         window.setTimeout(() => navigate('/setup'), 1800)
       } catch (err) {
-        if (err instanceof ApiError) {
+        if (isAlreadyUnpairedError(err)) {
+          // The Dashboard already holds this device as unpaired (for example,
+          // an earlier unpair transitioned on the server but its response was
+          // lost). Finish the local disconnect instead of showing an error.
+          clearCachedTelemetry(deviceId)
+          await completeLocalTeardown()
+          setUnpairStatus('disconnected')
+          window.setTimeout(() => navigate('/setup'), 1800)
+        } else if (err instanceof ApiError && err.status >= 500) {
+          // The server failed before confirming the transition. Clear local
+          // credentials so the device is not stuck; report revocation pending.
+          clearCachedTelemetry(deviceId)
+          await completeLocalTeardown()
+          setUnpairStatus('pending-revocation')
+        } else if (err instanceof ApiError) {
           setUnpairError(err.message)
           setUnpairStatus('error')
         } else {

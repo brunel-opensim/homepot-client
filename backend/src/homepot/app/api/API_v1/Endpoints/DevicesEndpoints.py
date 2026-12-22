@@ -1160,6 +1160,9 @@ async def _apply_unpair_transition(
     Returns the UTC timestamp of the transition.
     """
     now = datetime.now(timezone.utc)
+    # Alert.resolved_at is a timezone-naive DateTime column; asyncpg rejects an
+    # aware value for it even though the other timestamps are timezone-aware.
+    naive_now = now.replace(tzinfo=None)
     raw_lifecycle = device.lifecycle_state
     previous_lifecycle = (
         raw_lifecycle.value
@@ -1217,7 +1220,7 @@ async def _apply_unpair_transition(
         )
         for alert in alert_result.scalars().all():
             alert.status = "resolved"  # type: ignore[assignment]
-            alert.resolved_at = now  # type: ignore[assignment]
+            alert.resolved_at = naive_now  # type: ignore[assignment]
             alert.resolved_by = "system:unpair"  # type: ignore[assignment]
             alert.resolution_notes = "Device unpaired"  # type: ignore[assignment]
 

@@ -467,6 +467,21 @@ describe('verifyDeviceCredentials', () => {
     await expect(verifyDeviceCredentials(DEVICE_ID, API_KEY)).resolves.toBe(false)
   })
 
+  it('returns false on 403 (unpaired device)', async () => {
+    mockFetch.mockResolvedValueOnce(
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            detail:
+              "Device lifecycle state is 'unpaired'; only 'active' or 'pending' devices may authenticate",
+          }),
+          { status: 403 },
+        ),
+      ),
+    )
+    await expect(verifyDeviceCredentials(DEVICE_ID, API_KEY)).resolves.toBe(false)
+  })
+
   it('returns true on 423 (suspended device, creds still valid)', async () => {
     mockFetch.mockResolvedValueOnce(
       Promise.resolve(new Response(JSON.stringify({ detail: 'Device is suspended; resume the device to restore access' }), { status: 423 })),
