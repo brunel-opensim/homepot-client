@@ -82,36 +82,39 @@ re-checks it **before** executing.
 Commands are classified into **two owner-facing tiers**: read-only monitoring
 (Monitor device) and management access (Manage device). On desktop/server OSes
 all command/script execution is elevated — it runs through `sudo` and is
-gated on `root_access`. On Android, app update/rollback and command history
-are gated on the non-root `manage_access` key; root-gated commands remain
-denied.
+gated on `root_access`. On Android, commands implemented with non-root
+DevicePolicyManager / AudioManager / Settings / PackageManager APIs are gated
+on the non-root `manage_access` key. Commands Android cannot perform (root
+shells, filesystem scans, OS services, shutdown, winget program installs,
+Wi-Fi policy) remain root-gated and are denied on Android rather than silently
+downgraded.
 
 | Command type | Required permission | Tier | Notes |
 |---|---|---|---|
-| `run_command` | `root_access` | Manage | always runs via `sudo` |
-| `run_script` | `root_access` | Manage | always runs via `sudo` |
+| `run_command` | `root_access` | Manage | always runs via `sudo`; not supported on Android |
+| `run_script` | `root_access` | Manage | always runs via `sudo`; not supported on Android |
 | `run_command_unprivileged` | `command_execution` | Monitor | shell command in the device user context (Remote Access) |
-| `scan_filesystem` | `root_access` | Manage | full filesystem scan |
-| `set_app_policy` | `root_access` | Manage | configure app allow/block list (kill blocked apps, persist policy) |
-| `restart_agent` | `root_access` | Manage | restart the agent process |
-| `restart_service` | `root_access` | Manage | restart a named OS service |
-| `set_service_state` | `root_access` | Manage | enable/disable/start/stop a named OS service |
+| `scan_filesystem` | `root_access` | Manage | full filesystem scan; not supported on Android |
+| `set_app_policy` | `root_access` (desktop) / `manage_access` (Android) | Manage | configure app allow/block list (desktop kills blocked apps; Android device owner hides/unhides packages) |
+| `restart_agent` | `root_access` (desktop) / `manage_access` (Android) | Manage | restart the agent process (Android embedded supervisor respawns it) |
+| `restart_service` | `root_access` | Manage | restart a named OS service; not supported on Android |
+| `set_service_state` | `root_access` | Manage | enable/disable/start/stop a named OS service; not supported on Android |
 | `update_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | update the User App to latest release |
 | `rollback_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | roll back the User App to previous release |
-| `bootstrap_winget` | `root_access` | Manage | ensure winget is installed (Windows) |
-| `update_config` | `root_access` | Manage | config / firmware / settings |
-| `restart` | `root_access` | Manage | reboot the host system |
-| `shutdown` | `root_access` | Manage | power off the host system |
-| `install_program` | `root_access` | Manage | install a program via winget (Windows) |
-| `uninstall_program` | `root_access` | Manage | uninstall a program via winget (Windows) |
-| `update_program` | `root_access` | Manage | update a program via winget (Windows) |
-| `upgrade_all_programs` | `root_access` | Manage | upgrade all programs via winget (Windows) |
-| `start_program` | `root_access` | Manage | launch a program on the host (Windows/macOS/Linux) |
-| `stop_program` | `root_access` | Manage | stop a process by name or PID (critical system processes protected) |
+| `bootstrap_winget` | `root_access` | Manage | ensure winget is installed (Windows); not supported on Android |
+| `update_config` | `root_access` (desktop) / `manage_access` (Android) | Manage | config / firmware / settings; Android applies volume/brightness and reports unsupported keys |
+| `restart` | `root_access` (desktop) / `manage_access` (Android) | Manage | reboot the host system; Android uses DevicePolicyManager.reboot (device owner) |
+| `shutdown` | `root_access` | Manage | power off the host system; not supported on Android |
+| `install_program` | `root_access` | Manage | install a program via winget (Windows); not supported on Android |
+| `uninstall_program` | `root_access` | Manage | uninstall a program via winget (Windows); not supported on Android |
+| `update_program` | `root_access` | Manage | update a program via winget (Windows); not supported on Android |
+| `upgrade_all_programs` | `root_access` | Manage | upgrade all programs via winget (Windows); not supported on Android |
+| `start_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | launch a program on the host; Android device owner launches an app package |
+| `stop_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | stop a process by name or PID (critical system processes protected); Android device owner suspends an app package |
 | `health_check` | `command_execution` | Monitor | self-tests / diagnostics |
 | `list_processes` | `process_monitoring` | Monitor | view running processes |
 | `list_connections` | `network_monitoring` | Monitor | view network connections |
-| `list_installed_programs` | `command_execution` | Monitor | list installed programs via winget (Windows) |
+| `list_installed_programs` | `command_execution` | Monitor | list installed programs (Windows registry or Android launcher apps) |
 | `get_system_info` | `command_execution` | Monitor | hardware/OS inventory snapshot |
 | `get_battery_status` | `command_execution` | Monitor | battery charge, charging state, time remaining (POS devices) |
 | `list_drives` | `command_execution` | Monitor | list mounted drives and free space |
@@ -120,7 +123,7 @@ denied.
 | `collect_support_bundle` | `command_execution` | Monitor | zip hardware/OS, disk, process, metrics, logs into support artifact |
 | `notify_user` | `command_execution` | Monitor | show a message to the person at the device |
 | `disk_cleanup` | `command_execution` | Monitor | clear old temp files and caches |
-| `lock_screen` | `command_execution` | Monitor | lock the terminal screen |
+| `lock_screen` | `command_execution` | Monitor | lock the terminal screen (Android uses DevicePolicyManager.lockNow with device admin) |
 
 ### Non-privileged commands
 
@@ -133,9 +136,9 @@ denied.
 |---|---|---|
 | Run Command | `run_command` | `root_access` |
 | Run Script | `run_script` | `root_access` |
-| Apply Configuration | `update_config` | `root_access` |
-| Reboot System | `restart` | `root_access` |
-| Update Firmware | `update_config` | `root_access` |
+| Apply Configuration | `update_config` | `root_access` (desktop) / `manage_access` (Android) |
+| Reboot System | `restart` | `root_access` (desktop) / `manage_access` (Android) |
+| Update Firmware | `update_config` | `root_access` (desktop) / `manage_access` (Android) |
 | Install Program | `install_program` | `root_access` |
 | Uninstall Program | `uninstall_program` | `root_access` |
 | List Installed Programs | `list_installed_programs` | `command_execution` |
@@ -143,8 +146,11 @@ denied.
 | Upgrade All Programs | `upgrade_all_programs` | `root_access` |
 | Update User App | `update_app` | `root_access` (desktop) / `manage_access` (Android) |
 | Roll Back User App | `rollback_app` | `root_access` (desktop) / `manage_access` (Android) |
-| Start Program | `start_program` | `root_access` |
-| Stop Program | `stop_program` | `root_access` |
+| Start Program | `start_program` | `root_access` (desktop) / `manage_access` (Android) |
+| Stop Program | `stop_program` | `root_access` (desktop) / `manage_access` (Android) |
+| Set App Policy | `set_app_policy` | `root_access` (desktop) / `manage_access` (Android) |
+| Set Screen Lock Policy | `set_screen_lock_policy` | `root_access` (desktop) / `manage_access` (Android) |
+| Set Wi-Fi Policy | `set_wifi_policy` | `root_access` (not supported on Android) |
 | Health Check | `health_check` | `command_execution` |
 | List Processes | `list_processes` | `process_monitoring` |
 | List Network Connections | `list_connections` | `network_monitoring` |
@@ -191,7 +197,7 @@ manage the device:
 | User App toggle | Maps to permissions | Enables |
 |---|---|---|
 | **Allow Dashboard to monitor this device** | `command_execution`, `filesystem_access`, `process_monitoring`, `network_monitoring` | run diagnostics, view processes & network |
-| **Allow Dashboard to manage this device** | `root_access` on desktop/server; `manage_access` on Android | On desktop: run commands/scripts with sudo, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system. On Android: update/roll back the app and view command history without root (only available when monitoring is on) |
+| **Allow Dashboard to manage this device** | `root_access` on desktop/server; `manage_access` on Android | On desktop: run commands/scripts with sudo, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system. On Android (when monitoring is on): update/roll back the app, apply supported configuration (volume/brightness/firmware verification), set screen-lock/app policy, start/stop apps, restart the agent, and reboot without root. Device-owner apps can manage apps/brightness/reboot; device admin covers lock and screen-lock timeout. Android still does not support root shell, shutdown, OS services, winget installs, Wi-Fi policy, or full filesystem scans. |
 
 The backend still enforces the strict **per-command** permission checks; the
 two-toggles are purely the owner-facing simplification. Only the OS-supported

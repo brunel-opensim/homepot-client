@@ -51,27 +51,34 @@ ANDROID_PERMISSIONS: dict[str, bool] = {
     "network_monitoring": True,
 }
 
-ANDROID_UPDATE_COMMANDS = ["update_app", "rollback_app"]
-
-ROOT_GATED_COMMANDS = [
+ANDROID_MANAGE_COMMANDS = [
+    "update_app",
+    "rollback_app",
     "restart",
+    "restart_agent",
+    "update_config",
+    "set_screen_lock_policy",
+    "set_app_policy",
+    "start_program",
+    "stop_program",
+]
+
+ANDROID_UNSUPPORTED_ROOT_COMMANDS = [
     "shutdown",
     "run_command",
     "run_script",
-    "update_config",
     "scan_filesystem",
     "install_program",
+    "uninstall_program",
     "update_program",
     "upgrade_all_programs",
-    "start_program",
-    "stop_program",
     "restart_service",
     "set_service_state",
-    "restart_agent",
-    "set_app_policy",
     "set_wifi_policy",
-    "set_screen_lock_policy",
+    "bootstrap_winget",
 ]
+
+ROOT_GATED_COMMANDS = ANDROID_MANAGE_COMMANDS + ANDROID_UNSUPPORTED_ROOT_COMMANDS
 
 ALLOWED_COMMANDS = [
     "health_check",
@@ -329,12 +336,12 @@ def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:
         )
 
 
-def test_android_update_commands_require_manage_access(
+def test_android_manage_commands_require_manage_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Android update/rollback use manage_access, not root_access."""
+    """Android Manage-tier commands use manage_access, not root_access."""
     monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
-    for command_type in ANDROID_UPDATE_COMMANDS:
+    for command_type in ANDROID_MANAGE_COMMANDS:
         assert required_permissions_for_command(
             command_type, is_android_device=True
         ) == ["manage_access"]
@@ -347,17 +354,35 @@ def test_android_update_commands_require_manage_access(
         )
 
 
-def test_agent_process_command_rejects_root_commands_on_android() -> None:
-    """Run Command and Restart fail cleanly before touching the host."""
+def test_android_unsupported_commands_stay_root_gated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Commands Android cannot perform remain root-gated and denied."""
+    monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
+    for command_type in ANDROID_UNSUPPORTED_ROOT_COMMANDS:
+        assert required_permissions_for_command(
+            command_type, is_android_device=True
+        ) == ["root_access"]
+        denial = _check_permission(command_type, ANDROID_PERMISSIONS)
+        assert denial == (
+            f"Permission denied: root_access not granted for '{command_type}'"
+        )
+
+
+def test_agent_process_command_rejects_unsupported_root_commands_on_android(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Root-only commands fail cleanly on Android before touching the host."""
+    monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
     for command_type, payload in (
         (
             "run_command",
             {"data": {"command": "echo should-not-run"}},
         ),
-        ("restart", {}),
         ("shutdown", {}),
         ("scan_filesystem", {"data": {"path": "/"}}),
         ("install_program", {"data": {"package_id": "example"}}),
+        ("set_wifi_policy", {"data": {"mode": "blocklist", "networks": ["x"]}}),
     ):
         result = process_command(
             {

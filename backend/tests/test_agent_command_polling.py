@@ -937,18 +937,42 @@ def test_android_shutdown_stays_unsupported():
     assert "not supported on Android" in result["result"]["error"]
 
 
-def test_restart_permission_is_manage_access_only_on_android():
-    """Android reboot uses manage_access; every other OS keeps root_access."""
-    assert required_permissions_for_command("restart") == ["root_access"]
-    assert required_permissions_for_command("restart", is_android_device=True) == [
-        "manage_access"
+def test_android_manage_commands_use_manage_access_while_unsupported_stay_root():
+    """Android maps the supported Manage-tier commands to manage_access."""
+    android_manage_commands = [
+        "restart",
+        "restart_agent",
+        "update_app",
+        "rollback_app",
+        "update_config",
+        "set_screen_lock_policy",
+        "set_app_policy",
+        "start_program",
+        "stop_program",
     ]
-    assert required_permissions_for_command("shutdown", is_android_device=True) == [
-        "root_access"
-    ]
-    assert required_permissions_for_command(
-        "restart_agent", is_android_device=True
-    ) == ["root_access"]
+    for command_type in android_manage_commands:
+        assert required_permissions_for_command(command_type) == ["root_access"]
+        assert required_permissions_for_command(
+            command_type, is_android_device=True
+        ) == ["manage_access"]
+
+    for command_type in (
+        "shutdown",
+        "run_command",
+        "run_script",
+        "scan_filesystem",
+        "restart_service",
+        "set_service_state",
+        "set_wifi_policy",
+        "bootstrap_winget",
+        "install_program",
+        "uninstall_program",
+        "update_program",
+        "upgrade_all_programs",
+    ):
+        assert required_permissions_for_command(
+            command_type, is_android_device=True
+        ) == ["root_access"]
 
 
 def test_lock_screen_in_command_types_and_permission():

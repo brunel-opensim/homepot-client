@@ -113,7 +113,9 @@ Rationale:
    - Manage tier  -> root_access on desktop (commands/scripts,
                      scan_filesystem, update_config, restart, shutdown)
                      via the scoped homepot-ctl helper / sudo; on Android
-                     manage_access (app update/rollback, command history)
+                     manage_access (app update/rollback, configuration,
+                     screen-lock/app policy, app launch/suspend, agent
+                     restart, device-owner reboot)
                      without root
 5. The dispatch service executes against the host OS
    - renderer -> IPC -> main process -> OS call

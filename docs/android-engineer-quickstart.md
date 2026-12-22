@@ -173,28 +173,32 @@ On the device detail page:
 - **Compose Command** opens the payload preview and lets you queue supported
   commands. Use **Health Check** first to confirm command delivery and terminal
   result reporting. **Notify User** tests the native notification path.
-  **Update User App** and **Roll Back User App** are available on Android with
-  the device owner's Manage grant (`manage_access`, no root or OS elevation);
-  they need the HOMEPOT Agent **Install unknown apps** grant from §3 and open
-  Android's installer confirmation. Rollback is only available on
-  debuggable/test builds. In the app's Permissions page, enable **Monitor**
-  first and then **Manage** to grant `manage_access`.
-- **Restart Agent** remains gated on `root_access`. Because Android reports
-  `root_access` as unsupported, the Dashboard shows **Request Access** and
-  cannot queue this command for an Android device. The embedded runtime starts
-  automatically after provisioning and is owned by the foreground service; if
-  it needs recovery, reopen the HOMEPOT Agent app or restart the device.
+  On Android, the non-root Manage grant (`manage_access`, no root or OS
+  elevation) enables supported controls: **Update/Roll Back User App**,
+  **Apply Configuration** (volume/brightness), **Set Screen Lock Policy**,
+  **Set App Policy**, **Start/Stop Program** (app package), **Restart Agent**,
+  and **Reboot System**. Update/rollback need the HOMEPOT Agent **Install
+  unknown apps** grant from §3 and open Android's installer confirmation;
+  rollback is only available on debuggable/test builds. Reboot, app policy,
+  app launch/suspend, brightness, and password policy need HOMEPOT Agent to be
+  device owner; lock screen and screen-lock timeout need device admin. In the
+  app's Permissions page, enable **Monitor** first and then **Manage** to grant
+  `manage_access`.
+- **Restart Agent** restarts the embedded runtime through its supervisor using
+  the Manage grant, so the Dashboard can queue it without root. If the runtime
+  is not running, reopen the HOMEPOT Agent app.
 - **Suspend Device** / **Resume Device** change lifecycle state.
 - **Unpair Device** revokes the device API key, hides the device from the
   active Dashboard, and keeps its history. The device app cleans up credentials
   on the next unpair wake-up; uninstall the app as well if the device is being
   returned or reimaged.
 - Commands require the matching device permissions. Android does not support
-  `root_access`, so root-only commands (including Reboot, Shut Down, Run
-  Command, Run Script, Apply Configuration, Install/Update Program, and
-  Restart Agent) are denied cleanly rather than downgraded. Update and rollback
-  are the documented exception: the backend and Dashboard allow them on Android
-  with the non-root `manage_access` Manage-tier grant.
+  `root_access`, so commands with no standard Android API (including Shut Down,
+  Run Command, Run Script, Scan Filesystem, OS service controls, Wi-Fi policy,
+  winget installs, and full filesystem scans) are denied cleanly rather than
+  downgraded. The backend and Dashboard map the supported Android Manage-tier
+  commands to `manage_access` and show unsupported root-gated commands as
+  Not Supported.
 
 Every command shows a terminal result (success, failure, or denied) in the
 command history. Never treat a queued command as successful until the result

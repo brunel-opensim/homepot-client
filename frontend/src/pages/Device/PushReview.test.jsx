@@ -130,9 +130,42 @@ describe('PushReview Android command permissions', () => {
     expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
   });
 
-  it('keeps restart_agent gated on root_access on Android', async () => {
+  it('allows restart_agent with the manage_access grant on Android', async () => {
     renderCompose('RESTART_AGENT');
-    expect(await screen.findByRole('button', { name: /Request Access/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Queue Command/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
   });
+
+  it.each([
+    'APPLY_CONFIG',
+    'SET_SCREEN_LOCK_POLICY',
+    'SET_APP_POLICY',
+    'START_PROGRAM',
+    'STOP_PROGRAM',
+  ])('allows %s with the manage_access grant on Android', async (template) => {
+    renderCompose(template);
+    expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+  });
+
+  it.each(['SHUT_DOWN', 'SET_WIFI_POLICY', 'RUN_COMMAND'])(
+    'marks %s as Not Supported on Android instead of offering Request Access',
+    async (template) => {
+      api.devices.getDeviceById.mockResolvedValue({
+        ...ANDROID_DEVICE,
+        capabilities: {
+          root_access: false,
+          manage_access: true,
+          command_execution: true,
+          process_monitoring: true,
+          filesystem_access: true,
+          network_monitoring: true,
+        },
+      });
+      renderCompose(template);
+      const button = await screen.findByRole('button', { name: /Not Supported/i });
+      expect(button).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+    }
+  );
 });

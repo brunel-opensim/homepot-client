@@ -269,7 +269,23 @@ def _command_data(command: Dict[str, Any]) -> Dict[str, Any]:
 
 # Commands that Android runs through native, non-root APIs and therefore gate
 # on the Android Manage-tier ``manage_access`` consent instead of root_access.
-ANDROID_MANAGE_ACCESS_COMMANDS = frozenset({"update_app", "rollback_app", "restart"})
+# These are the Android equivalents of the desktop Manage-tier commands:
+# app update/rollback, device owner reboot, agent restart through the embedded
+# supervisor, host settings (volume/brightness/firmware verification), screen
+# lock policy, app allow/block policy, and app launch/suspend.
+ANDROID_MANAGE_ACCESS_COMMANDS = frozenset(
+    {
+        "update_app",
+        "rollback_app",
+        "restart",
+        "restart_agent",
+        "update_config",
+        "set_screen_lock_policy",
+        "set_app_policy",
+        "start_program",
+        "stop_program",
+    }
+)
 
 
 def required_permissions_for_command(
@@ -280,10 +296,11 @@ def required_permissions_for_command(
 ) -> List[str]:
     """Return every user grant required to execute a command.
 
-    On Android the APK updater runs without root, so app update/rollback use
-    the Android Manage-tier ``manage_access`` consent instead of root_access.
-    Reboot on Android goes through ``DevicePolicyManager.reboot()`` (device
-    owner), not root, so it uses the same Manage-tier consent.
+    On Android, commands implemented through non-root native APIs use the
+    Manage-tier ``manage_access`` consent instead of root_access. Commands
+    Android cannot perform (root shells, arbitrary OS services, shutdown,
+    winget program installs, Wi-Fi policy, and filesystem scans) remain
+    root-gated and are denied on Android rather than silently downgraded.
     """
     if is_android_device and command_type in ANDROID_MANAGE_ACCESS_COMMANDS:
         return ["manage_access"]
@@ -1254,6 +1271,96 @@ def _run_get_battery_status(data: Dict[str, Any]) -> Dict[str, Any]:
 # --- set_app_policy ---------------------------------------------------------
 
 
+def _run_android_set_app_policy(
+    mode: str,
+    normalized: List[Dict[str, Any]],
+    *,
+    enforce: bool,
+    notify_user: bool,
+) -> Dict[str, Any]:
+    """Apply an Android app allow/block policy through DevicePolicyManager.
+
+    The native action requires HOMEPOT Agent to be the device owner. It hides
+    blocked apps (and, in allowlist mode, non-system apps not on the list),
+    restores apps this agent previously hid, and reports any packages the OS
+    refused to hide.
+    """
+    apps_payload = [
+        {
+            "name": app.get("name"),
+            "process": app.get("process"),
+            "package": app.get("package"),
+        }
+        for app in normalized
+    ]
+    outcome = _run_android_native_action(
+        "set_app_policy",
+        "app policy",
+        {
+            "mode": mode,
+            "apps": apps_payload,
+            "enforce": enforce,
+        },
+    )
+    if outcome["status"] != "completed":
+        return outcome
+    native_result = cast(Dict[str, Any], outcome["result"])
+    failed = [str(pkg) for pkg in (native_result.get("failed") or [])]
+    if failed:
+        return {
+            "status": "failed",
+            "result": {
+                **native_result,
+                "error": (
+                    "Failed to apply Android app policy for: " + ", ".join(failed)
+                ),
+            },
+        }
+
+    policy_dir = _homepot_data_dir()
+    os.makedirs(policy_dir, exist_ok=True)
+    policy_path = os.path.join(policy_dir, "app_policy.json")
+    try:
+        policy = {
+            "mode": mode,
+            "apps": normalized,
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "enforce": enforce,
+        }
+        with open(policy_path, "w", encoding="utf-8") as fh:
+            json.dump(policy, fh, indent=2)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "status": "failed",
+            "result": {"error": f"failed to persist policy: {exc}"},
+        }
+
+    result: Dict[str, Any] = {
+        **native_result,
+        "mode": mode,
+        "apps_configured": len(normalized),
+        "policy_applied": True,
+        "policy_path": policy_path,
+        "platform": "Android",
+    }
+    hidden = [
+        pkg for pkg in (native_result.get("hidden") or []) if isinstance(pkg, str)
+    ]
+    if notify_user and hidden:
+        try:
+            _run_notify_user(
+                {
+                    "title": "HOMEPOT",
+                    "message": (
+                        f"Applied app policy: {len(hidden)} application(s) hidden."
+                    ),
+                }
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    return {"status": "completed", "result": result}
+
+
 def _run_set_app_policy(data: Dict[str, Any]) -> Dict[str, Any]:
     """Configure application allow/block policy on the device (root_access).
 
@@ -1262,7 +1369,8 @@ def _run_set_app_policy(data: Dict[str, Any]) -> Dict[str, Any]:
       - ``allowlist``: allow only the listed apps (block everything else)
 
     On Windows uses process termination + a persisted policy file that the
-    agent checks. On other platforms uses process termination only.
+    agent checks. On Android, a device owner hides/unhides apps through
+    DevicePolicyManager; other platforms use process termination only.
     """
     mode = str(data.get("mode", "blocklist")).lower()
     if mode not in ("blocklist", "allowlist"):
@@ -1299,6 +1407,14 @@ def _run_set_app_policy(data: Dict[str, Any]) -> Dict[str, Any]:
             )
         else:
             continue
+
+    if is_android():
+        return _run_android_set_app_policy(
+            mode,
+            normalized,
+            enforce=enforce,
+            notify_user=notify_user,
+        )
 
     blocked_running = 0
     killed = []
@@ -1401,8 +1517,19 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
       - ``blocklist``: block specific SSIDs; disconnect from them
 
     On Windows uses ``netsh wlan`` for profile management. Persists policy to
-    ``wifi_policy.json`` for periodic re-enforcement.
+    ``wifi_policy.json`` for periodic re-enforcement. Android has no standard
+    device-owner API for SSID allow/block lists, so it is refused explicitly.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "set_wifi_policy is not supported on Android; use your "
+                    "Android EMM/MDM to manage Wi-Fi networks."
+                )
+            },
+        }
     mode = str(data.get("mode", "allowlist")).lower()
     if mode not in ("allowlist", "blocklist"):
         return {
@@ -1631,7 +1758,8 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
 
     Sets the inactivity timeout before the screen locks and whether a
     PIN/password is required to unlock. On Windows uses registry and
-    powercfg. Persists policy to ``screen_lock_policy.json``.
+    powercfg. On Android uses DevicePolicyManager through the native bridge.
+    Persists policy to ``screen_lock_policy.json``.
     """
     timeout_minutes = data.get("timeout_minutes")
     if timeout_minutes is not None:
@@ -1657,6 +1785,54 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
             "status": "failed",
             "result": {
                 "error": "at least one of timeout_minutes or require_password must be provided"
+            },
+        }
+
+    if is_android():
+        android_payload: Dict[str, Any] = {}
+        if timeout_minutes is not None:
+            android_payload["timeout_minutes"] = timeout_minutes
+        if require_password is not None:
+            android_payload["require_password"] = require_password
+        outcome = _run_android_native_action(
+            "set_screen_lock_policy",
+            "screen lock policy",
+            android_payload,
+        )
+        if outcome["status"] != "completed":
+            return outcome
+        native_result = cast(Dict[str, Any], outcome["result"])
+        policy_dir = _homepot_data_dir()
+        os.makedirs(policy_dir, exist_ok=True)
+        policy_path = os.path.join(policy_dir, "screen_lock_policy.json")
+        try:
+            policy = {
+                "timeout_minutes": timeout_minutes,
+                "require_password": require_password,
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
+            with open(policy_path, "w", encoding="utf-8") as fh:
+                json.dump(policy, fh, indent=2)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "status": "failed",
+                "result": {"error": f"failed to persist policy: {exc}"},
+            }
+        return {
+            "status": "completed",
+            "result": {
+                **native_result,
+                "applied": {
+                    key: value
+                    for key, value in (
+                        ("timeout_minutes", timeout_minutes),
+                        ("require_password", require_password),
+                    )
+                    if value is not None
+                },
+                "policy_applied": True,
+                "policy_path": policy_path,
+                "platform": "Android",
             },
         }
 
@@ -2146,9 +2322,20 @@ def _run_disk_cleanup(data: Dict[str, Any]) -> Dict[str, Any]:
 # --- lock_screen ------------------------------------------------------------
 
 
-def _run_android_device_action(action: str, label: str) -> Dict[str, Any]:
-    """Run a DevicePolicyManager-backed native action and report honestly."""
-    response = execute_native_action(action, {})
+def _run_android_native_action(
+    action: str,
+    label: str,
+    payload: Optional[Dict[str, Any]] = None,
+    *,
+    honor_result_status: bool = False,
+) -> Dict[str, Any]:
+    """Run an Android native action and report its result honestly.
+
+    Returns a failed result when the bridge is unavailable, the native action
+    returns ``ok=false``, or (with ``honor_result_status``) the native result
+    itself reports a failed/error status.
+    """
+    response = execute_native_action(action, payload or {})
     if response is None:
         return {
             "status": "failed",
@@ -2170,7 +2357,24 @@ def _run_android_device_action(action: str, label: str) -> Dict[str, Any]:
             "status": "failed",
             "result": {"error": f"{label} returned no result"},
         }
+    if honor_result_status:
+        native_status = str(native_result.get("status") or "").strip().lower()
+        if native_status in ("failed", "error"):
+            error = (
+                native_result.get("error")
+                or native_result.get("message")
+                or f"{label} failed"
+            )
+            return {
+                "status": "failed",
+                "result": {**native_result, "error": str(error)},
+            }
     return {"status": "completed", "result": native_result}
+
+
+def _run_android_device_action(action: str, label: str) -> Dict[str, Any]:
+    """Run a DevicePolicyManager-backed native action and report honestly."""
+    return _run_android_native_action(action, label, {})
 
 
 def _run_lock_screen(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -2972,9 +3176,99 @@ def _download_firmware(url: Any, checksum: Any, version: Any) -> Dict[str, Any]:
     }
 
 
+def _apply_config_android(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Apply Android-supported config keys through native/runtime actions.
+
+    Volume uses AudioManager.setStreamVolume; brightness uses the device
+    owner's DevicePolicyManager.setSystemSetting (or WRITE_SETTINGS when
+    granted); firmware URLs are downloaded and verified by the shared Python
+    helper. Keys without an Android action are marked ``unsupported`` instead
+    of pretending they took effect.
+    """
+    new_config = payload if isinstance(payload, dict) else {}
+    applied_keys: List[str] = []
+    results: Dict[str, Any] = {}
+
+    if "url" in new_config:
+        applied_keys.append("firmware")
+        results["firmware"] = _download_firmware(
+            url=new_config.get("url"),
+            checksum=new_config.get("checksum"),
+            version=new_config.get("version"),
+        )
+        new_config = {
+            key: value
+            for key, value in new_config.items()
+            if key not in ("url", "checksum", "version")
+        }
+
+    for key, value in new_config.items():
+        if key == "volume":
+            applied_keys.append(key)
+            outcome = _run_android_native_action(
+                "set_volume",
+                "volume",
+                {"percent": value},
+                honor_result_status=True,
+            )
+            if outcome["status"] == "completed":
+                results[key] = dict(cast(Dict[str, Any], outcome["result"]))
+                results[key].setdefault("status", "applied")
+            else:
+                results[key] = {
+                    "status": "failed",
+                    **cast(Dict[str, Any], outcome["result"]),
+                }
+            continue
+        if key == "brightness":
+            applied_keys.append(key)
+            outcome = _run_android_native_action(
+                "set_brightness",
+                "brightness",
+                {"percent": value},
+                honor_result_status=True,
+            )
+            if outcome["status"] == "completed":
+                results[key] = dict(cast(Dict[str, Any], outcome["result"]))
+                results[key].setdefault("status", "applied")
+            else:
+                results[key] = {
+                    "status": "failed",
+                    **cast(Dict[str, Any], outcome["result"]),
+                }
+            continue
+        applied_keys.append(key)
+        results[key] = {
+            "status": "unsupported",
+            "message": (
+                f"no Android action is defined for '{key}' "
+                f"(platform: {platform.system()})"
+            ),
+        }
+
+    status = "completed"
+    if any(result.get("status") in ("failed", "error") for result in results.values()):
+        status = "failed"
+
+    return {
+        "status": status,
+        "result": {
+            "message": (
+                "config update applied"
+                if status == "completed"
+                else "config update failed"
+            ),
+            "applied_keys": applied_keys,
+            "results": results,
+        },
+    }
+
+
 def _apply_config(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Apply a config update; keys with a known OS action run it on the host."""
     new_config = payload if isinstance(payload, dict) else {}
+    if is_android():
+        return _apply_config_android(new_config)
     platform_name = platform.system().lower()
     appliers = _config_appliers(platform_name)
 
@@ -3609,7 +3903,43 @@ def _run_list_installed_programs() -> Dict[str, Any]:
     }
 
 
+def _android_program_target(
+    data: Dict[str, Any], keys: Tuple[str, ...]
+) -> Optional[str]:
+    """Return the first non-empty program identifier from ``data``."""
+    for key in keys:
+        candidate = data.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
 def _start_program(data: Dict[str, Any]) -> Dict[str, Any]:
+    if is_android():
+        target = _android_program_target(
+            data, ("package", "path", "program", "name", "executable")
+        )
+        if not target:
+            return {
+                "status": "failed",
+                "result": {"error": "'package' is required on Android"},
+            }
+        if "\x00" in target:
+            return {
+                "status": "failed",
+                "result": {"error": "invalid Android package name"},
+            }
+        if _parse_program_args(data.get("args", data.get("arguments"))):
+            return {
+                "status": "failed",
+                "result": {
+                    "error": "launch arguments are not supported for Android apps"
+                },
+            }
+        return _run_android_native_action(
+            "start_program", "start program", {"package": target}
+        )
+
     path = data.get("path")
     if not isinstance(path, str) or not path.strip():
         for key in ("program", "name", "executable"):
@@ -3734,6 +4064,24 @@ _STOP_PROGRAM_DENYLIST = frozenset(
 
 
 def _stop_program(data: Dict[str, Any]) -> Dict[str, Any]:
+    if is_android():
+        target = _android_program_target(
+            data, ("package", "name", "process", "program")
+        )
+        if not target:
+            return {
+                "status": "failed",
+                "result": {"error": "'package' is required on Android"},
+            }
+        if "\x00" in target:
+            return {
+                "status": "failed",
+                "result": {"error": "invalid Android package name"},
+            }
+        return _run_android_native_action(
+            "stop_program", "stop program", {"package": target}
+        )
+
     force = bool(data.get("force", False))
     pid_value = data.get("pid")
 
@@ -5119,13 +5467,16 @@ _DESCRIPTIVE_COMMANDS = {
 }
 
 
-def _describe_config_update(data: Dict[str, Any], windows: bool) -> str:
+def _describe_config_update(
+    data: Dict[str, Any], windows: bool, *, android: bool = False
+) -> str:
     """Describe the OS actions an ``update_config`` payload maps to.
 
     ``update_config`` is the two-layer command: the payload keys expand to
     platform-specific actions (PowerShell/Core Audio on Windows, helper
-    binaries/apple-script on macOS), so there is no single argv to show. This
-    describes the per-key intent + mechanism instead.
+    binaries/apple-script on macOS, DevicePolicyManager/AudioManager on
+    Android), so there is no single argv to show. This describes the per-key
+    intent + mechanism instead.
     """
     parts: List[str] = []
     if "url" in data:
@@ -5135,10 +5486,18 @@ def _describe_config_update(data: Dict[str, Any], windows: bool) -> str:
         if key in ("url", "checksum", "version"):
             continue
         if key == "brightness":
-            mechanism = "Monitor Configuration API" if windows else "brightness helper"
+            if android:
+                mechanism = "DevicePolicyManager.setSystemSetting / Settings.System"
+            else:
+                mechanism = (
+                    "Monitor Configuration API" if windows else "brightness helper"
+                )
             parts.append(f"set brightness to {value}% ({mechanism})")
         elif key == "volume":
-            mechanism = "Core Audio" if windows else "osascript"
+            if android:
+                mechanism = "AudioManager.setStreamVolume"
+            else:
+                mechanism = "Core Audio" if windows else "osascript"
             parts.append(f"set volume to {value}% ({mechanism})")
         else:
             parts.append(f"set {key} to {value}")
@@ -5196,7 +5555,22 @@ def _describe_executed_command(
         return _service_state_command(name, action, windows)
 
     if command_type == "update_config":
-        return _describe_config_update(data, windows)
+        return _describe_config_update(data, windows, android=is_android())
+
+    if command_type == "set_app_policy":
+        if is_android():
+            return "DevicePolicyManager.setApplicationHidden (Android device owner)"
+    if command_type == "set_screen_lock_policy":
+        if is_android():
+            return (
+                "DevicePolicyManager.setMaximumTimeToLock / "
+                "setRequiredPasswordComplexity (Android)"
+            )
+    if command_type == "restart_agent":
+        if is_android():
+            return (
+                "AgentLifecycleResult.RESTART_REQUESTED (Android embedded supervisor)"
+            )
 
     if command_type in ("install_program", "uninstall_program", "update_program"):
         package = data.get("package") or data.get("program_name") or ""
@@ -5211,19 +5585,27 @@ def _describe_executed_command(
 
     if command_type == "start_program":
         path = (
-            data.get("path")
+            data.get("package")
+            or data.get("path")
             or data.get("program")
             or data.get("name")
             or data.get("executable")
             or ""
         )
+        if is_android():
+            return f"PackageManager launch intent (Android package '{path}')"
         args = data.get("args", data.get("arguments")) or []
         if isinstance(args, str):
             args = [args]
         return " ".join([str(path), *[str(a) for a in args]]).strip() or "start_program"
 
     if command_type == "stop_program":
-        target = data.get("name") or data.get("pid") or ""
+        target = data.get("package") or data.get("name") or data.get("pid") or ""
+        if is_android():
+            return (
+                "DevicePolicyManager.setPackagesSuspended "
+                f"(Android package '{target}')"
+            )
         force = bool(data.get("force"))
         return f"{'kill' if force else 'terminate'} process '{target}'"
 

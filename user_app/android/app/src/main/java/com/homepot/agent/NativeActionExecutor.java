@@ -5,19 +5,26 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.media.AudioManager;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -66,6 +73,24 @@ final class NativeActionExecutor {
             if ("list_installed_programs".equals(name)) {
                 return ok(installedPrograms(context));
             }
+            if ("set_volume".equals(name)) {
+                return setVolume(context, payload);
+            }
+            if ("set_brightness".equals(name)) {
+                return setBrightness(context, payload);
+            }
+            if ("set_screen_lock_policy".equals(name)) {
+                return setScreenLockPolicy(context, payload);
+            }
+            if ("set_app_policy".equals(name)) {
+                return setAppPolicy(context, payload);
+            }
+            if ("start_program".equals(name)) {
+                return startProgram(context, payload);
+            }
+            if ("stop_program".equals(name)) {
+                return stopProgram(context, payload);
+            }
             if ("get_system_metrics".equals(name)) {
                 return ok(SystemMetricsCollector.collect(context));
             }
@@ -109,6 +134,61 @@ final class NativeActionExecutor {
      * be an active device admin; otherwise prompts the user with a
      * notification and returns an explicit error.
      */
+    private static String requireDeviceAdmin(
+        Context context,
+        DevicePolicyManager dpm,
+        ComponentName admin,
+        String label,
+        String explanationAction
+    ) {
+        if (dpm.isAdminActive(admin)) {
+            return null;
+        }
+        Intent activate = new Intent(
+            DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN
+        );
+        activate.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+        activate.putExtra(
+            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+            "Lets your HOMEPOT administrator " + explanationAction + "."
+        );
+        boolean prompted =
+            AgentNotifications.showDeviceAdminActivationNotification(
+                context,
+                activate
+            );
+        return (
+            label +
+            " needs HOMEPOT Agent to be a device admin. " +
+            (
+                prompted
+                    ? "Tap the HOMEPOT notification on the device to " +
+                      "activate it, then try again."
+                    : "Enable it under Settings > Security > Device " +
+                      "admin apps, then try again."
+            )
+        );
+    }
+
+    private static String requireDeviceOwner(
+        Context context,
+        DevicePolicyManager dpm,
+        String actionLabel
+    ) {
+        if (
+            dpm != null && dpm.isDeviceOwnerApp(context.getPackageName())
+        ) {
+            return null;
+        }
+        return (
+            actionLabel +
+            " needs HOMEPOT Agent to be the device owner. Provision it with " +
+            "'adb shell dpm set-device-owner " +
+            "com.homepot.agent/.HomepotDeviceAdminReceiver' on a device " +
+            "with no accounts."
+        );
+    }
+
     private static JSONObject lockScreen(Context context) throws JSONException {
         DevicePolicyManager dpm = context.getSystemService(
             DevicePolicyManager.class
@@ -117,30 +197,15 @@ final class NativeActionExecutor {
             return error("Device policy service is unavailable");
         }
         ComponentName admin = HomepotDeviceAdminReceiver.component(context);
-        if (!dpm.isAdminActive(admin)) {
-            Intent activate = new Intent(
-                DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN
-            );
-            activate.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
-            activate.putExtra(
-                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Lets your HOMEPOT administrator lock this device's screen."
-            );
-            boolean prompted =
-                AgentNotifications.showDeviceAdminActivationNotification(
-                    context,
-                    activate
-                );
-            return error(
-                "Screen lock needs HOMEPOT Agent to be a device admin. " +
-                (
-                    prompted
-                        ? "Tap the HOMEPOT notification on the device to " +
-                          "activate it, then send Lock Screen again."
-                        : "Enable it under Settings > Security > Device " +
-                          "admin apps, then send Lock Screen again."
-                )
-            );
+        String adminError = requireDeviceAdmin(
+            context,
+            dpm,
+            admin,
+            "Screen lock",
+            "lock this device's screen"
+        );
+        if (adminError != null) {
+            return error(adminError);
         }
         dpm.lockNow();
         JSONObject result = new JSONObject();
@@ -184,6 +249,769 @@ final class NativeActionExecutor {
         result.put("message", "reboot scheduled");
         result.put("delay_seconds", REBOOT_DELAY_SECONDS);
         result.put("method", "DevicePolicyManager.reboot");
+        return ok(result);
+    }
+
+    private static int requirePercent(JSONObject payload, String key) {
+        if (payload == null || !payload.has(key) || payload.isNull(key)) {
+            return -1;
+        }
+        Object raw = payload.opt(key);
+        if (!(raw instanceof Number)) {
+            return -1;
+        }
+        int value = ((Number) raw).intValue();
+        if (value < 0 || value > 100) {
+            return -1;
+        }
+        return value;
+    }
+
+    private static int levelToPercent(int level) {
+        if (level < 0) {
+            return -1;
+        }
+        return Math.round((level * 100.0f) / 255.0f);
+    }
+
+    private static JSONObject setVolume(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        int pct = requirePercent(payload, "percent");
+        if (pct < 0) {
+            return error("'percent' must be an integer between 0 and 100");
+        }
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        if (audio == null) {
+            return error("Audio service is unavailable");
+        }
+        try {
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) {
+                return error("Media audio stream is unavailable");
+            }
+            int beforeIndex = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int targetIndex = Math.min(
+                max,
+                Math.max(0, Math.round((pct * max) / 100.0f))
+            );
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, targetIndex, 0);
+            int afterIndex = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int beforePct = Math.min(
+                100,
+                Math.round((beforeIndex * 100.0f) / max)
+            );
+            int afterPct = Math.min(
+                100,
+                Math.round((afterIndex * 100.0f) / max)
+            );
+            boolean verified = afterIndex == targetIndex;
+            JSONObject result = new JSONObject();
+            result.put("status", verified ? "applied" : "failed");
+            result.put(
+                "message",
+                verified
+                    ? "volume set to " + pct + "%"
+                    : "volume set API returned " +
+                      afterPct +
+                      "% (target " +
+                      pct +
+                      "%)"
+            );
+            result.put("method", "AudioManager.setStreamVolume");
+            JSONObject verification = new JSONObject();
+            verification.put("before", beforePct);
+            verification.put("after", afterPct);
+            verification.put("target", pct);
+            verification.put("verified", verified);
+            result.put("verification", verification);
+            return ok(result);
+        } catch (RuntimeException failure) {
+            return error("Volume update failed: " + failure.getMessage());
+        }
+    }
+
+    private static JSONObject setBrightness(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        int pct = requirePercent(payload, "percent");
+        if (pct < 0) {
+            return error("'percent' must be an integer between 0 and 100");
+        }
+        int level = Math.max(
+            1,
+            Math.min(255, Math.round((pct * 255.0f) / 100.0f))
+        );
+        int beforeLevel = Settings.System.getInt(
+            context.getContentResolver(),
+            Settings.System.SCREEN_BRIGHTNESS,
+            -1
+        );
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        boolean deviceOwner =
+            dpm != null && dpm.isDeviceOwnerApp(context.getPackageName());
+        String method;
+        try {
+            if (
+                deviceOwner &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            ) {
+                dpm.setSystemSetting(
+                    admin,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    String.valueOf(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                );
+                dpm.setSystemSetting(
+                    admin,
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    String.valueOf(level)
+                );
+                method = "DevicePolicyManager.setSystemSetting";
+            } else if (Settings.System.canWrite(context)) {
+                Settings.System.putInt(
+                    context.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                );
+                boolean written = Settings.System.putInt(
+                    context.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS,
+                    level
+                );
+                if (!written) {
+                    return error("Brightness update was rejected");
+                }
+                method = "Settings.System.putInt";
+            } else if (deviceOwner) {
+                return error(
+                    "Brightness needs Android 9 or newer for the device " +
+                    "owner setting API, or 'Modify system settings' access."
+                );
+            } else {
+                return error(
+                    "Brightness needs HOMEPOT Agent to be the device owner " +
+                    "or have 'Modify system settings' access."
+                );
+            }
+        } catch (SecurityException failure) {
+            return error("Brightness update failed: " + failure.getMessage());
+        }
+        int afterLevel = Settings.System.getInt(
+            context.getContentResolver(),
+            Settings.System.SCREEN_BRIGHTNESS,
+            -1
+        );
+        int beforePct = levelToPercent(beforeLevel);
+        int afterPct = levelToPercent(afterLevel);
+        boolean verified = afterLevel == level;
+        JSONObject result = new JSONObject();
+        result.put("status", verified ? "applied" : "failed");
+        result.put(
+            "message",
+            verified
+                ? "brightness set to " + pct + "%"
+                : "brightness set API returned " +
+                  afterPct +
+                  "% (target " +
+                  pct +
+                  "%)"
+        );
+        result.put("method", method);
+        JSONObject verification = new JSONObject();
+        verification.put(
+            "before",
+            beforePct < 0 ? JSONObject.NULL : beforePct
+        );
+        verification.put(
+            "after",
+            afterPct < 0 ? JSONObject.NULL : afterPct
+        );
+        verification.put("target", pct);
+        verification.put("verified", verified);
+        result.put("verification", verification);
+        return ok(result);
+    }
+
+    private static JSONObject setScreenLockPolicy(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        if (dpm == null) {
+            return error("Device policy service is unavailable");
+        }
+        boolean hasTimeout =
+            payload.has("timeout_minutes") &&
+            !payload.isNull("timeout_minutes");
+        boolean hasPassword =
+            payload.has("require_password") &&
+            !payload.isNull("require_password");
+        if (!hasTimeout && !hasPassword) {
+            return error(
+                "at least one of timeout_minutes or require_password must " +
+                "be provided"
+            );
+        }
+        int timeoutMinutes = -1;
+        if (hasTimeout) {
+            Object raw = payload.opt("timeout_minutes");
+            if (!(raw instanceof Number)) {
+                return error("timeout_minutes must be an integer");
+            }
+            timeoutMinutes = ((Number) raw).intValue();
+            if (timeoutMinutes < 0 || timeoutMinutes > 1440) {
+                return error(
+                    "timeout_minutes must be between 0 and 1440"
+                );
+            }
+        }
+        boolean requirePassword =
+            hasPassword && payload.optBoolean("require_password", false);
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        String adminError = requireDeviceAdmin(
+            context,
+            dpm,
+            admin,
+            "Screen lock policy",
+            "apply screen-lock policies"
+        );
+        if (adminError != null) {
+            return error(adminError);
+        }
+        if (hasPassword) {
+            String ownerError = requireDeviceOwner(
+                context,
+                dpm,
+                "Screen lock password policy"
+            );
+            if (ownerError != null) {
+                return error(ownerError);
+            }
+        }
+        try {
+            JSONObject result = new JSONObject();
+            if (hasTimeout) {
+                long timeMs = timeoutMinutes * 60_000L;
+                dpm.setMaximumTimeToLock(admin, timeMs);
+                result.put("timeout_minutes", timeoutMinutes);
+                result.put(
+                    "maximum_time_to_lock_ms",
+                    dpm.getMaximumTimeToLock(admin)
+                );
+                result.put(
+                    "timeout_method",
+                    "DevicePolicyManager.setMaximumTimeToLock"
+                );
+            }
+            if (hasPassword) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    int complexity = requirePassword
+                        ? DevicePolicyManager.PASSWORD_COMPLEXITY_LOW
+                        : DevicePolicyManager.PASSWORD_COMPLEXITY_NONE;
+                    dpm.setRequiredPasswordComplexity(complexity);
+                    result.put(
+                        "password_complexity",
+                        dpm.getRequiredPasswordComplexity()
+                    );
+                    result.put(
+                        "password_method",
+                        "DevicePolicyManager.setRequiredPasswordComplexity"
+                    );
+                } else {
+                    int quality = requirePassword
+                        ? DevicePolicyManager.PASSWORD_QUALITY_SOMETHING
+                        : DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED;
+                    dpm.setPasswordQuality(admin, quality);
+                    result.put(
+                        "password_quality",
+                        dpm.getPasswordQuality(admin)
+                    );
+                    result.put(
+                        "password_method",
+                        "DevicePolicyManager.setPasswordQuality"
+                    );
+                }
+                result.put("require_password", requirePassword);
+            }
+            result.put(
+                "method",
+                "DevicePolicyManager screen lock policy"
+            );
+            return ok(result);
+        } catch (SecurityException failure) {
+            return error(
+                "Screen lock policy failed: " + failure.getMessage()
+            );
+        }
+    }
+
+    private static Map<String, String> launchableApps(Context context) {
+        Map<String, String> apps = new LinkedHashMap<>();
+        PackageManager pm = context.getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> activities = pm.queryIntentActivities(launcher, 0);
+        for (ResolveInfo info : activities) {
+            if (info.activityInfo == null) {
+                continue;
+            }
+            String packageName = info.activityInfo.packageName;
+            if (packageName == null || apps.containsKey(packageName)) {
+                continue;
+            }
+            CharSequence label = info.loadLabel(pm);
+            apps.put(
+                packageName,
+                label == null ? packageName : label.toString()
+            );
+        }
+        return apps;
+    }
+
+    private static boolean looksLikePackageName(String value) {
+        return value != null && value.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+");
+    }
+
+    private static String resolvePackage(
+        Context context,
+        Map<String, String> launchable,
+        String requested
+    ) {
+        if (requested == null) {
+            return null;
+        }
+        String value = requested.trim();
+        if (value.isEmpty()) {
+            return null;
+        }
+        for (String pkg : launchable.keySet()) {
+            if (pkg.equalsIgnoreCase(value)) {
+                return pkg;
+            }
+        }
+        if (looksLikePackageName(value)) {
+            return value;
+        }
+        for (Map.Entry<String, String> entry : launchable.entrySet()) {
+            if (entry.getValue().equalsIgnoreCase(value)) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    private static String firstNonEmpty(JSONObject obj, String... keys) {
+        if (obj == null) {
+            return null;
+        }
+        for (String key : keys) {
+            String value = stringValue(obj, key, "").trim();
+            if (!value.isEmpty()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static Set<String> protectedPackages(Context context) {
+        Set<String> packages = new HashSet<>();
+        packages.add(context.getPackageName());
+        packages.add("com.android.systemui");
+        try {
+            PackageManager pm = context.getPackageManager();
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo resolve = pm.resolveActivity(
+                home,
+                PackageManager.MATCH_DEFAULT_ONLY
+            );
+            if (
+                resolve != null &&
+                resolve.activityInfo != null &&
+                resolve.activityInfo.packageName != null
+            ) {
+                packages.add(resolve.activityInfo.packageName);
+            }
+        } catch (RuntimeException ignored) {
+            // Best-effort protection list; own package is always protected.
+        }
+        return packages;
+    }
+
+    private static String joinPackages(Iterable<String> packages) {
+        StringBuilder builder = new StringBuilder();
+        for (String pkg : packages) {
+            if (builder.length() > 0) {
+                builder.append(", ");
+            }
+            builder.append(pkg);
+        }
+        return builder.toString();
+    }
+
+    private static Set<String> readManagedHidden(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(
+            "homepot_device_policy",
+            Context.MODE_PRIVATE
+        );
+        Set<String> stored = prefs.getStringSet(
+            "hidden_packages",
+            null
+        );
+        return stored == null
+            ? new HashSet<String>()
+            : new HashSet<String>(stored);
+    }
+
+    private static void writeManagedHidden(
+        Context context,
+        Set<String> packages
+    ) {
+        SharedPreferences prefs = context.getSharedPreferences(
+            "homepot_device_policy",
+            Context.MODE_PRIVATE
+        );
+        prefs
+            .edit()
+            .putStringSet(
+                "hidden_packages",
+                new HashSet<String>(packages)
+            )
+            .apply();
+    }
+
+    private static boolean isHidden(
+        DevicePolicyManager dpm,
+        ComponentName admin,
+        String packageName
+    ) {
+        try {
+            return dpm.isApplicationHidden(admin, packageName);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static JSONObject setAppPolicy(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        if (dpm == null) {
+            return error("Device policy service is unavailable");
+        }
+        String ownerError = requireDeviceOwner(
+            context,
+            dpm,
+            "App policy"
+        );
+        if (ownerError != null) {
+            return error(ownerError);
+        }
+        String mode = payload
+            .optString("mode", "blocklist")
+            .trim()
+            .toLowerCase(Locale.ROOT);
+        if (!"blocklist".equals(mode) && !"allowlist".equals(mode)) {
+            return error(
+                "mode must be 'blocklist' or 'allowlist', got '" + mode + "'"
+            );
+        }
+        JSONArray apps = payload.optJSONArray("apps");
+        if (apps == null || apps.length() == 0) {
+            return error("apps must be a non-empty list");
+        }
+        Map<String, String> launchable = launchableApps(context);
+        Set<String> requested = new LinkedHashSet<>();
+        List<String> unresolved = new ArrayList<>();
+        for (int i = 0; i < apps.length(); i++) {
+            Object entry = apps.get(i);
+            String packageName = null;
+            String requestedName = null;
+            if (entry instanceof JSONObject) {
+                JSONObject obj = (JSONObject) entry;
+                packageName = firstNonEmpty(obj, "package");
+                if (packageName == null) {
+                    requestedName = firstNonEmpty(
+                        obj,
+                        "name",
+                        "process"
+                    );
+                }
+            } else if (entry instanceof String) {
+                requestedName = ((String) entry).trim();
+                if (requestedName.isEmpty()) {
+                    requestedName = null;
+                }
+            }
+            if (packageName != null) {
+                String resolved = resolvePackage(
+                    context,
+                    launchable,
+                    packageName
+                );
+                if (resolved == null) {
+                    unresolved.add(packageName);
+                } else {
+                    requested.add(resolved);
+                }
+            } else if (requestedName != null) {
+                String resolved = resolvePackage(
+                    context,
+                    launchable,
+                    requestedName
+                );
+                if (resolved == null) {
+                    unresolved.add(requestedName);
+                } else {
+                    requested.add(resolved);
+                }
+            } else {
+                unresolved.add("(empty app entry)");
+            }
+        }
+        if (!unresolved.isEmpty()) {
+            return error(
+                "Unknown Android app(s): " +
+                joinPackages(unresolved) +
+                ". Use package names from List Installed Programs."
+            );
+        }
+
+        Set<String> desired = new LinkedHashSet<>();
+        if ("blocklist".equals(mode)) {
+            desired.addAll(requested);
+        } else {
+            Set<String> allowed = new HashSet<>(requested);
+            PackageManager pm = context.getPackageManager();
+            for (String pkg : launchable.keySet()) {
+                if (allowed.contains(pkg)) {
+                    continue;
+                }
+                if (pkg.equals(context.getPackageName())) {
+                    continue;
+                }
+                try {
+                    ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                    if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+                        continue;
+                    }
+                } catch (PackageManager.NameNotFoundException missing) {
+                    continue;
+                }
+                desired.add(pkg);
+            }
+        }
+        Set<String> protectedSet = protectedPackages(context);
+        Set<String> refused = new LinkedHashSet<>();
+        for (String pkg : desired) {
+            if (protectedSet.contains(pkg)) {
+                refused.add(pkg);
+            }
+        }
+        if (!refused.isEmpty()) {
+            return error(
+                "Refusing to hide protected package(s): " +
+                joinPackages(refused)
+            );
+        }
+
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        Set<String> previouslyHidden = readManagedHidden(context);
+        Set<String> failed = new LinkedHashSet<>();
+        List<String> hidden = new ArrayList<>();
+        List<String> unhidden = new ArrayList<>();
+        Set<String> managedNow = new HashSet<>();
+
+        for (String pkg : previouslyHidden) {
+            if (desired.contains(pkg)) {
+                continue;
+            }
+            try {
+                dpm.setApplicationHidden(admin, pkg, false);
+            } catch (RuntimeException failure) {
+                Log.w(
+                    TAG,
+                    "Unhide " + pkg + " failed: " + failure.getMessage()
+                );
+            }
+            if (isHidden(dpm, admin, pkg)) {
+                failed.add(pkg);
+                managedNow.add(pkg);
+            } else {
+                unhidden.add(pkg);
+            }
+        }
+
+        for (String pkg : desired) {
+            if (!isHidden(dpm, admin, pkg)) {
+                try {
+                    dpm.setApplicationHidden(admin, pkg, true);
+                } catch (RuntimeException failure) {
+                    Log.w(
+                        TAG,
+                        "Hide " + pkg + " failed: " + failure.getMessage()
+                    );
+                }
+            }
+            if (isHidden(dpm, admin, pkg)) {
+                hidden.add(pkg);
+                managedNow.add(pkg);
+            } else {
+                failed.add(pkg);
+            }
+        }
+        writeManagedHidden(context, managedNow);
+
+        JSONObject result = new JSONObject();
+        result.put("mode", mode);
+        result.put("hidden", toJsonArray(hidden));
+        result.put("unhidden", toJsonArray(unhidden));
+        result.put("failed", toJsonArray(failed));
+        result.put("hidden_count", hidden.size());
+        result.put("managed_count", managedNow.size());
+        result.put(
+            "scope",
+            "allowlist".equals(mode)
+                ? "non_system_user_apps"
+                : "requested_packages"
+        );
+        result.put(
+            "method",
+            "DevicePolicyManager.setApplicationHidden"
+        );
+        return ok(result);
+    }
+
+    private static JSONArray toJsonArray(Iterable<String> values) {
+        JSONArray array = new JSONArray();
+        for (String value : values) {
+            array.put(value);
+        }
+        return array;
+    }
+
+    private static JSONObject startProgram(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        String target = stringValue(payload, "package", "").trim();
+        if (target.isEmpty()) {
+            return error("'package' is required on Android");
+        }
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        String ownerError = requireDeviceOwner(
+            context,
+            dpm,
+            "Starting apps remotely"
+        );
+        if (ownerError != null) {
+            return error(ownerError);
+        }
+        Map<String, String> launchable = launchableApps(context);
+        String pkg = resolvePackage(context, launchable, target);
+        if (pkg == null) {
+            return error("Android app not found: " + target);
+        }
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        try {
+            if (dpm.isPackageSuspended(admin, pkg)) {
+                dpm.setPackagesSuspended(
+                    admin,
+                    new String[] { pkg },
+                    false
+                );
+            }
+        } catch (Exception ignored) {
+            // Package was not suspended or is not visible to this app.
+        }
+        PackageManager pm = context.getPackageManager();
+        Intent launch = pm.getLaunchIntentForPackage(pkg);
+        if (launch == null) {
+            return error("App has no launchable activity: " + pkg);
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(launch);
+        } catch (RuntimeException failure) {
+            return error(
+                "Unable to launch " + pkg + ": " + failure.getMessage()
+            );
+        }
+        JSONObject result = new JSONObject();
+        result.put("message", "application launched");
+        result.put("package", pkg);
+        result.put("method", "PackageManager launch intent");
+        return ok(result);
+    }
+
+    private static JSONObject stopProgram(
+        Context context,
+        JSONObject payload
+    ) throws JSONException {
+        String target = stringValue(payload, "package", "").trim();
+        if (target.isEmpty()) {
+            return error("'package' is required on Android");
+        }
+        DevicePolicyManager dpm = context.getSystemService(
+            DevicePolicyManager.class
+        );
+        String ownerError = requireDeviceOwner(
+            context,
+            dpm,
+            "Stopping apps remotely"
+        );
+        if (ownerError != null) {
+            return error(ownerError);
+        }
+        Map<String, String> launchable = launchableApps(context);
+        String pkg = resolvePackage(context, launchable, target);
+        if (pkg == null) {
+            return error("Android app not found: " + target);
+        }
+        if (pkg.equals(context.getPackageName())) {
+            return error(
+                "Refusing to stop HOMEPOT Agent itself; use Restart Agent."
+            );
+        }
+        ComponentName admin = HomepotDeviceAdminReceiver.component(context);
+        try {
+            String[] failed = dpm.setPackagesSuspended(
+                admin,
+                new String[] { pkg },
+                true
+            );
+            if (failed != null && failed.length > 0) {
+                return error(
+                    "Android refused to suspend " +
+                    pkg +
+                    " (the OS protects this app or it is already stopped)."
+                );
+            }
+        } catch (RuntimeException failure) {
+            return error(
+                "Unable to stop " + pkg + ": " + failure.getMessage()
+            );
+        }
+        JSONObject result = new JSONObject();
+        result.put("message", "application suspended");
+        result.put("package", pkg);
+        result.put(
+            "method",
+            "DevicePolicyManager.setPackagesSuspended"
+        );
+        result.put("suspended", true);
         return ok(result);
     }
 

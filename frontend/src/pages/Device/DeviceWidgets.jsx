@@ -843,8 +843,13 @@ const PERMISSION_GROUPS = [
     // root_access (desktop) and manage_access (Android) are alternative
     // Manage-tier grants for the same owner toggle.
     match: 'any',
-    commands:
-      'Run Command, Run Script, Scan Filesystem, Update Config/Firmware, Reboot, Shut Down, App Update/Rollback',
+    commands: (device) => {
+      const os = `${device?.os_family || ''} ${device?.os_details || ''}`.toLowerCase();
+      if (os.includes('android')) {
+        return 'Update/Rollback App, Apply Configuration, Screen Lock Policy, App Policy, Start/Stop App, Restart Agent, Reboot (device owner)';
+      }
+      return 'Run Command, Run Script, Scan Filesystem, Update Config/Firmware, Reboot, Shut Down, App Update/Rollback';
+    },
   },
 ];
 
@@ -886,7 +891,9 @@ export const CapabilitiesMatrix = ({ device }) => {
                 )}
               </div>
             </div>
-            <p className="text-[10px] text-slate-500 mt-0.5">{group.commands}</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">
+              {typeof group.commands === 'function' ? group.commands(device) : group.commands}
+            </p>
           </div>
         );
       })}

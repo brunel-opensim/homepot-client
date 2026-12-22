@@ -230,8 +230,8 @@ def test_policy_blocks_missing_permission():
         db.close()
 
 
-def test_policy_accepts_android_manage_access_for_update_app():
-    """Android update_app accepts manage_access instead of root_access."""
+def test_policy_accepts_android_manage_access_for_supported_commands():
+    """Android Manage-tier actions accept manage_access instead of root_access."""
     db = homepot.database.SessionLocal()
     try:
         seed = _seed(db)
@@ -241,8 +241,33 @@ def test_policy_accepts_android_manage_access_for_update_app():
             "manage_access": True,
         }
         db.commit()
-        result = evaluate_plan(db, _make_plan(db, "POS-A", action="update_app"))
-        assert result.allowed, result.reasons
+        for action in (
+            "update_app",
+            "rollback_app",
+            "restart",
+            "restart_agent",
+            "update_config",
+            "set_screen_lock_policy",
+            "set_app_policy",
+            "start_program",
+            "stop_program",
+        ):
+            params = {}
+            if action == "update_config":
+                params = {"config": {"volume": 40}}
+            elif action == "set_app_policy":
+                params = {
+                    "mode": "blocklist",
+                    "apps": [{"package": "com.example.bad"}],
+                }
+            elif action == "start_program":
+                params = {"path": "com.example.app"}
+            elif action == "stop_program":
+                params = {"name": "com.example.app"}
+            result = evaluate_plan(
+                db, _make_plan(db, "POS-A", action=action, params=params)
+            )
+            assert result.allowed, (action, result.reasons)
 
         seed["device"].device_permissions = {
             "root_access": True,
@@ -252,6 +277,24 @@ def test_policy_accepts_android_manage_access_for_update_app():
         denied = evaluate_plan(db, _make_plan(db, "POS-A", action="update_app"))
         assert not denied.allowed
         assert any("manage_access" in reason for reason in denied.reasons)
+
+        # Commands Android cannot perform stay root-gated.
+        seed["device"].device_permissions = {
+            "root_access": False,
+            "manage_access": True,
+        }
+        db.commit()
+        for action in ("run_command", "shutdown", "set_wifi_policy"):
+            params = {}
+            if action == "run_command":
+                params = {"command": "id"}
+            elif action == "set_wifi_policy":
+                params = {"mode": "blocklist", "networks": ["x"]}
+            blocked = evaluate_plan(
+                db, _make_plan(db, "POS-A", action=action, params=params)
+            )
+            assert not blocked.allowed
+            assert any("root_access" in reason for reason in blocked.reasons)
     finally:
         db.close()
 

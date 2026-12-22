@@ -288,8 +288,8 @@ phase.
    A mismatch means the device has a differently signed build; reinstall the
    previous release-signed build before testing the update.
 5. In the app's Permissions page enable **Monitor** and **Manage** so the
-   device owner grants `manage_access`, and confirm **Install unknown apps**
-   is allowed for HOMEPOT Agent. Queue `update_app` from the Dashboard (or use
+   device owner grants `manage_access` and confirm **Install unknown apps** is
+   allowed for HOMEPOT Agent. Queue `update_app` from the Dashboard (or use
    Settings -> Update app). Do not install the candidate with `adb install`.
 6. Observe the system install confirmation (foreground) or notification
    (background), approve it, and wait for the new version to start.

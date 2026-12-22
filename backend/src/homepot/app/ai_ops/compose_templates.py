@@ -92,7 +92,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "group": "Configuration",
         "permission": "root_access",
         "defaultData": {"volume": 50, "brightness": 75},
-        "description": "Update system settings with root privileges. Volume uses the Windows legacy audio API (may not move the modern master slider on all systems); brightness uses DDC/CI with a WMI fallback and reports failure when the panel does not support software control.",
+        "description": "Update system settings. On desktop/server this needs root access; on Android the Manage grant applies media volume (AudioManager) and brightness (device owner or Modify system settings). Unsupported keys are reported per key.",
     },
     "REBOOT_SYSTEM": {
         "label": "Reboot System",
@@ -100,7 +100,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "group": "System",
         "permission": "root_access",
         "defaultData": {},
-        "description": "Reboot the system the User App runs on. The reboot begins immediately.",
+        "description": "Reboot the system the User App runs on. The reboot begins immediately. On Android this requires HOMEPOT Agent to be the device owner.",
     },
     "RESTART_AGENT": {
         "label": "Restart Agent",
@@ -144,7 +144,8 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"path": "notepad.exe", "args": []},
-        "description": "Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments.",
+        "defaultDataByOS": {"android": {"package": "com.example.app"}},
+        "description": "Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments. On Android, provide the app package name (device owner required).",
     },
     "STOP_PROGRAM": {
         "label": "Stop Program",
@@ -152,7 +153,8 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"name": "notepad.exe", "force": False},
-        "description": "Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped.",
+        "defaultDataByOS": {"android": {"package": "com.example.app"}},
+        "description": "Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped. On Android, suspends the app package (device owner required); Start Program resumes it.",
     },
     "BOOTSTRAP_WINGET": {
         "label": "Bootstrap Winget (App Installer)",
@@ -308,7 +310,15 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "enforce": True,
             "notify_user": True,
         },
-        "description": "Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps and persists the policy.",
+        "defaultDataByOS": {
+            "android": {
+                "mode": "blocklist",
+                "apps": [{"name": "Example App", "package": "com.example.app"}],
+                "enforce": True,
+                "notify_user": False,
+            }
+        },
+        "description": "Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps and persists the policy. On Android, device owner hides/unhides app packages.",
     },
     "SET_WIFI_POLICY": {
         "label": "Set Wi-Fi Policy",
@@ -334,7 +344,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "timeout_minutes": 5,
             "require_password": True,
         },
-        "description": "Configure screen lock: inactivity timeout before lock and whether a PIN/password is required to unlock.",
+        "description": "Configure screen lock: inactivity timeout before lock and whether a PIN/password is required to unlock. On Android, timeout needs device admin and require_password needs device owner.",
     },
     "COLLECT_SUPPORT_BUNDLE": {
         "label": "Collect Support Bundle",
@@ -359,7 +369,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "group": "System",
         "permission": "root_access",
         "defaultData": {},
-        "description": "Shut down the system the User App runs on. The shutdown begins immediately.",
+        "description": "Shut down the system the User App runs on. The shutdown begins immediately. Not supported on Android (use Reboot System with a device owner).",
     },
     "DISK_CLEANUP": {
         "label": "Disk Cleanup",

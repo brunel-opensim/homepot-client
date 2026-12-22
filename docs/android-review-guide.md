@@ -213,20 +213,23 @@ rather than Linux defaults.
       elevation or service installation. In the Electron shell this is guarded
       by `window.electronAPI?.elevation`; in a Capacitor or browser shell there
       is no Electron bridge, so elevation calls are skipped.
-- [ ] Confirm root-gated commands fail cleanly with a permission-denied message
-      rather than crashing or appearing successful:
-      `restart`, `shutdown`, `run_command`, `run_script`, `update_config`,
-      `scan_filesystem`, `install_program`, `uninstall_program`,
-      `update_program`, `upgrade_all_programs`, `start_program`, `stop_program`,
-      `restart_service`, `set_service_state`, `restart_agent`, and policy
-      commands. On Android, `update_app` and `rollback_app` are the documented
-      exception and are allowed with `manage_access`.
-- [ ] Confirm allowed commands work: `health_check`, `list_processes`,
+- [ ] Confirm commands Android cannot perform fail cleanly with a
+      permission-denied message rather than crashing or appearing successful:
+      `shutdown`, `run_command`, `run_script`, `scan_filesystem`,
+      `restart_service`, `set_service_state`, `set_wifi_policy`,
+      `bootstrap_winget`, `install_program`, `uninstall_program`,
+      `update_program`, and `upgrade_all_programs`. These remain root-gated
+      and the Dashboard shows Not Supported on Android.
+- [ ] Confirm Android Manage-tier commands are allowed with `manage_access`
+      and denied when Manage is off: `update_app`, `rollback_app`, `restart`,
+      `restart_agent`, `update_config`, `set_screen_lock_policy`,
+      `set_app_policy`, `start_program`, and `stop_program`. Verify role
+      errors are explicit when the app is not device admin/device owner.
+- [ ] Confirm allowed Monitor commands work: `health_check`, `list_processes`,
       `list_connections`, `list_drives`, `get_system_info`, `get_battery_status`,
       `list_installed_programs`, `network_test`, `run_command_unprivileged`,
       `notify_user`, `lock_screen`, `tail_system_log`, `list_sessions`,
-      `collect_support_bundle`, `disk_cleanup`, `set_battery_alert`, plus
-      `update_app` and `rollback_app` with `manage_access`.
+      `collect_support_bundle`, `disk_cleanup`, and `set_battery_alert`.
 
 ### 3.4 Push and delivery
 

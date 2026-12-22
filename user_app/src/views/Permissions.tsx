@@ -34,7 +34,8 @@ const PERMISSION_DEFS: { key: string; label: string; description: string }[] = [
   {
     key: "manage_access",
     label: "Device Management",
-    description: "Allow app updates, rollback, and command history without root",
+    description:
+      "Allow app updates/rollback, configuration, policies, app control, and reboot through Android device administration",
   },
   {
     key: "command_execution",
@@ -456,7 +457,7 @@ export default function Permissions() {
               <span className="text-slate-500 text-xs">
                 {manageSupported
                   ? manageKey === MANAGE_ACCESS_KEY
-                    ? "Update or roll back the HOMEPOT app, and view command history. Android does not grant root access."
+                    ? "Update/roll back the HOMEPOT app, apply configuration and screen-lock/app policies, start/stop apps, restart the agent, and reboot with device owner. Android does not grant root access."
                     : "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system."
                   : "Not supported on this OS"}
               </span>

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Policies HOMEPOT Agent may use as a device admin. force-lock backs the
-     Lock Screen command (DevicePolicyManager.lockNow()). Reboot needs the
-     device-owner role and no extra policy entry. -->
+     Lock Screen command (DevicePolicyManager.lockNow()) and the screen-lock
+     timeout (setMaximumTimeToLock). limit-password is declared for screen-lock
+     password policy on pre-Android 11 releases. Reboot, app policy, app
+     suspend/launch, brightness, and modern password complexity need the
+     device-owner role. -->
 <device-admin>
     <uses-policies>
         <force-lock />
+        <limit-password />
     </uses-policies>
 </device-admin>

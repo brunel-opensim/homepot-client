@@ -418,7 +418,13 @@ def test_android_update_commands_use_manage_access_grant(
     finally:
         db.close()
 
-    for command_type in ("update_app", "rollback_app"):
+    manage_commands = (
+        "update_app",
+        "rollback_app",
+        "update_config",
+        "restart_agent",
+    )
+    for command_type in manage_commands:
         resp = client.post(
             f"/api/v1/devices/{device_id}/commands",
             json={"command_type": command_type, "payload": {"data": {}}},
