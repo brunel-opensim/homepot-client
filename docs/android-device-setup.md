@@ -201,6 +201,12 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
   Check battery optimization and backend connectivity; FCM may be unavailable
   while HTTP polling still works. Telemetry alone does not mark a device online
   unless the backend has been updated to refresh `last_seen` on telemetry.
+  Review the local log at
+  `/data/user/0/com.homepot.agent/files/logs/agent.log`; on a debuggable build
+  inspect it with `adb shell run-as com.homepot.agent tail -n 200
+  files/logs/agent.log`. Storage paths and the Windows-to-Android mapping are
+  documented in
+  [On-device storage layout](android-embedded-agent.md#on-device-storage-layout).
 - **Wrong OS classification (`Linux` instead of `Android`):** Check Android
   identity detection and environment variables.
 - **CORS errors in the User App:** Add `https://localhost` to
