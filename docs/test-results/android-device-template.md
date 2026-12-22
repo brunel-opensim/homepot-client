@@ -112,7 +112,7 @@ Root-gated commands (expected denied on Android without device-owner privileges)
 | 4.20 | Push "Start/Stop Program" | Denied cleanly (root_access) | | |
 | 4.21 | Push "Update User App" with `manage_access` | Composer queues the command; Android installer confirmation opens; result reported | | |
 | 4.22 | Push "Roll Back User App" on debuggable build | Composer queues the command; rollback flow starts (or reports unsupported cleanly) | | |
-| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows Request Access (root-gated); reopen the app or restart the device if runtime recovery is needed | | |
+| 4.23 | Push "Restart Agent" from Dashboard | Dashboard shows "not supported on this device's OS" with the button disabled (root-gated, no access request sent); reopen the app or restart the device if runtime recovery is needed | | |
 | 4.24 | Final Payload Preview shows `{ command_type, payload }` | Preview matches queued command | | |
 | 4.25 | Push History reuse derives correct template | Reused command has correct params | | |
 

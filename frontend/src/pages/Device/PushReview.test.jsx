@@ -92,6 +92,38 @@ describe('PushReview Android command permissions', () => {
     );
   });
 
+  it('does not offer Request Access for root-gated commands Android cannot grant', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      ...ANDROID_DEVICE,
+      capabilities: {
+        root_access: false,
+        manage_access: true,
+        command_execution: true,
+        process_monitoring: true,
+        filesystem_access: true,
+        network_monitoring: true,
+      },
+    });
+    renderCompose('REBOOT_SYSTEM');
+    const button = await screen.findByRole('button', { name: /Not Supported/i });
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Request Access/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/not supported on this device's OS/i)).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(api.devices.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('keeps Request Access for non-Android devices even when a capability is false', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      ...ANDROID_DEVICE,
+      os_details: 'Ubuntu 24.04',
+      capabilities: { ...ANDROID_DEVICE.device_permissions, root_access: false },
+    });
+    renderCompose('REBOOT_SYSTEM');
+    expect(await screen.findByRole('button', { name: /Request Access/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Not Supported/i })).not.toBeInTheDocument();
+  });
+
   it('keeps restart_agent gated on root_access on Android', async () => {
     renderCompose('RESTART_AGENT');
     expect(await screen.findByRole('button', { name: /Request Access/i })).toBeInTheDocument();
