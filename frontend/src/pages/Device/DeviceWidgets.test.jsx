@@ -43,6 +43,29 @@ describe('Sparkline', () => {
     const { container } = render(<Sparkline data={[null, undefined]} height={40} />);
     expect(container.querySelector('path')).toBeNull();
   });
+
+  it('uses userSpaceOnUse gradients so flat series remain visible', () => {
+    const { container } = render(<Sparkline data={[4.6, 4.6, 4.6, 4.6]} height={40} />);
+    const strokeGradient = container.querySelector('linearGradient');
+    const strokePath = container.querySelector('path[stroke]');
+
+    expect(strokeGradient.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
+    expect(strokeGradient.getAttribute('x2')).toBe('144');
+    expect(strokePath.getAttribute('stroke')).toMatch(/^url\(#spark-stroke-.+\)$/);
+  });
+
+  it('uses unique gradient ids for each rendered sparkline', () => {
+    const { container } = render(
+      <div>
+        <Sparkline data={[1, 2]} />
+        <Sparkline data={[3, 4]} />
+      </div>
+    );
+    const ids = Array.from(container.querySelectorAll('linearGradient')).map((node) =>
+      node.getAttribute('id')
+    );
+    expect(new Set(ids).size).toBe(4);
+  });
 });
 
 describe('CapabilitiesMatrix', () => {

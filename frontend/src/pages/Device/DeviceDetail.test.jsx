@@ -24,6 +24,11 @@ describe('buildStatsFromMetrics disk card', () => {
     expect(stats.disk.data).toEqual([4.6, 4.6, 4.6, 4.6]);
   });
 
+  it('falls back to disk_percent when the agent reports only zero disk I/O', () => {
+    const stats = buildStatsFromMetrics([0, 1, 2, 3].map((i) => sample(i, 0)));
+    expect(stats.disk.data).toEqual([4.6, 4.6, 4.6, 4.6]);
+  });
+
   it('returns null for empty metrics', () => {
     expect(buildStatsFromMetrics([])).toBeNull();
     expect(buildStatsFromMetrics(undefined)).toBeNull();
