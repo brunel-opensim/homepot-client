@@ -755,6 +755,84 @@ def test_lock_screen_builds_os_command():
     assert calls[-1] == ["pmset", "displaysleepnow"]
 
 
+def test_list_installed_programs_uses_native_bridge_on_android():
+    """On Android, installed apps come from the native PackageManager action."""
+    from homepot.agent.utils.command_poller import (
+        _describe_executed_command,
+        _run_list_installed_programs,
+    )
+
+    native = {
+        "ok": True,
+        "result": {
+            "count": 2,
+            "programs": [
+                {"name": "Chrome", "package": "com.android.chrome"},
+                "not-a-dict",
+                {"name": "HOMEPOT Agent", "package": "com.homepot.agent"},
+            ],
+            "scope": "launcher_apps",
+        },
+    }
+    with (
+        patch(
+            "homepot.agent.utils.command_poller.is_android",
+            return_value=True,
+        ),
+        patch(
+            "homepot.agent.utils.command_poller.execute_native_action",
+            return_value=native,
+        ) as action,
+        patch("homepot.agent.utils.command_poller.subprocess.run") as run,
+    ):
+        result = _run_list_installed_programs()
+        described = _describe_executed_command(
+            "list_installed_programs",
+            {"command_type": "list_installed_programs", "payload": {}},
+        )
+
+    action.assert_called_once_with("list_installed_programs", {})
+    run.assert_not_called()
+    assert result["status"] == "completed"
+    assert result["result"]["count"] == 2
+    assert [p["package"] for p in result["result"]["programs"]] == [
+        "com.android.chrome",
+        "com.homepot.agent",
+    ]
+    assert result["result"]["scope"] == "launcher_apps"
+    assert described == "PackageManager launcher apps (Android)"
+
+
+@pytest.mark.parametrize(
+    "native, expected_error",
+    [
+        (None, "without a native bridge callback"),
+        ({"ok": False, "error": "boom"}, "boom"),
+        ({"ok": True, "result": None}, "returned no result"),
+    ],
+)
+def test_list_installed_programs_android_reports_bridge_failures(
+    native, expected_error
+):
+    """Bridge failures on Android are explicit errors, never a false success."""
+    from homepot.agent.utils.command_poller import _run_list_installed_programs
+
+    with (
+        patch(
+            "homepot.agent.utils.command_poller.is_android",
+            return_value=True,
+        ),
+        patch(
+            "homepot.agent.utils.command_poller.execute_native_action",
+            return_value=native,
+        ),
+    ):
+        result = _run_list_installed_programs()
+
+    assert result["status"] == "failed"
+    assert expected_error in result["result"]["error"]
+
+
 def test_lock_screen_in_command_types_and_permission():
     """lock_screen is registered and gated on command_execution."""
     assert "lock_screen" in COMMAND_TYPES

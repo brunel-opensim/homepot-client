@@ -3439,6 +3439,43 @@ def _run_bootstrap_winget(data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _run_list_installed_programs_android() -> Dict[str, Any]:
+    """List launchable Android apps through the native PackageManager bridge."""
+    response = execute_native_action("list_installed_programs", {})
+    if response is None:
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "list_installed_programs is unavailable on Android without "
+                    "a native bridge callback"
+                )
+            },
+        }
+    if not response.get("ok"):
+        return {
+            "status": "failed",
+            "result": {
+                "error": str(response.get("error") or "native program listing failed")
+            },
+        }
+    native_result = response.get("result")
+    if not isinstance(native_result, dict):
+        return {
+            "status": "failed",
+            "result": {"error": "native program listing returned no result"},
+        }
+    programs = [p for p in native_result.get("programs") or [] if isinstance(p, dict)]
+    return {
+        "status": "completed",
+        "result": {
+            "count": len(programs),
+            "programs": programs,
+            "scope": native_result.get("scope", "launcher_apps"),
+        },
+    }
+
+
 def _run_list_installed_programs() -> Dict[str, Any]:
     """List installed Windows programs with their install locations.
 
@@ -3447,6 +3484,8 @@ def _run_list_installed_programs() -> Dict[str, Any]:
     executables for Start/Stop Program. winget package ids are not included;
     use ``winget list`` via Run Command when a package id is needed.
     """
+    if is_android():
+        return _run_list_installed_programs_android()
     if not _is_windows_platform():
         return {
             "status": "failed",
@@ -5144,6 +5183,8 @@ def _describe_executed_command(
         return f"{'kill' if force else 'terminate'} process '{target}'"
 
     if command_type == "list_installed_programs":
+        if is_android():
+            return "PackageManager launcher apps (Android)"
         if windows:
             return "Get-ItemProperty (Add/Remove Programs registry keys)"
         return "list installed programs"

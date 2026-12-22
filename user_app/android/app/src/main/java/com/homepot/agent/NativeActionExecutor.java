@@ -3,9 +3,19 @@ package com.homepot.agent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -43,6 +53,9 @@ final class NativeActionExecutor {
             if ("get_battery_status".equals(name)) {
                 return ok(batteryStatus(context));
             }
+            if ("list_installed_programs".equals(name)) {
+                return ok(installedPrograms(context));
+            }
             if ("get_system_metrics".equals(name)) {
                 return ok(SystemMetricsCollector.collect(context));
             }
@@ -68,6 +81,83 @@ final class NativeActionExecutor {
                 )
             );
         }
+    }
+
+    /**
+     * List the apps a user can launch, with version and APK location.
+     *
+     * <p>Android 11+ hides other packages unless the app declares what it
+     * needs to see. The manifest declares a {@code <queries>} entry for
+     * launcher activities, so this lists every app with a launcher icon
+     * without the sensitive {@code QUERY_ALL_PACKAGES} permission. Background
+     * services and libraries without a launcher icon are not included.
+     */
+    private static JSONObject installedPrograms(Context context)
+        throws JSONException {
+        PackageManager pm = context.getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> activities = pm.queryIntentActivities(launcher, 0);
+
+        Set<String> seen = new HashSet<>();
+        List<JSONObject> programs = new ArrayList<>();
+        for (ResolveInfo info : activities) {
+            if (info.activityInfo == null) {
+                continue;
+            }
+            String packageName = info.activityInfo.packageName;
+            if (packageName == null || !seen.add(packageName)) {
+                continue;
+            }
+            JSONObject entry = new JSONObject();
+            CharSequence label = info.loadLabel(pm);
+            entry.put(
+                "name",
+                label == null ? packageName : label.toString()
+            );
+            entry.put("package", packageName);
+            try {
+                PackageInfo packageInfo = packageInfo(pm, packageName);
+                entry.put(
+                    "version",
+                    packageInfo.versionName == null ? "" : packageInfo.versionName
+                );
+                entry.put(
+                    "location",
+                    packageInfo.applicationInfo == null
+                        ? ""
+                        : packageInfo.applicationInfo.sourceDir
+                );
+            } catch (PackageManager.NameNotFoundException missing) {
+                entry.put("version", "");
+                entry.put("location", "");
+            }
+            programs.add(entry);
+        }
+        programs.sort(
+            (a, b) -> a.optString("name").toLowerCase(Locale.ROOT).compareTo(
+                b.optString("name").toLowerCase(Locale.ROOT)
+            )
+        );
+
+        JSONArray array = new JSONArray();
+        for (JSONObject entry : programs) {
+            array.put(entry);
+        }
+        JSONObject result = new JSONObject();
+        result.put("count", programs.size());
+        result.put("programs", array);
+        result.put("scope", "launcher_apps");
+        return result;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static PackageInfo packageInfo(PackageManager pm, String name)
+        throws PackageManager.NameNotFoundException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return pm.getPackageInfo(name, PackageManager.PackageInfoFlags.of(0));
+        }
+        return pm.getPackageInfo(name, 0);
     }
 
     private static JSONObject startAppUpdate(
