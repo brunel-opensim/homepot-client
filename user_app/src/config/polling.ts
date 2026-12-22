@@ -27,7 +27,11 @@ export function envNumber(name: string, fallback: number, source: EnvSource = en
 }
 
 // Polling intervals (milliseconds)
-export const LOGS_POLL_MS = envNumber('VITE_LOGS_POLL_MS', 15000)
+// Backend log/history sections refresh while the Logs page is open. Native
+// application events live in a local file and refresh on a faster cadence so
+// the page feels responsive without reloading the page.
+export const LOGS_POLL_MS = envNumber('VITE_LOGS_POLL_MS', 5000)
+export const APP_EVENTS_POLL_MS = envNumber('VITE_APP_EVENTS_POLL_MS', 2000)
 // Home dashboard permission summary.
 export const PERMISSIONS_POLL_MS = envNumber('VITE_PERMISSIONS_POLL_MS', 30000)
 // The Permissions page refreshes faster because the user is looking at it and

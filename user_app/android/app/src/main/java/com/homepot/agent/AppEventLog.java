@@ -2,16 +2,13 @@ package com.homepot.agent;
 
 import android.content.Context;
 import android.util.Log;
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStreamReader;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 import org.json.JSONException;
@@ -120,35 +117,34 @@ final class AppEventLog {
             LOG_DIR
         );
         File base = new File(dir, LOG_FILE);
-        List<File> files = new ArrayList<>();
-        for (int index = BACKUP_COUNT; index >= 1; index--) {
-            files.add(new File(base.getPath() + "." + index));
-        }
-        files.add(base);
-
-        Deque<JSONObject> recent = new ArrayDeque<>();
+        // Read newest file first so the Logs page does not parse the full
+        // rotated history on every poll; only read older backups if needed.
+        File[] files = new File[] {
+            base,
+            new File(base.getPath() + ".1"),
+            new File(base.getPath() + ".2"),
+        };
+        int maxLines = Math.min(MAX_LIMIT, limit * 2);
         for (File file : files) {
+            if (result.size() >= limit) {
+                break;
+            }
             if (!file.isFile()) {
                 continue;
             }
-            try (
-                BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                        new FileInputStream(file),
-                        StandardCharsets.UTF_8
-                    )
-                )
-            ) {
-                String line;
-                while ((line = reader.readLine()) != null) {
+            try {
+                List<String> lines = readFileTailLines(file, maxLines);
+                for (
+                    int index = lines.size() - 1;
+                    index >= 0 && result.size() < limit;
+                    index--
+                ) {
+                    String line = lines.get(index);
                     if (line.trim().isEmpty()) {
                         continue;
                     }
                     try {
-                        recent.addLast(new JSONObject(line));
-                        if (recent.size() > limit) {
-                            recent.removeFirst();
-                        }
+                        result.add(new JSONObject(line));
                     } catch (JSONException ignored) {
                         // Skip a torn or malformed line without failing the page.
                     }
@@ -160,10 +156,67 @@ final class AppEventLog {
                 );
             }
         }
-        while (!recent.isEmpty()) {
-            result.add(recent.removeLast());
-        }
         return result;
+    }
+
+    /**
+     * Return the last {@code maxLines} non-empty lines of a file.
+     *
+     * <p>Reads chunks backwards from the end (doubling if the chunk does not
+     * contain enough complete lines) instead of parsing the entire rotated log
+     * on every UI poll.
+     */
+    private static List<String> readFileTailLines(File file, int maxLines)
+        throws IOException {
+        long length = file.length();
+        List<String> empty = new ArrayList<>();
+        if (length <= 0 || maxLines <= 0) {
+            return empty;
+        }
+        int readSize = (int) Math.min(length, 64L * 1024L);
+        while (true) {
+            byte[] data = new byte[readSize];
+            try (RandomAccessFile random = new RandomAccessFile(file, "r")) {
+                random.seek(length - readSize);
+                random.readFully(data);
+            }
+            int start = 0;
+            if (length - readSize > 0) {
+                int newline = -1;
+                for (int index = 0; index < data.length; index++) {
+                    if (data[index] == '\n') {
+                        newline = index;
+                        break;
+                    }
+                }
+                if (newline < 0) {
+                    if (readSize >= length) {
+                        return empty;
+                    }
+                    readSize = (int) Math.min(length, (long) readSize * 2);
+                    continue;
+                }
+                // Discard the partial line crossing the chunk boundary.
+                start = newline + 1;
+            }
+            String text = new String(
+                data,
+                start,
+                data.length - start,
+                StandardCharsets.UTF_8
+            );
+            List<String> lines = new ArrayList<>();
+            for (String line : text.split("\n", -1)) {
+                if (!line.trim().isEmpty()) {
+                    lines.add(line);
+                }
+            }
+            if (lines.size() >= maxLines || readSize >= length) {
+                int from = Math.max(0, lines.size() - maxLines);
+                return new ArrayList<>(lines.subList(from, lines.size()));
+            }
+            readSize = (int) Math.min(length, (long) readSize * 2);
+        }
     }
 
     private static void rotateIfNeeded(File logFile, int incomingBytes) {

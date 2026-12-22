@@ -593,7 +593,11 @@ UI integration notes:
   credentials, and returns to Setup.
 - The User App Logs page reads the bounded native `files/logs/app-events.jsonl`
   log through the `HomepotAgent.getRecentLogs` bridge on Android, matching the
-  desktop Application Events section.
+  desktop Application Events section. Local application events refresh every
+  `VITE_APP_EVENTS_POLL_MS` (default 2 s) while backend sections refresh every
+  `VITE_LOGS_POLL_MS` (default 5 s); the page also refreshes immediately when
+  the app becomes visible again. Native reads scan only the tail of the
+  rotated log files instead of parsing the full history on each poll.
 
 ## 11. Delivery history
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import TabBar from '../components/TabBar'
 import Icon from '../components/Icon'
 import { credentialStorage } from '../services/credentialStorage'
@@ -21,7 +21,7 @@ import {
   getRecentAndroidLogs,
   isAndroidNativeAgentAvailable,
 } from '../services/androidAgent'
-import { DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
+import { APP_EVENTS_POLL_MS, DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
 
 interface AppLogEntry {
   id: string
@@ -149,8 +149,12 @@ export default function Logs() {
   const [commandHistoryGated, setCommandHistoryGated] = useState(false)
   const [jobHistoryGated, setJobHistoryGated] = useState(false)
   const [error, setError] = useState('')
+  const localPollInFlight = useRef(false)
+  const devicePollInFlight = useRef(false)
 
   const refresh = useCallback(async () => {
+    if (localPollInFlight.current) return
+    localPollInFlight.current = true
     try {
       if (isAndroidNativeAgentAvailable()) {
         setLogs(await getRecentAndroidLogs(15))
@@ -166,15 +170,12 @@ export default function Logs() {
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load logs')
+    } finally {
+      localPollInFlight.current = false
     }
   }, [])
 
-  const refreshDeviceLogs = useCallback(async () => {
-    const [deviceId, apiKey] = await Promise.all([
-      credentialStorage.getDeviceId(),
-      credentialStorage.getApiKey(),
-    ])
-    if (!deviceId || !apiKey) return
+  const refreshDeviceLogs = useCallback(async (deviceId: string, apiKey: string) => {
     try {
       setDeviceLogs(await fetchDeviceLogs(deviceId, apiKey, DEVICE_LOG_LIMIT))
       setDiagnosticsGated(false)
@@ -183,12 +184,7 @@ export default function Logs() {
     }
   }, [])
 
-  const refreshAuditEvents = useCallback(async () => {
-    const [deviceId, apiKey] = await Promise.all([
-      credentialStorage.getDeviceId(),
-      credentialStorage.getApiKey(),
-    ])
-    if (!deviceId || !apiKey) return
+  const refreshAuditEvents = useCallback(async (deviceId: string, apiKey: string) => {
     try {
       setAuditEvents(await fetchDeviceAuditEvents(deviceId, apiKey, 50))
     } catch (err) {
@@ -196,12 +192,7 @@ export default function Logs() {
     }
   }, [])
 
-  const refreshAlerts = useCallback(async () => {
-    const [deviceId, apiKey] = await Promise.all([
-      credentialStorage.getDeviceId(),
-      credentialStorage.getApiKey(),
-    ])
-    if (!deviceId || !apiKey) return
+  const refreshAlerts = useCallback(async (deviceId: string, apiKey: string) => {
     try {
       setAlerts(await fetchDeviceAlerts(deviceId, apiKey, 50))
     } catch (err) {
@@ -209,12 +200,7 @@ export default function Logs() {
     }
   }, [])
 
-  const refreshCommandHistory = useCallback(async () => {
-    const [deviceId, apiKey] = await Promise.all([
-      credentialStorage.getDeviceId(),
-      credentialStorage.getApiKey(),
-    ])
-    if (!deviceId || !apiKey) return
+  const refreshCommandHistory = useCallback(async (deviceId: string, apiKey: string) => {
     try {
       setCommandHistory(await fetchDeviceCommandHistory(deviceId, apiKey, 50))
       setCommandHistoryGated(false)
@@ -225,12 +211,7 @@ export default function Logs() {
     }
   }, [])
 
-  const refreshJobHistory = useCallback(async () => {
-    const [deviceId, apiKey] = await Promise.all([
-      credentialStorage.getDeviceId(),
-      credentialStorage.getApiKey(),
-    ])
-    if (!deviceId || !apiKey) return
+  const refreshJobHistory = useCallback(async (deviceId: string, apiKey: string) => {
     try {
       setJobHistory(await fetchDeviceJobHistory(deviceId, apiKey, 50))
       setJobHistoryGated(false)
@@ -242,20 +223,39 @@ export default function Logs() {
 
   useEffect(() => {
     const initialRefresh = setTimeout(refresh, 0)
-    const poll = setInterval(refresh, LOGS_POLL_MS)
+    const poll = setInterval(refresh, APP_EVENTS_POLL_MS)
     return () => {
       clearTimeout(initialRefresh)
       clearInterval(poll)
     }
   }, [refresh])
 
-  const devicePoller = useCallback(() => {
-    refreshDeviceLogs()
-    refreshAuditEvents()
-    refreshAlerts()
-    refreshCommandHistory()
-    refreshJobHistory()
-  }, [refreshDeviceLogs, refreshAuditEvents, refreshAlerts, refreshCommandHistory, refreshJobHistory])
+  const devicePoller = useCallback(async () => {
+    if (devicePollInFlight.current) return
+    devicePollInFlight.current = true
+    try {
+      const [deviceId, apiKey] = await Promise.all([
+        credentialStorage.getDeviceId(),
+        credentialStorage.getApiKey(),
+      ])
+      if (!deviceId || !apiKey) return
+      await Promise.all([
+        refreshDeviceLogs(deviceId, apiKey),
+        refreshAuditEvents(deviceId, apiKey),
+        refreshAlerts(deviceId, apiKey),
+        refreshCommandHistory(deviceId, apiKey),
+        refreshJobHistory(deviceId, apiKey),
+      ])
+    } finally {
+      devicePollInFlight.current = false
+    }
+  }, [
+    refreshDeviceLogs,
+    refreshAuditEvents,
+    refreshAlerts,
+    refreshCommandHistory,
+    refreshJobHistory,
+  ])
 
   useEffect(() => {
     const initialRefresh = setTimeout(devicePoller, 0)
@@ -265,6 +265,19 @@ export default function Logs() {
       clearInterval(poll)
     }
   }, [devicePoller])
+
+  // Android WebView timers can be throttled while the app is backgrounded.
+  // Refresh immediately when the page becomes visible again.
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh()
+        void devicePoller()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [refresh, devicePoller])
 
   return (
     <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
