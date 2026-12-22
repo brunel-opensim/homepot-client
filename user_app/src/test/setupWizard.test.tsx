@@ -348,7 +348,7 @@ describe('SetupWizard Emulator Review', () => {
     expect(await screen.findByText('Configure Simulated Device')).toBeInTheDocument()
   })
 
-  it('shows the native Android runtime guidance on the physical-device review step', async () => {
+  it('does not show Android shell guidance on the physical-device review step', async () => {
     mockAndroidAgent.available = true
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
@@ -359,7 +359,7 @@ describe('SetupWizard Emulator Review', () => {
     fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Review Settings')).toBeInTheDocument()
-    expect(screen.getByText(/embedded agent runtime is included/i)).toBeInTheDocument()
+    expect(screen.queryByText(/embedded agent runtime is included/i)).not.toBeInTheDocument()
   })
 
   it('starts the embedded agent after provisioning on native Android', async () => {

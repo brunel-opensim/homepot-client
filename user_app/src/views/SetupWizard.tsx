@@ -5,7 +5,6 @@ import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
-import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import {
   isAndroidNativeAgentAvailable,
   recordAndroidAppEvent,
@@ -450,9 +449,6 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
   const androidShell = isAndroidAppShell()
-  const androidNote = isAndroidNativeAgentAvailable()
-    ? ANDROID_SHELL_NOTE
-    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   useEffect(() => {
     let cancelled = false
@@ -643,11 +639,6 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           {androidShell
             ? ' The Android app cannot start a local simulator.'
             : ' Browser mode cannot start a local simulator.'}
-        </p>
-      )}
-      {androidShell && (
-        <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {androidNote}
         </p>
       )}
       {error && <p className="w-full text-left text-xs text-red-400">{error}</p>}
