@@ -63,11 +63,16 @@ function renderSetupAt(path: string) {
   )
 }
 
+function selectThemeOption(trigger: RegExp, option: string) {
+  fireEvent.click(screen.getByRole('button', { name: trigger }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
+
 function fillRequiredFields() {
   fireEvent.change(screen.getByPlaceholderText('Enter your Site ID'), { target: { value: 'site-001' } })
   fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
   fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'kiosk' } })
+  selectThemeOption(/Device Type/, 'POS Terminal')
 }
 
 async function proceedToMethod() {
@@ -116,18 +121,26 @@ describe('SetupWizard Step 1', () => {
     expect(screen.queryByText('Hostname')).not.toBeInTheDocument()
   })
 
-  it('shows a neutral "-" option first in Device Type', () => {
+  it('shows a neutral "-" option first in the themed Device Type list', () => {
     renderSetup()
-    const [deviceType] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(deviceType.value).toBe('')
-    expect(deviceType.options[0].text).toBe('-')
+    const deviceType = screen.getByRole('button', { name: /Device Type/ })
+    expect(deviceType).toHaveTextContent('-')
+    fireEvent.click(deviceType)
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('-')
   })
 
   it('defaults Operating System to Auto-detect', () => {
     renderSetup()
-    const [, deviceOs] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(deviceOs.value).toBe('auto')
-    expect(deviceOs.options[0].text).toBe('Auto-detect')
+    const deviceOs = screen.getByRole('button', { name: /Operating System/ })
+    expect(deviceOs).toHaveTextContent('Auto-detect')
+    fireEvent.click(deviceOs)
+    expect(screen.getByRole('option', { name: 'Auto-detect' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('option', { name: 'Windows' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Android' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Web Browser' })).toBeInTheDocument()
   })
 
   it('keeps Next disabled until credentials and name are verified', async () => {
@@ -143,7 +156,7 @@ describe('SetupWizard Step 1', () => {
     expect(screen.getByPlaceholderText('e.g. Device-001')).toBeEnabled()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
     expect(next).toBeDisabled()
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'kiosk' } })
+    selectThemeOption(/Device Type/, 'POS Terminal')
     expect(next).toBeDisabled()
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     expect(next).toBeEnabled()
@@ -171,7 +184,7 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'kiosk' } })
+    selectThemeOption(/Device Type/, 'POS Terminal')
     expect(next).toBeDisabled()
     expect(await screen.findByText(/already in use/)).toBeInTheDocument()
     expect(next).toBeDisabled()
@@ -213,13 +226,18 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'kiosk' } })
+    selectThemeOption(/Device Type/, 'POS Terminal')
     expect(await screen.findByText('Name available')).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Detected: Android/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Operating System/ })).toHaveTextContent(
+      'Auto-detect',
+    )
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    const [, deviceOs] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(deviceOs.value).toBe('Android')
+    expect(screen.getByRole('button', { name: /Operating System/ })).toHaveTextContent('Android')
   })
 
   it('prefers the native Electron OS over browser detection', async () => {
@@ -240,13 +258,14 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'kiosk' } })
+    selectThemeOption(/Device Type/, 'POS Terminal')
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    const [, deviceOs] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    expect(deviceOs.value).toBe('Linux 6.8.0')
+    expect(screen.getByRole('button', { name: /Operating System/ })).toHaveTextContent(
+      'Linux 6.8.0',
+    )
   })
 })
 
@@ -274,7 +293,7 @@ describe('SetupWizard Method', () => {
     expect(screen.getByRole('button', { name: /set up a real device/i })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('labels the desktop simulator clearly and explains the Android shell guidance', async () => {
+  it('labels the desktop simulator clearly without the Android shell message', async () => {
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
       configurable: true,
@@ -283,8 +302,8 @@ describe('SetupWizard Method', () => {
     await proceedToMethod()
     expect(screen.getByRole('button', { name: /launch simulated device \(desktop app\)/i })).toBeInTheDocument()
     expect(screen.getByText(/requires the Electron desktop app/i)).toBeInTheDocument()
-    expect(screen.getByText(/does not include the embedded agent runtime/i)).toBeInTheDocument()
-    expect(screen.getByText(/Install the Android APK/i)).toBeInTheDocument()
+    expect(screen.queryByText(/does not include the embedded agent runtime/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/embedded agent runtime is included/i)).not.toBeInTheDocument()
   })
 
   it('does not show the Android shell note on desktop', async () => {

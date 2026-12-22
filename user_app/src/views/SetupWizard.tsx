@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
@@ -42,6 +42,117 @@ function defaultDeviceTypeFor(os: string): string {
   if (lower.includes('android')) return 'pos'
   if (lower.includes('ios')) return 'tablet'
   return 'desktop'
+}
+
+interface ThemeSelectOption {
+  value: string
+  label: string
+}
+
+function ThemeSelect({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  required = false,
+  hint,
+}: {
+  id: string
+  label: string
+  value: string
+  options: ThemeSelectOption[]
+  onChange: (value: string) => void
+  required?: boolean
+  hint?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const selected = options.find((option) => option.value === value) ?? options[0]
+
+  useEffect(() => {
+    if (!open) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div className="flex flex-col gap-1">
+      <label id={`${id}-label`} htmlFor={id} className="text-slate-300 text-sm font-medium">
+        {label} {required && <span className="text-red-400">*</span>}
+      </label>
+      <div ref={containerRef} className="relative">
+        <button
+          id={id}
+          type="button"
+          aria-haspopup="listbox"
+          aria-labelledby={`${id}-label ${id}-value`}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="w-full px-3 py-2.5 rounded-lg bg-slate-700 border border-slate-600 text-slate-100 text-sm text-left flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 transition-colors"
+        >
+          <span id={`${id}-value`} className={selected?.value === '' ? 'text-slate-400' : ''}>
+            {selected?.label ?? '-'}
+          </span>
+          <svg
+            className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+        {open && (
+          <div
+            role="listbox"
+            aria-labelledby={`${id}-label`}
+            className="absolute z-30 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 p-1 shadow-2xl logs-scroll"
+          >
+            {options.map((option) => {
+              const isSelected = option.value === value
+              return (
+                <button
+                  key={option.value || 'empty'}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    onChange(option.value)
+                    setOpen(false)
+                  }}
+                  className={`w-full rounded-md px-3 py-2 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                    isSelected
+                      ? 'bg-emerald-950/60 text-emerald-300'
+                      : 'text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      {hint && <p className="text-slate-500 text-xs">{hint}</p>}
+    </div>
+  )
 }
 
 type SetupStep = { label: string; path?: string }
@@ -105,6 +216,7 @@ function Step1() {
   const [deviceName, setDeviceName] = useState(setupState.deviceName)
   const [deviceType, setDeviceType] = useState(setupState.deviceType)
   const [deviceOs, setDeviceOs] = useState(setupState.deviceOs)
+  const [detectedOs, setDetectedOs] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
   const [bootstrapKey, setBootstrapKey] = useState(setupState.bootstrapKey)
   const [credentialStatus, setCredentialStatus] = useState<'idle' | 'checking' | 'verified' | 'invalid' | 'unavailable'>('idle')
@@ -122,13 +234,13 @@ function Step1() {
     return () => { cancelled = true }
   }, [])
 
-  // Auto-detect the operating system on first run so the user sees what was
-  // detected instead of a generic "Auto-detect" placeholder.
+  // Keep Auto-detect selected by default while previewing what will be
+  // resolved on Next. Users can still pick another OS from the themed list.
   useEffect(() => {
     let cancelled = false
     detectOS().then((detected) => {
       if (!cancelled && detected && detected !== 'web' && detected !== 'Unknown') {
-        setDeviceOs((prev) => (prev === 'auto' || prev === '' ? detected : prev))
+        setDetectedOs(detected)
       }
     })
     return () => { cancelled = true }
@@ -277,45 +389,43 @@ function Step1() {
         )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label className="text-slate-300 text-sm font-medium">
-          Device Type
-        </label>
-        <select
-          value={deviceType}
-          onChange={e => setDeviceType(e.target.value)}
-          className="w-full px-3 py-2.5 rounded-lg bg-slate-700 border border-slate-600 text-slate-100 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
-        >
-          <option value="">-</option>
-          {roles.map(role => (
-            <option key={role.key} value={role.key}>
-              {role.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ThemeSelect
+        id="setup-device-type"
+        label="Device Type"
+        value={deviceType}
+        onChange={setDeviceType}
+        options={[
+          { value: '', label: '-' },
+          ...roles.map(role => ({ value: role.key, label: role.label })),
+        ]}
+      />
 
-      <div className="flex flex-col gap-1">
-        <label className="text-slate-300 text-sm font-medium">
-          Operating System <span className="text-red-400">*</span>
-        </label>
-        <select
-          value={deviceOs}
-          onChange={e => setDeviceOs(e.target.value)}
-          className="w-full px-3 py-2.5 rounded-lg bg-slate-700 border border-slate-600 text-slate-100 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
-        >
-          <option value="auto">Auto-detect</option>
-          <option value="windows">Windows</option>
-          <option value="linux">Linux</option>
-          <option value="mac">macOS</option>
-          <option value="android">Android</option>
-          <option value="ios">iOS</option>
-          <option value="web">Web Browser</option>
-          {![ 'auto', 'windows', 'linux', 'mac', 'android', 'ios', 'web' ].includes(deviceOs) && deviceOs && (
-            <option value={deviceOs}>{deviceOs}</option>
-          )}
-        </select>
-      </div>
+      <ThemeSelect
+        id="setup-device-os"
+        label="Operating System"
+        required
+        value={deviceOs}
+        onChange={setDeviceOs}
+        options={[
+          { value: 'auto', label: 'Auto-detect' },
+          { value: 'windows', label: 'Windows' },
+          { value: 'linux', label: 'Linux' },
+          { value: 'mac', label: 'macOS' },
+          { value: 'android', label: 'Android' },
+          { value: 'ios', label: 'iOS' },
+          { value: 'web', label: 'Web Browser' },
+          ...(!['auto', 'windows', 'linux', 'mac', 'android', 'ios', 'web'].includes(deviceOs) && deviceOs
+            ? [{ value: deviceOs, label: deviceOs }]
+            : []),
+        ]}
+        hint={
+          deviceOs === 'auto'
+            ? detectedOs
+              ? `Detected: ${detectedOs}`
+              : 'Detect the operating system automatically.'
+            : undefined
+        }
+      />
 
       <button
         onClick={handleNext}
@@ -633,10 +743,6 @@ function EmulatorConfigStep() {
 function ModeStep() {
   const navigate = useNavigate()
   const { useEmulator, setUseEmulator, emulatorType, setEmulatorType } = useApp()
-  const androidShell = isAndroidAppShell()
-  const androidNote = isAndroidNativeAgentAvailable()
-    ? ANDROID_SHELL_NOTE
-    : ANDROID_BROWSER_NO_AGENT_NOTE
 
   const handleNext = () => {
     if (useEmulator === null) return
@@ -686,12 +792,6 @@ function ModeStep() {
           <p className="text-slate-400 text-xs mt-1">Start a simulated device on Windows, macOS, or Linux. Requires the Electron desktop app.</p>
         </button>
       </div>
-
-      {androidShell && (
-        <p className="w-full rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-left text-xs text-amber-200">
-          {androidNote}
-        </p>
-      )}
 
       <div className="flex gap-3 mt-2">
         <button
