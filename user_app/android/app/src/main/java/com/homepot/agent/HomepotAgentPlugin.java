@@ -293,6 +293,56 @@ public class HomepotAgentPlugin extends Plugin {
         }
     }
 
+    /** Check the update feed without downloading or installing an APK. */
+    @PluginMethod
+    public void checkAppUpdate(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        final Context appContext = context.getApplicationContext();
+        Thread worker = new Thread(() -> {
+            JSObject result = new JSObject();
+            String version = null;
+            try {
+                String current = ApkUpdateManager.currentVersionName(appContext);
+                result.put("currentVersion", current);
+                AgentConfigStore store = new AgentConfigStore(appContext);
+                String feedUrl = ApkUpdateFeed.feedUrl(
+                    store.getBackendUrl(),
+                    false
+                );
+                String yaml = ApkUpdateManager.fetchText(feedUrl);
+                ApkUpdateFeed feed = ApkUpdateFeed.parse(yaml, feedUrl);
+                version = feed.version;
+                if (feed.isNewerThan(current)) {
+                    result.put("status", "available");
+                    result.put("version", version);
+                    result.put("message", "");
+                } else {
+                    result.put("status", "up-to-date");
+                    result.put("version", JSONObject.NULL);
+                    result.put("message", "");
+                }
+            } catch (Throwable error) {
+                String detail = error.getMessage();
+                if (detail == null || detail.trim().isEmpty()) {
+                    detail = "Unable to check for updates";
+                }
+                result.put("status", "error");
+                result.put(
+                    "version",
+                    version == null ? JSONObject.NULL : version
+                );
+                result.put("message", detail);
+            }
+            new Handler(Looper.getMainLooper()).post(() -> call.resolve(result));
+        }, "homepot-update-check");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     /** Start a native Android APK update (download, verify, confirm install). */
     @PluginMethod
     public void startAppUpdate(PluginCall call) {

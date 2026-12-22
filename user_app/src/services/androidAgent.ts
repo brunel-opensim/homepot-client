@@ -2,9 +2,14 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import {
   HomepotAgent,
   type AndroidAgentStatus,
+  type AndroidAppUpdateCheck,
 } from './homepotAgentPlugin'
 
-export type { AndroidAgentStatus, AndroidAgentState } from './homepotAgentPlugin'
+export type {
+  AndroidAgentStatus,
+  AndroidAgentState,
+  AndroidAppUpdateCheck,
+} from './homepotAgentPlugin'
 
 /** True only inside the native Capacitor Android shell. */
 export function isAndroidNativeAgentAvailable(): boolean {
@@ -29,6 +34,11 @@ export async function stopAndroidAgent(): Promise<AndroidAgentStatus | null> {
 export async function cleanupAndroidAgent(): Promise<AndroidAgentStatus | null> {
   if (!isAndroidNativeAgentAvailable()) return null
   return HomepotAgent.cleanup()
+}
+
+export async function checkAndroidAppUpdate(): Promise<AndroidAppUpdateCheck | null> {
+  if (!isAndroidNativeAgentAvailable()) return null
+  return HomepotAgent.checkAppUpdate()
 }
 
 export async function startAndroidAppUpdate(): Promise<boolean> {

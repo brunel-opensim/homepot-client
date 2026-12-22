@@ -223,7 +223,7 @@ final class ApkUpdateManager {
             String yaml = fetchText(feedUrl);
             ApkUpdateFeed feed = ApkUpdateFeed.parse(yaml, feedUrl);
             version = feed.version;
-            String current = currentVersionName();
+            String current = currentVersionName(appContext);
             if (rollback) {
                 if (!feed.isOlderThan(current)) {
                     throw new IllegalStateException(
@@ -275,14 +275,15 @@ final class ApkUpdateManager {
         }
     }
 
-    private String currentVersionName() throws PackageManager.NameNotFoundException {
-        PackageInfo info = appContext
+    static String currentVersionName(Context context)
+        throws PackageManager.NameNotFoundException {
+        PackageInfo info = context
             .getPackageManager()
-            .getPackageInfo(appContext.getPackageName(), 0);
+            .getPackageInfo(context.getPackageName(), 0);
         return info.versionName != null ? info.versionName : BuildConfig.VERSION_NAME;
     }
 
-    private static HttpURLConnection openSameOrigin(
+    static HttpURLConnection openSameOrigin(
         URL target,
         URL allowedOrigin
     ) throws IOException {
@@ -321,7 +322,7 @@ final class ApkUpdateManager {
         throw new IOException("Too many update request redirects");
     }
 
-    private String fetchText(String feedUrl) throws IOException {
+    static String fetchText(String feedUrl) throws IOException {
         HttpURLConnection connection = null;
         try {
             URL feed = new URL(feedUrl);

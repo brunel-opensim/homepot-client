@@ -16,6 +16,7 @@ const mockAndroidAgent = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
   cleanup: vi.fn(),
+  checkAppUpdate: vi.fn(),
   startAppUpdate: vi.fn(),
   openBattery: vi.fn(),
   addListener: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('../services/androidAgent', () => ({
   startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
   stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
   cleanupAndroidAgent: (...args: unknown[]) => mockAndroidAgent.cleanup(...args),
+  checkAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.checkAppUpdate(...args),
   startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
   openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
     mockAndroidAgent.openBattery(...args),
@@ -42,6 +44,13 @@ beforeEach(() => {
   mockAndroidAgent.start.mockReset()
   mockAndroidAgent.stop.mockReset()
   mockAndroidAgent.cleanup.mockReset()
+  mockAndroidAgent.checkAppUpdate.mockReset()
+  mockAndroidAgent.checkAppUpdate.mockResolvedValue({
+    status: 'available',
+    version: '0.3.61',
+    currentVersion: '0.3.60',
+    message: '',
+  })
   mockAndroidAgent.startAppUpdate.mockReset()
   mockAndroidAgent.openBattery.mockReset()
   mockAndroidAgent.addListener.mockReset()
@@ -574,6 +583,31 @@ describe('DeviceInfo', () => {
     routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
     renderWithProviders(<DeviceInfo />)
     expect(await screen.findByRole('button', { name: /Update app/ })).toBeInTheDocument()
+  })
+
+  it('checks the Android update feed on open and shows the desktop Up to date card', async () => {
+    mockAndroidAgent.available = true
+    mockAndroidAgent.checkAppUpdate.mockResolvedValue({
+      status: 'up-to-date',
+      currentVersion: '0.3.60',
+      message: '',
+    })
+    routeDeviceApi({
+      device_id: 'test-device',
+      name: 'Test Device',
+      device_type: 'pos_terminal',
+      os_details: 'android',
+      lifecycle_state: 'active',
+    })
+    renderWithProviders(<DeviceInfo />)
+
+    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+    expect(screen.getByText('v0.3.60')).toBeInTheDocument()
+    expect(mockAndroidAgent.checkAppUpdate).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(mockAndroidAgent.checkAppUpdate).toHaveBeenCalledTimes(2))
+    expect(mockAndroidAgent.startAppUpdate).not.toHaveBeenCalled()
   })
 
   it('starts a native Android update from settings', async () => {

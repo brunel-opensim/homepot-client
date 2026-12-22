@@ -28,11 +28,19 @@ export interface AndroidAgentStatus {
   rollbackSupported?: boolean
 }
 
+export interface AndroidAppUpdateCheck {
+  status: 'available' | 'up-to-date' | 'error' | string
+  version?: string | null
+  currentVersion?: string | null
+  message?: string | null
+}
+
 export interface AndroidAgentPlugin {
   start(): Promise<AndroidAgentStatus>
   stop(): Promise<AndroidAgentStatus>
   status(): Promise<AndroidAgentStatus>
   cleanup(): Promise<AndroidAgentStatus>
+  checkAppUpdate(): Promise<AndroidAppUpdateCheck>
   startAppUpdate(): Promise<{ started: boolean; mode: string }>
   openBatteryOptimizationSettings(): Promise<{ opened: boolean }>
   secureGet(options: { key: string }): Promise<{ value: string | null }>
