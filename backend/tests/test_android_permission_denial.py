@@ -26,12 +26,17 @@ from homepot.agent.utils.command_poller import (
     process_command,
     required_permissions_for_command,
 )
+from homepot.app.api.API_v1.Endpoints.DevicePermissionsEndpoint import (
+    _get_capabilities_dict,
+)
+from homepot.app.api.API_v1.Endpoints.DevicesEndpoints import _device_capabilities_view
 from homepot.app.auth_utils import hash_password
 from homepot.app.main import app
 from homepot.app.schemas.os_capabilities import (
     ALL_PERMISSION_KEYS,
     derive_capabilities,
     derive_push_channel,
+    resolve_capabilities,
 )
 from homepot.config import reload_settings
 import homepot.database
@@ -180,6 +185,47 @@ def test_desktop_capabilities_keep_root_and_disable_manage_access() -> None:
         assert capabilities["manage_access"] is False
 
 
+def test_android_capabilities_override_stale_stored_map() -> None:
+    """Stored legacy capabilities cannot keep root_access or hide manage_access."""
+    stale = {
+        "root_access": True,
+        "manage_access": False,
+        "command_execution": True,
+        "process_monitoring": True,
+        "filesystem_access": True,
+        "network_monitoring": True,
+    }
+    device = Device(
+        device_id="android-stale-caps",
+        name="Android stale caps",
+        device_type="pos_terminal",
+        site_id=1,
+        os_details="Android 17",
+        capabilities=stale,
+    )
+
+    for capabilities in (
+        resolve_capabilities("Android 17", stale),
+        _get_capabilities_dict(device),
+        _device_capabilities_view(device),
+    ):
+        assert capabilities["root_access"] is False
+        assert capabilities["manage_access"] is True
+
+    # Unknown OS strings still fall back to stored capabilities.
+    fallback_device = Device(
+        device_id="unknown-os-caps",
+        name="Unknown OS",
+        device_type="other",
+        site_id=1,
+        os_details="UnknownOS 1",
+        capabilities=stale,
+    )
+    fallback_caps = _device_capabilities_view(fallback_device)
+    assert fallback_caps["root_access"] is True
+    assert fallback_caps["manage_access"] is False
+
+
 def test_device_permissions_endpoint_rejects_root_grant_on_android(
     file_db: None,
 ) -> None:
@@ -247,6 +293,27 @@ def test_device_permissions_endpoint_allows_supported_android_grants(
         headers=headers,
     )
     assert denied.status_code == 422
+
+
+def test_android_manage_grant_visible_on_device_record(file_db: None) -> None:
+    """Dashboard device read exposes granted manage_access and no root capability."""
+    device_id, api_key = _seed_android_device(device_id="android-manage-record-1")
+    client = TestClient(app)
+    headers = _device_headers(device_id, api_key)
+
+    patch = client.patch(
+        f"/api/v1/devices/device/{device_id}/permissions",
+        json={"permissions": {"manage_access": True}},
+        headers=headers,
+    )
+    assert patch.status_code == 200
+
+    record = client.get(f"/api/v1/devices/device/{device_id}", headers=headers)
+    assert record.status_code == 200
+    body = record.json()
+    assert body["device_permissions"]["manage_access"] is True
+    assert body["capabilities"]["root_access"] is False
+    assert body["capabilities"]["manage_access"] is True
 
 
 def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:

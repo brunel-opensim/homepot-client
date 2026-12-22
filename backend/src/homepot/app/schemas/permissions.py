@@ -13,6 +13,7 @@ from homepot.app.schemas.os_capabilities import (
     derive_capabilities,
     derive_push_channel,
     os_family,
+    resolve_capabilities,
 )
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "derive_capabilities",
     "derive_push_channel",
     "os_family",
+    "resolve_capabilities",
 ]
 
 

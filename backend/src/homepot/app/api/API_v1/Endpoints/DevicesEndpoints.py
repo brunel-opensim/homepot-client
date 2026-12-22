@@ -32,8 +32,8 @@ from homepot.app.auth_utils import (
 from homepot.app.models import AnalyticsModel as analytics_models
 from homepot.app.schemas.permissions import (
     ALL_PERMISSION_KEYS,
-    derive_capabilities,
     os_family,
+    resolve_capabilities,
 )
 from homepot.app.utils.os_eol import os_eol_info
 from homepot.audit import AuditEventType, get_audit_logger
@@ -161,20 +161,18 @@ def _device_management_mode_view(device: Device) -> str:
 
 
 def _device_capabilities_view(device: Device) -> Dict[str, bool]:
-    """Return device capabilities, deriving missing keys from OS details.
+    """Return authoritative device capabilities for the Dashboard.
 
-    Older registrations stored capabilities before newer permission keys
-    existed (for example ``manage_access`` on Android); merging with the
-    derived map keeps the Dashboard accurate without a DB migration.
+    Known OS families are derived from ``os_details`` so older stored maps
+    cannot keep ``root_access`` on Android or omit ``manage_access``. Stored
+    values are only a fallback when the OS is unknown.
     """
-    stored: Dict[str, Any] = (
-        device.capabilities if isinstance(device.capabilities, dict) else {}
+    stored: Optional[Dict[str, bool]] = (
+        cast(Dict[str, bool], device.capabilities)
+        if isinstance(device.capabilities, dict)
+        else None
     )
-    derived = derive_capabilities(cast(Optional[str], device.os_details))
-    return {
-        key: bool(stored.get(key, derived.get(key, False)))
-        for key in ALL_PERMISSION_KEYS
-    }
+    return resolve_capabilities(cast(Optional[str], device.os_details), stored)
 
 
 router = APIRouter()

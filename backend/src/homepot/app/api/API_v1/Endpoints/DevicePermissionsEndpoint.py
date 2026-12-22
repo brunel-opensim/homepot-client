@@ -33,7 +33,7 @@ from homepot.app.schemas.permissions import (
     DevicePermissions,
     DevicePermissionsResponse,
     DevicePermissionsUpdate,
-    derive_capabilities,
+    resolve_capabilities,
 )
 from homepot.database import get_database_service, get_db
 from homepot.models import AuditLog, Device, LifecycleState, User
@@ -55,12 +55,13 @@ def _normalise_permissions(raw: Any) -> Dict[str, bool]:
 
 
 def _get_capabilities_dict(device: Device) -> Dict[str, bool]:
-    """Return device capabilities or all-``False`` when unset."""
-    caps = device.capabilities
-    derived = derive_capabilities(cast(Optional[str], device.os_details))
-    if not caps or not isinstance(caps, dict):
-        return derived
-    return {k: bool(caps.get(k, derived.get(k, False))) for k in ALL_PERMISSION_KEYS}
+    """Return authoritative capabilities for the device's OS."""
+    stored: Optional[Dict[str, bool]] = (
+        cast(Dict[str, bool], device.capabilities)
+        if isinstance(device.capabilities, dict)
+        else None
+    )
+    return resolve_capabilities(cast(Optional[str], device.os_details), stored)
 
 
 def _audit_permission_change(
