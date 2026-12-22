@@ -21,7 +21,10 @@ export function buildStatsFromMetrics(metricsData) {
   const diskIoTrend = metricsData
     .map((m) => m.extra_metrics?.disk_io_bytes_s ?? m.disk_io_bytes_s ?? null)
     .reverse();
-  const hasDiskIO = diskIoTrend.some((v) => typeof v === 'number' && Number.isFinite(v));
+  // Some agents (notably Android, where psutil disk counters are unavailable)
+  // report 0.0 for every sample. That is not usable I/O data; fall back to the
+  // recorded disk usage percentage so the disk card still shows its trend.
+  const hasDiskIO = diskIoTrend.some((v) => typeof v === 'number' && Number.isFinite(v) && v > 0);
 
   // Extract uptime from extra_metrics if available
   const currentUptime = latest.extra_metrics?.uptime_seconds || 0;

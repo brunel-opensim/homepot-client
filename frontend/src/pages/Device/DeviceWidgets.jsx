@@ -16,7 +16,7 @@ import {
   Ban,
   Bot,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import OsIcon from '@/components/common/OsIcon';
 import RoleIcon from '@/components/common/RoleIcon';
 import api from '@/services/api';
@@ -75,6 +75,9 @@ export function StatBlock({ title, value, subtitle, data = [] }) {
 
 export function Sparkline({ data = [4, 6, 5, 7, 6, 8, 9], height = 40, animated = false }) {
   const width = 144;
+  const idPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const strokeGradientId = `spark-stroke-${idPrefix}`;
+  const fillGradientId = `spark-fill-${idPrefix}`;
   const samples = data.filter((d) => typeof d === 'number' && Number.isFinite(d));
   if (samples.length === 0) {
     return (
@@ -106,21 +109,39 @@ export function Sparkline({ data = [4, 6, 5, 7, 6, 8, 9], height = 40, animated 
       preserveAspectRatio="none"
     >
       <defs>
-        <linearGradient id="gStroke" x1="0" x2="1">
+        {/* userSpaceOnUse keeps a flat/horizontal series visible: a gradient
+            with the default objectBoundingBox units is ignored on a path
+            whose bounding box has zero height. Unique IDs also avoid duplicate
+            gradient IDs across the metric cards. */}
+        <linearGradient
+          id={strokeGradientId}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="0"
+          x2={width}
+          y2="0"
+        >
           <stop offset="0%" stopColor="#34d399" />
           <stop offset="100%" stopColor="#06b6d4" />
         </linearGradient>
-        <linearGradient id="gFill" x1="0" x2="0" y1="0" y2="1">
+        <linearGradient
+          id={fillGradientId}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="0"
+          x2="0"
+          y2={height}
+        >
           <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.28" />
           <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.02" />
         </linearGradient>
       </defs>
 
-      {areaD && <path d={areaD} fill="url(#gFill)" />}
+      {areaD && <path d={areaD} fill={`url(#${fillGradientId})`} />}
       <path
         d={pathD}
         fill="none"
-        stroke="url(#gStroke)"
+        stroke={`url(#${strokeGradientId})`}
         strokeWidth={2.2}
         strokeLinecap="round"
         strokeLinejoin="round"
