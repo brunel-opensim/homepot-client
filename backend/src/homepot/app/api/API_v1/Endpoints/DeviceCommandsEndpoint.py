@@ -11,9 +11,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session as SASession
 
-from homepot.agent.utils.command_poller import (
-    COMMAND_TYPES,
+from homepot.agent.utils.command_poller import COMMAND_TYPES
+from homepot.agent.utils.command_support import (
+    command_os_support_error,
     required_permissions_for_command,
+    supported_os_for_command,
 )
 from homepot.app.auth_utils import (
     UserDict,
@@ -167,14 +169,44 @@ async def queue_command(
             detail=f"Unsupported command type: {command_request.command_type}",
         )
 
+    raw_os_details = cast(Optional[str], device.os_details)
+    device_family = os_family(raw_os_details)
+    if device_family is None and raw_os_details and raw_os_details.strip():
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "command_not_supported_on_os",
+                "message": (
+                    f"Command '{command_type}' cannot be queued: device OS "
+                    f"'{raw_os_details.strip()}' is not recognised"
+                ),
+                "command_type": command_type,
+                "os_family": None,
+                "supported_os": sorted(supported_os_for_command(command_type)),
+            },
+        )
+    if device_family is not None:
+        os_error = command_os_support_error(command_type, device_family)
+        if os_error is not None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "command_not_supported_on_os",
+                    "message": os_error,
+                    "command_type": command_type,
+                    "os_family": device_family,
+                    "supported_os": sorted(supported_os_for_command(command_type)),
+                },
+            )
+
     permissions: Dict[str, bool] = (
         device.device_permissions if isinstance(device.device_permissions, dict) else {}
     )
     required_permissions = required_permissions_for_command(
         command_type,
         command_request.payload,
-        is_android_device=os_family(cast(Optional[str], device.os_details))
-        == "android",
+        os_family=device_family,
+        is_android_device=device_family == "android",
     )
     missing_permissions = [
         key for key in required_permissions if not permissions.get(key, False)

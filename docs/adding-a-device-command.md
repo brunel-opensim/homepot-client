@@ -38,6 +38,10 @@ frontend template are the remaining hand-maintained spots, guarded by tests.
   automatically.
 - Keep the matrix stdlib-only so it stays importable by the embedded Android
   runtime.
+- The backend queue endpoint rejects unsupported command/OS pairs (HTTP 422,
+  `command_not_supported_on_os`), and the agent permission gate checks the
+  host OS before permissions and handlers so direct/legacy commands fail closed
+  with an explicit OS-unsupported message.
 
 ### 3. AI registry (single source of truth)
 

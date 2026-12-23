@@ -31,7 +31,13 @@ Current support classes:
 
 Android Manage-tier commands use `manage_access` instead of `root_access` for
 the handlers implemented through non-root native APIs. Unsupported command/OS
-combinations fail closed rather than silently downgrading.
+combinations fail closed rather than silently downgrading:
+
+- The Dashboard hides commands not supported by the target device OS.
+- The backend queue endpoint rejects unsupported command/OS pairs with HTTP 422
+  and error code `command_not_supported_on_os` before creating a command.
+- The device agent also checks the host OS before permissions/handlers and
+  returns an explicit OS-unsupported error for direct or legacy commands.
 
 ## T1 — Read-only (no state change, no approval required)
 

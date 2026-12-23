@@ -323,10 +323,18 @@ def test_android_manage_grant_visible_on_device_record(file_db: None) -> None:
     assert body["capabilities"]["manage_access"] is True
 
 
-def test_agent_denies_all_root_gated_commands_for_android_permissions() -> None:
-    """Every desktop root-gated command is denied for the Android permission set."""
+def test_agent_denies_all_root_gated_commands_for_android_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Desktop root-gated commands are denied for a non-root permission set."""
     assert set(ROOT_GATED_COMMANDS).issubset(REQUIRED_PERMISSION)
 
+    # Evaluate permission gating on a desktop OS where every root-gated
+    # command is OS-supported, independent of the test runner's host OS.
+    monkeypatch.setattr(
+        "homepot.agent.utils.command_poller._current_os_family",
+        lambda: "windows",
+    )
     for command_type in ROOT_GATED_COMMANDS:
         assert required_permissions_for_command(command_type) == ["root_access"]
         denial = _check_permission(command_type, ANDROID_PERMISSIONS)
@@ -354,25 +362,26 @@ def test_android_manage_commands_require_manage_access(
         )
 
 
-def test_android_unsupported_commands_stay_root_gated(
+def test_android_unsupported_commands_report_os_support_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Commands Android cannot perform remain root-gated and denied."""
+    """Commands Android cannot perform fail with an explicit OS-support error."""
     monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
     for command_type in ANDROID_UNSUPPORTED_ROOT_COMMANDS:
         assert required_permissions_for_command(
             command_type, is_android_device=True
         ) == ["root_access"]
         denial = _check_permission(command_type, ANDROID_PERMISSIONS)
-        assert denial == (
-            f"Permission denied: root_access not granted for '{command_type}'"
-        )
+        assert denial is not None
+        assert "not supported on Android" in denial
+        assert command_type in denial
+        assert "Permission denied" not in denial
 
 
 def test_agent_process_command_rejects_unsupported_root_commands_on_android(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Root-only commands fail cleanly on Android before touching the host."""
+    """OS-unsupported commands fail cleanly on Android before touching the host."""
     monkeypatch.setattr("homepot.agent.utils.command_poller.is_android", lambda: True)
     for command_type, payload in (
         (
@@ -393,14 +402,23 @@ def test_agent_process_command_rejects_unsupported_root_commands_on_android(
             ANDROID_PERMISSIONS,
         )
         assert result["status"] == "failed"
-        assert "Permission denied: root_access not granted" in result["result"]["error"]
+        assert "not supported on Android" in result["result"]["error"]
 
 
-def test_agent_allows_non_root_commands_for_android_permissions() -> None:
+def test_agent_allows_non_root_commands_for_android_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The non-root permission set permits all non-root gated commands."""
-    for command_type in ALLOWED_COMMANDS:
-        assert required_permissions_for_command(command_type) != ["root_access"]
-        assert _check_permission(command_type, ANDROID_PERMISSIONS) is None
+    # Evaluate permission gating on Windows where the allowed monitor set is
+    # OS-supported, independent of the test runner's host OS.
+    with monkeypatch.context() as patch_ctx:
+        patch_ctx.setattr(
+            "homepot.agent.utils.command_poller._current_os_family",
+            lambda: "windows",
+        )
+        for command_type in ALLOWED_COMMANDS:
+            assert required_permissions_for_command(command_type) != ["root_access"]
+            assert _check_permission(command_type, ANDROID_PERMISSIONS) is None
 
     ping = process_command(
         {"command_id": "cmd-ping", "command_type": "ping"}, ANDROID_PERMISSIONS

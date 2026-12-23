@@ -34,6 +34,7 @@ from homepot.agent.android_bridge import (
 )
 from homepot.agent.utils import command_support as _command_support
 from homepot.agent.utils import elevation as elevation_util
+from homepot.agent.utils.command_support import command_os_support_error
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
 from homepot.agent.utils.os_identity import is_android
@@ -280,17 +281,40 @@ async def fetch_device_permissions(
         return None
 
 
+def _current_os_family() -> Optional[str]:
+    """Return the canonical OS family for the running agent host."""
+    if is_android():
+        return "android"
+    if _is_windows_platform():
+        return "windows"
+    system = platform.system().lower()
+    if system == "darwin":
+        return "macos"
+    if system == "linux":
+        return "linux"
+    return None
+
+
 def _check_permission(
     command_type: str,
     permissions: Optional[Dict[str, bool]],
     payload: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
-    """Return an error message if the required permission is missing or ``False``.
+    """Return an error message if the OS/command pair or permission is unsupported.
 
-    ``None`` means the command is allowed.
+    OS support is checked before permissions so a command for the wrong OS
+    fails closed with an explicit OS-unsupported message even if a caller
+    supplied broad grants. ``None`` means the command is allowed.
     """
+    current_os = _current_os_family()
+    os_error = command_os_support_error(command_type, current_os)
+    if os_error is not None:
+        return os_error
     required_keys = required_permissions_for_command(
-        command_type, payload, is_android_device=is_android()
+        command_type,
+        payload,
+        os_family=current_os,
+        is_android_device=is_android(),
     )
     if not required_keys:
         return None

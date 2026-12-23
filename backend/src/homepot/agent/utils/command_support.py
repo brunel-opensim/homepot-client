@@ -17,6 +17,13 @@ from __future__ import annotations
 from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
 
 OS_FAMILIES: Tuple[str, ...] = ("windows", "macos", "linux", "android", "ios")
+OS_FAMILY_LABELS: Dict[str, str] = {
+    "windows": "Windows",
+    "macos": "macOS",
+    "linux": "Linux",
+    "android": "Android",
+    "ios": "iOS",
+}
 
 # OS families with a supported HOMEPOT agent runtime today. iOS devices are
 # inventory-only until an iOS agent exists, so no commands are supported there.
@@ -159,6 +166,39 @@ def supported_os_for_command(command_type: str) -> FrozenSet[str]:
     return COMMAND_OS_SUPPORT.get(command_type, frozenset())
 
 
+def os_family_label(os_family: Optional[str]) -> str:
+    """Return a human-readable label for an OS family key."""
+    normalized = str(os_family).strip().lower() if os_family else ""
+    return OS_FAMILY_LABELS.get(normalized, normalized or "unknown OS")
+
+
+def command_os_support_error(
+    command_type: str,
+    os_family: Optional[str],
+) -> Optional[str]:
+    """Return an explicit error when a command is unsupported on an OS.
+
+    Returns ``None`` when the command is supported on the given OS family.
+    Missing/unknown OS families fail closed with an explicit message.
+    """
+    if not os_family:
+        return (
+            f"Command '{command_type}' cannot be executed: operating system "
+            "is unknown; command/OS support cannot be verified"
+        )
+    normalized = str(os_family).strip().lower()
+    if command_supported_on_os(command_type, normalized):
+        return None
+    supported = sorted(supported_os_for_command(command_type))
+    supported_labels = (
+        ", ".join(os_family_label(item) for item in supported) if supported else "none"
+    )
+    return (
+        f"Command '{command_type}' is not supported on "
+        f"{os_family_label(normalized)} (supported OS: {supported_labels})"
+    )
+
+
 def permission_for_command_on_os(
     command_type: str,
     os_family: Optional[str],
@@ -196,7 +236,8 @@ def required_permissions_for_command(
     On Android, commands implemented through non-root native APIs use the
     Manage-tier ``manage_access`` consent instead of root_access. Commands
     Android cannot perform remain root-gated unless explicitly mapped; the
-    caller enforces command/OS support separately.
+    caller must enforce command/OS support first with
+    :func:`command_os_support_error` and fail closed when the OS is unknown.
 
     ``payload`` is accepted for backwards compatibility and future
     payload-dependent permissions.
@@ -235,8 +276,11 @@ __all__ = [
     "COMMAND_OS_SUPPORT",
     "COMMAND_PERMISSION_BY_OS",
     "OS_FAMILIES",
+    "OS_FAMILY_LABELS",
     "REQUIRED_PERMISSION",
+    "command_os_support_error",
     "command_supported_on_os",
+    "os_family_label",
     "permission_by_os_for_command",
     "permission_for_command_on_os",
     "required_permissions_for_command",
