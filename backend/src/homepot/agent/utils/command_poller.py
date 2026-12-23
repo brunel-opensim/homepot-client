@@ -32,11 +32,16 @@ from homepot.agent.android_bridge import (
     execute_native_action,
     get_android_files_dir,
 )
+from homepot.agent.utils import command_support as _command_support
 from homepot.agent.utils import elevation as elevation_util
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
 from homepot.agent.utils.os_identity import is_android
 from homepot.agent.utils.timeouts import agent_timeout
+
+ANDROID_MANAGE_ACCESS_COMMANDS = _command_support.ANDROID_MANAGE_ACCESS_COMMANDS
+REQUIRED_PERMISSION = _command_support.REQUIRED_PERMISSION
+required_permissions_for_command = _command_support.required_permissions_for_command
 
 logger = logging.getLogger(__name__)
 
@@ -120,50 +125,6 @@ COMMAND_TYPES = frozenset(
         "bootstrap_winget",
     }
 )
-
-# Each command type requires a specific device_permission key. Commands that
-# execute, modify, or reboot/shut down the host system are gated on the
-# owner-facing "root_access" grant; read-only management (diagnostics,
-# monitoring) is gated on the "manage" group keys.
-REQUIRED_PERMISSION: Dict[str, str] = {
-    "health_check": "command_execution",
-    "restart": "root_access",
-    "restart_agent": "root_access",
-    "restart_service": "root_access",
-    "set_service_state": "root_access",
-    "run_command": "root_access",
-    "run_script": "root_access",
-    "shutdown": "root_access",
-    "lock_screen": "command_execution",
-    "update_config": "root_access",
-    "update_app": "root_access",
-    "rollback_app": "root_access",
-    "list_processes": "process_monitoring",
-    "list_connections": "network_monitoring",
-    "list_drives": "command_execution",
-    "tail_system_log": "command_execution",
-    "network_test": "network_monitoring",
-    "list_sessions": "command_execution",
-    "get_system_info": "command_execution",
-    "get_battery_status": "command_execution",
-    "set_battery_alert": "command_execution",
-    "set_app_policy": "root_access",
-    "set_wifi_policy": "root_access",
-    "set_screen_lock_policy": "root_access",
-    "notify_user": "command_execution",
-    "collect_support_bundle": "command_execution",
-    "disk_cleanup": "command_execution",
-    "scan_filesystem": "root_access",
-    "run_command_unprivileged": "command_execution",
-    "install_program": "root_access",
-    "uninstall_program": "root_access",
-    "list_installed_programs": "command_execution",
-    "update_program": "root_access",
-    "upgrade_all_programs": "root_access",
-    "start_program": "root_access",
-    "stop_program": "root_access",
-    "bootstrap_winget": "root_access",
-}
 
 MAX_COMMAND_OUTPUT = 64 * 1024
 
@@ -265,50 +226,6 @@ def _command_data(command: Dict[str, Any]) -> Dict[str, Any]:
         return {}
     data = payload.get("data")
     return data if isinstance(data, dict) else payload
-
-
-# Commands that Android runs through native, non-root APIs and therefore gate
-# on the Android Manage-tier ``manage_access`` consent instead of root_access.
-# These are the Android equivalents of the desktop Manage-tier commands:
-# app update/rollback, device owner reboot, agent restart through the embedded
-# supervisor, host settings (volume/brightness/firmware verification), screen
-# lock policy, app allow/block policy, and app launch/suspend.
-ANDROID_MANAGE_ACCESS_COMMANDS = frozenset(
-    {
-        "update_app",
-        "rollback_app",
-        "restart",
-        "restart_agent",
-        "update_config",
-        "set_screen_lock_policy",
-        "set_app_policy",
-        "start_program",
-        "stop_program",
-    }
-)
-
-
-def required_permissions_for_command(
-    command_type: str,
-    payload: Optional[Dict[str, Any]] = None,
-    *,
-    is_android_device: bool = False,
-) -> List[str]:
-    """Return every user grant required to execute a command.
-
-    On Android, commands implemented through non-root native APIs use the
-    Manage-tier ``manage_access`` consent instead of root_access. Commands
-    Android cannot perform (root shells, arbitrary OS services, shutdown,
-    winget program installs, Wi-Fi policy, and filesystem scans) remain
-    root-gated and are denied on Android rather than silently downgraded.
-    """
-    if is_android_device and command_type in ANDROID_MANAGE_ACCESS_COMMANDS:
-        return ["manage_access"]
-    required: List[str] = []
-    base_permission = REQUIRED_PERMISSION.get(command_type)
-    if base_permission:
-        required.append(base_permission)
-    return required
 
 
 def parse_pending_commands(response_data: Any) -> List[Dict[str, Any]]:

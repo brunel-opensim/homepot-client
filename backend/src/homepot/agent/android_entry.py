@@ -51,6 +51,7 @@ RUNTIME_MODULES = (
     "homepot.agent.android_entry",
     "homepot.agent.utils.command_journal",
     "homepot.agent.utils.command_poller",
+    "homepot.agent.utils.command_support",
     "homepot.agent.utils.http_client",
     "homepot.agent.utils.local_ipc",
     "homepot.agent.utils.os_identity",

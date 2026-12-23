@@ -11,14 +11,23 @@ Each template mirrors the shape consumed by PushReview:
     {
       "label": str,
       "action": str,           # ACTION_REGISTRY key
+      "supportedOs": [str],    # subset of command_support OS families
       "permission": str,
+      "permissionByOS": {os: str},     # decorated from command_support
       "defaultData": dict,
       "defaultDataByOS": {os: dict},   # optional
       "description": str,
+      "descriptionByOS": {os: str},    # optional
     }
 """
 
 from typing import Any, Dict
+
+from homepot.agent.utils.command_support import (
+    COMMAND_OS_SUPPORT,
+    OS_FAMILIES,
+    permission_by_os_for_command,
+)
 
 # Multi-line PowerShell probe for the Windows boot-time agent service. Kept as a
 # module constant so the diagnostic template and its tests read the same text.
@@ -53,6 +62,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RUN_COMMAND": {
         "label": "Run Command",
         "action": "run_command",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Run Commands",
         "permission": "root_access",
         "defaultData": {"command": "uname -a", "timeout_seconds": 30},
@@ -65,6 +75,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RUN_SCRIPT": {
         "label": "Run Script",
         "action": "run_script",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Run Commands",
         "permission": "root_access",
         "defaultData": {"script": "#!/bin/sh\nid", "timeout_seconds": 30},
@@ -76,6 +87,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RUN_COMMAND_UNPRIVILEGED": {
         "label": "Run Command (Unprivileged)",
         "action": "run_command_unprivileged",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Run Commands",
         "permission": "command_execution",
         "defaultData": {"command": "ipconfig", "timeout_seconds": 30},
@@ -83,12 +95,14 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "windows": {"command": "ipconfig"},
             "linux": {"command": "uname -a"},
             "macos": {"command": "sw_vers"},
+            "android": {"command": "id"},
         },
-        "description": "Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux).",
+        "description": "Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android).",
     },
     "APPLY_CONFIG": {
         "label": "Apply Configuration",
         "action": "update_config",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Configuration",
         "permission": "root_access",
         "defaultData": {"volume": 50, "brightness": 75},
@@ -97,6 +111,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "REBOOT_SYSTEM": {
         "label": "Reboot System",
         "action": "restart",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "System",
         "permission": "root_access",
         "defaultData": {},
@@ -105,6 +120,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RESTART_AGENT": {
         "label": "Restart Agent",
         "action": "restart_agent",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {},
@@ -113,6 +129,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "UPDATE_APP": {
         "label": "Update User App",
         "action": "update_app",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {},
@@ -121,6 +138,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "ROLLBACK_APP": {
         "label": "Roll Back User App",
         "action": "rollback_app",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {},
@@ -129,6 +147,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "UPDATE_FIRMWARE": {
         "label": "Update Firmware",
         "action": "update_config",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Configuration",
         "permission": "root_access",
         "defaultData": {
@@ -141,24 +160,37 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "START_PROGRAM": {
         "label": "Start Program",
         "action": "start_program",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Programs",
         "permission": "root_access",
-        "defaultData": {"path": "notepad.exe", "args": []},
-        "defaultDataByOS": {"android": {"package": "com.example.app"}},
+        "defaultData": {"path": "", "args": []},
+        "defaultDataByOS": {
+            "windows": {"path": "notepad.exe", "args": []},
+            "macos": {"path": "/System/Applications/Calculator.app", "args": []},
+            "linux": {"path": "/usr/bin/gedit", "args": []},
+            "android": {"package": "com.example.app"},
+        },
         "description": "Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments. On Android, provide the app package name (device owner required).",
     },
     "STOP_PROGRAM": {
         "label": "Stop Program",
         "action": "stop_program",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Programs",
         "permission": "root_access",
-        "defaultData": {"name": "notepad.exe", "force": False},
-        "defaultDataByOS": {"android": {"package": "com.example.app"}},
+        "defaultData": {"name": "", "force": False},
+        "defaultDataByOS": {
+            "windows": {"name": "notepad.exe", "force": False},
+            "macos": {"name": "Calculator", "force": False},
+            "linux": {"name": "gedit", "force": False},
+            "android": {"package": "com.example.app"},
+        },
         "description": "Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped. On Android, suspends the app package (device owner required); Start Program resumes it.",
     },
     "BOOTSTRAP_WINGET": {
         "label": "Bootstrap Winget (App Installer)",
         "action": "bootstrap_winget",
+        "supportedOs": ["windows"],
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"timeout_seconds": 300},
@@ -167,6 +199,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "INSTALL_PROGRAM": {
         "label": "Install Program",
         "action": "install_program",
+        "supportedOs": ["windows"],
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"package": "Notepad++.Notepad++", "timeout_seconds": 300},
@@ -175,6 +208,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "UNINSTALL_PROGRAM": {
         "label": "Uninstall Program",
         "action": "uninstall_program",
+        "supportedOs": ["windows"],
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"package": "Notepad++.Notepad++", "timeout_seconds": 300},
@@ -183,14 +217,20 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LIST_INSTALLED_PROGRAMS": {
         "label": "List Installed Programs",
         "action": "list_installed_programs",
+        "supportedOs": ["windows", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
-        "description": "List the programs installed on the Windows device with their install locations (from the registry). Use the location to find executables for Start/Stop Program.",
+        "description": "List the programs installed on the device.",
+        "descriptionByOS": {
+            "windows": "List the programs installed on the Windows device with their install locations (from the registry). Use the location to find executables for Start/Stop Program.",
+            "android": "List the launchable apps installed on the Android device with package names. Use the package name for Start/Stop Program and Set App Policy.",
+        },
     },
     "UPDATE_PROGRAM": {
         "label": "Update Program",
         "action": "update_program",
+        "supportedOs": ["windows"],
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"package": "Notepad++.Notepad++", "timeout_seconds": 300},
@@ -199,6 +239,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "UPGRADE_ALL_PROGRAMS": {
         "label": "Upgrade All Programs",
         "action": "upgrade_all_programs",
+        "supportedOs": ["windows"],
         "group": "Programs",
         "permission": "root_access",
         "defaultData": {"timeout_seconds": 600},
@@ -207,6 +248,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "HEALTH_CHECK": {
         "label": "Health Check",
         "action": "health_check",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {"tests": ["network", "storage", "memory"]},
@@ -215,6 +257,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LIST_PROCESSES": {
         "label": "List Processes",
         "action": "list_processes",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "process_monitoring",
         "defaultData": {"max_results": 50, "sort_by": "cpu", "include_memory": True},
@@ -223,6 +266,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LIST_CONNECTIONS": {
         "label": "List Network Connections",
         "action": "list_connections",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "network_monitoring",
         "defaultData": {"filter_state": "ESTABLISHED", "limit": 100},
@@ -231,6 +275,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LIST_DRIVES": {
         "label": "List Drives",
         "action": "list_drives",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
@@ -239,6 +284,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "TAIL_SYSTEM_LOG": {
         "label": "Tail System Log",
         "action": "tail_system_log",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {"lines": 50},
@@ -247,6 +293,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "DIAGNOSE_AGENT_SERVICE": {
         "label": "Diagnose Agent Service (Windows)",
         "action": "run_script",
+        "supportedOs": ["windows"],
         "group": "Diagnostics",
         "permission": "root_access",
         "defaultData": {
@@ -258,6 +305,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "NETWORK_TEST": {
         "label": "Network Test",
         "action": "network_test",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "network_monitoring",
         "defaultData": {"host": "example.com", "timeout_seconds": 10},
@@ -266,6 +314,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LIST_SESSIONS": {
         "label": "List Sessions",
         "action": "list_sessions",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
@@ -274,6 +323,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "GET_SYSTEM_INFO": {
         "label": "Get System Info",
         "action": "get_system_info",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
@@ -282,6 +332,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "GET_BATTERY_STATUS": {
         "label": "Get Battery Status",
         "action": "get_battery_status",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
@@ -290,6 +341,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "SET_BATTERY_ALERT": {
         "label": "Set Battery Alert",
         "action": "set_battery_alert",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Policies",
         "permission": "command_execution",
         "defaultData": {
@@ -302,27 +354,38 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "SET_APP_POLICY": {
         "label": "Set App Policy",
         "action": "set_app_policy",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Policies",
         "permission": "root_access",
         "defaultData": {
             "mode": "blocklist",
-            "apps": [{"name": "Example App", "process": "example.exe"}],
+            "apps": [{"name": "Example App", "process": "example"}],
             "enforce": True,
             "notify_user": True,
         },
         "defaultDataByOS": {
+            "windows": {
+                "apps": [{"name": "Example App", "process": "example.exe"}],
+            },
+            "macos": {
+                "apps": [{"name": "Example App", "process": "example"}],
+            },
+            "linux": {
+                "apps": [{"name": "Example App", "process": "example"}],
+            },
             "android": {
                 "mode": "blocklist",
                 "apps": [{"name": "Example App", "package": "com.example.app"}],
                 "enforce": True,
                 "notify_user": False,
-            }
+            },
         },
         "description": "Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps and persists the policy. On Android, device owner hides/unhides app packages.",
     },
     "SET_WIFI_POLICY": {
         "label": "Set Wi-Fi Policy",
         "action": "set_wifi_policy",
+        "supportedOs": ["windows"],
         "group": "Policies",
         "permission": "root_access",
         "defaultData": {
@@ -333,11 +396,12 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "enforce": True,
             "auto_connect": True,
         },
-        "description": "Configure Wi-Fi allow/block policy. Allowlist permits only approved SSIDs; blocklist blocks specific SSIDs. Disconnects from unauthorized networks.",
+        "description": "Configure Wi-Fi allow/block policy on Windows. Allowlist permits only approved SSIDs; blocklist blocks specific SSIDs. Disconnects from unauthorized networks.",
     },
     "SET_SCREEN_LOCK_POLICY": {
         "label": "Set Screen Lock Policy",
         "action": "set_screen_lock_policy",
+        "supportedOs": ["windows", "android"],
         "group": "Policies",
         "permission": "root_access",
         "defaultData": {
@@ -349,6 +413,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "COLLECT_SUPPORT_BUNDLE": {
         "label": "Collect Support Bundle",
         "action": "collect_support_bundle",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
@@ -357,6 +422,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "SCAN_FILESYSTEM": {
         "label": "Scan Filesystem",
         "action": "scan_filesystem",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Diagnostics",
         "permission": "root_access",
         "defaultData": {"path": "/var/homepot", "max_depth": 3, "include_sizes": True},
@@ -366,6 +432,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "SHUT_DOWN": {
         "label": "Shut Down System",
         "action": "shutdown",
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "System",
         "permission": "root_access",
         "defaultData": {},
@@ -374,6 +441,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "DISK_CLEANUP": {
         "label": "Disk Cleanup",
         "action": "disk_cleanup",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "System",
         "permission": "command_execution",
         "defaultData": {"max_age_days": 7},
@@ -382,6 +450,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "LOCK_SCREEN": {
         "label": "Lock Screen",
         "action": "lock_screen",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "System",
         "permission": "command_execution",
         "defaultData": {},
@@ -390,26 +459,31 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RESTART_SERVICE": {
         "label": "Restart Service",
         "action": "restart_service",
+        "supportedOs": ["windows", "linux"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {"service_name": "Spooler"},
         "defaultDataByOS": {
             "linux": {"service_name": "cron"},
-            "macos": {"service_name": "com.apple.mDNSResponder"},
         },
-        "description": "Restart a named OS service (Windows service, systemd unit, or launchd label) with root privileges.",
+        "description": "Restart a named OS service (Windows service or systemd unit on Linux) with root privileges.",
     },
     "SET_SERVICE_STATE": {
         "label": "Set Service State",
         "action": "set_service_state",
+        "supportedOs": ["windows", "linux"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {"service_name": "Spooler", "action": "start"},
-        "description": "Enable, disable, start, or stop a named OS service (Windows service, systemd unit, or launchd label) with root privileges.",
+        "defaultDataByOS": {
+            "linux": {"service_name": "cron", "action": "start"},
+        },
+        "description": "Enable, disable, start, or stop a named OS service (Windows service or systemd unit on Linux) with root privileges.",
     },
     "NOTIFY_USER": {
         "label": "Notify User",
         "action": "notify_user",
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Services & Agent",
         "permission": "command_execution",
         "defaultData": {
@@ -419,6 +493,67 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "description": "Show a message to the person at the device (operator-to-user channel).",
     },
 }
+
+
+def _validate_and_decorate_compose_templates() -> None:
+    """Validate OS metadata and attach resolved per-OS permissions."""
+    for key, template in COMPOSE_TEMPLATES.items():
+        supported_raw = template.get("supportedOs")
+        if not isinstance(supported_raw, list) or not supported_raw:
+            raise ValueError(
+                f"Compose template '{key}' must declare a non-empty supportedOs list"
+            )
+        if len(set(supported_raw)) != len(supported_raw):
+            raise ValueError(
+                f"Compose template '{key}' has duplicate supportedOs entries"
+            )
+        unknown_os = set(supported_raw) - set(OS_FAMILIES)
+        if unknown_os:
+            raise ValueError(
+                f"Compose template '{key}' has unknown OS families: "
+                f"{sorted(unknown_os)}"
+            )
+        action = str(template.get("action") or "")
+        action_support = COMMAND_OS_SUPPORT.get(action)
+        if action_support is None:
+            raise ValueError(
+                f"Compose template '{key}' references unknown action '{action}'"
+            )
+        unsupported = set(supported_raw) - set(action_support)
+        if unsupported:
+            raise ValueError(
+                f"Compose template '{key}' claims unsupported OS families for "
+                f"action '{action}': {sorted(unsupported)}"
+            )
+        for field_name in ("defaultDataByOS", "descriptionByOS"):
+            values = template.get(field_name)
+            if values is None:
+                continue
+            if not isinstance(values, dict):
+                raise ValueError(
+                    f"Compose template '{key}' field '{field_name}' must be a dict"
+                )
+            extra_os = set(values) - set(supported_raw)
+            if extra_os:
+                raise ValueError(
+                    f"Compose template '{key}' field '{field_name}' has OS "
+                    f"entries outside supportedOs: {sorted(extra_os)}"
+                )
+        resolved_permissions = permission_by_os_for_command(action)
+        template["permissionByOS"] = {
+            os_name: resolved_permissions[os_name]
+            for os_name in supported_raw
+            if os_name in resolved_permissions
+        }
+        if len(template["permissionByOS"]) != len(supported_raw):
+            missing_permissions = set(supported_raw) - set(template["permissionByOS"])
+            raise ValueError(
+                f"Compose template '{key}' is missing resolved permissions for: "
+                f"{sorted(missing_permissions)}"
+            )
+
+
+_validate_and_decorate_compose_templates()
 
 
 def compose_templates_reference() -> str:

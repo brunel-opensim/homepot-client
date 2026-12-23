@@ -1003,9 +1003,12 @@ def list_compose_templates(action: str = "") -> str:
                 "action": template.get("action"),
                 "group": template.get("group"),
                 "permission": template.get("permission"),
+                "supportedOs": template.get("supportedOs", []),
+                "permissionByOS": template.get("permissionByOS", {}),
                 "defaultData": template.get("defaultData"),
                 "defaultDataByOS": template.get("defaultDataByOS", {}),
                 "description": template.get("description"),
+                "descriptionByOS": template.get("descriptionByOS", {}),
             }
             for key, template in entries
         }

@@ -93,6 +93,8 @@ async def get_compose_templates() -> Dict[str, Any]:
 
     The Dashboard's Compose Command page and the AI both read from this
     endpoint/the shared ``COMPOSE_TEMPLATES`` dict so they never drift.
+    Responses include ``supportedOs`` and resolved ``permissionByOS`` metadata
+    from the canonical command OS-support matrix.
     """
     from homepot.app.ai_ops.compose_templates import COMPOSE_TEMPLATES
 
