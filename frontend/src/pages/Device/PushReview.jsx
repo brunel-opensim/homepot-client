@@ -69,6 +69,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'update_config',
     group: 'Configuration',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       volume: 50,
       brightness: 75,
@@ -81,6 +87,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'restart',
     group: 'System',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {},
     description:
       'Reboot the system the User App runs on. The reboot begins immediately. On Android this requires HOMEPOT Agent to be the device owner.',
@@ -90,6 +102,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'restart_agent',
     group: 'Services & Agent',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {},
     description:
       'Restart the agent process itself. The User App supervisor respawns it, briefly interrupting heartbeat and telemetry. Use for an online-but-misbehaving agent.',
@@ -99,6 +117,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'update_app',
     group: 'Services & Agent',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {},
     description:
       'Update the HOMEPOT User App to the latest published release. The app checks the server-hosted feed, downloads, and restarts to install in one action. Briefly interrupts telemetry during the restart.',
@@ -108,6 +132,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'rollback_app',
     group: 'Services & Agent',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {},
     description:
       'Roll the HOMEPOT User App back to the previously served release. The app checks the server-hosted previous channel, downloads, and restarts to install the older version in one action. Use only when a newly installed release is broken.',
@@ -117,6 +147,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'update_config',
     group: 'Configuration',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       version: '2.4.0',
       url: 'https://homepot.cabera.com/firmware/demo-firmware-2.4.0.bin',
@@ -130,6 +166,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'start_program',
     group: 'Programs',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       path: 'notepad.exe',
       args: [],
@@ -145,6 +187,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'stop_program',
     group: 'Programs',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       name: 'notepad.exe',
       force: false,
@@ -307,6 +355,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'set_app_policy',
     group: 'Policies',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       mode: 'blocklist',
       apps: [{ name: 'Example App', process: 'example.exe' }],
@@ -343,6 +397,10 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'set_screen_lock_policy',
     group: 'Policies',
     permission: 'root_access',
+    permissionByOS: {
+      windows: 'root_access',
+      android: 'manage_access',
+    },
     defaultData: {
       timeout_minutes: 5,
       require_password: true,
@@ -644,33 +702,14 @@ function resolveDefaultData(templates, templateKey, osDetails) {
   return override ? { ...base, ...override } : { ...base };
 }
 
-// Android reports root_access as unsupported, but the backend allows the
-// Android Manage-tier manage_access grant for commands implemented through
-// non-root native APIs: app update/rollback, device-owner reboot, agent
-// restart, configuration (volume/brightness/firmware verification), screen
-// lock policy, app policy, and app launch/suspend. Mirror that exception here
-// (agent: ANDROID_MANAGE_ACCESS_COMMANDS) so the composer does not block those
-// commands behind a permission Android can never grant. Commands Android cannot
-// perform (root shell, shutdown, services, winget, Wi-Fi policy, filesystem
-// scan) stay root-gated and show Not Supported.
-const ANDROID_MANAGE_ACCESS_ACTIONS = new Set([
-  'update_app',
-  'rollback_app',
-  'restart',
-  'restart_agent',
-  'update_config',
-  'set_screen_lock_policy',
-  'set_app_policy',
-  'start_program',
-  'stop_program',
-]);
-
+// Resolve the permission key from the template's backend-derived OS metadata
+// (for example Android's non-root manage_access mapping). The bundled fallback
+// templates carry the same permissionByOS metadata for offline use.
 function requiredPermissionForTemplate(template, osDetails) {
   if (!template) return null;
-  if (osFamily(osDetails) === 'android' && ANDROID_MANAGE_ACCESS_ACTIONS.has(template.action)) {
-    return 'manage_access';
-  }
-  return template.permission;
+  const family = osFamily(osDetails);
+  const osPermission = family ? template.permissionByOS?.[family] : null;
+  return osPermission || template.permission;
 }
 
 const PERMISSION_GROUPS = {

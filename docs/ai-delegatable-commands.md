@@ -5,6 +5,34 @@ to execute, grouped by risk tier. It is the master checklist for the soak test
 and for the automated soak script (Option B). Reboot (`restart`) and shutdown
 (`shutdown`) are excluded from automated testing to avoid disrupting the device.
 
+## OS support
+
+Command OS support and permission metadata live in one canonical module,
+`backend/src/homepot/agent/utils/command_support.py`
+(`COMMAND_OS_SUPPORT`, `REQUIRED_PERMISSION`, `COMMAND_PERMISSION_BY_OS`).
+Compose templates expose `supportedOs`, `permissionByOS`, and OS-specific
+defaults/descriptions derived from that module.
+
+Current support classes:
+
+- **Windows only:** `bootstrap_winget`, `install_program`, `uninstall_program`,
+  `update_program`, `upgrade_all_programs`, `set_wifi_policy`.
+- **Windows and Android:** `list_installed_programs`,
+  `set_screen_lock_policy`.
+- **Windows and Linux:** `restart_service`, `set_service_state`.
+- **Desktop only (Windows, macOS, Linux):** `run_command`, `run_script`,
+  `shutdown`, `scan_filesystem`, `tail_system_log`, `list_sessions`,
+  `collect_support_bundle`.
+- **Agent OS families (Windows, macOS, Linux, Android):** diagnostics,
+  monitoring, configuration, agent/app updates, screen lock, notification, and
+  program start/stop commands.
+- **iOS:** no commands until an iOS agent runtime exists; devices are
+  inventory-only.
+
+Android Manage-tier commands use `manage_access` instead of `root_access` for
+the handlers implemented through non-root native APIs. Unsupported command/OS
+combinations fail closed rather than silently downgrading.
+
 ## T1 — Read-only (no state change, no approval required)
 
 | # | Action | Command type | Params | Description |

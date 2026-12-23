@@ -32,10 +32,25 @@ def template_fixture() -> Dict[str, Any]:
 
 def test_every_template_has_the_fields_the_dashboard_renders() -> None:
     """Each preset needs the fields PushReview reads to render and queue it."""
-    required = {"label", "action", "group", "permission", "defaultData", "description"}
+    required = {
+        "label",
+        "action",
+        "group",
+        "permission",
+        "permissionByOS",
+        "supportedOs",
+        "defaultData",
+        "description",
+    }
     for key, template in COMPOSE_TEMPLATES.items():
         assert required <= set(template), f"{key} is missing {required - set(template)}"
         assert isinstance(template["defaultData"], dict)
+        assert isinstance(template["supportedOs"], list)
+        assert isinstance(template["permissionByOS"], dict)
+        if "defaultDataByOS" in template:
+            assert isinstance(template["defaultDataByOS"], dict)
+        if "descriptionByOS" in template:
+            assert isinstance(template["descriptionByOS"], dict)
 
 
 def test_diagnostic_template_uses_run_script_and_root_access(
