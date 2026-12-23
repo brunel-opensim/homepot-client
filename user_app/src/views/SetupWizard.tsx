@@ -486,7 +486,9 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
     try {
       const status = await startAndroidAgent()
       if (status?.state === 'error') {
-        throw new Error(status.lastBackendError || 'Agent reported an error state')
+        throw new Error(
+          status.lastRuntimeError || status.lastBackendError || 'Agent reported an error state',
+        )
       }
       return true
     } catch (err) {

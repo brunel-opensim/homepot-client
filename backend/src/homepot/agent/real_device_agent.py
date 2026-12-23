@@ -2669,9 +2669,17 @@ async def run_agent(
 
     # Detect unclean shutdown from a previous session: if the clean-shutdown
     # marker is absent the previous process did not exit gracefully (e.g.
-    # power loss, crash, kill). Log it for diagnostics.
+    # power loss, crash, kill). Log it locally and report it after startup
+    # when the backend is reachable.
     _clean_shutdown_marker = _clean_shutdown_marker_path(config)
-    if not os.path.exists(_clean_shutdown_marker):
+    previous_runtime_error_raw = config.get("last_restart_reason")
+    previous_runtime_error: Optional[str] = None
+    if previous_runtime_error_raw:
+        cleaned_reason = str(previous_runtime_error_raw).strip()
+        if cleaned_reason:
+            previous_runtime_error = cleaned_reason[:300]
+    unclean_previous = not os.path.exists(_clean_shutdown_marker)
+    if unclean_previous:
         logger.warning(
             "Previous session ended unexpectedly (unclean shutdown detected). "
             "This may indicate a power loss, crash, or forced termination."
@@ -2764,12 +2772,16 @@ async def run_agent(
         push_token_listener = _handle_push_token_update
         register_push_token_listener(push_token_listener)
 
-    emit_agent_event(
-        EVENT_LIFECYCLE_CHANGED,
-        state="running",
-        device_id=config.get("device_id"),
-        os_details=config.get("os_details"),
-    )
+    runtime_start_payload: Dict[str, Any] = {
+        "state": "running",
+        "device_id": config.get("device_id"),
+        "os_details": config.get("os_details"),
+        "restart_count": restart_count,
+        "unclean_shutdown": unclean_previous,
+    }
+    if previous_runtime_error:
+        runtime_start_payload["last_restart_reason"] = previous_runtime_error
+    emit_agent_event(EVENT_LIFECYCLE_CHANGED, **runtime_start_payload)
 
     # Force-exit backstop: waits for the shutdown event before starting its
     # countdown, so it never fires during normal operation.
@@ -2792,18 +2804,52 @@ async def run_agent(
             )
 
         # Emit agent lifecycle audit event
-        from homepot.agent.utils.event_reporter import emit_audit_event
+        from homepot.agent.utils.event_reporter import (
+            emit_audit_event,
+            emit_log_event,
+        )
 
+        start_metadata: Dict[str, Any] = {
+            "agent_version": config.get("app_version"),
+            "os_details": config.get("os_details"),
+            "restart_count": restart_count,
+            "unclean_shutdown": unclean_previous,
+        }
+        if previous_runtime_error:
+            start_metadata["last_restart_reason"] = previous_runtime_error
         await emit_audit_event(
             client,
             config,
             event_type="agent_started",
             description=f"Agent started (version {config.get('app_version', 'unknown')})",
-            metadata={
-                "agent_version": config.get("app_version"),
-                "os_details": config.get("os_details"),
-            },
+            metadata=start_metadata,
         )
+        if unclean_previous or previous_runtime_error:
+            if unclean_previous:
+                restart_detail = (
+                    previous_runtime_error or "previous session did not exit cleanly"
+                )
+                restart_message = (
+                    "Agent restarted after unexpected exit: " + restart_detail
+                )
+                restart_level = "warning"
+            else:
+                restart_message = "Agent restarted: " + str(previous_runtime_error)
+                restart_level = "info"
+            restart_context: Dict[str, Any] = {
+                "restart_count": restart_count,
+                "unclean_shutdown": unclean_previous,
+            }
+            if previous_runtime_error:
+                restart_context["last_restart_reason"] = previous_runtime_error
+            await emit_log_event(
+                client,
+                config,
+                level=restart_level,
+                category="lifecycle",
+                message=restart_message,
+                context=restart_context,
+            )
 
         # Shared runtime state: telemetry_loop drops its latest snapshot here
         # so alerts_loop can evaluate genuine values without sampling the host

@@ -160,6 +160,13 @@ Key files:
   Python watchdog, independent of backend heartbeat success. If no activity
   arrives within the watchdog window, the supervisor forces the old runtime
   down and starts a fresh one.
+- Local health is tracked separately from backend reachability in
+  `AgentStatus`: `localHealth` is `healthy`, `starting`, `restarting`,
+  `error`, or `stopped`, while `backendReachability` is `online`,
+  `unreachable`, or `unknown`. `lastBackendError` describes connectivity
+  failures; `lastRuntimeError` carries the last local crash, hang, cooldown, or
+  restart reason. Error details are bounded and common secret/token patterns
+  are redacted before status or event output.
 - `AgentRuntimeManager` registers `AgentNetworkMonitor`
   (`ConnectivityManager.registerDefaultNetworkCallback`) while the local
   runtime is started and unregisters it on intentional stop, cleanup, remote
@@ -347,7 +354,21 @@ files/
 - `logs/app-events.jsonl` is the bounded native application event log shown
   under **Application Events** on the User App Logs page. It records native
   lifecycle events such as service start/stop, FCM, updates, unpair, setup,
-  permissions, and errors. It rotates at 1 MiB with 2 backups.
+  permissions, and errors, plus local-health transitions (`Local agent
+  healthy`, `Backend unreachable; local agent healthy`, `Backend reachable;
+  local agent healthy`), crash/hang restart reasons from the supervisor, and
+  `Previous agent runtime ended unexpectedly; recovered` after kill/power loss
+  detected via the clean-shutdown marker. It rotates at 1 MiB with 2 backups.
+  The Android Logs page also renders a compact Local Agent status strip from
+  `AgentStatus` (`localHealth`, `backendReachability`, `restartCount`, and
+  `lastRuntimeError`) so local runtime health is distinguishable from backend
+  connectivity without restoring the removed Agent Runtime card.
+- On Android, the previous native restart reason is passed into the next
+  Python startup config as `last_restart_reason`. Python includes restart
+  context in its `lifecycle_changed` bridge event and backend `agent_started`
+  audit metadata, and posts a `lifecycle` log event after unexpected exits or
+  restarts once the backend is reachable. The backend continues to classify
+  offline recovery reasons from heartbeat/restart data.
 - `submissions.jsonl` is the active submission-attempt log; `.agent_retry_queue.json`
   is the bounded, atomic offline retry queue (max entries/TTL, snapshot
   deduplication, jittered backoff, and command-first reconnect ordering);
@@ -599,10 +620,13 @@ behaviour.
 - Python unit tests: bridge events/actions, credential key reconciliation and
   identity, config loading, command gating, battery native action errors,
   token refresh ordering/stale-retry supersession, lifecycle result codes,
-  notification/permission failure behavior, and network-wake HTTP client reset
-  with immediate heartbeat/command/retry wake-ups.
+  notification/permission failure behavior, network-wake HTTP client reset with
+  immediate heartbeat/command/retry wake-ups, and restart-context reporting in
+  lifecycle/audit/log events.
 - JVM unit tests: supervisor backoff/crash budget/intentional stop/unpair/hang
-  watchdog and status JSON serialization without secrets.
+  watchdog, separate local/backend error tracking, local-health and
+  backend-reachability status serialization, credential redaction in error
+  details, and status JSON without secrets.
 - Instrumented API 37 emulator tests: manifest permissions/receiver/services/
   providers and process split, start/stop/cleanup lifecycle across `:agent`
   IPC, foreground notification, Keystore encryption and legacy plaintext

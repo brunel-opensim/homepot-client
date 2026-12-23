@@ -277,7 +277,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
         )
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("HOMEPOT Agent")
-            .setContentText(stateLabel(status.state))
+            .setContentText(stateLabel(status))
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -287,18 +287,28 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             .build();
     }
 
-    private static String stateLabel(String state) {
-        if (AgentSupervisor.STATE_STARTING.equals(state)) {
+    private static String stateLabel(AgentStatus status) {
+        if (AgentStatus.LOCAL_HEALTH_RESTARTING.equals(status.localHealth)) {
+            return "Restarting";
+        }
+        if (AgentStatus.LOCAL_HEALTH_ERROR.equals(status.localHealth)) {
+            return "Error";
+        }
+        if (AgentStatus.LOCAL_HEALTH_STARTING.equals(status.localHealth)) {
             return "Starting";
         }
-        if (AgentSupervisor.STATE_RUNNING.equals(state)) {
+        if (AgentStatus.LOCAL_HEALTH_HEALTHY.equals(status.localHealth)) {
+            if (
+                AgentStatus.BACKEND_UNREACHABLE.equals(
+                    status.backendReachability
+                )
+            ) {
+                return "Running - backend unreachable";
+            }
             return "Running";
         }
-        if (AgentSupervisor.STATE_RECONNECTING.equals(state)) {
-            return "Reconnecting";
-        }
-        if (AgentSupervisor.STATE_ERROR.equals(state)) {
-            return "Error";
+        if (AgentStatus.LOCAL_HEALTH_STOPPED.equals(status.localHealth)) {
+            return "Stopped";
         }
         return "Stopped";
     }

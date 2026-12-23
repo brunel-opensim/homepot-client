@@ -164,12 +164,12 @@ and record the evidence directory and command in the Notes column. See
 | 8.5 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes; record FCM/network wake marker and HTTP reset recovery | | |
 | 8.6 | Battery optimisation / Doze observed | Document effect on heartbeat and polling | | |
 | 8.7 | App in background | Heartbeat continues or document background restriction | | |
-| 8.8 | Ordinary process kill → service restarts | `START_STICKY`/service recreation returns runtime and heartbeat | | |
-| 8.9 | Force-stop app | Stopped state documented; no automatic restart or FCM/network wake until user launch; offline after threshold | | |
-| 8.10 | Hung runtime | Watchdog force-stops and restarts; or record JVM test coverage if not device-testable | | |
+| 8.8 | Ordinary process kill → service restarts | `START_STICKY`/service recreation returns runtime and heartbeat; Application Events records unclean-shutdown recovery | | |
+| 8.9 | Force-stop app | Stopped state documented; no automatic restart or FCM/network wake until user launch; offline after threshold; UI launch events visible after relaunch | | |
+| 8.10 | Hung runtime | Watchdog force-stops and restarts; Application Events records restart reason; or record JVM test coverage if not device-testable | | |
 | 8.11 | Reboot/unlock without opening app | Service and agent return online after first unlock; locked interval not counted; record OEM restriction and confirm direct boot is not claimed | | |
 | 8.12 | App update/package replacement | Enabled agent restarts via `MY_PACKAGE_REPLACED` without opening app; credentials persist; disabled agent stays stopped | | |
-| 8.13 | Server unavailable, device network up | App logs show agent running while backend unreachable; queue flushes on recovery | | |
+| 8.13 | Server unavailable, device network up | Logs Local Agent strip shows Healthy while Backend Unreachable; Application Events/notification distinguish local health from backend; queue flushes on recovery | | |
 | 8.14 | Interrupted command or device reboot | Terminal state or documented fire-and-forget; no duplicate execution | | |
 | 8.15 | Intentional stop/cleanup while connected | Final OFFLINE heartbeat sent; Dashboard flips offline immediately; cleanup completes within bounded timeout | | |
 

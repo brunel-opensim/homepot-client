@@ -143,6 +143,7 @@ final class AgentSupervisor {
     private long lastActivityMs = 0L;
     private String lastHeartbeat = null;
     private String lastBackendError = null;
+    private String lastRuntimeError = null;
     private final Deque<Long> restartTimestamps = new ArrayDeque<>();
 
     AgentSupervisor(
@@ -185,6 +186,7 @@ final class AgentSupervisor {
             restartCount = 0;
             lastHeartbeat = null;
             lastBackendError = null;
+            lastRuntimeError = null;
             int nextGeneration = ++generation;
             state = STATE_STARTING;
             runtimeStartMs = clock.now();
@@ -204,6 +206,7 @@ final class AgentSupervisor {
             generation++;
             state = STATE_STOPPED;
             lastBackendError = null;
+            lastRuntimeError = null;
             listener.onStatusChanged();
         }
         host.stop();
@@ -222,6 +225,7 @@ final class AgentSupervisor {
             generation++;
             state = STATE_STOPPED;
             lastBackendError = null;
+            lastRuntimeError = null;
             listener.onStatusChanged();
         }
         host.stop();
@@ -456,6 +460,7 @@ final class AgentSupervisor {
                 unpaired = true;
                 state = STATE_STOPPED;
                 lastBackendError = null;
+                lastRuntimeError = null;
                 listener.onStatusChanged();
                 listener.onUnpaired();
                 return;
@@ -472,7 +477,13 @@ final class AgentSupervisor {
                 consecutiveCrashes = 0;
                 restartCount++;
                 lastBackendError = null;
+                lastRuntimeError = "Agent restart requested";
                 state = STATE_RECONNECTING;
+                listener.onError(
+                    "Agent restart requested; restarting in " +
+                    policy.restartRequestedDelayMs +
+                    "ms"
+                );
                 listener.onStatusChanged();
                 scheduleRestartLocked(policy.restartRequestedDelayMs);
                 return;
@@ -522,7 +533,7 @@ final class AgentSupervisor {
         }
         if (restartTimestamps.size() >= policy.maxRestarts) {
             state = STATE_ERROR;
-            lastBackendError = message;
+            lastRuntimeError = message;
             listener.onError(
                 "Agent crash loop limit reached; retrying after cooldown " +
                 policy.crashLoopCooldownMs +
@@ -543,7 +554,7 @@ final class AgentSupervisor {
         consecutiveCrashes++;
         restartTimestamps.addLast(now);
         restartCount++;
-        lastBackendError = message;
+        lastRuntimeError = message;
         state = STATE_RECONNECTING;
         listener.onError(
             "Agent runtime ended unexpectedly; restarting in " +
@@ -580,7 +591,6 @@ final class AgentSupervisor {
                     restartTimestamps.clear();
                     consecutiveCrashes = 0;
                     restartCount++;
-                    lastBackendError = null;
                     listener.onEvent(
                         "agentRetryAfterCooldown",
                         "{}"
@@ -619,6 +629,12 @@ final class AgentSupervisor {
     String getLastBackendError() {
         synchronized (lock) {
             return lastBackendError;
+        }
+    }
+
+    String getLastRuntimeError() {
+        synchronized (lock) {
+            return lastRuntimeError;
         }
     }
 

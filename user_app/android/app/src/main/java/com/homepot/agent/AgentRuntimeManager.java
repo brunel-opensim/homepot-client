@@ -79,6 +79,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private final AtomicBoolean appForeground = new AtomicBoolean(false);
     private boolean cleaningUp = false;
     private BroadcastReceiver eventReceiver;
+    private String lastLoggedLocalHealth = null;
+    private String lastLoggedBackendReachability = null;
 
     private AgentRuntimeManager(Context context) {
         this.appContext = context;
@@ -256,6 +258,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             if (supervisor.isUnpaired()) {
                 supervisor.clearUnpaired();
             }
+            if (host != null) {
+                host.setRestartReason(null);
+            }
             if (networkMonitor != null) {
                 networkMonitor.start();
             }
@@ -276,6 +281,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         }
         if (networkMonitor != null) {
             networkMonitor.stop();
+        }
+        if (host != null) {
+            host.setRestartReason(null);
         }
         supervisor.stop();
     }
@@ -430,6 +438,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         setAgentEnabledBestEffort(false);
         if (networkMonitor != null) {
             networkMonitor.stop();
+        }
+        if (host != null) {
+            host.setRestartReason(null);
         }
         supervisor.stop();
         executor.execute(() -> {
@@ -680,6 +691,8 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         String state = supervisor.getState();
         boolean running = supervisor.isRunning();
         String lastError = supervisor.getLastBackendError();
+        String lastRuntimeError = supervisor.getLastRuntimeError();
+        String lastHeartbeat = supervisor.getLastHeartbeat();
         boolean pushTokenPresent = false;
         boolean provisioned = false;
         String deviceId = null;
@@ -700,7 +713,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             );
             state = AgentSupervisor.STATE_ERROR;
             running = false;
-            lastError =
+            lastRuntimeError =
                 "Credential storage unavailable: " +
                 (
                     error.getMessage() == null
@@ -713,7 +726,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             running,
             BuildConfig.VERSION_NAME,
             osDetails,
-            supervisor.getLastHeartbeat(),
+            lastHeartbeat,
             lastError,
             supervisor.getRestartCount(),
             pushTokenPresent,
@@ -728,7 +741,14 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             siteId,
             supervisor.isUnpaired(),
             AgentNotifications.canPostNotifications(appContext),
-            ApkUpdateManager.rollbackUnsupportedReason(appContext) == null
+            ApkUpdateManager.rollbackUnsupportedReason(appContext) == null,
+            AgentStatus.localHealth(state, lastRuntimeError),
+            AgentStatus.backendReachability(
+                state,
+                lastError,
+                lastHeartbeat
+            ),
+            lastRuntimeError
         );
     }
 
@@ -754,7 +774,12 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 null,
                 false,
                 AgentNotifications.canPostNotifications(appContext),
-                ApkUpdateManager.rollbackUnsupportedReason(appContext) == null
+                ApkUpdateManager.rollbackUnsupportedReason(appContext) == null,
+                AgentStatus.LOCAL_HEALTH_ERROR,
+                AgentStatus.BACKEND_UNKNOWN,
+                detail == null || detail.trim().isEmpty()
+                    ? "Agent service unavailable"
+                    : detail
             )
         );
     }
@@ -791,7 +816,10 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             status.siteId,
             status.unpaired,
             status.notificationPermission,
-            status.rollbackSupported
+            status.rollbackSupported,
+            status.localHealth,
+            status.backendReachability,
+            status.lastRuntimeError
         );
     }
 
@@ -865,8 +893,66 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private void notifyStatusChanged() {
         if (remote) return;
         AgentStatus status = getStatus();
+        recordHealthTransition(status);
         dispatchLocalStatus(status);
         broadcastStatus(status);
+    }
+
+    /** Record local-health and backend-reachability changes for the Logs page. */
+    private void recordHealthTransition(AgentStatus status) {
+        if (
+            status == null ||
+            !status.provisioned ||
+            status.unpaired ||
+            AgentStatus.LOCAL_HEALTH_STOPPED.equals(status.localHealth)
+        ) {
+            lastLoggedLocalHealth = null;
+            lastLoggedBackendReachability = null;
+            return;
+        }
+        String localHealth = status.localHealth;
+        String backend = status.backendReachability;
+        if (
+            lastLoggedBackendReachability != null &&
+            !lastLoggedBackendReachability.equals(backend)
+        ) {
+            if (AgentStatus.BACKEND_UNREACHABLE.equals(backend)) {
+                AppEventLog.warning(
+                    appContext,
+                    "connectivity",
+                    "Backend unreachable; local agent " + localHealth
+                );
+            } else if (AgentStatus.BACKEND_ONLINE.equals(backend)) {
+                AppEventLog.info(
+                    appContext,
+                    "connectivity",
+                    "Backend reachable; local agent " + localHealth
+                );
+            }
+        }
+        if (
+            lastLoggedLocalHealth != null &&
+            !lastLoggedLocalHealth.equals(localHealth)
+        ) {
+            if (AgentStatus.LOCAL_HEALTH_HEALTHY.equals(localHealth)) {
+                AppEventLog.info(
+                    appContext,
+                    "agent",
+                    "Local agent healthy"
+                );
+            } else if (AgentStatus.LOCAL_HEALTH_ERROR.equals(localHealth)) {
+                String detail = status.lastRuntimeError;
+                AppEventLog.error(
+                    appContext,
+                    "agent",
+                    detail == null || detail.trim().isEmpty()
+                        ? "Local agent error"
+                        : "Local agent error: " + detail
+                );
+            }
+        }
+        lastLoggedLocalHealth = localHealth;
+        lastLoggedBackendReachability = backend;
     }
 
     private void dispatchLocalStatus(AgentStatus status) {
@@ -949,20 +1035,19 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     @Override
     public void onError(String message) {
-        Log.w(TAG, message);
-        AppEventLog.warning(
-            appContext,
-            "agent",
-            message == null || message.trim().isEmpty()
-                ? "Embedded agent reported an error"
-                : message
-        );
+        String detail = AgentStatus.sanitizeDetail(message);
+        if (detail == null || detail.trim().isEmpty()) {
+            detail = "Embedded agent reported an error";
+        }
+        Log.w(TAG, detail);
+        if (host != null) {
+            host.setRestartReason(detail);
+        }
+        AppEventLog.warning(appContext, "agent", detail);
         notifyStatusChanged();
         dispatchEvent(
             "agentError",
-            "{\"message\":\"" +
-            AgentStatus.escape(message == null ? "" : message) +
-            "\"}"
+            "{\"message\":\"" + AgentStatus.escape(detail) + "\"}"
         );
     }
 
@@ -972,6 +1057,11 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         if (networkMonitor != null) {
             networkMonitor.stop();
         }
+        if (host != null) {
+            host.setRestartReason(null);
+        }
+        lastLoggedLocalHealth = null;
+        lastLoggedBackendReachability = null;
         try {
             cleanupLocalState();
         } catch (RuntimeException error) {
@@ -984,6 +1074,50 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
 
     @Override
     public void onEvent(String event, String payloadJson) {
+        if ("lifecycle_changed".equals(event)) {
+            recordLifecycleEvent(payloadJson);
+        }
         dispatchEvent(event, payloadJson);
+    }
+
+    private void recordLifecycleEvent(String payloadJson) {
+        if (payloadJson == null || payloadJson.trim().isEmpty()) {
+            return;
+        }
+        try {
+            JSONObject payload = new JSONObject(payloadJson);
+            if (!"running".equals(payload.optString("state", ""))) {
+                return;
+            }
+            boolean unclean = payload.optBoolean("unclean_shutdown", false);
+            String reason = payload.has("last_restart_reason") &&
+                !payload.isNull("last_restart_reason")
+                ? AgentStatus.sanitizeDetail(
+                    payload.optString("last_restart_reason", null)
+                )
+                : null;
+            int restartCount = payload.optInt("restart_count", -1);
+            if (unclean) {
+                String suffix = (
+                        reason != null && !reason.trim().isEmpty()
+                    )
+                    ? ": " + reason
+                    : "";
+                AppEventLog.warning(
+                    appContext,
+                    "agent",
+                    "Previous agent runtime ended unexpectedly; recovered with " +
+                    "restart count " + restartCount + suffix
+                );
+            } else if (reason != null && !reason.trim().isEmpty()) {
+                AppEventLog.info(
+                    appContext,
+                    "agent",
+                    "Agent runtime restarted: " + reason
+                );
+            }
+        } catch (JSONException error) {
+            Log.w(TAG, "Invalid lifecycle payload: " + error.getMessage());
+        }
     }
 }

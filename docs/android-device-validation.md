@@ -346,14 +346,20 @@ reboot, Doze, FCM, and update phases.
    com.homepot.agent` and capture. Record that Android's stopped state blocks
    automatic restart and FCM/network wake until the user opens the app, and
    that the Dashboard marks the device offline after the stale threshold; do
-   not expect a final OFFLINE heartbeat from force-stop.
+   not expect a final OFFLINE heartbeat from force-stop. Note that
+   Application Events cannot be written while the process is force-stopped;
+   after relaunch confirm the UI start/service events appear.
 3. Exercise an ordinary process kill (for example `adb shell am kill
    com.homepot.agent` or the test tooling/Android Studio) and capture. Where
    the foreground service survives `am kill`, record that observation; where
    the process is killed, confirm `START_STICKY`/service recreation returns
-   the process, heartbeat, and a fresh uptime/restart count.
+   the process, heartbeat, and a fresh uptime/restart count. Check
+   Application Events for `Previous agent runtime ended unexpectedly;
+   recovered with restart count ...`.
 4. Verify the hung-runtime watchdog path with the JVM tests or a documented
-   debug/test hook. If tested on-device, record the restart and evidence path.
+   debug/test hook. If tested on-device, record the restart and evidence path;
+   confirm Application Events contains the supervisor restart reason (for
+   example `Agent runtime hung: no activity ...`).
 5. Reopen the app or restore the normal state and capture a post-recovery
    snapshot.
 
@@ -372,10 +378,14 @@ reboot, Doze, FCM, and update phases.
 ### 8.5 Server-unavailable behavior and interrupted commands
 
 1. On a test/staging backend only, make the API unreachable while the device
-   stays networked. Capture `--phase resilience`, check that local app logs
-   show the agent still running while the backend is unreachable, and confirm
-   the retry queue persists. Restore the backend and confirm queued payloads
-   flush.
+   stays networked. Capture `--phase resilience`, open the User App Logs page
+   and confirm the compact Local Agent strip shows local health Healthy while
+   Backend is Unreachable, with a last restart reason when applicable. Confirm
+   Application Events shows `Backend unreachable; local agent healthy` and the
+   foreground notification distinguishes running from backend
+   unreachable. Confirm the retry queue persists. Restore the backend, confirm
+   `Backend reachable; local agent healthy` appears, and confirm queued
+   payloads flush.
 2. Queue a harmless command while toggling network or rebooting the device.
    Record whether it reaches a terminal state or is fire-and-forget by design
    for `restart`/`shutdown`, and confirm no duplicate execution.
