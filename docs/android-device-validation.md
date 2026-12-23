@@ -49,7 +49,8 @@ screenshots and captured files before sharing them.
   `docs/user-app-releases.md` is activated and a previous release-signed build
   is installed.
 - For the FCM phase, backend FCM credentials and a Firebase project matching
-  the installed `google-services.json` are configured.
+  the installed `google-services.json` are configured as described in
+  `docs/android-fcm-setup.md`.
 
 Use `--serial <serial>` when more than one device is connected, and `--adb` or
 `$ADB` when `adb` is not on `PATH`.

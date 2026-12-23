@@ -230,6 +230,7 @@ nav:
       - Android Review Without a Device: android-review-guide.md
       - Android Engineer Quickstart: android-engineer-quickstart.md
       - Adding Android Devices: android-device-setup.md
+      - Android FCM Push Setup: android-fcm-setup.md
       - Android Device Validation: android-device-validation.md
       - Android Manage Details & Limitations: android-manage-capabilities.md
       - Embedded Python Agent for Android: android-embedded-agent.md
