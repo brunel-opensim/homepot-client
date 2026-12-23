@@ -160,6 +160,9 @@ locked interval before first unlock as a failed boot start.
    ```
 
 3. Unlock the device if it has a secure lock screen. Do not open the app.
+   Record whether the boot broadcast arrived only after first unlock. The app
+   is not direct-boot aware and does not register `LOCKED_BOOT_COMPLETED`, so
+   startup before unlock is not expected or claimed.
 4. Wait for the configured heartbeat/polling interval, then capture the
    post-reboot snapshot and compare it with the baseline:
 
@@ -176,10 +179,13 @@ locked interval before first unlock as a failed boot start.
    - the :agent process is present in `processes.txt`;
    - `logcat-filtered.txt` contains `BootReceiver`/service start activity and
      no crash loop or repeated supervisor backoff;
+   - application events or logcat show `Boot start requested agent service`
+     (or the logged warning when an OEM blocks foreground-service start);
    - the Dashboard shows a heartbeat or telemetry update shortly after unlock.
 
-Record the lock-screen/unlock observation and any OEM foreground-service
-restriction in the device test report.
+Record the lock-screen/unlock observation, whether Android delivered the boot
+broadcast after first unlock, and any OEM foreground-service restriction in the
+device test report.
 
 ## 6. Phase doze: background and Doze behaviour
 
@@ -406,8 +412,16 @@ phase.
    allowed for HOMEPOT Agent. Queue `update_app` from the Dashboard (or use
    Settings -> Update app). Do not install the candidate with `adb install`.
 6. Observe the system install confirmation (foreground) or notification
-   (background), approve it, and wait for the new version to start.
-7. Open the app to Device Info again, then capture the post-update snapshot
+   (background), approve it, and wait for the new version to start. Do not
+   open the app after approving the install.
+7. Confirm package-replacement recovery before opening the app: in
+   `logcat-filtered.txt` or Application Events look for
+   `Package replacement start requested agent service`, and confirm the
+   `:agent` process and foreground service returned and the device reports a
+   heartbeat. If the agent was explicitly stopped before the update
+   (`homepot_agent_enabled=false`), confirm it stays stopped until the operator
+   starts it. Record any OEM background-start restriction warning.
+8. Open the app to Device Info again, then capture the post-update snapshot
    with `--verify-signature --previous`:
 
    ```bash
@@ -419,18 +433,20 @@ phase.
      --previous soak-runs/android-evidence/update-<timestamp>
    ```
 
-8. Confirm:
+9. Confirm:
    - `app.version_name`, `app.version_code`, and `app.last_update_time`
      changed to the candidate values;
    - `app.first_install_time` is unchanged and credentials persist across the
      restart;
    - the certificate digest is unchanged;
    - the `update_app` command reaches `completed`;
-   - the agent restarts and reports a heartbeat after the update;
-   - `logcat-filtered.txt` shows the installer receiver and no crash loop.
-9. On a release build, queue `rollback_app` and confirm it is rejected because
-   release builds reject lower-versionCode rollbacks. Validate the debuggable
-   rollback flow separately, as described in `docs/android-review-guide.md`.
+   - the agent restarts via `MY_PACKAGE_REPLACED` and reports a heartbeat after
+     the update without opening the app;
+   - `logcat-filtered.txt` shows the installer receiver, the package-replacement
+     start event, and no crash loop.
+10. On a release build, queue `rollback_app` and confirm it is rejected because
+    release builds reject lower-versionCode rollbacks. Validate the debuggable
+    rollback flow separately, as described in `docs/android-review-guide.md`.
 
 ## 10. Assembling the device test report
 

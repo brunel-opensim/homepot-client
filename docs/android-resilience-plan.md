@@ -384,7 +384,17 @@ because the connected emulator build uses a different debug signing key.
 
 ### R7 — Boot and package-replacement recovery
 
-**Status:** Open  
+**Status:** Partial (implementation and automated/manifest tests complete;
+package-replacement on-device evidence and physical OEM lock-screen validation
+pending the next installable signed APK; reboot after unlock already Pass on
+the Android 17 emulator in `docs/test-results/android-brunel-2026-12-23.md`)
+
+**Evidence:** `AgentLifecycleTest` manifest assertions cover
+`BOOT_COMPLETED`/`MY_PACKAGE_REPLACED` filters and non-direct-boot declaration;
+`packageReplacementStartsEnabledAgent` covers enabled start, event logging, and
+disabled no-start. R1 device report section 8.11 records the emulator reboot
+after unlock.
+
 **Why:** Android currently handles only `BOOT_COMPLETED` after first unlock and
 has no `MY_PACKAGE_REPLACED` receiver; an update can leave the agent down until
 the app is launched or the device reboots.
@@ -409,6 +419,19 @@ or service start path, validation runbook, device test report.
 - A successful app update returns the device online without a manual app
   launch.
 - Locked-boot/direct-boot behavior is explicitly documented for the fleet.
+
+**R7 outcome:** `BootReceiver` now handles both `BOOT_COMPLETED` and
+`MY_PACKAGE_REPLACED` under the existing `RECEIVE_BOOT_COMPLETED` protection.
+Both paths require provisioned credentials and `homepot_agent_enabled=true`;
+package replacement logs category `app_update` with "Package replacement start
+requested agent service" or a warning on OEM/Android launch failure. Explicit
+stop, cleanup, and unpair remain stopped, and a signing-key mismatch still
+requires uninstall/reinstall with fresh enrolment. The app explicitly does not
+claim direct-boot support: no `LOCKED_BOOT_COMPLETED` receiver,
+`directBootAware=false`, and Keystore/SharedPreferences remain
+credential-protected, so fleet startup is after first unlock. Remaining
+evidence: a signed update/package replacement on device without opening the app
+and a physical OEM lock-screen/reboot pass.
 
 ### R8 — Local health and observability
 

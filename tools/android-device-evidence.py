@@ -89,6 +89,7 @@ PHASE_CHECKS: Dict[str, List[str]] = {
         "The :agent process and foreground service return without opening the app",
         "A heartbeat or telemetry record appears within the expected interval",
         "BootReceiver and foreground-service log lines are present in logcat",
+        "Lock-screen/first-unlock behavior is recorded (direct boot is not supported)",
         "No crash loop or repeated supervisor restart appears in logcat",
     ],
     "doze": [
@@ -125,6 +126,7 @@ PHASE_CHECKS: Dict[str, List[str]] = {
         "Installed version matches the candidate after the update",
         "A lower-versionCode rollback is rejected on release builds",
         "The agent restarts and reports heartbeat after the update",
+        "Package replacement returned the enabled agent online without opening the app",
     ],
 }
 
