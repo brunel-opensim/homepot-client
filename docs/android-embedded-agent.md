@@ -373,7 +373,9 @@ and Live Logs pages for runtime visibility. Native logcat tags include
   from the optional `GOOGLE_SERVICES_JSON_BASE64` secret when present; without
   it, the APK reports polling fallback. Server-side FCM wake-ups require
   `FCM_SERVICE_ACCOUNT_PATH` and `FCM_PROJECT_ID` (or the `PUSH__FCM_*`
-  aliases; legacy `FCM_CREDENTIALS_PATH` is also accepted).
+  aliases; legacy `FCM_CREDENTIALS_PATH` is also accepted). See
+  [Android FCM Push Setup](android-fcm-setup.md) for the reproducible setup
+  and verification runbook.
 
 ## 6. Commands and Android capabilities
 

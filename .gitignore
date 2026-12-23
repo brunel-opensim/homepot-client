@@ -161,6 +161,8 @@ Thumbs.db
 
 # Project specific
 config/secrets/
+# Server-side FCM service-account keys; see docs/android-fcm-setup.md.
+backend/secrets/
 *.key
 *.pem
 *.crt
