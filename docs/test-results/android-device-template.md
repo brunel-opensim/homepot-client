@@ -2,7 +2,8 @@
 
 Standardised testing template for the first Android device and User App test.
 Pair this with `docs/android-engineer-quickstart.md`,
-`docs/android-review-guide.md`, and `docs/android-device-validation.md`.
+`docs/android-review-guide.md`, `docs/android-device-validation.md`, and
+`docs/android-resilience-plan.md`.
 Capture read-only snapshots with
 `tools/android-device-evidence.py` (raw snapshots stay under the git-ignored
 `soak-runs/android-evidence/` directory) and summarize reviewed findings in the
@@ -150,15 +151,26 @@ Root-gated commands (expected denied on Android; Reboot System is the exception 
 
 ## 8. Offline, Background & Resilience
 
+Capture each scenario with `tools/android-device-evidence.py --phase resilience`
+and record the evidence directory and command in the Notes column. See
+`docs/android-device-validation.md` section 8 for the setup steps.
+
 | # | Test | Expected | Pass/Fail | Notes |
 |---|------|----------|-----------|-------|
-| 8.1 | Disconnect network → device shows offline after ~2.5 min | Dashboard shows offline | | |
-| 8.2 | Reconnect network → device shows online | Dashboard shows online | | |
+| 8.1 | Disconnect network → device shows offline after ~2.5 min | Dashboard shows offline; timing recorded | | |
+| 8.2 | Reconnect network → device shows online and queued payloads flush | Dashboard shows online; no duplicate commands | | |
 | 8.3 | Offline escalation alert created after 5 min | Warning alert in Alerts page | | |
-| 8.4 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes | | |
-| 8.5 | App in background (if applicable) | Heartbeat continues or document background restriction | | |
-| 8.6 | Force-stop app or agent → restarts or recovers | Recovery behaviour documented | | |
-| 8.7 | Battery optimisation / Doze observed | Document effect on heartbeat and polling | | |
+| 8.4 | Wi-Fi to mobile-data handoff | At most one missed heartbeat/poll; automatic recovery | | |
+| 8.5 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes | | |
+| 8.6 | Battery optimisation / Doze observed | Document effect on heartbeat and polling | | |
+| 8.7 | App in background | Heartbeat continues or document background restriction | | |
+| 8.8 | Ordinary process kill → service restarts | `START_STICKY`/service recreation returns runtime and heartbeat | | |
+| 8.9 | Force-stop app | Stopped state documented; no automatic restart until user launch; offline after threshold | | |
+| 8.10 | Hung runtime | Watchdog force-stops and restarts; or record JVM test coverage if not device-testable | | |
+| 8.11 | Reboot/unlock without opening app | Service and agent return online after unlock | | |
+| 8.12 | App update/package replacement | Agent returns online and credentials persist | | |
+| 8.13 | Server unavailable, device network up | App logs show agent running while backend unreachable; queue flushes on recovery | | |
+| 8.14 | Interrupted command or device reboot | Terminal state or documented fire-and-forget; no duplicate execution | | |
 
 ## 9. Storage & Logs (Android-specific)
 
@@ -221,7 +233,7 @@ Root-gated commands (expected denied on Android; Reboot System is the exception 
 | 5. Push & Delivery | 4 | | | |
 | 6. Live Logs & Audit | 5 | | | |
 | 7. Device Health | 5 | | | |
-| 8. Offline & Resilience | 7 | | | |
+| 8. Offline & Resilience | 14 | | | |
 | 9. Storage & Logs | 4 | | | |
 | 10. Packaging & Updates | 3 | | | |
-| **Total** | **72** | | | |
+| **Total** | **79** | | | |
