@@ -42,12 +42,15 @@ def _fcm_provider_config() -> Dict[str, Any]:
 
     Supports the nested settings names (``PUSH__FCM_SERVICE_ACCOUNT_PATH`` /
     ``PUSH__FCM_PROJECT_ID``) as well as direct ``FCM_SERVICE_ACCOUNT_PATH`` /
-    ``FCM_PROJECT_ID`` environment variables for deployment convenience.
+    ``FCM_PROJECT_ID`` environment variables for deployment convenience. The
+    legacy ``FCM_CREDENTIALS_PATH`` alias is also accepted.
     """
     push_settings = get_settings().push
     service_account_path = (
         os.environ.get("FCM_SERVICE_ACCOUNT_PATH")
         or os.environ.get("PUSH__FCM_SERVICE_ACCOUNT_PATH")
+        or os.environ.get("FCM_CREDENTIALS_PATH")
+        or os.environ.get("PUSH__FCM_CREDENTIALS_PATH")
         or push_settings.fcm_service_account_path
     )
     project_id = (

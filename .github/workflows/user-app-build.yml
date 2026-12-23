@@ -148,6 +148,21 @@ jobs:
           echo "keystore_path=$keystore_path" >> "$GITHUB_OUTPUT"
           echo "Using ephemeral test keystore to validate release signing configuration"
 
+      - name: Materialize Firebase client config (optional)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "No GOOGLE_SERVICES_JSON_BASE64 secret; building Android APK with polling fallback"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          test -s android/app/google-services.json
+          python3 -c 'import json; json.load(open("android/app/google-services.json"))'
+          echo "Firebase client config materialized for Android build"
+
       - name: Install dependencies
         run: npm ci
 
@@ -697,6 +712,22 @@ jobs:
         with:
           name: android-debug-apk
           path: user_app/debug-apk
+
+      - name: Materialize Firebase client config (optional)
+        if: steps.release_signing.outputs.enabled == 'true'
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "No GOOGLE_SERVICES_JSON_BASE64 secret; building signed APK with polling fallback"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          test -s android/app/google-services.json
+          python3 -c 'import json; json.load(open("android/app/google-services.json"))'
+          echo "Firebase client config materialized for signed Android build"
 
       - name: Setup Node.js
         if: steps.release_signing.outputs.enabled == 'true'

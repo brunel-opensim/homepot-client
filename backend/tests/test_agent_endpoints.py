@@ -186,6 +186,50 @@ def test_register_updates_authenticated_device(client: TestClient):
         db.close()
 
 
+def test_register_syncs_config_os_with_device_dna(client: TestClient):
+    """Device DNA updates replace a stale bootstrap config.os value."""
+    site = _create_site("site-agent-config-os")
+    api_key = _create_device("agent-config-os-1", int(site.id))
+    db = homepot.database.SessionLocal()
+    try:
+        device = (
+            db.query(Device).filter(Device.device_id == "agent-config-os-1").first()
+        )
+        assert device is not None
+        device.config = {"os": "Android 10", "provisioning_method": "bootstrap_key"}
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/v1/agent/device-dna",
+        json={
+            "device_id": "agent-config-os-1",
+            "site_id": "site-agent-config-os",
+            "device_name": "Front POS",
+            "device_type": "other",
+            "mac_address": "00:11:22:33:44:55",
+            "os_details": "Android 17",
+            "local_ip": "192.168.1.20",
+            "wan_ip": "203.0.113.10",
+        },
+        headers=_device_headers("agent-config-os-1", api_key),
+    )
+
+    assert response.status_code == 200
+    db = homepot.database.SessionLocal()
+    try:
+        device = (
+            db.query(Device).filter(Device.device_id == "agent-config-os-1").first()
+        )
+        assert device is not None
+        assert device.os_details == "Android 17"
+        assert device.config["os"] == "Android 17"
+        assert device.config["provisioning_method"] == "bootstrap_key"
+    finally:
+        db.close()
+
+
 def test_heartbeat_updates_last_heartbeat(client: TestClient):
     """POST /api/v1/agent/heartbeat should update last heartbeat timestamp."""
     site = _create_site("site-heartbeat")

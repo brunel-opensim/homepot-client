@@ -6,6 +6,7 @@ import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
 import {
+  getAndroidAgentStatus,
   isAndroidNativeAgentAvailable,
   recordAndroidAppEvent,
   startAndroidAgent,
@@ -21,6 +22,17 @@ const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: st
 ]
 
 async function detectOS(): Promise<string> {
+  if (isAndroidNativeAgentAvailable()) {
+    try {
+      // Browser/WebView user agents freeze the Android version at "Android 10"
+      // for fingerprinting resistance; the native status reports Build.VERSION.RELEASE.
+      const status = await getAndroidAgentStatus()
+      const detected = status?.osDetails?.trim()
+      if (detected && /^Android\b/i.test(detected)) return detected
+    } catch {
+      // Fall through to Electron/browser detection if the native status probe fails.
+    }
+  }
   try {
     const dna = await window.electronAPI?.device.dna()
     if (dna?.platform) {
