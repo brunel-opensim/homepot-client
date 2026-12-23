@@ -28,131 +28,174 @@ const FALLBACK_COMMAND_TEMPLATES = {
   RUN_COMMAND: {
     label: 'Run Command',
     action: 'run_command',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Run Commands',
     permission: 'root_access',
-    defaultData: { command: 'uname -a', timeout_seconds: 30 },
+    defaultData: {
+      command: 'uname -a',
+      timeout_seconds: 30,
+    },
     defaultDataByOS: {
-      windows: { command: 'systeminfo' },
-      macos: { command: 'sw_vers' },
+      windows: {
+        command: 'systeminfo',
+      },
+      macos: {
+        command: 'sw_vers',
+      },
     },
     description:
-      'Run a command with elevated privileges using the target device\u2019s shell (PowerShell on Windows, sh on macOS/Linux).',
-  },
-  RUN_SCRIPT: {
-    label: 'Run Script',
-    action: 'run_script',
-    group: 'Run Commands',
-    permission: 'root_access',
-    defaultData: { script: '#!/bin/sh\nid', timeout_seconds: 30 },
-    defaultDataByOS: {
-      windows: { script: 'Get-Process | Select-Object -First 5 Name, Id, CPU' },
-    },
-    description:
-      'Run a script with elevated privileges using the target device\u2019s shell (PowerShell on Windows, POSIX sh on macOS/Linux).',
-  },
-  RUN_COMMAND_UNPRIVILEGED: {
-    label: 'Run Command (Unprivileged)',
-    action: 'run_command_unprivileged',
-    group: 'Run Commands',
-    permission: 'command_execution',
-    defaultData: { command: 'ipconfig', timeout_seconds: 30 },
-    defaultDataByOS: {
-      windows: { command: 'ipconfig' },
-      linux: { command: 'uname -a' },
-      macos: { command: 'sw_vers' },
-    },
-    description:
-      'Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux).',
-  },
-  APPLY_CONFIG: {
-    label: 'Apply Configuration',
-    action: 'update_config',
-    group: 'Configuration',
-    permission: 'root_access',
+      "Run a command with elevated privileges using the target device's shell (PowerShell on Windows, sh on macOS/Linux).",
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
-      android: 'manage_access',
     },
+  },
+  RUN_SCRIPT: {
+    label: 'Run Script',
+    action: 'run_script',
+    supportedOs: ['windows', 'macos', 'linux'],
+    group: 'Run Commands',
+    permission: 'root_access',
+    defaultData: {
+      script: '#!/bin/sh\nid',
+      timeout_seconds: 30,
+    },
+    defaultDataByOS: {
+      windows: {
+        script: 'Get-Process | Select-Object -First 5 Name, Id, CPU',
+      },
+    },
+    description:
+      "Run a script with elevated privileges using the target device's shell (PowerShell on Windows, POSIX sh on macOS/Linux).",
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+    },
+  },
+  RUN_COMMAND_UNPRIVILEGED: {
+    label: 'Run Command (Unprivileged)',
+    action: 'run_command_unprivileged',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
+    group: 'Run Commands',
+    permission: 'command_execution',
+    defaultData: {
+      command: 'ipconfig',
+      timeout_seconds: 30,
+    },
+    defaultDataByOS: {
+      windows: {
+        command: 'ipconfig',
+      },
+      linux: {
+        command: 'uname -a',
+      },
+      macos: {
+        command: 'sw_vers',
+      },
+      android: {
+        command: 'id',
+      },
+    },
+    description:
+      'Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android).',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
+  },
+  APPLY_CONFIG: {
+    label: 'Apply Configuration',
+    action: 'update_config',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
+    group: 'Configuration',
+    permission: 'root_access',
     defaultData: {
       volume: 50,
       brightness: 75,
     },
     description:
       'Update system settings. On desktop/server this needs root access; on Android the Manage grant applies media volume (AudioManager) and brightness (device owner or Modify system settings). Unsupported keys are reported per key.',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
   },
   REBOOT_SYSTEM: {
     label: 'Reboot System',
     action: 'restart',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'System',
     permission: 'root_access',
+    defaultData: {},
+    description:
+      'Reboot the system the User App runs on. The reboot begins immediately. On Android this requires HOMEPOT Agent to be the device owner.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {},
-    description:
-      'Reboot the system the User App runs on. The reboot begins immediately. On Android this requires HOMEPOT Agent to be the device owner.',
   },
   RESTART_AGENT: {
     label: 'Restart Agent',
     action: 'restart_agent',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Services & Agent',
     permission: 'root_access',
+    defaultData: {},
+    description:
+      'Restart the agent process itself. The User App supervisor respawns it, briefly interrupting heartbeat and telemetry. Use for an online-but-misbehaving agent.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {},
-    description:
-      'Restart the agent process itself. The User App supervisor respawns it, briefly interrupting heartbeat and telemetry. Use for an online-but-misbehaving agent.',
   },
   UPDATE_APP: {
     label: 'Update User App',
     action: 'update_app',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Services & Agent',
     permission: 'root_access',
+    defaultData: {},
+    description:
+      'Update the HOMEPOT User App to the latest published release. The app checks the server-hosted feed, downloads, and restarts to install in one action. Briefly interrupts telemetry during the restart.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {},
-    description:
-      'Update the HOMEPOT User App to the latest published release. The app checks the server-hosted feed, downloads, and restarts to install in one action. Briefly interrupts telemetry during the restart.',
   },
   ROLLBACK_APP: {
     label: 'Roll Back User App',
     action: 'rollback_app',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Services & Agent',
     permission: 'root_access',
+    defaultData: {},
+    description:
+      'Roll the HOMEPOT User App back to the previously served release. The app checks the server-hosted previous channel, downloads, and restarts to install the older version in one action. Use only when a newly installed release is broken.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {},
-    description:
-      'Roll the HOMEPOT User App back to the previously served release. The app checks the server-hosted previous channel, downloads, and restarts to install the older version in one action. Use only when a newly installed release is broken.',
   },
   UPDATE_FIRMWARE: {
     label: 'Update Firmware',
     action: 'update_config',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Configuration',
     permission: 'root_access',
-    permissionByOS: {
-      windows: 'root_access',
-      macos: 'root_access',
-      linux: 'root_access',
-      android: 'manage_access',
-    },
     defaultData: {
       version: '2.4.0',
       url: 'https://homepot.cabera.com/firmware/demo-firmware-2.4.0.bin',
@@ -160,112 +203,199 @@ const FALLBACK_COMMAND_TEMPLATES = {
     },
     description:
       'Download and verify the HomePot demo firmware artifact (hosted on the demo server). The artifact is staged and discarded; nothing is flashed. Replace the URL and checksum with a vendor artifact for real updates.',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
+    },
   },
   START_PROGRAM: {
     label: 'Start Program',
     action: 'start_program',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Programs',
     permission: 'root_access',
+    defaultData: {
+      path: '',
+      args: [],
+    },
+    defaultDataByOS: {
+      windows: {
+        path: 'notepad.exe',
+        args: [],
+      },
+      macos: {
+        path: '/System/Applications/Calculator.app',
+        args: [],
+      },
+      linux: {
+        path: '/usr/bin/gedit',
+        args: [],
+      },
+      android: {
+        package: 'com.example.app',
+      },
+    },
+    description:
+      'Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments. On Android, provide the app package name (device owner required).',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {
-      path: 'notepad.exe',
-      args: [],
-    },
-    defaultDataByOS: {
-      android: { package: 'com.example.app' },
-    },
-    description:
-      'Launch a program on the device in the background. Provide an absolute path (or a name on PATH) and optional arguments. On Android, provide the app package name (device owner required).',
   },
   STOP_PROGRAM: {
     label: 'Stop Program',
     action: 'stop_program',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Programs',
     permission: 'root_access',
+    defaultData: {
+      name: '',
+      force: false,
+    },
+    defaultDataByOS: {
+      windows: {
+        name: 'notepad.exe',
+        force: false,
+      },
+      macos: {
+        name: 'Calculator',
+        force: false,
+      },
+      linux: {
+        name: 'gedit',
+        force: false,
+      },
+      android: {
+        package: 'com.example.app',
+      },
+    },
+    description:
+      'Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped. On Android, suspends the app package (device owner required); Start Program resumes it.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {
-      name: 'notepad.exe',
-      force: false,
-    },
-    defaultDataByOS: {
-      android: { package: 'com.example.app' },
-    },
-    description:
-      'Stop a running process by name or PID. Set force to terminate immediately. Critical system processes are never stopped. On Android, suspends the app package (device owner required); Start Program resumes it.',
   },
   BOOTSTRAP_WINGET: {
     label: 'Bootstrap Winget (App Installer)',
     action: 'bootstrap_winget',
+    supportedOs: ['windows'],
     group: 'Programs',
     permission: 'root_access',
-    defaultData: { timeout_seconds: 300 },
+    defaultData: {
+      timeout_seconds: 300,
+    },
     description:
       'Ensure winget (App Installer) is installed on the Windows device. Run once per device before using Install/Update/Uninstall Program on Windows 10 builds where App Installer is missing.',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   INSTALL_PROGRAM: {
     label: 'Install Program',
     action: 'install_program',
+    supportedOs: ['windows'],
     group: 'Programs',
     permission: 'root_access',
-    defaultData: { package: 'Notepad++.Notepad++', timeout_seconds: 300 },
+    defaultData: {
+      package: 'Notepad++.Notepad++',
+      timeout_seconds: 300,
+    },
     description: 'Install a program on the Windows device via winget (silent, machine-wide).',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   UNINSTALL_PROGRAM: {
     label: 'Uninstall Program',
     action: 'uninstall_program',
+    supportedOs: ['windows'],
     group: 'Programs',
     permission: 'root_access',
-    defaultData: { package: 'Notepad++.Notepad++', timeout_seconds: 300 },
+    defaultData: {
+      package: 'Notepad++.Notepad++',
+      timeout_seconds: 300,
+    },
     description: 'Uninstall a program from the Windows device via winget (silent).',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   LIST_INSTALLED_PROGRAMS: {
     label: 'List Installed Programs',
     action: 'list_installed_programs',
+    supportedOs: ['windows', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
-    description:
-      'List the programs installed on the Windows device with their install locations (from the registry). Use the location to find executables for Start/Stop Program.',
+    description: 'List the programs installed on the device.',
+    descriptionByOS: {
+      windows:
+        'List the programs installed on the Windows device with their install locations (from the registry). Use the location to find executables for Start/Stop Program.',
+      android:
+        'List the launchable apps installed on the Android device with package names. Use the package name for Start/Stop Program and Set App Policy.',
+    },
+    permissionByOS: {
+      windows: 'command_execution',
+      android: 'command_execution',
+    },
   },
   UPDATE_PROGRAM: {
     label: 'Update Program',
     action: 'update_program',
+    supportedOs: ['windows'],
     group: 'Programs',
     permission: 'root_access',
-    defaultData: { package: 'Notepad++.Notepad++', timeout_seconds: 300 },
+    defaultData: {
+      package: 'Notepad++.Notepad++',
+      timeout_seconds: 300,
+    },
     description: 'Update a program on the Windows device via winget (silent).',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   UPGRADE_ALL_PROGRAMS: {
     label: 'Upgrade All Programs',
     action: 'upgrade_all_programs',
+    supportedOs: ['windows'],
     group: 'Programs',
     permission: 'root_access',
-    defaultData: { timeout_seconds: 600 },
+    defaultData: {
+      timeout_seconds: 600,
+    },
     description: 'Upgrade all installed programs on the Windows device via winget (silent).',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   HEALTH_CHECK: {
     label: 'Health Check',
     action: 'health_check',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {
       tests: ['network', 'storage', 'memory'],
     },
     description: 'Execute self-tests (network/storage/memory) and report pass/fail.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   LIST_PROCESSES: {
     label: 'List Processes',
     action: 'list_processes',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'process_monitoring',
     defaultData: {
@@ -274,72 +404,148 @@ const FALLBACK_COMMAND_TEMPLATES = {
       include_memory: true,
     },
     description: 'List the running processes on the device.',
+    permissionByOS: {
+      windows: 'process_monitoring',
+      macos: 'process_monitoring',
+      linux: 'process_monitoring',
+      android: 'process_monitoring',
+    },
   },
   LIST_CONNECTIONS: {
     label: 'List Network Connections',
     action: 'list_connections',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'network_monitoring',
     defaultData: {
       filter_state: 'ESTABLISHED',
       limit: 100,
     },
-    description: 'List the device\u2019s active network connections.',
+    description: "List the device's active network connections.",
+    permissionByOS: {
+      windows: 'network_monitoring',
+      macos: 'network_monitoring',
+      linux: 'network_monitoring',
+      android: 'network_monitoring',
+    },
   },
   LIST_DRIVES: {
     label: 'List Drives',
     action: 'list_drives',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description: 'List mounted drives/volumes and their free space.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   TAIL_SYSTEM_LOG: {
     label: 'Tail System Log',
     action: 'tail_system_log',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Diagnostics',
     permission: 'command_execution',
-    defaultData: { lines: 50 },
+    defaultData: {
+      lines: 50,
+    },
     description:
       'Read the most recent OS error/warning events (Windows Event Log, journalctl, or macOS unified log).',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+    },
+  },
+  DIAGNOSE_AGENT_SERVICE: {
+    label: 'Diagnose Agent Service (Windows)',
+    action: 'run_script',
+    supportedOs: ['windows'],
+    group: 'Diagnostics',
+    permission: 'root_access',
+    defaultData: {
+      script:
+        "$ErrorActionPreference = 'Continue'\nWrite-Output '=== sc.exe qc HomepotAgent ==='\nsc.exe qc HomepotAgent 2>&1 | Out-String\nWrite-Output '=== service object ==='\nGet-CimInstance Win32_Service | Where-Object { $_.Name -eq 'HomepotAgent' } | Format-List Name,State,StartMode,StartName,PathName | Out-String\nWrite-Output '=== agent processes ==='\nGet-Process homepot-agent-service,homepot-agent -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,SessionId,StartTime -AutoSize | Out-String\nWrite-Output '=== install spec (agent-service.json) ==='\nGet-Content \"$env:PROGRAMDATA\\Homepot\\agent-service.json\" -ErrorAction SilentlyContinue | Out-String\nWrite-Output '=== elevation task ==='\nGet-ScheduledTask -TaskName HOMEPOT-Elevation -ErrorAction SilentlyContinue | Format-List TaskName,State | Out-String\nWrite-Output '=== user app events (last 40) ==='\nGet-Content \"$env:PROGRAMDATA\\Homepot\\app-events.json\" -Tail 40 -ErrorAction SilentlyContinue | Out-String\nWrite-Output '=== service control manager events ==='\nGet-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 300 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'HomepotAgent' } | Select-Object -First 8 -Property TimeCreated,Id,Message | Format-List | Out-String\nWrite-Output '=== end ==='\n",
+      timeout_seconds: 300,
+    },
+    description:
+      'Collect the boot-time agent service state in one pass: SCM registration and start mode, service account and binary path, running agent processes with their session, the install spec, the elevation task, the last 40 User App events, and recent Service Control Manager events. Windows only, runs elevated; use it when a device stops reporting after a reboot.',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   NETWORK_TEST: {
     label: 'Network Test',
     action: 'network_test',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'network_monitoring',
-    defaultData: { host: 'example.com', timeout_seconds: 10 },
-    description: 'Probe a host\u2019s connectivity (DNS, ping, optional TCP port).',
+    defaultData: {
+      host: 'example.com',
+      timeout_seconds: 10,
+    },
+    description: "Probe a host's connectivity (DNS, ping, optional TCP port).",
+    permissionByOS: {
+      windows: 'network_monitoring',
+      macos: 'network_monitoring',
+      linux: 'network_monitoring',
+      android: 'network_monitoring',
+    },
   },
   LIST_SESSIONS: {
     label: 'List Sessions',
     action: 'list_sessions',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description: 'List users currently logged into the device.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+    },
   },
   GET_SYSTEM_INFO: {
     label: 'Get System Info',
     action: 'get_system_info',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description:
       'Return a hardware/OS inventory snapshot (CPU, RAM, OS build, and on Windows serial/model/GPU).',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   GET_BATTERY_STATUS: {
     label: 'Get Battery Status',
     action: 'get_battery_status',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description:
       'Return battery charge percentage, charging state, and estimated time remaining. Useful for battery-powered POS devices.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   SET_BATTERY_ALERT: {
     label: 'Set Battery Alert',
     action: 'set_battery_alert',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Policies',
     permission: 'command_execution',
     defaultData: {
@@ -349,77 +555,136 @@ const FALLBACK_COMMAND_TEMPLATES = {
     },
     description:
       'Configure battery low-charge alert: threshold, action (notify/shutdown/log), and check interval.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   SET_APP_POLICY: {
     label: 'Set App Policy',
     action: 'set_app_policy',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Policies',
     permission: 'root_access',
+    defaultData: {
+      mode: 'blocklist',
+      apps: [
+        {
+          name: 'Example App',
+          process: 'example',
+        },
+      ],
+      enforce: true,
+      notify_user: true,
+    },
+    defaultDataByOS: {
+      windows: {
+        apps: [
+          {
+            name: 'Example App',
+            process: 'example.exe',
+          },
+        ],
+      },
+      macos: {
+        apps: [
+          {
+            name: 'Example App',
+            process: 'example',
+          },
+        ],
+      },
+      linux: {
+        apps: [
+          {
+            name: 'Example App',
+            process: 'example',
+          },
+        ],
+      },
+      android: {
+        mode: 'blocklist',
+        apps: [
+          {
+            name: 'Example App',
+            package: 'com.example.app',
+          },
+        ],
+        enforce: true,
+        notify_user: false,
+      },
+    },
+    description:
+      'Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps and persists the policy. On Android, device owner hides/unhides app packages.',
     permissionByOS: {
       windows: 'root_access',
       macos: 'root_access',
       linux: 'root_access',
       android: 'manage_access',
     },
-    defaultData: {
-      mode: 'blocklist',
-      apps: [{ name: 'Example App', process: 'example.exe' }],
-      enforce: true,
-      notify_user: true,
-    },
-    defaultDataByOS: {
-      android: {
-        mode: 'blocklist',
-        apps: [{ name: 'Example App', package: 'com.example.app' }],
-        enforce: true,
-        notify_user: false,
-      },
-    },
-    description:
-      'Configure application allow/block policy. Block or allow specific apps by name/process. Kills running instances of blocked apps. On Android, device owner hides/unhides app packages.',
   },
   SET_WIFI_POLICY: {
     label: 'Set Wi-Fi Policy',
     action: 'set_wifi_policy',
+    supportedOs: ['windows'],
     group: 'Policies',
     permission: 'root_access',
     defaultData: {
       mode: 'allowlist',
-      networks: [{ ssid: 'ApprovedNetwork', security: 'WPA2', password: 'secret' }],
+      networks: [
+        {
+          ssid: 'ApprovedNetwork',
+          security: 'WPA2',
+          password: 'secret',
+        },
+      ],
       enforce: true,
       auto_connect: true,
     },
     description:
-      'Configure Wi-Fi allow/block policy. Allowlist permits only approved SSIDs; blocklist blocks specific SSIDs.',
+      'Configure Wi-Fi allow/block policy on Windows. Allowlist permits only approved SSIDs; blocklist blocks specific SSIDs. Disconnects from unauthorized networks.',
+    permissionByOS: {
+      windows: 'root_access',
+    },
   },
   SET_SCREEN_LOCK_POLICY: {
     label: 'Set Screen Lock Policy',
     action: 'set_screen_lock_policy',
+    supportedOs: ['windows', 'android'],
     group: 'Policies',
     permission: 'root_access',
-    permissionByOS: {
-      windows: 'root_access',
-      android: 'manage_access',
-    },
     defaultData: {
       timeout_minutes: 5,
       require_password: true,
     },
     description:
       'Configure screen lock: inactivity timeout before lock and whether a PIN/password is required to unlock. On Android, timeout needs device admin and require_password needs device owner.',
+    permissionByOS: {
+      windows: 'root_access',
+      android: 'manage_access',
+    },
   },
   COLLECT_SUPPORT_BUNDLE: {
     label: 'Collect Support Bundle',
     action: 'collect_support_bundle',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description:
       'Bundle hardware/OS, disk, process, and metrics snapshots into a single zip support artifact.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+    },
   },
   SCAN_FILESYSTEM: {
     label: 'Scan Filesystem',
     action: 'scan_filesystem',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Diagnostics',
     permission: 'root_access',
     defaultData: {
@@ -428,66 +693,127 @@ const FALLBACK_COMMAND_TEMPLATES = {
       include_sizes: true,
     },
     defaultDataByOS: {
-      windows: { path: 'C:\\ProgramData\\Homepot' },
+      windows: {
+        path: 'C:\\ProgramData\\Homepot',
+      },
     },
     description: 'Scan the system filesystem for files with elevated privileges.',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+    },
   },
   SHUT_DOWN: {
     label: 'Shut Down System',
     action: 'shutdown',
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'System',
     permission: 'root_access',
     defaultData: {},
     description:
       'Shut down the system the User App runs on. The shutdown begins immediately. Not supported on Android (use Reboot System with a device owner).',
+    permissionByOS: {
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+    },
   },
   DISK_CLEANUP: {
     label: 'Disk Cleanup',
     action: 'disk_cleanup',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'System',
     permission: 'command_execution',
-    defaultData: { max_age_days: 7 },
+    defaultData: {
+      max_age_days: 7,
+    },
     description:
       'Clear old temp files and caches from the system temp directory to reclaim disk space.',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   LOCK_SCREEN: {
     label: 'Lock Screen',
     action: 'lock_screen',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'System',
     permission: 'command_execution',
     defaultData: {},
     description:
-      'Lock the terminal\u2019s screen (session lock). The person at the device unlocks it with their credentials.',
+      "Lock the terminal's screen (session lock). The person at the device unlocks it with their credentials.",
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
   RESTART_SERVICE: {
     label: 'Restart Service',
     action: 'restart_service',
+    supportedOs: ['windows', 'linux'],
     group: 'Services & Agent',
     permission: 'root_access',
-    defaultData: { service_name: 'Spooler' },
+    defaultData: {
+      service_name: 'Spooler',
+    },
     defaultDataByOS: {
-      linux: { service_name: 'cron' },
-      macos: { service_name: 'com.apple.mDNSResponder' },
+      linux: {
+        service_name: 'cron',
+      },
     },
     description:
-      'Restart a named OS service (Windows service, systemd unit, or launchd label) with root privileges.',
+      'Restart a named OS service (Windows service or systemd unit on Linux) with root privileges.',
+    permissionByOS: {
+      windows: 'root_access',
+      linux: 'root_access',
+    },
   },
   SET_SERVICE_STATE: {
     label: 'Set Service State',
     action: 'set_service_state',
+    supportedOs: ['windows', 'linux'],
     group: 'Services & Agent',
     permission: 'root_access',
-    defaultData: { service_name: 'Spooler', action: 'start' },
+    defaultData: {
+      service_name: 'Spooler',
+      action: 'start',
+    },
+    defaultDataByOS: {
+      linux: {
+        service_name: 'cron',
+        action: 'start',
+      },
+    },
     description:
-      'Enable, disable, start, or stop a named OS service (Windows service, systemd unit, or launchd label) with root privileges.',
+      'Enable, disable, start, or stop a named OS service (Windows service or systemd unit on Linux) with root privileges.',
+    permissionByOS: {
+      windows: 'root_access',
+      linux: 'root_access',
+    },
   },
   NOTIFY_USER: {
     label: 'Notify User',
     action: 'notify_user',
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Services & Agent',
     permission: 'command_execution',
-    defaultData: { title: 'HOMEPOT', message: 'Please reboot the terminal.' },
+    defaultData: {
+      title: 'Notification from HOMEPOT',
+      message: 'Please reboot the terminal.',
+    },
     description: 'Show a message to the person at the device (operator-to-user channel).',
+    permissionByOS: {
+      windows: 'command_execution',
+      macos: 'command_execution',
+      linux: 'command_execution',
+      android: 'command_execution',
+    },
   },
 };
 
@@ -676,13 +1002,14 @@ function CommandTypeSelect({ templates, value, onChange }) {
   );
 }
 
-// Map a device's os_details string to a canonical OS family, mirroring the
-// backend's homepot.app.schemas.os_capabilities.os_family so command payload
-// defaults can be tailored per-OS (e.g. `systeminfo` on Windows vs `uname -a`
-// on Linux).
+const OS_FAMILIES = ['windows', 'macos', 'linux', 'android', 'ios'];
+
+// Fallback parser for older API payloads that lack the backend-derived
+// os_family field. Values should match the canonical OS families emitted by
+// the backend capability module.
 function osFamily(osDetails) {
   if (!osDetails) return null;
-  const os = osDetails.toLowerCase();
+  const os = String(osDetails).toLowerCase();
   if (['windows', 'win32', 'win64'].some((k) => os.includes(k))) return 'windows';
   if (os.includes('android')) return 'android';
   if (['ios', 'ipados', 'iphone os', 'ipad'].some((k) => os.includes(k))) return 'ios';
@@ -692,22 +1019,52 @@ function osFamily(osDetails) {
   return null;
 }
 
+function deviceOsFamily(device) {
+  const raw = typeof device?.os_family === 'string' ? device.os_family.trim().toLowerCase() : null;
+  if (raw && OS_FAMILIES.includes(raw)) return raw;
+  return osFamily(device?.os_details);
+}
+
+// Filter the command templates for the target device OS. Unknown/unsupported
+// OSes fail closed and expose no commands. Older backend payloads without
+// supportedOs metadata are left unfiltered for rolling-upgrade compatibility.
+function filterTemplatesForOs(templates, family) {
+  if (!family) return {};
+  const entries = Object.entries(templates || {});
+  const hasOsMetadata = entries.some(
+    ([, template]) => Array.isArray(template?.supportedOs) && template.supportedOs.length > 0
+  );
+  if (!hasOsMetadata) return { ...(templates || {}) };
+  const available = {};
+  for (const [key, template] of entries) {
+    if (Array.isArray(template?.supportedOs) && template.supportedOs.includes(family)) {
+      available[key] = template;
+    }
+  }
+  return available;
+}
+
 // Resolve the default command payload for a template, applying any OS-specific
 // overrides for the target device.
-function resolveDefaultData(templates, templateKey, osDetails) {
+function resolveDefaultData(templates, templateKey, family) {
   const template = (templates || FALLBACK_COMMAND_TEMPLATES)[templateKey];
   if (!template) return {};
   const base = template.defaultData ?? {};
-  const override = template.defaultDataByOS?.[osFamily(osDetails)];
+  const override = family ? template.defaultDataByOS?.[family] : null;
   return override ? { ...base, ...override } : { ...base };
+}
+
+function descriptionForTemplate(template, family) {
+  if (!template) return '';
+  const localized = family ? template.descriptionByOS?.[family] : null;
+  return localized || template.description || 'Custom command';
 }
 
 // Resolve the permission key from the template's backend-derived OS metadata
 // (for example Android's non-root manage_access mapping). The bundled fallback
 // templates carry the same permissionByOS metadata for offline use.
-function requiredPermissionForTemplate(template, osDetails) {
+function requiredPermissionForTemplate(template, family) {
   if (!template) return null;
-  const family = osFamily(osDetails);
   const osPermission = family ? template.permissionByOS?.[family] : null;
   return osPermission || template.permission;
 }
@@ -726,19 +1083,23 @@ const PERMISSION_TO_GROUP = Object.fromEntries(
   Object.entries(PERMISSION_GROUPS).flatMap(([group, def]) => def.keys.map((key) => [key, group]))
 );
 
-function initialTemplate(templates, action) {
-  const tpls = templates || FALLBACK_COMMAND_TEMPLATES;
-  if (tpls[action]) return action;
-  // APPLY_CONFIG and UPDATE_FIRMWARE share the action "update_config"; the
-  // reverse lookup collapses them (UPDATE_FIRMWARE won the insertion order),
-  // which made reuse of an "Apply Configuration" command show the "Update
-  // Firmware" title. Default update_config to APPLY_CONFIG; callers that know
-  // the real template pass the template key directly.
-  if (action === 'update_config') return 'APPLY_CONFIG';
-  const actionToTemplate = Object.fromEntries(
-    Object.entries(tpls).map(([key, template]) => [template.action, key])
-  );
-  return actionToTemplate[action] || 'HEALTH_CHECK';
+function chooseTemplateKey(templates, preferredAction) {
+  const tpls = templates || {};
+  if (preferredAction) {
+    if (tpls[preferredAction]) return preferredAction;
+    // APPLY_CONFIG and UPDATE_FIRMWARE share the action "update_config"; the
+    // reverse lookup collapses them (UPDATE_FIRMWARE won the insertion order),
+    // which made reuse of an "Apply Configuration" command show the "Update
+    // Firmware" title. Default update_config to APPLY_CONFIG; callers that know
+    // the real template pass the template key directly.
+    if (preferredAction === 'update_config' && tpls.APPLY_CONFIG) return 'APPLY_CONFIG';
+    const actionToTemplate = Object.fromEntries(
+      Object.entries(tpls).map(([key, template]) => [template.action, key])
+    );
+    if (actionToTemplate[preferredAction]) return actionToTemplate[preferredAction];
+  }
+  if (tpls.HEALTH_CHECK) return 'HEALTH_CHECK';
+  return Object.keys(tpls)[0] || '';
 }
 
 function LifecycleTracker({ commandId, commandType, command, onViewHistory }) {
@@ -844,7 +1205,7 @@ export default function PushReview() {
   // State for the Command Builder
   // Initialize from location state if available
   const [selectedCommand, setSelectedCommand] = useState(
-    initialTemplate(FALLBACK_COMMAND_TEMPLATES, location.state?.initialCommand)
+    chooseTemplateKey(FALLBACK_COMMAND_TEMPLATES, location.state?.initialCommand)
   );
   const [commandData, setCommandData] = useState(
     location.state?.initialData
@@ -860,8 +1221,13 @@ export default function PushReview() {
 
   // Ref to track if we are initializing from reuse
   const isReuseInit = useRef(!!location.state?.initialData);
-  // Ref to track previous command to allow intentional changes
-  const prevCommand = useRef(selectedCommand);
+  // Ref to track previous command/OS context to allow intentional changes
+  const prevContext = useRef({ command: selectedCommand, os: null });
+
+  const deviceFamily = deviceOsFamily(device);
+  const availableTemplates = filterTemplatesForOs(templates, deviceFamily);
+  const template = selectedCommand ? availableTemplates[selectedCommand] : null;
+  const availableTemplateCount = Object.keys(availableTemplates).length;
 
   // State for the Notification Envelope
   const [payloadConfig, setPayloadConfig] = useState({
@@ -891,43 +1257,57 @@ export default function PushReview() {
     };
   }, [id]);
 
+  // Keep the selected command valid for the target device OS.
+  useEffect(() => {
+    if (!device) return;
+    const available = filterTemplatesForOs(templates, deviceFamily);
+    if (selectedCommand && available[selectedCommand]) return;
+    const nextCommand = chooseTemplateKey(available, null);
+    if (nextCommand !== selectedCommand) {
+      isReuseInit.current = false;
+      setSelectedCommand(nextCommand);
+    }
+  }, [device, deviceFamily, templates, selectedCommand]);
+
   // Update body/title when command or device changes
   useEffect(() => {
     if (device) {
       setPayloadConfig((prev) => ({
         ...prev,
-        title: templates[selectedCommand]?.label || 'Custom Command',
-        body: `Executing ${selectedCommand} on ${device.name}`,
+        title: template?.label || 'Custom Command',
+        body: `Executing ${selectedCommand || 'command'} on ${device.name}`,
       }));
     }
-  }, [selectedCommand, device, templates]);
+  }, [selectedCommand, device, template]);
 
-  // Handle Command Template Changes
+  // Handle Command Template/OS changes.
   useEffect(() => {
-    // If this is the first run and we are reusing data, DO NOT reset commandData
-    if (isReuseInit.current) {
-      isReuseInit.current = false; // Clear the flag so subsequent changes DO reset
-      prevCommand.current = selectedCommand;
+    if (!device) return;
+    const currentContext = { command: selectedCommand, os: deviceFamily };
+    if (
+      prevContext.current.command === currentContext.command &&
+      prevContext.current.os === currentContext.os
+    ) {
       return;
     }
-
-    // Only reset if command type ACTUALLY changed
-    if (prevCommand.current !== selectedCommand) {
-      if (templates[selectedCommand]) {
-        setCommandData(
-          JSON.stringify(
-            resolveDefaultData(templates, selectedCommand, device?.os_details),
-            null,
-            2
-          )
-        );
-      } else {
-        setCommandData('{}');
-      }
-      setJsonError(null);
-      prevCommand.current = selectedCommand;
+    // If this is the first run and we are reusing data, keep the supplied data.
+    if (isReuseInit.current) {
+      isReuseInit.current = false;
+      prevContext.current = currentContext;
+      return;
     }
-  }, [selectedCommand, device?.os_details, templates]);
+    const available = filterTemplatesForOs(templates, deviceFamily);
+    const selectedTemplate = selectedCommand ? available[selectedCommand] : null;
+    if (selectedTemplate) {
+      setCommandData(
+        JSON.stringify(resolveDefaultData(available, selectedCommand, deviceFamily), null, 2)
+      );
+    } else {
+      setCommandData('{}');
+    }
+    setJsonError(null);
+    prevContext.current = currentContext;
+  }, [device, deviceFamily, templates, selectedCommand]);
 
   // Fetch Compose Command templates from the backend (single source of truth),
   // falling back to the bundled copy on failure.
@@ -967,13 +1347,12 @@ export default function PushReview() {
     parsedData = { error: 'Invalid JSON' };
   }
 
-  const template = templates[selectedCommand];
   // Simulators expect the extra envelope keys (command/timestamp/config_url/
   // config_version) inside `data`. Real devices treat them as unknown config
   // keys, so only send them to simulated targets; otherwise every update_config
   // result is padded with "no OS action defined" entries.
   const isSimulator = device?.is_simulated === true || device?.device_source === 'emulator';
-  const requiredPermissions = [requiredPermissionForTemplate(template, device?.os_details)].filter(
+  const requiredPermissions = [requiredPermissionForTemplate(template, deviceFamily)].filter(
     Boolean
   );
   const missingPermissions = requiredPermissions.filter(
@@ -997,7 +1376,7 @@ export default function PushReview() {
   // so the request is a dead end. Scoped to Android so every other OS keeps
   // its existing request flow. Only trust an explicit false from the
   // backend's capability view.
-  const isAndroidDevice = osFamily(device?.os_details) === 'android';
+  const isAndroidDevice = deviceFamily === 'android';
   const unsupportedPermissions = isAndroidDevice
     ? missingPermissions.filter((permission) => device?.capabilities?.[permission] === false)
     : [];
@@ -1012,7 +1391,7 @@ export default function PushReview() {
     },
     priority: payloadConfig.priority,
     ttl_seconds: payloadConfig.ttl,
-    collapse_key: selectedCommand.toLowerCase(),
+    collapse_key: (selectedCommand || template?.action || 'command').toLowerCase(),
   };
 
   // Build the payload once so the preview below is exactly what handleSend
@@ -1021,7 +1400,7 @@ export default function PushReview() {
   // still need this — e.g. SHUT_DOWN -> action "shutdown").
   const finalPayload = {
     ...payloadPreview,
-    action: template.action,
+    action: template?.action || '',
     data: {
       ...payloadPreview.data,
       ...(isSimulator
@@ -1034,7 +1413,7 @@ export default function PushReview() {
   };
 
   const handleSend = async () => {
-    if (jsonError) return;
+    if (jsonError || !template) return;
     setSending(true);
 
     try {
@@ -1132,29 +1511,27 @@ export default function PushReview() {
           </div>
           <Button
             onClick={missingGroups.length ? handleRequestAccess : handleSend}
-            disabled={sending || !!jsonError || commandUnsupported}
-            className={`px-4 h-9 ${jsonError || commandUnsupported ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
+            disabled={sending || !!jsonError || commandUnsupported || !template}
+            className={`px-4 h-9 ${jsonError || commandUnsupported || !template ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
           >
             {sending ? (
               'Sending...'
+            ) : !template ? (
+              'No Commands Available'
+            ) : commandUnsupported ? (
+              <>
+                <ShieldAlert className="h-4 w-4 mr-2" />
+                Not Supported
+              </>
+            ) : missingGroups.length ? (
+              <>
+                <ShieldAlert className="h-4 w-4 mr-2" />
+                Request Access
+              </>
             ) : (
               <>
-                {commandUnsupported ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 mr-2" />
-                    Not Supported
-                  </>
-                ) : missingGroups.length ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 mr-2" />
-                    Request Access
-                  </>
-                ) : (
-                  <>
-                    <Rocket className="h-4 w-4 mr-2" />
-                    Queue Command
-                  </>
-                )}
+                <Rocket className="h-4 w-4 mr-2" />
+                Queue Command
               </>
             )}
           </Button>
@@ -1186,29 +1563,48 @@ export default function PushReview() {
                     Command Type
                   </label>
                   <div className="grid grid-cols-1 gap-1">
-                    <CommandTypeSelect
-                      templates={templates}
-                      value={selectedCommand}
-                      onChange={setSelectedCommand}
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      {templates[selectedCommand]?.description || 'Custom command'}
-                    </p>
+                    {availableTemplateCount === 0 ? (
+                      <p
+                        className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300"
+                        data-testid="no-os-commands"
+                      >
+                        No commands are available for this device&apos;s operating system
+                        {deviceFamily ? ` (${deviceFamily})` : ''}. Commands are shown only for
+                        supported OSes.
+                      </p>
+                    ) : (
+                      <>
+                        <CommandTypeSelect
+                          templates={availableTemplates}
+                          value={selectedCommand}
+                          onChange={setSelectedCommand}
+                        />
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          {descriptionForTemplate(template, deviceFamily) || 'Custom command'}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 <div
                   className={`border rounded-lg px-3 py-2 text-xs ${
-                    missingGroups.length
+                    !template || missingGroups.length
                       ? 'border-amber-700/60 bg-amber-950/30 text-amber-300'
                       : 'border-emerald-700/50 bg-emerald-950/20 text-emerald-300'
                   }`}
                 >
-                  Required: {requiredGroups.map(groupLabel).join(' + ')}
-                  {commandUnsupported
-                    ? ` — not supported on this device's OS (${unsupportedPermissions.join(', ')} cannot be granted)`
-                    : missingGroups.length > 0 &&
-                      ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
+                  {!template ? (
+                    'No supported command is available for this device OS.'
+                  ) : (
+                    <>
+                      Required: {requiredGroups.map(groupLabel).join(' + ')}
+                      {commandUnsupported
+                        ? ` — not supported on this device's OS (${unsupportedPermissions.join(', ')} cannot be granted)`
+                        : missingGroups.length > 0 &&
+                          ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
+                    </>
+                  )}
                 </div>
 
                 {/* JSON Data Editor */}
@@ -1296,7 +1692,7 @@ export default function PushReview() {
               <div className="p-4 overflow-auto flex-1 min-h-0">
                 <pre className="font-mono text-xs text-blue-300 leading-relaxed">
                   {JSON.stringify(
-                    { command_type: template.action, payload: finalPayload },
+                    { command_type: template?.action || null, payload: finalPayload },
                     null,
                     2
                   )}
