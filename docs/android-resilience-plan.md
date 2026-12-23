@@ -210,7 +210,11 @@ outbox path.
 
 ### R3 — Bounded, durable retry queue
 
-**Status:** Open  
+**Status:** Done
+
+**Evidence:** `backend/src/homepot/agent/utils/retry_queue.py` and
+`backend/tests/test_agent_retry_queue.py`.
+
 **Why:** Android has more frequent intermittent connectivity and process
 death; the current queue is unbounded, rewritten in full, non-atomic, and lacks
 jitter/dedupe.
@@ -237,6 +241,14 @@ jitter/dedupe.
 - Queue writes survive simulated process termination without corruption.
 - Reconnect order prioritises command traffic.
 - Unit tests verify caps, TTL, dedupe, jitter bounds, and atomic writes.
+
+**R3 outcome:** `RetryQueue` now enforces a default maximum of 500 entries and
+a 7-day per-item TTL (overridable through `retry_queue_max_entries` and
+`retry_queue_ttl_seconds`), deduplicates heartbeat/telemetry/device-DNA
+snapshots to the latest payload, preserves command ACK/result entries by URL,
+delivers command traffic before alerts/logs/heartbeat/telemetry, applies
+0.8-1.2x jitter to backoff, preserves item `method` metadata, writes atomically,
+and quarantines corrupt queue files instead of silently overwriting them.
 
 ### R4 — Shutdown and final-OFFLINE integrity
 

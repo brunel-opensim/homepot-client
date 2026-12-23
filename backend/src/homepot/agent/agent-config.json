@@ -39,6 +39,8 @@
   },
   "live_log_interval_seconds": 30,
   "retry_flush_interval_seconds": 60,
+  "retry_queue_max_entries": 500,
+  "retry_queue_ttl_seconds": 604800,
   "command_poll_interval_seconds": 60,
   "security_checks_enabled": true,
   "security_interval_seconds": 900,

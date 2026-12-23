@@ -324,9 +324,11 @@ files/
   lifecycle events such as service start/stop, FCM, updates, unpair, setup,
   permissions, and errors. It rotates at 1 MiB with 2 backups.
 - `submissions.jsonl` is the active submission-attempt log; `.agent_retry_queue.json`
-  is the offline retry queue; `.agent_command_journal.json` is the bounded,
-  atomic at-most-once journal of executed command results used to skip
-  duplicate execution and flush unreported results after a crash or reboot.
+  is the bounded, atomic offline retry queue (max entries/TTL, snapshot
+  deduplication, jittered backoff, and command-first reconnect ordering);
+  `.agent_command_journal.json` is the bounded, atomic at-most-once journal of
+  executed command results used to skip duplicate execution and flush
+  unreported results after a crash or reboot.
 - Local unpair/cleanup removes these state files and the `logs/` directory.
 - APK updates download into `cache/updates/` and delete the APK after install.
 - Native update state and the durable install-result outbox live in
