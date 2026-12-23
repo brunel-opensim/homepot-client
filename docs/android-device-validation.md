@@ -214,6 +214,11 @@ restore the standby bucket and idle state afterwards.
 5. While idle, queue a harmless command from the Dashboard and confirm it is
    delivered by FCM wake-up or by faster HTTP polling when Doze ends. Record
    whether the command is deferred until maintenance or delivered while idle.
+   In `logcat-filtered.txt`, record whether FCM wake or the network callback
+   logs `HomepotAgentManager` "Default network available; waking agent runtime"
+   and whether heartbeat/command/retry loops recover without waiting out the
+   full interval or supervisor restarts. Do not expect FCM wake when the app is
+   force-stopped or the service is not running.
 6. Restore the device:
 
    ```bash
@@ -320,8 +325,11 @@ reboot, Doze, FCM, and update phases.
 2. Disable Wi-Fi only so mobile data remains the active transport, wait two
    heartbeat/poll intervals, and queue a `health_check`.
 3. Capture `--phase resilience` and confirm at most one missed heartbeat or
-   poll and automatic recovery. Restore Wi-Fi and capture a post-recovery
-   snapshot.
+   poll and automatic recovery without waiting for full retry backoff. Check
+   `logcat-filtered.txt` for the `HomepotAgentManager` "Default network
+   available; waking agent runtime" marker or the Python connectivity recovery
+   log, and confirm the foreground notification is unchanged. Restore Wi-Fi
+   and capture a post-recovery snapshot.
 
 ### 8.3 Background, force-stop, and process kill
 
@@ -330,9 +338,9 @@ reboot, Doze, FCM, and update phases.
    polling continue or record the OEM background restriction.
 2. Force-stop the app with `adb -s <serial> shell am force-stop
    com.homepot.agent` and capture. Record that Android's stopped state blocks
-   automatic restart until the user opens the app, and that the Dashboard
-   marks the device offline after the stale threshold; do not expect a final
-   OFFLINE heartbeat from force-stop.
+   automatic restart and FCM/network wake until the user opens the app, and
+   that the Dashboard marks the device offline after the stale threshold; do
+   not expect a final OFFLINE heartbeat from force-stop.
 3. Exercise an ordinary process kill (for example `adb shell am kill
    com.homepot.agent` or the test tooling/Android Studio) and capture. Where
    the foreground service survives `am kill`, record that observation; where

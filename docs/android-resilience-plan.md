@@ -333,7 +333,13 @@ not require app launch or reboot.
 
 ### R6 — Network-change and Doze reconnection hook
 
-**Status:** Open  
+**Status:** Partial (implementation and automated tests complete; on-device
+Wi-Fi/mobile handoff and Doze evidence pending the next installable APK)
+
+**Evidence:** `test_agent_network_resilience.py` covers the resettable client
+swap/retirement/shutdown, wake callback ordering, pending/thread-safe wake
+behavior, immediate heartbeat and retry-flush wakes, and Android entry wake.
+
 **Why:** Android has no `ConnectivityManager.NetworkCallback` and no
 `pool_pre_ping`/HTTP client reset; Wi-Fi/mobile handoff and Doze exit can hit
 stale keep-alives and wait out retry backoff.
@@ -359,6 +365,22 @@ configuration, validation runbook, tests.
   recovers without waiting for full backoff.
 - Screen-off/Doze test records FCM wake behavior and polling recovery.
 - No regression in battery usage or foreground-service notification behavior.
+
+**R6 outcome:** `AgentNetworkMonitor` registers a default-network callback in
+`:agent` only while the runtime is started and stops it on intentional stop,
+cleanup, unpair, or service destruction. Validated connectivity regain (and
+FCM/manual wake) invokes a Python wake callback that swaps
+`ResettableAsyncClient` to a fresh `httpx.AsyncClient` pool before setting
+heartbeat, command-poll, and retry-flush wake events, retiring the old
+transport after a grace delay so in-flight requests finish. Internal log
+markers for device evidence are `HomepotAgentManager` "Default network
+available; waking agent runtime" and Python connectivity events. FCM wake is
+documented as active-runtime only; force-stopped packages require a user
+launch, and ordinary process kill recovery uses `START_STICKY`. No persistent
+`WakeLock` was added; a bounded one-shot lock is deferred unless Doze
+evidence shows deferred sends. On-device Wi-Fi-to-mobile handoff, Doze wake,
+and battery/notification comparison remain pending the next installable APK
+because the connected emulator build uses a different debug signing key.
 
 ### R7 — Boot and package-replacement recovery
 

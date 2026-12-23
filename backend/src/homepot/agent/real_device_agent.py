@@ -74,6 +74,7 @@ from homepot.agent.utils.errors import (
 from homepot.agent.utils.heartbeat import build_heartbeat_payload, utc_now_iso
 from homepot.agent.utils.host_info import get_firmware_version
 from homepot.agent.utils.hostname_encoding import idna_encode_url
+from homepot.agent.utils.http_client import ResettableAsyncClient
 from homepot.agent.utils.log_setup import (
     configure_agent_logging,
     logging_config_from_config,
@@ -1873,6 +1874,7 @@ async def heartbeat_loop(
     retry_queue: RetryQueue,
     ipc_server: Server | None,
     submission_log: Optional[SubmissionLog] = None,
+    wake_event: Optional[asyncio.Event] = None,
 ) -> None:
     """Continuously send heartbeats and update local IPC state."""
     url = f"{config['backend_url'].rstrip('/')}/api/v1/agent/heartbeat"
@@ -1974,7 +1976,14 @@ async def heartbeat_loop(
             return
         except Exception as e:
             logger.error("Heartbeat loop error: %s", e, exc_info=True)
-        await asyncio.sleep(interval)
+        if wake_event is not None:
+            try:
+                await asyncio.wait_for(wake_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+            wake_event.clear()
+        else:
+            await asyncio.sleep(interval)
 
 
 async def telemetry_loop(
@@ -2368,6 +2377,7 @@ async def retry_flush_loop(
     submission_log: Optional[SubmissionLog] = None,
     *,
     registration_lock: Optional[asyncio.Lock] = None,
+    wake_event: Optional[asyncio.Event] = None,
 ) -> None:
     """Flush queued failed payloads to backend at a fixed interval.
 
@@ -2411,7 +2421,14 @@ async def retry_flush_loop(
             return
         except Exception as e:
             logger.error("Retry flush loop error: %s", e, exc_info=True)
-        await asyncio.sleep(interval)
+        if wake_event is not None:
+            try:
+                await asyncio.wait_for(wake_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+            wake_event.clear()
+        else:
+            await asyncio.sleep(interval)
 
 
 def start_local_ipc_server(config: Dict[str, Any]) -> Server | None:
@@ -2688,11 +2705,15 @@ async def run_agent(
         else None
     )
     ipc_server = start_local_ipc_server(config)
+    client_kw = _build_client_config(cred)
+    resettable_client = ResettableAsyncClient(client_kw)
 
     push_listener = create_push_listener(config, cred=cred)
+    set_wake_callback = getattr(push_listener, "set_wake_callback", None)
+    if callable(set_wake_callback):
+        set_wake_callback(resettable_client.reset_connections)
     await push_listener.start()
-
-    client_kw = _build_client_config(cred)
+    heartbeat_wake_event = getattr(push_listener, "heartbeat_wake_event", None)
 
     push_channel_uri: Optional[str] = None
     if push_listener.wns_channel_mgr is not None:
@@ -2763,7 +2784,8 @@ async def run_agent(
             t.cancel()
 
     device_registration_lock = asyncio.Lock()
-    async with httpx.AsyncClient(**client_kw) as client:
+    async with resettable_client as client_obj:
+        client = cast(httpx.AsyncClient, client_obj)
         async with device_registration_lock:
             await send_registration(
                 client, config, retry_queue, push_channel_uri=push_channel_uri
@@ -2790,7 +2812,14 @@ async def run_agent(
 
         tasks = [
             asyncio.ensure_future(
-                heartbeat_loop(client, config, retry_queue, ipc_server, submission_log)
+                heartbeat_loop(
+                    client,
+                    config,
+                    retry_queue,
+                    ipc_server,
+                    submission_log,
+                    wake_event=heartbeat_wake_event,
+                )
             ),
             asyncio.ensure_future(
                 telemetry_loop(
@@ -2810,6 +2839,11 @@ async def run_agent(
                     retry_queue,
                     submission_log,
                     registration_lock=device_registration_lock,
+                    wake_event=(
+                        heartbeat_wake_event
+                        if heartbeat_wake_event is not None
+                        else getattr(push_listener, "wake_event", None)
+                    ),
                 )
             ),
             asyncio.ensure_future(
@@ -2900,6 +2934,9 @@ async def run_agent(
     force_exit_task.cancel()
 
     # Cleanup
+    set_wake_callback = getattr(push_listener, "set_wake_callback", None)
+    if callable(set_wake_callback):
+        set_wake_callback(None)
     await push_listener.stop()
     if push_token_listener is not None:
         unregister_push_token_listener(push_token_listener)
