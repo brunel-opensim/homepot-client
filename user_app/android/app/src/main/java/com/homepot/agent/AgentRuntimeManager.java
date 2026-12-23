@@ -52,7 +52,10 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         void onComplete(boolean success, String errorMessage);
     }
 
-    private static final long CLEANUP_SHUTDOWN_TIMEOUT_MS = 10_000L;
+    private static final int DEFAULT_SHUTDOWN_TIMEOUT_SECONDS = 30;
+    private static final long SHUTDOWN_GRACE_MS = 5_000L;
+    private static final long FORCE_STOP_WAIT_MS = 2_000L;
+    private static final long CLEANUP_RESPONSE_BUFFER_MS = 5_000L;
 
     private static volatile AgentRuntimeManager instance = null;
 
@@ -256,6 +259,54 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         supervisor.stop();
     }
 
+    int shutdownTimeoutSeconds() {
+        try {
+            return Math.max(1, store.getShutdownTimeoutSeconds());
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to read shutdown timeout: " + error.getMessage()
+            );
+            return DEFAULT_SHUTDOWN_TIMEOUT_SECONDS;
+        }
+    }
+
+    /** Time to wait for the graceful final OFFLINE heartbeat before teardown. */
+    long shutdownWaitTimeoutMs() {
+        return shutdownTimeoutSeconds() * 1000L + SHUTDOWN_GRACE_MS;
+    }
+
+    /** Total cleanup wait including the bounded forced-interrupt follow-up. */
+    long cleanupWaitTimeoutMs() {
+        return shutdownWaitTimeoutMs() + FORCE_STOP_WAIT_MS;
+    }
+
+    /** Outer provider/plugin wait must exceed the cleanup budget. */
+    long cleanupResponseTimeoutMs() {
+        return cleanupWaitTimeoutMs() + CLEANUP_RESPONSE_BUFFER_MS;
+    }
+
+    boolean awaitRuntimeStopped(long timeoutMs) {
+        if (remote) {
+            return !isRuntimeThreadAlive();
+        }
+        return host != null && host.awaitStopped(timeoutMs);
+    }
+
+    void forceStopRuntime() {
+        if (!remote && host != null) {
+            host.forceStop();
+        }
+    }
+
+    boolean stopAndWait(long timeoutMs) {
+        if (remote) {
+            stop();
+            return !isRuntimeThreadAlive();
+        }
+        return supervisor != null && supervisor.stopAndWait(timeoutMs);
+    }
+
     boolean isAgentEnabled() {
         try {
             return store.isAgentEnabled();
@@ -358,40 +409,50 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         setAgentEnabledBestEffort(false);
         supervisor.stop();
         executor.execute(() -> {
-            boolean stopped = host.awaitStopped(CLEANUP_SHUTDOWN_TIMEOUT_MS);
+            long stopWaitMs = shutdownWaitTimeoutMs();
+            boolean stopped = host.awaitStopped(stopWaitMs);
+            if (!stopped) {
+                Log.w(
+                    TAG,
+                    "Agent runtime did not stop within " +
+                    stopWaitMs +
+                    "ms; forcing interrupt"
+                );
+                AppEventLog.warning(
+                    appContext,
+                    "service",
+                    "Agent runtime did not stop within " +
+                    stopWaitMs +
+                    "ms; forcing cleanup"
+                );
+                host.forceStop();
+                stopped = host.awaitStopped(FORCE_STOP_WAIT_MS);
+            }
             String errorMessage = null;
-            if (stopped) {
-                try {
-                    cleanupLocalState();
-                } catch (RuntimeException error) {
-                    Log.w(
-                        TAG,
-                        "Credential cleanup failed: " + error.getMessage()
-                    );
-                    errorMessage = error.getMessage() != null
-                        ? error.getMessage()
-                        : "Unable to clear stored credentials";
-                }
-            } else {
-                try {
-                    // Revoke credentials even if the worker is still stuck,
-                    // but do not delete state files it could recreate after
-                    // cleanup.
-                    store.clearCredentials();
-                } catch (RuntimeException error) {
-                    Log.w(
-                        TAG,
-                        "Credential cleanup failed: " + error.getMessage()
-                    );
-                }
-                errorMessage = "Agent runtime did not stop within timeout";
+            try {
+                // Cleanup must complete within the bounded wait above even when
+                // the runtime thread is stuck; credentials and state are
+                // cleared after the forced interrupt attempt.
+                cleanupLocalState();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Credential cleanup failed: " + error.getMessage());
+                errorMessage = error.getMessage() != null
+                    ? error.getMessage()
+                    : "Unable to clear stored credentials";
+            }
+            if (!stopped) {
+                Log.w(
+                    TAG,
+                    "Agent runtime thread remained alive after forced interrupt; " +
+                    "credentials and local state cleared"
+                );
             }
             notifyStatusChanged();
             synchronized (stateLock) {
                 cleaningUp = false;
             }
             if (callback != null) {
-                callback.onComplete(stopped && errorMessage == null, errorMessage);
+                callback.onComplete(errorMessage == null, errorMessage);
             }
         });
     }

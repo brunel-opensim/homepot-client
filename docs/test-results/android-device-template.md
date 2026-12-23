@@ -171,6 +171,7 @@ and record the evidence directory and command in the Notes column. See
 | 8.12 | App update/package replacement | Agent returns online and credentials persist | | |
 | 8.13 | Server unavailable, device network up | App logs show agent running while backend unreachable; queue flushes on recovery | | |
 | 8.14 | Interrupted command or device reboot | Terminal state or documented fire-and-forget; no duplicate execution | | |
+| 8.15 | Intentional stop/cleanup while connected | Final OFFLINE heartbeat sent; Dashboard flips offline immediately; cleanup completes within bounded timeout | | |
 
 ## 9. Storage & Logs (Android-specific)
 
@@ -233,7 +234,7 @@ and record the evidence directory and command in the Notes column. See
 | 5. Push & Delivery | 4 | | | |
 | 6. Live Logs & Audit | 5 | | | |
 | 7. Device Health | 5 | | | |
-| 8. Offline & Resilience | 14 | | | |
+| 8. Offline & Resilience | 15 | | | |
 | 9. Storage & Logs | 4 | | | |
 | 10. Packaging & Updates | 3 | | | |
-| **Total** | **79** | | | |
+| **Total** | **80** | | | |

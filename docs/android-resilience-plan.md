@@ -252,7 +252,9 @@ and quarantines corrupt queue files instead of silently overwriting them.
 
 ### R4 — Shutdown and final-OFFLINE integrity
 
-**Status:** Open  
+**Status:** Partial (implementation complete; on-device stop/cleanup
+verification pending the next installable APK)
+
 **Why:** Android currently waits 10-15 seconds for cleanup while the Python
 shutdown timeout defaults to 30 seconds, and service destruction does not wait
 for the final OFFLINE heartbeat.
@@ -279,6 +281,18 @@ for the final OFFLINE heartbeat.
 - Force-stop and abrupt kill are recorded as expected timeout-dependent
   recovery, not as graceful offline.
 - Cleanup still succeeds within the timeout on a stuck runtime.
+
+**R4 outcome:** Android now reads `shutdown_timeout_seconds` from the agent
+config overlay (default 30s), waits the configured timeout plus a 5s grace
+window for the Python agent to finish its final OFFLINE heartbeat, and keeps
+the foreground service alive during that window. Cleanup waits the same budget,
+force-interrupts on timeout, then clears credentials and local state within a
+bounded total timeout; provider/plugin waits are derived from that budget
+instead of a fixed 15s. Force-stop and abrupt kill remain backend offline-sweep
+cases. Existing `AgentSupervisorTest` passes including the new `stopAndWait`
+test; on-device stop/cleanup verification remains pending because the connected
+emulator's installed APK was signed with a different debug key than the local
+build.
 
 ### R5 — Crash-loop cooldown recovery
 

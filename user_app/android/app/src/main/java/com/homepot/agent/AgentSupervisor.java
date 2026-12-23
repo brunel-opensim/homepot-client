@@ -31,6 +31,9 @@ final class AgentSupervisor {
         void stop();
         void forceStop();
         void wake();
+
+        /** Wait up to ``timeoutMs`` for the runtime host to finish stopping. */
+        boolean awaitStopped(long timeoutMs);
     }
 
     interface RuntimeCallbacks {
@@ -177,8 +180,27 @@ final class AgentSupervisor {
             state = STATE_STOPPED;
             lastBackendError = null;
             listener.onStatusChanged();
-            host.stop();
         }
+        host.stop();
+    }
+
+    /**
+     * Intentional stop that waits for the runtime host to finish gracefully.
+     *
+     * <p>Returns true when the runtime finished within ``timeoutMs``. The
+     * Android foreground service uses this grace window so the Python agent
+     * can send its final OFFLINE heartbeat before the service is destroyed.
+     */
+    boolean stopAndWait(long timeoutMs) {
+        synchronized (lock) {
+            intentionalStop = true;
+            generation++;
+            state = STATE_STOPPED;
+            lastBackendError = null;
+            listener.onStatusChanged();
+        }
+        host.stop();
+        return host.awaitStopped(timeoutMs);
     }
 
     /** Wake the command poller from a native FCM/manual refresh action. */

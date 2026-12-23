@@ -183,7 +183,6 @@ public class HomepotAgentPlugin extends Plugin {
             return;
         }
         AgentRuntimeManager manager = AgentRuntimeManager.get(context);
-        HomepotAgentService.stop(context);
         Handler mainHandler = new Handler(Looper.getMainLooper());
         manager.cleanup((success, errorMessage) -> {
             mainHandler.post(() -> {
@@ -515,7 +514,6 @@ public class HomepotAgentPlugin extends Plugin {
 
     static JSObject cleanupAgent(Context context) {
         AgentRuntimeManager manager = AgentRuntimeManager.get(context);
-        HomepotAgentService.stop(context);
         CountDownLatch latch = new CountDownLatch(1);
         boolean[] success = new boolean[] { false };
         String[] errorMessage = new String[] { null };
@@ -525,7 +523,12 @@ public class HomepotAgentPlugin extends Plugin {
             latch.countDown();
         });
         try {
-            if (!latch.await(15_000L, TimeUnit.MILLISECONDS)) {
+            if (
+                !latch.await(
+                    manager.cleanupResponseTimeoutMs(),
+                    TimeUnit.MILLISECONDS
+                )
+            ) {
                 throw new IllegalStateException("Agent cleanup timed out");
             }
         } catch (InterruptedException interrupted) {
@@ -541,6 +544,18 @@ public class HomepotAgentPlugin extends Plugin {
                     ? errorMessage[0]
                     : "Agent cleanup failed"
             );
+        }
+        long deadline = System.currentTimeMillis() + 5_000L;
+        while (
+            HomepotAgentService.isServiceRunning(context) &&
+            System.currentTimeMillis() < deadline
+        ) {
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
         return statusToJSObject(manager.getStatus());
     }

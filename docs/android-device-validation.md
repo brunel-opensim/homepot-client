@@ -343,7 +343,19 @@ reboot, Doze, FCM, and update phases.
 5. Reopen the app or restore the normal state and capture a post-recovery
    snapshot.
 
-### 8.4 Server-unavailable behavior and interrupted commands
+### 8.4 Intentional stop, cleanup, and final-OFFLINE check
+
+1. With the device online and the Dashboard showing recent heartbeats, use the
+   User App stop control or local cleanup flow.
+2. Confirm the foreground service remains briefly during graceful shutdown and
+   the Python log shows `Final offline heartbeat sent`.
+3. Confirm the Dashboard flips to OFFLINE immediately rather than waiting for
+   the 2.5-5 minute stale-device window.
+4. For cleanup, confirm credentials and local state are cleared and cleanup
+   returns within the configured shutdown timeout (plus bounded forced-interrupt
+   allowance) even if the runtime is stuck.
+
+### 8.5 Server-unavailable behavior and interrupted commands
 
 1. On a test/staging backend only, make the API unreachable while the device
    stays networked. Capture `--phase resilience`, check that local app logs

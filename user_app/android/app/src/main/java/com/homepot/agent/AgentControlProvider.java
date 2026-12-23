@@ -36,8 +36,6 @@ public class AgentControlProvider extends ContentProvider {
     static final String METHOD_SET_FOREGROUND = "set_foreground";
     static final String METHOD_PYTHON_INFO = "python_info";
 
-    private static final long CLEANUP_TIMEOUT_MS = 15_000L;
-
     @Override
     public boolean onCreate() {
         return true;
@@ -161,15 +159,21 @@ public class AgentControlProvider extends ContentProvider {
     }
 
     private void runCleanup(Bundle result) throws InterruptedException {
+        AgentRuntimeManager current = manager();
         final boolean[] success = new boolean[] { false };
         final String[] errorMessage = new String[] { null };
         final CountDownLatch latch = new CountDownLatch(1);
-        manager().cleanup((cleaned, message) -> {
+        current.cleanup((cleaned, message) -> {
             success[0] = cleaned;
             errorMessage[0] = message;
             latch.countDown();
         });
-        if (!latch.await(CLEANUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+        if (
+            !latch.await(
+                current.cleanupResponseTimeoutMs(),
+                TimeUnit.MILLISECONDS
+            )
+        ) {
             throw new IllegalStateException("Agent cleanup timed out");
         }
         if (!success[0]) {
