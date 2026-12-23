@@ -38,7 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 APP_ID = "com.homepot.agent"
 AGENT_SERVICE = f"{APP_ID}/.HomepotAgentService"
-PHASES = ("baseline", "reboot", "doze", "fcm", "update")
+PHASES = ("baseline", "reboot", "doze", "resilience", "fcm", "update")
 DEFAULT_LOG_LINES = 4000
 
 LOG_PATTERNS = (
@@ -98,6 +98,16 @@ PHASE_CHECKS: Dict[str, List[str]] = {
         "Heartbeat and telemetry continue within the configured interval",
         "A queued command is delivered by FCM or polling while idle",
         "Battery optimization guidance matches the observed restriction",
+    ],
+    "resilience": [
+        "Baseline snapshot was captured while the device was online",
+        "Network loss was applied and the offline threshold timing was recorded",
+        "Network restored and the device returned online",
+        "Queued payloads flushed after reconnect without duplicate commands",
+        "Wi-Fi to mobile handoff recovery was tested or marked not applicable",
+        "Screen off, Doze, force-stop, and ordinary process-kill behavior was recorded",
+        "Reboot and update recovery are linked to their phase evidence",
+        "No crash loop or repeated supervisor restart appears in logcat",
     ],
     "fcm": [
         "Device shows an FCM token or a documented polling fallback",
@@ -366,6 +376,28 @@ def parse_power(text: str) -> Dict[str, Optional[str]]:
     return {
         "wakefulness": extract(r"^\s*mWakefulness=(\w+)", text),
         "screen_state": extract(r"Display Power: state=(\w+)", text),
+    }
+
+
+def parse_network(
+    airplane_text: str,
+    wifi_text: str,
+    mobile_text: str,
+    connectivity_text: str,
+) -> Dict[str, Optional[str]]:
+    """Extract read-only network state for resilience evidence."""
+
+    def _setting(value: str) -> Optional[str]:
+        lines = [line.strip() for line in value.splitlines() if line.strip()]
+        return lines[-1] if lines else None
+
+    return {
+        "airplane_mode": _setting(airplane_text),
+        "wifi_enabled": _setting(wifi_text),
+        "mobile_data": _setting(mobile_text),
+        "active_default_network": extract(
+            r"Active default network:\s*(\S+)", connectivity_text
+        ),
     }
 
 
@@ -706,6 +738,57 @@ def capture_snapshot(
     power_summary = parse_power(power.stdout)
     power_summary.update(parse_battery(battery.stdout))
 
+    airplane = run_adb(
+        adb,
+        serial,
+        ["shell", "settings", "get", "global", "airplane_mode_on"],
+        timeout=timeout,
+    )
+    wifi = run_adb(
+        adb,
+        serial,
+        ["shell", "settings", "get", "global", "wifi_on"],
+        timeout=timeout,
+    )
+    mobile = run_adb(
+        adb,
+        serial,
+        ["shell", "settings", "get", "global", "mobile_data"],
+        timeout=timeout,
+    )
+    connectivity = run_adb(
+        adb,
+        serial,
+        ["shell", "dumpsys", "connectivity"],
+        timeout=timeout,
+    )
+    connectivity_filtered = filter_lines(
+        connectivity.stdout,
+        (
+            re.compile(r"Active default network", re.IGNORECASE),
+            re.compile(r"NetworkAgentInfo", re.IGNORECASE),
+            re.compile(r"VALIDATED", re.IGNORECASE),
+            re.compile(r"CONNECTED", re.IGNORECASE),
+            re.compile(r"Transports", re.IGNORECASE),
+        ),
+        context=1,
+    )
+    write_text(
+        out_dir / "network.txt",
+        "\n\n".join(
+            (
+                render_result(airplane),
+                render_result(wifi),
+                render_result(mobile),
+                "$ adb shell dumpsys connectivity (filtered)\n"
+                f"{connectivity_filtered or 'no matching network lines'}",
+            )
+        ),
+    )
+    network_summary = parse_network(
+        airplane.stdout, wifi.stdout, mobile.stdout, connectivity.stdout
+    )
+
     boot_count = run_adb(
         adb,
         serial,
@@ -806,6 +889,7 @@ def capture_snapshot(
         },
         "app": package,
         "runtime": runtime,
+        "network": network_summary,
         "power": power_summary,
         "deviceidle": idle,
         "standby_bucket": bucket.stdout.strip() or None,
@@ -836,6 +920,7 @@ def write_summary_markdown(path: Path, summary: Dict[str, Any]) -> None:
     device = summary["device"]
     app = summary["app"]
     runtime = summary["runtime"]
+    network = summary.get("network") or {}
     power = summary["power"]
     idle = summary["deviceidle"]
     boot = summary["boot"]
@@ -895,6 +980,11 @@ def write_summary_markdown(path: Path, summary: Dict[str, Any]) -> None:
         f"| Wakefulness | {format_value(power.get('wakefulness'))} |",
         f"| Battery level | {format_value(power.get('level'))} |",
         f"| Battery powered | {format_value(power.get('powered'))} |",
+        f"| Airplane mode | {format_value(network.get('airplane_mode'))} |",
+        f"| Wi-Fi setting | {format_value(network.get('wifi_enabled'))} |",
+        f"| Mobile data setting | {format_value(network.get('mobile_data'))} |",
+        "| Active default network | "
+        f"{format_value(network.get('active_default_network'))} |",
         "",
     ]
     if candidate:
@@ -960,6 +1050,7 @@ def write_summary_markdown(path: Path, summary: Dict[str, Any]) -> None:
             "| `deviceidle.txt` | Doze state and whitelist |",
             "| `standby-bucket.txt` | App standby bucket |",
             "| `power.txt` | Power and battery dumps |",
+            "| `network.txt` | Airplane mode, Wi-Fi/mobile settings, and connectivity summary |",
             "| `boot.txt` | Boot count, uptime, and device date |",
             "| `logcat-filtered.txt` | Agent, Python, FCM, and installer log lines |",
             "| `logcat-crash.txt` | Crash buffer |",
@@ -1014,6 +1105,12 @@ def flatten_summary(summary: Dict[str, Any]) -> Dict[str, str]:
         "power.wakefulness": summary.get("power", {}).get("wakefulness"),
         "power.level": summary.get("power", {}).get("level"),
         "power.powered": summary.get("power", {}).get("powered"),
+        "network.airplane_mode": summary.get("network", {}).get("airplane_mode"),
+        "network.wifi_enabled": summary.get("network", {}).get("wifi_enabled"),
+        "network.mobile_data": summary.get("network", {}).get("mobile_data"),
+        "network.active_default_network": summary.get("network", {}).get(
+            "active_default_network"
+        ),
     }
     return {key: format_value(value) for key, value in selected.items()}
 
@@ -1056,6 +1153,10 @@ def compare_summaries(previous: Dict[str, Any], current: Dict[str, Any]) -> str:
             "certificate digest stays stable.",
             "- A changed PID alone is normal after a restart; correlate it with "
             "the service and heartbeat evidence.",
+            "- For a resilience network check, expect `network.airplane_mode`, "
+            "`network.wifi_enabled`, `network.mobile_data`, or "
+            "`network.active_default_network` to change when connectivity is "
+            "removed and restored.",
             "",
         ]
     )

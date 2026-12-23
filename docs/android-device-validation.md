@@ -3,7 +3,8 @@
 This runbook closes the remaining on-device validation for the Android User App
 and embedded Python agent. It pairs the read-only evidence collector
 `tools/android-device-evidence.py` with the manual test phases for reboot,
-Doze/background restrictions, FCM delivery, and signed APK updates.
+Doze/background restrictions, offline/process/network resilience, FCM delivery,
+and signed APK updates.
 
 The emulator jobs in CI cover debug, arm64-v8a translation, and release R8
 behaviour with a test certificate. They do not prove OEM firmware behaviour,
@@ -23,7 +24,7 @@ summaries and findings in the committed test report.
 - process and service state, including the main process, `:agent`, and the
   foreground service;
 - notification records, Doze state, device-idle whitelist, standby bucket,
-  power, battery, boot count, uptime, and device date;
+  power, battery, network state, boot count, uptime, and device date;
 - filtered logcat for Homepot, Chaquopy, Python runtime, supervisor, updater,
   Firebase/FCM, and crash markers;
 - optional capture of the currently displayed UI hierarchy, UI text, and
@@ -85,6 +86,7 @@ soak-runs/android-evidence/baseline-20261220T220000Z/
   deviceidle.txt
   standby-bucket.txt
   power.txt
+  network.txt
   boot.txt
   logcat-filtered.txt
   logcat-crash.txt
@@ -263,7 +265,98 @@ exempted by the operator.
 7. Review all captured evidence for token or credential values before sharing.
    The collector redacts common secret shapes, but the review remains required.
 
-## 8. Phase update: production-signed update and rollback boundaries
+## 8. Phase resilience: offline, process, and network interruption
+
+Use a test device and restore all changed settings afterwards. Capture a
+baseline snapshot before starting and use `--phase resilience` for each
+observation. Record the results in section 8 of
+`docs/test-results/android-device-template.md`; this phase complements the
+reboot, Doze, FCM, and update phases.
+
+### 8.1 Network loss and reconnect
+
+1. Capture a baseline while the device is online:
+
+   ```bash
+   python tools/android-device-evidence.py --phase baseline --label pixel9
+   ```
+
+2. Remove connectivity using a method that matches the test environment, for
+   example:
+
+   ```bash
+   adb -s <serial> shell svc wifi disable
+   adb -s <serial> shell svc data disable
+   ```
+
+   Airplane mode from the device UI is also valid; record the method used.
+3. Wait at least 2.5 minutes (the default offline threshold) and capture:
+
+   ```bash
+   python tools/android-device-evidence.py --phase resilience --label pixel9
+   ```
+
+   Record when the Dashboard marks the device offline, the last heartbeat, and
+   whether an offline escalation alert appears after 5 minutes.
+4. Restore connectivity, wait for a heartbeat and poll interval, and queue a
+   harmless `health_check` from the Dashboard. Capture again with
+   `--previous` against the baseline:
+
+   ```bash
+   python tools/android-device-evidence.py \
+     --phase resilience \
+     --label pixel9 \
+     --previous soak-runs/android-evidence/baseline-<timestamp>
+   ```
+
+5. Confirm `network.txt` and `comparison.md` show the expected network fields
+   changing, the device returns online, queued payloads flush without duplicate
+   execution, and `logcat-filtered.txt` has no crash loop or repeated
+   supervisor restarts.
+
+### 8.2 Wi-Fi to mobile-data handoff
+
+1. With Wi-Fi connected and mobile data available, capture a baseline.
+2. Disable Wi-Fi only so mobile data remains the active transport, wait two
+   heartbeat/poll intervals, and queue a `health_check`.
+3. Capture `--phase resilience` and confirm at most one missed heartbeat or
+   poll and automatic recovery. Restore Wi-Fi and capture a post-recovery
+   snapshot.
+
+### 8.3 Background, force-stop, and process kill
+
+1. Send the app to the background and turn the screen off; wait the configured
+   interval and capture `--phase resilience`. Confirm heartbeat and command
+   polling continue or record the OEM background restriction.
+2. Force-stop the app with `adb -s <serial> shell am force-stop
+   com.homepot.agent` and capture. Record that Android's stopped state blocks
+   automatic restart until the user opens the app, and that the Dashboard
+   marks the device offline after the stale threshold; do not expect a final
+   OFFLINE heartbeat from force-stop.
+3. Exercise an ordinary process kill (for example `adb shell am kill
+   com.homepot.agent` or the test tooling/Android Studio) and capture. Where
+   the foreground service survives `am kill`, record that observation; where
+   the process is killed, confirm `START_STICKY`/service recreation returns
+   the process, heartbeat, and a fresh uptime/restart count.
+4. Verify the hung-runtime watchdog path with the JVM tests or a documented
+   debug/test hook. If tested on-device, record the restart and evidence path.
+5. Reopen the app or restore the normal state and capture a post-recovery
+   snapshot.
+
+### 8.4 Server-unavailable behavior and interrupted commands
+
+1. On a test/staging backend only, make the API unreachable while the device
+   stays networked. Capture `--phase resilience`, check that local app logs
+   show the agent still running while the backend is unreachable, and confirm
+   the retry queue persists. Restore the backend and confirm queued payloads
+   flush.
+2. Queue a harmless command while toggling network or rebooting the device.
+   Record whether it reaches a terminal state or is fire-and-forget by design
+   for `restart`/`shutdown`, and confirm no duplicate execution.
+3. Record evidence paths, timings, and OEM-specific notes in the Android test
+   report.
+
+## 9. Phase update: production-signed update and rollback boundaries
 
 Activate production signing first, following `docs/user-app-releases.md`.
 Never use the CI debug fallback or the ephemeral test certificate for this
@@ -319,7 +412,7 @@ phase.
    release builds reject lower-versionCode rollbacks. Validate the debuggable
    rollback flow separately, as described in `docs/android-review-guide.md`.
 
-## 9. Assembling the device test report
+## 10. Assembling the device test report
 
 1. Copy `docs/test-results/android-device-template.md` to
    `docs/test-results/android-<org>-<YYYY-MM-DD>.md`.
@@ -331,7 +424,7 @@ phase.
    remaining Android shell guidance be removed following
    `docs/android-embedded-agent.md` section 10.
 
-## 10. Related documentation
+## 11. Related documentation
 
 - `docs/test-results/android-device-template.md` — report template to fill
 - `docs/android-review-guide.md` — blind-review and emulator preparation

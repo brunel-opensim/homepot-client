@@ -176,6 +176,21 @@ class FakeAdb:
                 "  level: 88\n",
                 "",
             )
+        if key == ("shell", "settings", "get", "global", "airplane_mode_on"):
+            return self.module.AdbResult(key, 0, "0\n", "")
+        if key == ("shell", "settings", "get", "global", "wifi_on"):
+            return self.module.AdbResult(key, 0, "1\n", "")
+        if key == ("shell", "settings", "get", "global", "mobile_data"):
+            return self.module.AdbResult(key, 0, "1\n", "")
+        if key == ("shell", "dumpsys", "connectivity"):
+            return self.module.AdbResult(
+                key,
+                0,
+                "Active default network: 100\n"
+                "NetworkAgentInfo{network{100} handle{1} ni{WIFI} "
+                "nc{[ Transports: WIFI Capabilities: VALIDATED CONNECTED ]}}\n",
+                "",
+            )
         if key == ("shell", "settings", "get", "global", "boot_count"):
             return self.module.AdbResult(key, 0, "42\n", "")
         if key == ("shell", "cat", "/proc/uptime"):
@@ -285,6 +300,23 @@ def test_redact_handles_quoted_credentials() -> None:
     assert "api_key=[REDACTED]" in redacted
 
 
+def test_parse_network_extracts_state_and_default_network() -> None:
+    """Network summary captures offline toggles and active default network."""
+    module = load_module()
+    parsed = module.parse_network(
+        "1\n",
+        "0\n",
+        "0\n",
+        "Active default network: none\n",
+    )
+    assert parsed == {
+        "airplane_mode": "1",
+        "wifi_enabled": "0",
+        "mobile_data": "0",
+        "active_default_network": "none",
+    }
+
+
 def test_parse_battery_combines_charging_sources() -> None:
     """External power is true when any charging source is active."""
     module = load_module()
@@ -378,6 +410,10 @@ def test_capture_snapshot_writes_evidence_and_summary(
     assert summary["deviceidle"]["state"] == "ACTIVE"
     assert summary["power"]["level"] == "88"
     assert summary["power"]["powered"] == "true"
+    assert summary["network"]["airplane_mode"] == "0"
+    assert summary["network"]["wifi_enabled"] == "1"
+    assert summary["network"]["mobile_data"] == "1"
+    assert summary["network"]["active_default_network"] == "100"
     assert (
         "shell",
         "am",
@@ -405,6 +441,7 @@ def test_capture_snapshot_writes_evidence_and_summary(
         "deviceidle.txt",
         "standby-bucket.txt",
         "power.txt",
+        "network.txt",
         "boot.txt",
         "logcat-filtered.txt",
         "logcat-crash.txt",
@@ -539,6 +576,32 @@ def test_main_creates_timestamped_snapshot(
     output = capsys.readouterr().out
     assert "Evidence:" in output
     assert "Summary:" in output
+
+
+def test_main_accepts_resilience_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CLI supports resilience snapshots with the resilience checklist."""
+    module = load_module()
+    install_fake(monkeypatch, module)
+
+    exit_code = module.main(
+        [
+            "--phase",
+            "resilience",
+            "--label",
+            "resilience-device",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+
+    assert exit_code == 0
+    report = next(tmp_path.glob("resilience-*/summary.md")).read_text(encoding="utf-8")
+    assert "Android validation evidence: resilience" in report
+    assert "Network loss was applied" in report
+    assert "Active default network | 100" in report
+    assert "Evidence:" in capsys.readouterr().out
 
 
 def test_main_requires_device(

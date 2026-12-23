@@ -133,14 +133,17 @@ validation phases, but no recorded resilience pass yet.
   - app background and foreground transitions
   - failed or interrupted update/package replacement
   - server-unavailable local behavior
+- Add a `resilience` evidence phase to `tools/android-device-evidence.py`
+  covering network state alongside the existing device/runtime/power/boot
+  evidence.
 - Run the baseline pass on the Pixel 9 (or the target test device) using
   `tools/android-device-evidence.py` and record the results in a new
   `docs/test-results/android-<org>-<date>.md` report.
 
 **Files:** `docs/android-device-validation.md`,
 `docs/test-results/android-device-template.md`,
-`tools/android-device-evidence.py` if new read-only fields are needed, plus
-the recorded test report.
+`tools/android-device-evidence.py` and its tests, plus the recorded test
+report.
 
 **Acceptance criteria:**
 
