@@ -337,4 +337,6 @@ phase.
 - `docs/android-review-guide.md` — blind-review and emulator preparation
 - `docs/android-embedded-agent.md` — as-built runtime and remaining work
 - `docs/android-device-setup.md` — installation and enrollment
+- `docs/android-resilience-plan.md` — Android resilience review, failure classes,
+  implementation sequence, and test matrix
 - `docs/user-app-releases.md` — production signing activation and release flow

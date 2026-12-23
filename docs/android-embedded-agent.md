@@ -9,6 +9,7 @@
   without Termux, a user-installed Python, or a repository checkout.
 - **Companions:** `docs/android-manage-capabilities.md`,
   `docs/android-device-setup.md`, `docs/android-review-guide.md`,
+  `docs/android-resilience-plan.md`,
   `docs/user-app-trust-and-elevation.md`,
   `docs/device-boot-resilience-service.md`.
 
