@@ -369,7 +369,11 @@ and Live Logs pages for runtime visibility. Native logcat tags include
   request cannot overwrite a newer token.
 - Only client-side Firebase configuration is used. No service-account private
   key is packaged in the APK or committed to git; a build-time
-  `google-services.json` is optional and not checked in.
+  `google-services.json` is optional and not checked in. CI materializes it
+  from the optional `GOOGLE_SERVICES_JSON_BASE64` secret when present; without
+  it, the APK reports polling fallback. Server-side FCM wake-ups require
+  `FCM_SERVICE_ACCOUNT_PATH` and `FCM_PROJECT_ID` (or the `PUSH__FCM_*`
+  aliases; legacy `FCM_CREDENTIALS_PATH` is also accepted).
 
 ## 6. Commands and Android capabilities
 

@@ -115,6 +115,8 @@ def test_fcm_provider_config_reads_nested_settings(monkeypatch):
     monkeypatch.delenv("FCM_PROJECT_ID", raising=False)
     monkeypatch.delenv("PUSH__FCM_SERVICE_ACCOUNT_PATH", raising=False)
     monkeypatch.delenv("PUSH__FCM_PROJECT_ID", raising=False)
+    monkeypatch.delenv("FCM_CREDENTIALS_PATH", raising=False)
+    monkeypatch.delenv("PUSH__FCM_CREDENTIALS_PATH", raising=False)
     monkeypatch.setattr(
         wakeup,
         "get_settings",
@@ -129,6 +131,29 @@ def test_fcm_provider_config_reads_nested_settings(monkeypatch):
     assert wakeup._fcm_provider_config() == {
         "service_account_path": "/settings/fcm.json",
         "project_id": "settings-project",
+    }
+
+
+def test_fcm_provider_config_accepts_legacy_credentials_path(monkeypatch):
+    """Legacy FCM_CREDENTIALS_PATH env still configures the FCM provider."""
+    monkeypatch.delenv("FCM_SERVICE_ACCOUNT_PATH", raising=False)
+    monkeypatch.delenv("PUSH__FCM_SERVICE_ACCOUNT_PATH", raising=False)
+    monkeypatch.setenv("FCM_CREDENTIALS_PATH", "/legacy/fcm.json")
+    monkeypatch.setenv("FCM_PROJECT_ID", "legacy-project")
+    monkeypatch.setattr(
+        wakeup,
+        "get_settings",
+        lambda: SimpleNamespace(
+            push=SimpleNamespace(
+                fcm_service_account_path=None,
+                fcm_project_id=None,
+            )
+        ),
+    )
+
+    assert wakeup._fcm_provider_config() == {
+        "service_account_path": "/legacy/fcm.json",
+        "project_id": "legacy-project",
     }
 
 

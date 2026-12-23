@@ -267,6 +267,32 @@ describe('SetupWizard Step 1', () => {
       'Linux 6.8.0',
     )
   })
+
+  it('prefers the native Android release over the frozen WebView user agent', async () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36',
+      configurable: true,
+    })
+    mockAndroidAgent.available = true
+    mockAndroidAgent.status.mockResolvedValue({
+      osDetails: 'Android 17',
+      state: 'stopped',
+      running: false,
+    })
+    renderSetup()
+    fireEvent.change(screen.getByPlaceholderText('Enter your Site ID'), { target: { value: 'site-001' } })
+    fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
+    expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
+    selectThemeOption(/Device Type/, 'POS Terminal')
+    expect(await screen.findByText('Name available')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /next/i }))
+    expect(await screen.findByText('Setup Method')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('button', { name: /Operating System/ })).toHaveTextContent(
+      'Android 17',
+    )
+  })
 })
 
 describe('SetupWizard Method', () => {

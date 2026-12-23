@@ -226,8 +226,19 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
    Android system settings, and review the app logs. The embedded Python runtime
    sends heartbeats and telemetry after provisioning; FCM push is optional and
    falls back to HTTP polling.
-7. For push testing, build the APK with a `google-services.json` matching the
-   Firebase project and configure backend FCM credentials.
+7. For FCM push delivery, configure matching client and server Firebase
+   credentials:
+   - Create an Android app for package `com.homepot.agent` in the Firebase
+     project and download `google-services.json`. Place it at
+     `user_app/android/app/google-services.json` for a local build (it is
+     git-ignored), or add its base64 encoding as the GitHub Actions secret
+     `GOOGLE_SERVICES_JSON_BASE64` for release builds.
+   - On the server, set `FCM_SERVICE_ACCOUNT_PATH` and `FCM_PROJECT_ID` (or
+     nested `PUSH__FCM_SERVICE_ACCOUNT_PATH` / `PUSH__FCM_PROJECT_ID`) in
+     `backend/.env` or `backend/.env.local` and restart `homepot-api`.
+   - Rebuild and install the APK, then re-check Device Details. A build with
+     the client config registers an FCM token and reports the `fcm` channel;
+     without it the device stays on HTTP polling fallback.
 
 ## Troubleshooting
 
@@ -248,7 +259,8 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
   `CORS_ORIGINS`.
 - **No push channel / polling fallback:** Expected on builds without
   `google-services.json` while the polling fallback is active; check the
-  Dashboard Device Details **Push** row and configure Firebase for FCM delivery.
+  Dashboard Device Details **Push** row and configure the Firebase client and
+  server credentials described in the transition checklist above.
 - **Update or rollback fails:** Allow **Install unknown apps** for
   **HOMEPOT Agent** itself (not just the browser or Files app), allow
   notifications, and confirm the app has the Manage grant (`manage_access`).

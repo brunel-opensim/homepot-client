@@ -130,6 +130,14 @@ class AgentService:
                     peripherals=payload.peripherals,
                 )
 
+                if payload.os_details:
+                    updated_obj = cast(Any, updated)
+                    os_config = dict(cast(Dict[str, Any], updated_obj.config or {}))
+                    if os_config.get("os") != payload.os_details:
+                        os_config["os"] = payload.os_details
+                        updated_obj.config = os_config
+                        self.repository.save_device(updated)
+
                 if payload.device_token is not None:
                     updated_obj = cast(Any, updated)
                     updated_obj.push_token = payload.device_token
@@ -232,6 +240,11 @@ class AgentService:
                 existing_config = dict(cast(Dict[str, Any], created_obj.config or {}))
                 existing_config["agent_version"] = payload.agent_version
                 created_obj.config = existing_config
+
+            if payload.os_details:
+                created_config = dict(cast(Dict[str, Any], created_obj.config or {}))
+                created_config["os"] = payload.os_details
+                created_obj.config = created_config
 
             if payload.device_token is not None:
                 created_obj.push_token = payload.device_token
