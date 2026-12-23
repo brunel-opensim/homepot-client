@@ -206,6 +206,96 @@ public class AgentSupervisorTest {
     }
 
     @Test
+    public void crashLoopCooldownRetriesAndResetsBudget() {
+        AgentSupervisor.Policy policy = new AgentSupervisor.Policy(
+            1,
+            60_000L,
+            new long[] { 10L },
+            1_000_000L,
+            90_000L,
+            5_000L,
+            0L,
+            600_000L
+        );
+        AgentSupervisor supervisor = supervisor(policy);
+        startRunning(supervisor);
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom 1")
+        );
+        assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
+        assertEquals(10L, scheduler.lastDelay());
+        scheduler.runDelay(10L);
+        host.callbacks.onRuntimeRunning(host.lastGeneration);
+
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom 2")
+        );
+        assertEquals(AgentSupervisor.STATE_ERROR, supervisor.getState());
+        assertEquals(600_000L, scheduler.lastDelay());
+        assertTrue(
+            listener.errors.get(listener.errors.size() - 1).contains(
+                "cooldown"
+            )
+        );
+        int startsBefore = host.starts;
+        scheduler.runDelay(600_000L);
+        assertEquals(startsBefore + 1, host.starts);
+        assertEquals(AgentSupervisor.STATE_STARTING, supervisor.getState());
+        host.callbacks.onRuntimeRunning(host.lastGeneration);
+        assertEquals(AgentSupervisor.STATE_RUNNING, supervisor.getState());
+        assertTrue(listener.events.contains("agentRetryAfterCooldown"));
+
+        // The cooldown reset the budget, so the next crash backs off instead
+        // of immediately hitting the crash-loop limit again.
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom 3")
+        );
+        assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
+        assertEquals(10L, scheduler.lastDelay());
+    }
+
+    @Test
+    public void intentionalStopCancelsCrashLoopCooldown() {
+        AgentSupervisor.Policy policy = new AgentSupervisor.Policy(
+            1,
+            60_000L,
+            new long[] { 10L },
+            1_000_000L,
+            90_000L,
+            5_000L,
+            0L,
+            600_000L
+        );
+        AgentSupervisor supervisor = supervisor(policy);
+        startRunning(supervisor);
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom 1")
+        );
+        scheduler.runDelay(10L);
+        host.callbacks.onRuntimeRunning(host.lastGeneration);
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("boom 2")
+        );
+        assertEquals(AgentSupervisor.STATE_ERROR, supervisor.getState());
+        int startsBefore = host.starts;
+        supervisor.stop();
+        assertEquals(AgentSupervisor.STATE_STOPPED, supervisor.getState());
+        scheduler.runDelay(600_000L);
+        assertEquals(startsBefore, host.starts);
+        assertEquals(AgentSupervisor.STATE_STOPPED, supervisor.getState());
+    }
+
+    @Test
     public void stableOnlinePeriodResetsCrashBackoff() {
         AgentSupervisor.Policy policy = new AgentSupervisor.Policy(
             4,

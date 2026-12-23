@@ -69,6 +69,7 @@ final class AgentSupervisor {
         final long hangTimeoutMs;
         final long watchdogIntervalMs;
         final long restartRequestedDelayMs;
+        final long crashLoopCooldownMs;
 
         Policy(
             int maxRestarts,
@@ -79,6 +80,28 @@ final class AgentSupervisor {
             long watchdogIntervalMs,
             long restartRequestedDelayMs
         ) {
+            this(
+                maxRestarts,
+                windowMs,
+                backoffMs,
+                stableOnlineMs,
+                hangTimeoutMs,
+                watchdogIntervalMs,
+                restartRequestedDelayMs,
+                10 * 60 * 1000L
+            );
+        }
+
+        Policy(
+            int maxRestarts,
+            long windowMs,
+            long[] backoffMs,
+            long stableOnlineMs,
+            long hangTimeoutMs,
+            long watchdogIntervalMs,
+            long restartRequestedDelayMs,
+            long crashLoopCooldownMs
+        ) {
             this.maxRestarts = maxRestarts;
             this.windowMs = windowMs;
             this.backoffMs = backoffMs.clone();
@@ -86,6 +109,7 @@ final class AgentSupervisor {
             this.hangTimeoutMs = hangTimeoutMs;
             this.watchdogIntervalMs = watchdogIntervalMs;
             this.restartRequestedDelayMs = restartRequestedDelayMs;
+            this.crashLoopCooldownMs = crashLoopCooldownMs;
         }
 
         static Policy defaults() {
@@ -96,7 +120,8 @@ final class AgentSupervisor {
                 5 * 60 * 1000L,
                 90_000L,
                 5_000L,
-                250L
+                250L,
+                10 * 60 * 1000L
             );
         }
     }
@@ -498,8 +523,14 @@ final class AgentSupervisor {
         if (restartTimestamps.size() >= policy.maxRestarts) {
             state = STATE_ERROR;
             lastBackendError = message;
-            listener.onError("Agent crash loop limit reached: " + message);
+            listener.onError(
+                "Agent crash loop limit reached; retrying after cooldown " +
+                policy.crashLoopCooldownMs +
+                "ms: " +
+                message
+            );
             listener.onStatusChanged();
+            scheduleCrashLoopCooldownLocked();
             return;
         }
         int delayIndex = Math.min(
@@ -529,6 +560,35 @@ final class AgentSupervisor {
         scheduler.schedule(
             () -> launchIfCurrent(nextGeneration),
             Math.max(0L, delayMs)
+        );
+    }
+
+    private void scheduleCrashLoopCooldownLocked() {
+        final int cooldownGeneration = ++generation;
+        scheduler.schedule(
+            () -> {
+                synchronized (lock) {
+                    if (
+                        cooldownGeneration != generation ||
+                        intentionalStop ||
+                        unpaired
+                    ) {
+                        return;
+                    }
+                    // Reset the crash budget so a persistent runtime failure
+                    // gets a fresh bounded retry cycle after the cooldown.
+                    restartTimestamps.clear();
+                    consecutiveCrashes = 0;
+                    restartCount++;
+                    lastBackendError = null;
+                    listener.onEvent(
+                        "agentRetryAfterCooldown",
+                        "{}"
+                    );
+                    launchIfCurrent(cooldownGeneration);
+                }
+            },
+            Math.max(0L, policy.crashLoopCooldownMs)
         );
     }
 

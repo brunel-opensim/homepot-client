@@ -296,7 +296,12 @@ build.
 
 ### R5 — Crash-loop cooldown recovery
 
-**Status:** Open  
+**Status:** Done
+
+**Evidence:** `AgentSupervisorTest.crashLoopCooldownRetriesAndResetsBudget`,
+`AgentSupervisorTest.intentionalStopCancelsCrashLoopCooldown`, and the existing
+restart-request/unpair supervisor tests.
+
 **Why:** after 4 restarts in 5 minutes, the Android supervisor enters
 `STATE_ERROR` and stops scheduling restarts; Windows retries after a cooldown.
 
@@ -317,6 +322,14 @@ build.
   intentional stop/unpair.
 - A simulated persistent runtime failure recovers after cooldown without
   requiring app launch or reboot.
+
+**R5 outcome:** after the crash-loop limit, `AgentSupervisor` enters `ERROR`
+(visible in status with the error message) and schedules a 10-minute cooldown
+retry that clears the crash budget and restarts the runtime through the same
+supervisor path. Intentional stop, unpair, and manual start cancel or bypass
+the pending cooldown; `restart_requested` continues to bypass the crash
+budget. The foreground service remains alive while in `ERROR` so recovery does
+not require app launch or reboot.
 
 ### R6 — Network-change and Doze reconnection hook
 

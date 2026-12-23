@@ -150,8 +150,12 @@ Key files:
 - `AgentSupervisor` starts the runtime on a managed thread. It restarts crashes
   with bounded backoff (2 s, 5 s, 15 s, 30 s), caps restarts in a rolling
   window, resets the budget after a stable online period, and treats an
-  unsolicited `stopped` runtime result as a crash. It stops without restart for
-  intentional stop or remote unpair.
+  unsolicited `stopped` runtime result as a crash. After the crash-loop limit
+  it enters `ERROR` (surfaced in status) and schedules a 10-minute cooldown
+  retry that resets the budget and restarts the runtime, while the foreground
+  service stays alive. Intentional stop, remote unpair, and manual start cancel
+  or bypass the pending cooldown; `restart_requested` bypasses the crash
+  budget.
 - Hang detection uses dedicated `runtime_alive` bridge events emitted by the
   Python watchdog, independent of backend heartbeat success. If no activity
   arrives within the watchdog window, the supervisor forces the old runtime
