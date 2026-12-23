@@ -232,6 +232,7 @@ nav:
       - Adding Android Devices: android-device-setup.md
       - Android FCM Push Setup: android-fcm-setup.md
       - Android Device Validation: android-device-validation.md
+      - Android Resilience Plan: android-resilience-plan.md
       - Android Manage Details & Limitations: android-manage-capabilities.md
       - Embedded Python Agent for Android: android-embedded-agent.md
       - Trust Model & OS Elevation: user-app-trust-and-elevation.md

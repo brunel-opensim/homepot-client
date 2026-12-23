@@ -5,6 +5,9 @@ HOMEPOT Android User App on a real device. Follow it end to end: the goal is a
 device that is enrolled, shows **online** on the HOMEPOT Dashboard, and accepts
 commands from the Dashboard.
 
+For Android resilience expectations and the interruption test matrix see
+`docs/android-resilience-plan.md`.
+
 For deeper on-device validation (reboot, Doze, FCM, signed updates) use
 `docs/android-device-validation.md` and the report template in
 `docs/test-results/android-device-template.md`.

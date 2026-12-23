@@ -274,6 +274,7 @@ from `platform.system()`, environment variables, and `/system/build.prop`.
 - `docs/android-embedded-agent.md` (as-built architecture for packaging the agent inside the
   Android User App)
 - `docs/android-device-validation.md`
+- `docs/android-resilience-plan.md` (Android resilience plan and test matrix)
 - `docs/android-review-guide.md`
 - `docs/test-results/android-device-template.md`
 - `user_app/README.md`
