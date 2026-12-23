@@ -14,6 +14,9 @@ export interface AndroidAgentStatus {
   osDetails: string
   lastHeartbeat: string | null
   lastBackendError: string | null
+  localHealth: string
+  backendReachability: string
+  lastRuntimeError: string | null
   restartCount: number
   pushTokenPresent: boolean
   pushAvailable: boolean

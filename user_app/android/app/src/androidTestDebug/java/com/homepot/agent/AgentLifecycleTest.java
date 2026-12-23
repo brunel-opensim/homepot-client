@@ -772,6 +772,13 @@ public class AgentLifecycleTest {
             );
             assertTrue(status.has("batteryOptimizationIgnored"));
             assertTrue(status.has("lastBackendError"));
+            assertTrue(status.has("localHealth"));
+            assertTrue(status.has("backendReachability"));
+            assertTrue(status.has("lastRuntimeError"));
+            assertEquals(
+                AgentStatus.LOCAL_HEALTH_HEALTHY,
+                status.getString("localHealth")
+            );
 
             JSObject stopped = HomepotAgentPlugin.stopAgent(context);
             assertEquals(AgentSupervisor.STATE_STOPPED, stopped.getString("state"));

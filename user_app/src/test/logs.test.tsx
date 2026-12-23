@@ -6,6 +6,7 @@ import Logs from '../views/Logs'
 
 const getRecentLogs = vi.fn()
 const getRecentAndroidLogs = vi.fn()
+const getAndroidAgentStatus = vi.fn()
 const mockAndroidAgent = vi.hoisted(() => ({ available: false }))
 const fetchDeviceLogs = vi.fn()
 const fetchDeviceAuditEvents = vi.fn()
@@ -15,6 +16,7 @@ const fetchDeviceJobHistory = vi.fn()
 
 vi.mock('../services/androidAgent', () => ({
   isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+  getAndroidAgentStatus: (...args: unknown[]) => getAndroidAgentStatus(...args),
   getRecentAndroidLogs: (...args: unknown[]) => getRecentAndroidLogs(...args),
   addAndroidAgentListener: vi.fn().mockResolvedValue(null),
 }))
@@ -75,6 +77,8 @@ describe('Logs', () => {
     getRecentLogs.mockResolvedValue([])
     getRecentAndroidLogs.mockReset()
     getRecentAndroidLogs.mockResolvedValue([])
+    getAndroidAgentStatus.mockReset()
+    getAndroidAgentStatus.mockResolvedValue(null)
     mockAndroidAgent.available = false
     fetchDeviceLogs.mockReset()
     fetchDeviceLogs.mockResolvedValue([])
@@ -117,6 +121,72 @@ describe('Logs', () => {
     expect(
       screen.queryByText('Application logs are available in the desktop app.'),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows local agent health separately from backend reachability', async () => {
+    mockAndroidAgent.available = true
+    window.electronAPI = undefined
+    getAndroidAgentStatus.mockResolvedValue({
+      state: 'reconnecting',
+      running: true,
+      runtimeVersion: '0.3.63',
+      osDetails: 'Android 17',
+      lastHeartbeat: '2026-12-23T20:00:00.000Z',
+      lastBackendError: 'heartbeat_failed',
+      localHealth: 'healthy',
+      backendReachability: 'unreachable',
+      lastRuntimeError: null,
+      restartCount: 2,
+      pushTokenPresent: true,
+      pushAvailable: true,
+      pushChannel: 'fcm',
+      pollingFallback: false,
+      batteryOptimizationIgnored: false,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+    })
+    renderWithProviders(<Logs />)
+    expect(await screen.findByTestId('android-local-health')).toBeInTheDocument()
+    expect(screen.getByText('Healthy')).toBeInTheDocument()
+    expect(screen.getByText('Backend: Unreachable')).toBeInTheDocument()
+    expect(screen.getByText('Restarts: 2')).toBeInTheDocument()
+    expect(screen.getByText('Backend detail: heartbeat_failed')).toBeInTheDocument()
+  })
+
+  it('shows the last local restart reason on Android', async () => {
+    mockAndroidAgent.available = true
+    window.electronAPI = undefined
+    getAndroidAgentStatus.mockResolvedValue({
+      state: 'error',
+      running: false,
+      runtimeVersion: '0.3.63',
+      osDetails: 'Android 17',
+      lastHeartbeat: null,
+      lastBackendError: null,
+      localHealth: 'error',
+      backendReachability: 'unknown',
+      lastRuntimeError: 'Agent crash loop limit reached',
+      restartCount: 4,
+      pushTokenPresent: true,
+      pushAvailable: true,
+      pushChannel: 'fcm',
+      pollingFallback: false,
+      batteryOptimizationIgnored: false,
+      provisioned: true,
+      deviceId: 'test-device',
+      siteId: 'site-1',
+      unpaired: false,
+      notificationPermission: true,
+    })
+    renderWithProviders(<Logs />)
+    expect(await screen.findByText('Error')).toBeInTheDocument()
+    expect(
+      screen.getByText('Last restart: Agent crash loop limit reached'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Backend: Unknown')).toBeInTheDocument()
   })
 
   it('shows empty state when there is no data', async () => {

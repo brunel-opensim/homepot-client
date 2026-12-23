@@ -1,5 +1,7 @@
 package com.homepot.agent;
 
+import java.util.regex.Pattern;
+
 /** Immutable status snapshot returned by the Android agent plugin. */
 final class AgentStatus {
 
@@ -8,6 +10,25 @@ final class AgentStatus {
     static final String STATE_RUNNING = AgentSupervisor.STATE_RUNNING;
     static final String STATE_RECONNECTING = AgentSupervisor.STATE_RECONNECTING;
     static final String STATE_ERROR = AgentSupervisor.STATE_ERROR;
+
+    static final String LOCAL_HEALTH_HEALTHY = "healthy";
+    static final String LOCAL_HEALTH_STARTING = "starting";
+    static final String LOCAL_HEALTH_RESTARTING = "restarting";
+    static final String LOCAL_HEALTH_ERROR = "error";
+    static final String LOCAL_HEALTH_STOPPED = "stopped";
+    static final String LOCAL_HEALTH_UNKNOWN = "unknown";
+
+    static final String BACKEND_ONLINE = "online";
+    static final String BACKEND_UNREACHABLE = "unreachable";
+    static final String BACKEND_UNKNOWN = "unknown";
+
+    private static final Pattern SECRET_PAIR_PATTERN = Pattern.compile(
+        "(?i)((?:api[_-]?key|token|authorization|password|secret|device_token)\\s*[:=]\\s*)(\\S+)"
+    );
+    private static final Pattern BEARER_PATTERN = Pattern.compile(
+        "(?i)(bearer\\s+)(\\S+)"
+    );
+    private static final int MAX_DETAIL_CHARS = 300;
 
     final String state;
     final boolean running;
@@ -27,6 +48,9 @@ final class AgentStatus {
     final boolean unpaired;
     final boolean notificationPermission;
     final boolean rollbackSupported;
+    final String localHealth;
+    final String backendReachability;
+    final String lastRuntimeError;
 
     AgentStatus(
         String state,
@@ -46,14 +70,17 @@ final class AgentStatus {
         String siteId,
         boolean unpaired,
         boolean notificationPermission,
-        boolean rollbackSupported
+        boolean rollbackSupported,
+        String localHealth,
+        String backendReachability,
+        String lastRuntimeError
     ) {
         this.state = state;
         this.running = running;
         this.runtimeVersion = runtimeVersion;
         this.osDetails = osDetails;
         this.lastHeartbeat = lastHeartbeat;
-        this.lastBackendError = lastBackendError;
+        this.lastBackendError = sanitizeDetail(lastBackendError);
         this.restartCount = restartCount;
         this.pushTokenPresent = pushTokenPresent;
         this.pushAvailable = pushAvailable;
@@ -66,6 +93,82 @@ final class AgentStatus {
         this.unpaired = unpaired;
         this.notificationPermission = notificationPermission;
         this.rollbackSupported = rollbackSupported;
+        this.lastRuntimeError = sanitizeDetail(lastRuntimeError);
+        this.localHealth =
+            localHealth == null || localHealth.trim().isEmpty()
+                ? localHealth(state, this.lastRuntimeError)
+                : localHealth;
+        this.backendReachability =
+            backendReachability == null ||
+            backendReachability.trim().isEmpty()
+                ? backendReachability(
+                    state,
+                    this.lastBackendError,
+                    lastHeartbeat
+                )
+                : backendReachability;
+    }
+
+    /** Compute local runtime health independently from backend reachability. */
+    static String localHealth(String state, String lastRuntimeError) {
+        if (STATE_STOPPED.equals(state)) {
+            return LOCAL_HEALTH_STOPPED;
+        }
+        if (STATE_ERROR.equals(state)) {
+            return LOCAL_HEALTH_ERROR;
+        }
+        if (STATE_STARTING.equals(state)) {
+            return LOCAL_HEALTH_STARTING;
+        }
+        if (STATE_RUNNING.equals(state)) {
+            return LOCAL_HEALTH_HEALTHY;
+        }
+        if (STATE_RECONNECTING.equals(state)) {
+            return (
+                    lastRuntimeError == null ||
+                    lastRuntimeError.trim().isEmpty()
+                )
+                ? LOCAL_HEALTH_HEALTHY
+                : LOCAL_HEALTH_RESTARTING;
+        }
+        return LOCAL_HEALTH_UNKNOWN;
+    }
+
+    /** Compute backend reachability without conflating it with local errors. */
+    static String backendReachability(
+        String state,
+        String lastBackendError,
+        String lastHeartbeat
+    ) {
+        if (STATE_STOPPED.equals(state) || STATE_ERROR.equals(state)) {
+            return BACKEND_UNKNOWN;
+        }
+        if (
+            lastBackendError != null && !lastBackendError.trim().isEmpty()
+        ) {
+            return BACKEND_UNREACHABLE;
+        }
+        if (lastHeartbeat != null && !lastHeartbeat.trim().isEmpty()) {
+            return BACKEND_ONLINE;
+        }
+        return BACKEND_UNKNOWN;
+    }
+
+    /** Bound error details and redact common credential/token patterns. */
+    static String sanitizeDetail(String value) {
+        if (value == null) {
+            return null;
+        }
+        String cleaned = value.trim();
+        if (cleaned.isEmpty()) {
+            return cleaned;
+        }
+        cleaned = BEARER_PATTERN.matcher(cleaned).replaceAll("$1[REDACTED]");
+        cleaned = SECRET_PAIR_PATTERN.matcher(cleaned).replaceAll("$1[REDACTED]");
+        if (cleaned.length() > MAX_DETAIL_CHARS) {
+            cleaned = cleaned.substring(0, MAX_DETAIL_CHARS) + "...";
+        }
+        return cleaned;
     }
 
     /** Build a deterministic JSON representation without Android dependencies. */
@@ -78,6 +181,9 @@ final class AgentStatus {
         appendString(out, "osDetails", osDetails, false);
         appendString(out, "lastHeartbeat", lastHeartbeat, false);
         appendString(out, "lastBackendError", lastBackendError, false);
+        appendString(out, "localHealth", localHealth, false);
+        appendString(out, "backendReachability", backendReachability, false);
+        appendString(out, "lastRuntimeError", lastRuntimeError, false);
         appendInt(out, "restartCount", restartCount, false);
         appendBoolean(out, "pushTokenPresent", pushTokenPresent, false);
         appendBoolean(out, "pushAvailable", pushAvailable, false);

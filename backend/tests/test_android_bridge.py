@@ -1039,6 +1039,7 @@ def test_run_agent_returns_typed_lifecycle_on_android(
         "watchdog_interval_seconds": 1,
         "shutdown_timeout_seconds": 1,
         "command_poll_interval_seconds": 1,
+        "last_restart_reason": "Agent runtime hung: no activity for 90000ms",
     }
 
     class FakePushListener:
@@ -1105,7 +1106,17 @@ def test_run_agent_returns_typed_lifecycle_on_android(
     monkeypatch.setattr(rda.httpx, "AsyncClient", FakeAsyncClient)
     import homepot.agent.utils.event_reporter as event_reporter
 
-    monkeypatch.setattr(event_reporter, "emit_audit_event", noop_async)
+    log_events: list[Dict[str, Any]] = []
+    audit_events: list[Dict[str, Any]] = []
+
+    async def capture_log_event(_client: Any, _config: Any, **kwargs: Any) -> None:
+        log_events.append(kwargs)
+
+    async def capture_audit_event(_client: Any, _config: Any, **kwargs: Any) -> None:
+        audit_events.append(kwargs)
+
+    monkeypatch.setattr(event_reporter, "emit_log_event", capture_log_event)
+    monkeypatch.setattr(event_reporter, "emit_audit_event", capture_audit_event)
     rda._request_unpaired_stop()
 
     result = asyncio.run(rda.run_agent())
@@ -1115,6 +1126,34 @@ def test_run_agent_returns_typed_lifecycle_on_android(
         item for item in _decoded_events(events) if item["event"] == "lifecycle_changed"
     ]
     assert any(item["payload"].get("result") == "unpaired" for item in lifecycle_events)
+    running_event = next(
+        item for item in lifecycle_events if item["payload"].get("state") == "running"
+    )
+    assert running_event["payload"]["unclean_shutdown"] is True
+    assert running_event["payload"]["restart_count"] >= 1
+    assert (
+        running_event["payload"]["last_restart_reason"]
+        == "Agent runtime hung: no activity for 90000ms"
+    )
+    restart_logs = [
+        event for event in log_events if event.get("category") == "lifecycle"
+    ]
+    assert len(restart_logs) == 1
+    assert restart_logs[0]["level"] == "warning"
+    assert "Agent runtime hung" in restart_logs[0]["message"]
+    assert restart_logs[0]["context"]["unclean_shutdown"] is True
+    assert (
+        restart_logs[0]["context"]["last_restart_reason"]
+        == "Agent runtime hung: no activity for 90000ms"
+    )
+    started_audit = next(
+        event for event in audit_events if event.get("event_type") == "agent_started"
+    )
+    assert started_audit["metadata"]["unclean_shutdown"] is True
+    assert (
+        started_audit["metadata"]["last_restart_reason"]
+        == "Agent runtime hung: no activity for 90000ms"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 package com.homepot.agent;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -28,7 +29,10 @@ public class AgentStatusTest {
             "site-1",
             false,
             true,
-            true
+            true,
+            AgentStatus.LOCAL_HEALTH_HEALTHY,
+            AgentStatus.BACKEND_ONLINE,
+            null
         );
         String json = status.toJson();
         assertTrue(json.contains("\"state\":\"running\""));
@@ -37,6 +41,9 @@ public class AgentStatusTest {
         assertTrue(json.contains("\"osDetails\":\"Android 14\""));
         assertTrue(json.contains("\"lastHeartbeat\":\"2026-12-19T12:00:00Z\""));
         assertTrue(json.contains("\"lastBackendError\":null"));
+        assertTrue(json.contains("\"localHealth\":\"healthy\""));
+        assertTrue(json.contains("\"backendReachability\":\"online\""));
+        assertTrue(json.contains("\"lastRuntimeError\":null"));
         assertTrue(json.contains("\"restartCount\":2"));
         assertTrue(json.contains("\"pushTokenPresent\":false"));
         assertTrue(json.contains("\"pushAvailable\":false"));
@@ -73,7 +80,10 @@ public class AgentStatusTest {
             null,
             false,
             false,
-            false
+            false,
+            null,
+            null,
+            null
         );
         String json = status.toJson();
         assertTrue(
@@ -82,5 +92,84 @@ public class AgentStatusTest {
             )
         );
         assertTrue(json.contains("\"deviceId\":null"));
+        assertTrue(json.contains("\"localHealth\":\"error\""));
+        assertTrue(json.contains("\"backendReachability\":\"unknown\""));
+    }
+
+    @Test
+    public void distinguishesLocalHealthFromBackendReachability() {
+        assertEquals(
+            AgentStatus.LOCAL_HEALTH_HEALTHY,
+            AgentStatus.localHealth(
+                AgentSupervisor.STATE_RECONNECTING,
+                null
+            )
+        );
+        assertEquals(
+            AgentStatus.BACKEND_UNREACHABLE,
+            AgentStatus.backendReachability(
+                AgentSupervisor.STATE_RECONNECTING,
+                "heartbeat_failed",
+                "2026-12-19T12:00:00Z"
+            )
+        );
+        assertEquals(
+            AgentStatus.LOCAL_HEALTH_RESTARTING,
+            AgentStatus.localHealth(
+                AgentSupervisor.STATE_RECONNECTING,
+                "Agent runtime hung"
+            )
+        );
+        assertEquals(
+            AgentStatus.LOCAL_HEALTH_ERROR,
+            AgentStatus.localHealth(
+                AgentSupervisor.STATE_ERROR,
+                "crash loop"
+            )
+        );
+        assertEquals(
+            AgentStatus.BACKEND_UNKNOWN,
+            AgentStatus.backendReachability(
+                AgentSupervisor.STATE_ERROR,
+                "heartbeat_failed",
+                "2026-12-19T12:00:00Z"
+            )
+        );
+    }
+
+    @Test
+    public void redactsCredentialsFromErrorDetails() {
+        AgentStatus status = new AgentStatus(
+            AgentSupervisor.STATE_RECONNECTING,
+            true,
+            "0.3.58",
+            "Android 14",
+            "2026-12-19T12:00:00Z",
+            "api_key=secret-value heartbeat_failed",
+            1,
+            false,
+            false,
+            "unavailable",
+            true,
+            false,
+            true,
+            "device-1",
+            "site-1",
+            false,
+            true,
+            true,
+            null,
+            null,
+            "token=abc123 Authorization: Bearer xyz987"
+        );
+        String json = status.toJson();
+        assertFalse(json.contains("secret-value"));
+        assertFalse(json.contains("abc123"));
+        assertFalse(json.contains("xyz987"));
+        assertTrue(json.contains("[REDACTED]"));
+        assertEquals(
+            "api_key=[REDACTED] heartbeat_failed",
+            status.lastBackendError
+        );
     }
 }

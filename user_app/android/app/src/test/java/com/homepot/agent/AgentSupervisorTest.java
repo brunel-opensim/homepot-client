@@ -513,6 +513,58 @@ public class AgentSupervisorTest {
         );
         assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
         assertEquals("heartbeat_failed", supervisor.getLastBackendError());
+        assertNull(supervisor.getLastRuntimeError());
+    }
+
+    @Test
+    public void runtimeErrorsAreSeparateFromBackendErrors() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "ONLINE",
+            "2026-12-19T12:00:00Z",
+            null
+        );
+        host.callbacks.onRuntimeEnded(
+            host.lastGeneration,
+            null,
+            new RuntimeException("local crash detail")
+        );
+        assertTrue(
+            supervisor.getLastRuntimeError().contains("local crash detail")
+        );
+        assertNull(supervisor.getLastBackendError());
+        assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
+
+        scheduler.runDelay(2_000L);
+        host.callbacks.onRuntimeRunning(host.lastGeneration);
+        assertEquals(AgentSupervisor.STATE_RUNNING, supervisor.getState());
+        assertTrue(
+            supervisor.getLastRuntimeError().contains("local crash detail")
+        );
+
+        host.callbacks.onStatusEvent(
+            host.lastGeneration,
+            "OFFLINE",
+            null,
+            "heartbeat_failed"
+        );
+        assertEquals("heartbeat_failed", supervisor.getLastBackendError());
+        assertTrue(
+            supervisor.getLastRuntimeError().contains("local crash detail")
+        );
+    }
+
+    @Test
+    public void hungRuntimeRecordsActionableRestartReason() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        clock.now = 95_000L;
+        scheduler.runDelay(5_000L);
+        assertEquals(1, host.forceStops);
+        assertTrue(supervisor.getLastRuntimeError().contains("hung"));
+        assertNull(supervisor.getLastBackendError());
     }
 
     @Test

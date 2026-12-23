@@ -576,6 +576,14 @@ public class HomepotAgentPlugin extends Plugin {
                 ? JSONObject.NULL
                 : status.lastBackendError
         );
+        data.put("localHealth", status.localHealth);
+        data.put("backendReachability", status.backendReachability);
+        data.put(
+            "lastRuntimeError",
+            status.lastRuntimeError == null
+                ? JSONObject.NULL
+                : status.lastRuntimeError
+        );
         data.put("restartCount", status.restartCount);
         data.put("pushTokenPresent", status.pushTokenPresent);
         data.put("pushAvailable", status.pushAvailable);

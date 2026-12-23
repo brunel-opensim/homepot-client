@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Hosts the embedded Python agent runtime on a managed background thread.
@@ -39,6 +41,7 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
     private volatile PyObject entryModule;
     private volatile int activeGeneration = -1;
     private boolean configuring = false;
+    private volatile String pendingRestartReason;
     private final Set<Integer> stoppedGenerations = new HashSet<>();
 
     PythonRuntimeHost(Context context, AgentConfigStore store) {
@@ -73,6 +76,31 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
     @Override
     public void forceStop() {
         requestStop(true);
+    }
+
+    /** Carry the last local restart reason into the next Python startup. */
+    void setRestartReason(String reason) {
+        this.pendingRestartReason = reason;
+    }
+
+    private String configWithRestartReason() {
+        String configJson = store.getConfigJson();
+        String reason = pendingRestartReason;
+        if (reason == null || reason.trim().isEmpty()) {
+            return configJson;
+        }
+        try {
+            JSONObject overlay = new JSONObject(configJson);
+            overlay.put("last_restart_reason", reason);
+            return overlay.toString();
+        } catch (JSONException error) {
+            Log.w(
+                TAG,
+                "Unable to attach restart reason to config: " +
+                error.getMessage()
+            );
+            return configJson;
+        }
     }
 
     @Override
@@ -228,7 +256,7 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
                     "configure_for_java",
                     store,
                     appContext.getFilesDir().getAbsolutePath(),
-                    store.getConfigJson(),
+                    configWithRestartReason(),
                     bridgeCallback,
                     Build.VERSION.RELEASE
                 );

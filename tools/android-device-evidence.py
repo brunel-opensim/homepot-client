@@ -107,6 +107,7 @@ PHASE_CHECKS: Dict[str, List[str]] = {
         "Queued payloads flushed after reconnect without duplicate commands",
         "Wi-Fi to mobile handoff recovery was tested or marked not applicable",
         "Screen off, Doze, force-stop, and ordinary process-kill behavior was recorded",
+        "Local agent health and backend reachability were distinguished in app status/events",
         "Reboot and update recovery are linked to their phase evidence",
         "No crash loop or repeated supervisor restart appears in logcat",
     ],
