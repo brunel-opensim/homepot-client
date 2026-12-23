@@ -75,7 +75,9 @@ That one entry automatically updates:
 - `supportedOs` must be a non-empty subset of the action's
   `COMMAND_OS_SUPPORT`. A template that narrows an action's OS support (for
   example the Windows-only diagnostic script using `run_script`) must declare
-  that narrower list explicitly.
+  that narrower list explicitly. The Dashboard filters the Compose picker by
+  the device OS using this list; unsupported selections fall back to a
+  supported cross-platform command such as `HEALTH_CHECK`.
 - Keep `defaultData` OS-neutral. Add `defaultDataByOS` entries for every
   supported OS where the default differs, and `descriptionByOS` where wording
   is materially OS-specific. `permissionByOS` is derived automatically from
