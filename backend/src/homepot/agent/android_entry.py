@@ -49,6 +49,7 @@ RUNTIME_MODULES = (
     "homepot.agent.identity",
     "homepot.agent.real_device_agent",
     "homepot.agent.android_entry",
+    "homepot.agent.utils.command_journal",
     "homepot.agent.utils.command_poller",
     "homepot.agent.utils.local_ipc",
     "homepot.agent.utils.os_identity",

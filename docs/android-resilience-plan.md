@@ -167,7 +167,13 @@ follow-up window/staging test. Physical Pixel 9 validation remains pending.
 
 ### R2 — Command delivery durability and reboot/restart semantics
 
-**Status:** Open  
+**Status:** Done
+
+**Evidence:** `backend/src/homepot/agent/utils/command_journal.py`,
+`backend/tests/test_command_durability.py`,
+`backend/tests/test_android_bridge.py` (journal path), and the backend
+ACK-terminal guard test in `backend/tests/test_device_commands.py`.
+
 **Why:** this is the open W3 item in the shared Python agent and affects
 Android commands, especially destructive or reboot actions.
 
@@ -194,6 +200,13 @@ helper, tests.
 - Reboot/restart completes or fails cleanly without a permanently `SENT`
   command.
 - Android bridge tests cover the journal path through the embedded entry point.
+
+**R2 outcome:** the agent now executes locally before ACK, persists the result
+to a bounded atomic journal (`.agent_command_journal.json` in the identity or
+Android files directory), retries only result delivery, and flushes unreported
+results after restart/reboot. A delayed ACK can no longer regress a terminal
+command on the backend. Android update/rollback keeps its native durable
+outbox path.
 
 ### R3 — Bounded, durable retry queue
 

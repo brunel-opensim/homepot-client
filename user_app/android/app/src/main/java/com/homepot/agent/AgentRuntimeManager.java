@@ -744,6 +744,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
         }
         String[] stateFiles = new String[] {
             ".agent_retry_queue.json",
+            ".agent_command_journal.json",
             ".agent_submissions.jsonl",
             ".agent_restart_count",
             "clean-shutdown.marker",

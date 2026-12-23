@@ -63,6 +63,7 @@ _HEARTBEAT_GRACE_S = 30  # grace before enabling detection (older agents)
 _IDENTITY_FILES = (
     ("credentials",),
     ("identity",),
+    (".agent_command_journal.json",),
     ("agent", "agent-config.json"),
     ("agent", "ipc-token"),
 )
