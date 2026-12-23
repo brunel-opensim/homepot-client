@@ -273,7 +273,8 @@ final class PythonRuntimeHost implements AgentSupervisor.RuntimeHost {
     }
 
     /** Wait up to ``timeoutMs`` for the Python-owning thread to exit. */
-    boolean awaitStopped(long timeoutMs) {
+    @Override
+    public boolean awaitStopped(long timeoutMs) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
         while (true) {
             Thread owner;

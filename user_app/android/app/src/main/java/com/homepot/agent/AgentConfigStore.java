@@ -927,6 +927,31 @@ public class AgentConfigStore {
         }
     }
 
+    /**
+     * Return the configured agent shutdown timeout in seconds.
+     *
+     * <p>Android aligns its graceful-stop wait with the Python agent's
+     * {@code shutdown_timeout_seconds} (default 30s) so the final OFFLINE
+     * heartbeat can finish before the foreground service is torn down.
+     */
+    public int getShutdownTimeoutSeconds() {
+        try {
+            JSONObject config = new JSONObject(getConfigJson());
+            int seconds = config.optInt("shutdown_timeout_seconds", 30);
+            if (seconds <= 0) {
+                return 30;
+            }
+            return Math.min(seconds, 300);
+        } catch (JSONException error) {
+            Log.w(
+                TAG,
+                "Unable to parse shutdown_timeout_seconds: " +
+                error.getMessage()
+            );
+            return 30;
+        }
+    }
+
     /** Return the optional native config overlay JSON, or an empty object. */
     public String getConfigJson() {
         if (remote) {

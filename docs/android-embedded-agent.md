@@ -139,7 +139,14 @@ Key files:
 - `HomepotAgentService` runs in `:agent`, owns the foreground notification,
   and delegates start/stop to the process-local `AgentRuntimeManager`.
   `START_STICKY` lets Android recreate the service after process death;
-  intentional stop and remote unpair stop it cleanly.
+  intentional stop and remote unpair stop it cleanly. Intentional stop sends
+  an `ACTION_STOP` request and keeps the foreground service alive for the
+  configured `shutdown_timeout_seconds` plus a 5-second grace window while
+  the Python agent posts its final OFFLINE heartbeat. Cleanup uses the same
+  bounded wait, force-interrupts a stuck runtime after the timeout, and clears
+  credentials/local state within the outer provider/plugin timeout. Force-stop
+  and abrupt process kills remain timeout-dependent backend offline-sweep
+  cases, not graceful OFFLINE signals.
 - `AgentSupervisor` starts the runtime on a managed thread. It restarts crashes
   with bounded backoff (2 s, 5 s, 15 s, 30 s), caps restarts in a rolling
   window, resets the budget after a stable online period, and treats an

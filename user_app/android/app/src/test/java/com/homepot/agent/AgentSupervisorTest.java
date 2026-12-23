@@ -66,6 +66,9 @@ public class AgentSupervisorTest {
         int stops = 0;
         int forceStops = 0;
         int wakes = 0;
+        int awaitStops = 0;
+        long lastAwaitTimeoutMs = -1L;
+        boolean awaitStoppedResult = true;
         int lastGeneration = -1;
         AgentSupervisor.RuntimeCallbacks callbacks;
 
@@ -92,6 +95,13 @@ public class AgentSupervisorTest {
         @Override
         public void wake() {
             wakes++;
+        }
+
+        @Override
+        public boolean awaitStopped(long timeoutMs) {
+            awaitStops++;
+            lastAwaitTimeoutMs = timeoutMs;
+            return awaitStoppedResult;
         }
     }
 
@@ -448,6 +458,21 @@ public class AgentSupervisorTest {
         scheduler.runDelay(5_000L);
         assertEquals(1, host.forceStops);
         assertEquals(AgentSupervisor.STATE_RECONNECTING, supervisor.getState());
+    }
+
+    @Test
+    public void stopAndWaitWaitsForHostShutdownGrace() {
+        AgentSupervisor supervisor = supervisor(AgentSupervisor.Policy.defaults());
+        startRunning(supervisor);
+        assertTrue(supervisor.stopAndWait(35_000L));
+        assertEquals(AgentSupervisor.STATE_STOPPED, supervisor.getState());
+        assertEquals(1, host.stops);
+        assertEquals(1, host.awaitStops);
+        assertEquals(35_000L, host.lastAwaitTimeoutMs);
+
+        host.awaitStoppedResult = false;
+        assertFalse(supervisor.stopAndWait(1_000L));
+        assertEquals(2, host.awaitStops);
     }
 
     @Test

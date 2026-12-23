@@ -9,7 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -33,6 +35,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
 
     private AgentRuntimeManager manager;
     private boolean foregroundStarted = false;
+    private volatile boolean stopping = false;
 
     static void start(Context context) {
         Context appContext = context.getApplicationContext();
@@ -43,7 +46,26 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
     }
 
     static void stop(Context context) {
-        context.stopService(new Intent(context, HomepotAgentService.class));
+        Context appContext = context.getApplicationContext();
+        if (!isServiceRunning(appContext)) {
+            return;
+        }
+        Intent intent = new Intent(appContext, HomepotAgentService.class);
+        intent.setAction(ACTION_STOP);
+        try {
+            // Keep the foreground service alive long enough for the Python
+            // agent to post its final OFFLINE heartbeat before tearing down.
+            ContextCompat.startForegroundService(appContext, intent);
+        } catch (RuntimeException error) {
+            Log.w(
+                TAG,
+                "Unable to request graceful stop; stopping service directly: " +
+                error.getMessage()
+            );
+            appContext.stopService(
+                new Intent(appContext, HomepotAgentService.class)
+            );
+        }
     }
 
     static boolean isServiceRunning() {
@@ -70,11 +92,14 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
         if (ACTION_STOP.equals(action)) {
             AppEventLog.info(this, "service", "Agent stop requested");
             manager.setAgentEnabledBestEffort(false);
+            if (!foregroundStarted) {
+                startForegroundWithStatus(manager.getStatus());
+            }
             manager.stop();
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
+            beginGracefulStop();
             return START_NOT_STICKY;
         }
+        stopping = false;
         boolean started;
         try {
             started = manager.start();
@@ -109,6 +134,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
 
     @Override
     public void onDestroy() {
+        stopping = false;
         if (manager != null) {
             manager.removeListener(this);
             manager.stop();
@@ -122,6 +148,52 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
         super.onDestroy();
     }
 
+    private void beginGracefulStop() {
+        synchronized (this) {
+            if (stopping) {
+                return;
+            }
+            stopping = true;
+        }
+        final AgentRuntimeManager activeManager = manager;
+        final long waitMs = activeManager != null
+            ? activeManager.shutdownWaitTimeoutMs()
+            : 35_000L;
+        Thread waiter = new Thread(
+            () -> {
+                boolean stopped =
+                    activeManager == null ||
+                    activeManager.awaitRuntimeStopped(waitMs);
+                if (!stopped && activeManager != null) {
+                    AppEventLog.warning(
+                        this,
+                        "service",
+                        "Agent runtime did not stop within " +
+                        waitMs +
+                        "ms; forcing stop"
+                    );
+                    activeManager.forceStopRuntime();
+                }
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    synchronized (HomepotAgentService.this) {
+                        if (!stopping) {
+                            return;
+                        }
+                        stopping = false;
+                    }
+                    if (foregroundStarted) {
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        foregroundStarted = false;
+                    }
+                    stopSelf();
+                });
+            },
+            "homepot-agent-graceful-stop"
+        );
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -133,7 +205,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             if (foregroundStarted) {
                 updateNotification(status);
             }
-            stopSelf();
+            beginGracefulStop();
             return;
         }
         if (foregroundStarted) {
@@ -153,7 +225,7 @@ public class HomepotAgentService extends Service implements AgentRuntimeManager.
             "unpair",
             "Agent service stopped after remote unpair"
         );
-        stopSelf();
+        beginGracefulStop();
     }
 
     private void startForegroundWithStatus(AgentStatus status) {
