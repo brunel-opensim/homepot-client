@@ -115,7 +115,11 @@ acceptance evidence exists.
 
 ### R1 — Android resilience test baseline and evidence matrix
 
-**Status:** Open  
+**Status:** Done (Android 17 emulator baseline recorded; physical Pixel 9 OEM
+pass still pending)
+
+**Evidence:** `docs/test-results/android-brunel-2026-12-23.md`
+
 **Why first:** the Windows claims were trustworthy because they were tested on
 real devices with recorded results. Android has the evidence collector and
 validation phases, but no recorded resilience pass yet.
@@ -153,6 +157,13 @@ report.
   logs.
 - Doze, reboot, and update behavior are recorded with OEM-specific notes.
 - No credentials, tokens, or screenshots containing secrets are committed.
+
+**R1 outcome:** the baseline pass is recorded in
+`docs/test-results/android-brunel-2026-12-23.md` on the connected Android 17
+emulator reporting as `DEVICE-6FYU-9U2U-6Q6N`. It found a new false-positive
+hang/restart issue after long screen-off idle and left offline escalation,
+update/package replacement, and server-unavailable checks as Blocked for a
+follow-up window/staging test. Physical Pixel 9 validation remains pending.
 
 ### R2 — Command delivery durability and reboot/restart semantics
 
