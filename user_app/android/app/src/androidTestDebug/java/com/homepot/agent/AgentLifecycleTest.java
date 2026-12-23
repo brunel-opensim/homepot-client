@@ -18,6 +18,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -170,6 +171,18 @@ public class AgentLifecycleTest {
             Manifest.permission.RECEIVE_BOOT_COMPLETED,
             bootReceiver.permission
         );
+        assertFalse(
+            "BootReceiver must not claim direct-boot support",
+            bootReceiver.directBootAware
+        );
+        assertTrue(
+            "BootReceiver must handle BOOT_COMPLETED",
+            receiverMatchesAction(Intent.ACTION_BOOT_COMPLETED)
+        );
+        assertTrue(
+            "BootReceiver must handle MY_PACKAGE_REPLACED",
+            receiverMatchesAction(Intent.ACTION_MY_PACKAGE_REPLACED)
+        );
         assertNotNull("ApkInstallReceiver not declared", installReceiver);
         assertFalse(
             "ApkInstallReceiver must not be exported",
@@ -241,8 +254,23 @@ public class AgentLifecycleTest {
 
     @Test
     public void bootReceiverRequiresProvisionedEnabledAgent() throws Exception {
+        assertTrue(
+            BootReceiver.isStartAction(Intent.ACTION_BOOT_COMPLETED)
+        );
+        assertTrue(
+            BootReceiver.isStartAction(Intent.ACTION_MY_PACKAGE_REPLACED)
+        );
+        assertFalse(
+            BootReceiver.isStartAction(Intent.ACTION_PACKAGE_REPLACED)
+        );
         assertFalse(BootReceiver.shouldStart(context));
         assertFalse(BootReceiver.startIfEnabled(context));
+        assertFalse(
+            BootReceiver.startIfEnabled(
+                context,
+                Intent.ACTION_MY_PACKAGE_REPLACED
+            )
+        );
         provisionTestDevice();
         assertFalse(BootReceiver.shouldStart(context));
 
@@ -255,6 +283,81 @@ public class AgentLifecycleTest {
         assertFalse(store.isAgentEnabled());
         assertFalse(BootReceiver.shouldStart(context));
         assertFalse(BootReceiver.startIfEnabled(context));
+        assertFalse(
+            BootReceiver.startIfEnabled(
+                context,
+                Intent.ACTION_MY_PACKAGE_REPLACED
+            )
+        );
+        assertFalse(
+            BootReceiver.startIfEnabled(context, "com.example.NOT_A_START")
+        );
+    }
+
+    @Test
+    public void packageReplacementStartsEnabledAgent() throws Exception {
+        try (
+            ActivityScenario<MainActivity> scenario = ActivityScenario.launch(
+                MainActivity.class
+            )
+        ) {
+            scenario.onActivity(activity -> assertNotNull(activity));
+            waitForWebAppLoaded(scenario);
+            waitForSetupScreen(scenario);
+            provisionTestDevice();
+            AgentConfigStore store = new AgentConfigStore(context);
+            store.setAgentEnabled(true);
+
+            new BootReceiver().onReceive(
+                context,
+                new Intent(Intent.ACTION_MY_PACKAGE_REPLACED)
+            );
+
+            assertTrue(
+                "Package replacement did not start the agent service",
+                waitUntil(
+                    () -> HomepotAgentService.isServiceRunning(context),
+                    10_000L
+                )
+            );
+            assertTrue(store.isAgentEnabled());
+            assertTrue(
+                "Package replacement start was not recorded",
+                waitUntil(
+                    () -> {
+                        for (
+                            JSONObject event : AppEventLog.readRecent(
+                                context,
+                                25
+                            )
+                        ) {
+                            if (
+                                "app_update".equals(
+                                    event.optString("category")
+                                ) &&
+                                "Package replacement start requested agent service"
+                                    .equals(event.optString("message"))
+                            ) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    },
+                    5_000L
+                )
+            );
+
+            stopAndWait();
+            store.setAgentEnabled(false);
+            new BootReceiver().onReceive(
+                context,
+                new Intent(Intent.ACTION_MY_PACKAGE_REPLACED)
+            );
+            assertFalse(
+                "Disabled agent must not start after package replacement",
+                HomepotAgentService.isServiceRunning(context)
+            );
+        }
     }
 
     @Test
@@ -784,6 +887,26 @@ public class AgentLifecycleTest {
         assertEquals(15, events.size());
         assertEquals("event-19", events.get(0).getString("message"));
         assertEquals("event-5", events.get(14).getString("message"));
+    }
+
+    private boolean receiverMatchesAction(String action) {
+        Intent intent = new Intent(action);
+        intent.setPackage(PACKAGE_NAME);
+        List<ResolveInfo> matches = context
+            .getPackageManager()
+            .queryBroadcastReceivers(intent, 0);
+        if (matches == null) {
+            return false;
+        }
+        for (ResolveInfo match : matches) {
+            if (
+                match.activityInfo != null &&
+                BootReceiver.class.getName().equals(match.activityInfo.name)
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void provisionTestDevice() throws Exception {

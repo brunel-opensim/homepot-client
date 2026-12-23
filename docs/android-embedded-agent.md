@@ -70,7 +70,7 @@ Main process (WebView/UI)
   MainActivity / HomepotAgentPlugin
         |-- AgentRuntimeManager proxy (control provider IPC + event broadcasts)
         |-- AgentStoreProvider (Keystore-backed SharedPreferences host)
-        |-- BootReceiver (BOOT_COMPLETED -> starts :agent service)
+        |-- BootReceiver (BOOT_COMPLETED / MY_PACKAGE_REPLACED -> starts :agent service)
         `-- HomepotFirebaseMessagingService (FCM token/wake/notification)
                 |
                 | ContentProvider IPC / package-scoped broadcasts
@@ -510,18 +510,33 @@ behaviour.
 
 ## 7. Boot start and battery optimization
 
-- `BootReceiver` listens for `BOOT_COMPLETED` and is protected by
-  `RECEIVE_BOOT_COMPLETED` in the manifest.
-- Boot start requires both provisioned credentials and the persisted
-  `homepot_agent_enabled=true` flag.
+- `BootReceiver` listens for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` and is
+  protected by `RECEIVE_BOOT_COMPLETED` in the manifest.
+- Boot and package-replacement start require both provisioned credentials and
+  the persisted `homepot_agent_enabled=true` flag.
+- After a successful app update/reinstall that preserves credentials (same
+  signing key), Android sends `MY_PACKAGE_REPLACED`; the receiver restarts the
+  service only when the enabled flag is still true. Explicitly stopped,
+  unpaired, or credential-cleared builds remain stopped. Installing over a
+  different signing key requires uninstall and reinstall, which clears stored
+  credentials and requires enrolment before auto-start can apply.
 - Explicit `startAgent()` sets the flag; explicit `stopAgent()`, cleanup,
   remote unpair, and the service stop action clear it. A failed stop persistence
   commit is reported to the explicit stop caller while the runtime is still
   stopped; cleanup and boot paths keep best-effort logging.
-- Boot start catches Android/OEM foreground-service launch restrictions and
-  logs them; it does not crash the process. The receiver is exported because
-  the system boot broadcast must reach it, and only validates the action and
-  stored state before starting the non-exported service.
+- Direct boot is intentionally not supported for the fleet. The app does not
+  register `LOCKED_BOOT_COMPLETED` or set `directBootAware`; credentials use
+  the credential-protected Keystore and SharedPreferences. Expect boot start
+  only after the first unlock, and do not treat the locked interval before
+  unlock as a failure. Supporting pre-unlock startup would require moving
+  storage/components to device-protected storage and implementing a direct-boot
+  credential flow, which is out of scope without a fleet requirement.
+- Boot and package-replacement start catch Android/OEM foreground-service launch
+  restrictions and log a warning event; they do not crash the process. The
+  receiver is exported because the system broadcasts must reach it, and only
+  validates the allow-listed actions and stored state before starting the
+  non-exported service. Targeted OEMS can still delay or block background
+  foreground-service starts; record OEM behavior in the device test report.
 - `openBatteryOptimizationSettings()` opens the system settings list. The app
   does not request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` on install; status
   reports the current `batteryOptimizationIgnored` boolean for native
@@ -608,7 +623,8 @@ behaviour.
   verification/PackageInstaller flow and command reporting are implemented;
   validate the full install on a real device with a stable signing key (the
   debug-signed CI APK requires uninstall/reinstall when the key changes), and
-  confirm the background notification path and durable result retry on-device.
+  confirm the background notification path, durable result retry, and
+  `MY_PACKAGE_REPLACED` automatic agent recovery without opening the app.
   Rollback is exercised from the Dashboard `rollback_app` command, not from
   User App Settings.
 - **Real-device UI/telemetry evidence:** validate agent startup after
