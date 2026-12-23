@@ -282,6 +282,33 @@ async def ack_command(
         )
 
     db = await get_database_service()
+    existing = await db.get_command(command_id)
+    terminal_statuses = {
+        CommandStatus.COMPLETED.value,
+        CommandStatus.FAILED.value,
+        CommandStatus.EXPIRED.value,
+        CommandStatus.CANCELLED.value,
+    }
+    if (
+        existing is not None
+        and existing.device_id == current_device.id
+        and str(existing.status) in terminal_statuses
+    ):
+        # A delayed ACK (for example after an offline retry) must not regress
+        # a command that has already reached a terminal result.
+        logger.info(
+            "Ignoring ACK for terminal command %s (status=%s)",
+            command_id,
+            existing.status,
+        )
+        return CommandResponse(
+            command_id=existing.command_id,  # type: ignore
+            command_type=existing.command_type,  # type: ignore
+            payload=existing.payload,  # type: ignore
+            status=CommandStatus(cast(Any, existing.status)),  # type: ignore
+            created_at=existing.created_at.isoformat(),  # type: ignore
+        )
+
     updated = await db.update_command_status(
         command_id=command_id,
         status=CommandStatus.SENT,

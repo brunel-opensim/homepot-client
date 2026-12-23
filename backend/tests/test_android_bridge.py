@@ -1292,6 +1292,26 @@ def test_execute_native_action_reports_bridge_failures(tmp_path: Path) -> None:
     assert "native bridge down" in result["error"]
 
 
+def test_android_command_journal_uses_embedded_files_dir(tmp_path: Path) -> None:
+    """The durable command journal is stored inside the Android files dir."""
+    from homepot.agent.utils.command_journal import CommandJournal
+
+    android_entry.configure_runtime(files_dir=tmp_path, android_release="17")
+    journal = CommandJournal()
+    assert journal.path == tmp_path / ".agent_command_journal.json"
+    journal.record(
+        "cmd-android-journal",
+        "ping",
+        "completed",
+        {"message": "pong"},
+    )
+    assert (tmp_path / ".agent_command_journal.json").is_file()
+    loaded = CommandJournal().get("cmd-android-journal")
+    assert loaded is not None
+    assert loaded["status"] == "completed"
+    assert loaded["result"] == {"message": "pong"}
+
+
 def test_android_update_commands_start_native_updater(tmp_path: Path) -> None:
     """Android update/rollback commands start the native updater action."""
     calls: list[tuple[str, Dict[str, Any]]] = []

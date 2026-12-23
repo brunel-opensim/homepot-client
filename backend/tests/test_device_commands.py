@@ -976,6 +976,37 @@ def test_cancel_pending_command(client: TestClient) -> None:
         db.close()
 
 
+def test_ack_does_not_regress_completed_command(client: TestClient) -> None:
+    """A delayed ACK must not move a terminal command back to SENT."""
+    ctx = _setup_site_and_device(client)
+    h = ctx["auth_headers"]
+    device_id = ctx["device_id"]
+    dheaders = _device_headers(ctx)
+    cmd_id = _queue_command(client, device_id, h, "ping")
+
+    resp = client.put(
+        f"/api/v1/devices/{cmd_id}/status",
+        json={"status": "completed", "result": {"message": "pong"}},
+        headers=dheaders,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "completed"
+
+    resp = client.post(
+        f"/api/v1/devices/{device_id}/commands/{cmd_id}/ack", headers=dheaders
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "completed"
+
+    db = homepot.database.SessionLocal()
+    try:
+        cmd = db.query(DeviceCommand).filter(DeviceCommand.command_id == cmd_id).first()
+        assert cmd is not None
+        assert cmd.status == CommandStatus.COMPLETED
+    finally:
+        db.close()
+
+
 def test_cancel_after_ack(client: TestClient) -> None:
     """An operator can cancel a SENT (acknowledged) command that is hung."""
     ctx = _setup_site_and_device(client)

@@ -1,6 +1,6 @@
 # ADR-0001: Command Delivery Semantics
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-24
 
 ## Context

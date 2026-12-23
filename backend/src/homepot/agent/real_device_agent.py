@@ -44,6 +44,7 @@ from homepot.agent.credential_storage import (
     create_credential_storage,
 )
 from homepot.agent.utils.alerts import AlertEvaluator
+from homepot.agent.utils.command_journal import CommandJournal
 from homepot.agent.utils.command_poller import (
     RESTART_AGENT_EXIT_CODE,
     UNPAIRED_EXIT_CODE,
@@ -974,6 +975,183 @@ async def _report_status_to_live_logs(
         logger.warning("Status log post failed url=%s error=%s", url, e)
 
 
+def _status_retry_item(
+    config: Dict[str, Any],
+    command_id: str,
+    status: str,
+    result: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Build a retry-queue item for a command status report."""
+    return {
+        "url": (
+            f"{config['backend_url'].rstrip('/')}"
+            f"/api/v1/devices/{command_id}/status"
+        ),
+        "payload": build_status_update_payload(command_id, status, result),
+        "method": "PUT",
+    }
+
+
+def _enqueue_status_retry(
+    retry_queue: Optional[RetryQueue],
+    config: Dict[str, Any],
+    command_id: str,
+    status: str,
+    result: Optional[Dict[str, Any]],
+) -> None:
+    """Queue a failed command status report for retry when a queue is present."""
+    if retry_queue is None:
+        return
+    retry_queue.enqueue(_status_retry_item(config, command_id, status, result))
+
+
+def _record_command_entry(
+    journal: Optional[CommandJournal],
+    command_id: str,
+    command_type: str,
+    status: str,
+    result: Optional[Dict[str, Any]] = None,
+    *,
+    deferred: bool = False,
+    routed: bool = False,
+    acked: bool = False,
+    reported: bool = False,
+) -> Dict[str, Any]:
+    """Persist a command result when a journal is available and return it."""
+    if journal is not None:
+        return journal.record(
+            command_id,
+            command_type,
+            status,
+            result,
+            deferred=deferred,
+            routed=routed,
+            acked=acked,
+            reported=reported,
+        )
+    return {
+        "command_id": command_id,
+        "command_type": command_type,
+        "status": status,
+        "result": result,
+        "acked": bool(acked),
+        "reported": bool(reported),
+        "deferred": bool(deferred),
+        "routed": bool(routed),
+    }
+
+
+async def _attempt_command_ack(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    device_id: str,
+    command_id: str,
+    entry: Dict[str, Any],
+    journal: Optional[CommandJournal],
+) -> bool:
+    """Best-effort ACK after local execution; terminal status supersedes it."""
+    if entry.get("acked"):
+        return True
+    acked = await ack_command_backend(client, config, device_id, command_id)
+    if acked:
+        entry["acked"] = True
+        if journal is not None:
+            journal.mark_acked(command_id)
+        return True
+    # Do not queue a separate ACK retry: the result report below is the
+    # authoritative terminal transition. A delayed ACK could otherwise regress
+    # a completed command back to SENT.
+    logger.warning(
+        "Command ACK failed id=%s; keeping local result for status report",
+        command_id,
+    )
+    return False
+
+
+async def _deliver_recorded_command(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    device_id: str,
+    retry_queue: Optional[RetryQueue],
+    journal: Optional[CommandJournal],
+    entry: Dict[str, Any],
+    *,
+    attempt_ack: bool = True,
+) -> bool:
+    """Deliver an already-recorded command result without re-executing it."""
+    command_id = str(entry.get("command_id") or "")
+    if not command_id:
+        return False
+    if entry.get("reported"):
+        return True
+    if attempt_ack and not entry.get("acked"):
+        await _attempt_command_ack(
+            client, config, device_id, command_id, entry, journal
+        )
+    if entry.get("routed") or entry.get("deferred"):
+        return False
+    status = str(entry.get("status") or "failed")
+    result = entry.get("result")
+    try:
+        ok = await update_command_status(client, config, command_id, status, result)
+    except DeviceSuspendedError:
+        _enqueue_status_retry(retry_queue, config, command_id, status, result)
+        raise
+    if ok:
+        entry["reported"] = True
+        if journal is not None:
+            journal.mark_reported(command_id)
+        return True
+    logger.warning(
+        "Command status report failed id=%s status=%s; queued for retry",
+        command_id,
+        status,
+    )
+    _enqueue_status_retry(retry_queue, config, command_id, status, result)
+    return False
+
+
+async def _flush_command_journal(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    device_id: str,
+    retry_queue: Optional[RetryQueue],
+    journal: Optional[CommandJournal],
+) -> None:
+    """Report any persisted results left unreported by a previous process."""
+    if journal is None:
+        return
+    for entry in journal.entries():
+        if entry.get("reported") or entry.get("routed") or entry.get("deferred"):
+            continue
+        command_id = str(entry.get("command_id") or "")
+        if not command_id:
+            continue
+        try:
+            logger.info(
+                "Flushing unreported command result id=%s status=%s",
+                command_id,
+                entry.get("status"),
+            )
+            await _deliver_recorded_command(
+                client,
+                config,
+                device_id,
+                retry_queue,
+                journal,
+                entry,
+                attempt_ack=True,
+            )
+        except (DeviceSuspendedError, DeviceRemovedError):
+            raise
+        except PermanentDeliveryError as exc:
+            logger.warning(
+                "Dropping persisted command result after permanent failure: %s",
+                exc,
+            )
+            journal.mark_reported(command_id)
+
+
 async def pending_commands_loop(
     client: httpx.AsyncClient,
     config: Dict[str, Any],
@@ -981,16 +1159,16 @@ async def pending_commands_loop(
     ipc_server: Server | None,
     wake_event: asyncio.Event,
     shutdown_event: asyncio.Event,
+    command_journal: Optional[CommandJournal] = None,
 ) -> None:
-    """Poll for pending commands, ACK them, and route to IPC or process locally.
+    """Poll for pending commands, execute or route them, and report results.
 
-    Polls ``GET /api/v1/devices/pending`` at a fixed interval.  Each command
-    is acknowledged first (``POST …/ack``), then either exposed via IPC for
-    the real device to execute or processed locally by the agent.
-
-    Before processing privileged commands the agent fetches current
-    ``device_permissions`` from the backend and refuses commands that
-    the user has not granted.
+    Commands are executed (or routed to IPC) only after the permission gate,
+    and their result is persisted to the durable command journal before any
+    ACK or status report is attempted. Re-polling a command that is already in
+    the journal skips execution and only retries delivery. This implements the
+    at-most-once semantics in ``docs/adr/0001-command-delivery-semantics.md``
+    and removes the ACK-failure execution strand.
     """
     url = f"{config['backend_url'].rstrip('/')}/api/v1/devices/pending"
     interval = int(config["command_poll_interval_seconds"])
@@ -998,8 +1176,15 @@ async def pending_commands_loop(
     ipc_available = ipc_server is not None
     command_consumer = str(config.get("command_consumer", "ipc"))
     cached_permissions: Optional[Dict[str, bool]] = None
+    flush_journal = command_journal is not None
     while True:
         try:
+            if flush_journal:
+                await _flush_command_journal(
+                    client, config, device_id, retry_queue, command_journal
+                )
+                flush_journal = False
+
             # Refresh permission cache on each poll cycle
             headers = get_auth_headers(config)
             fresh_perms = await fetch_device_permissions(client, config, headers)
@@ -1041,241 +1226,250 @@ async def pending_commands_loop(
             data = await get_json(client, url, headers)
             commands = parse_pending_commands(data)
             for command in commands:
-                cid = command.get("command_id", "")
-                if command.get("command_type") == "request_permission":
+                cid = str(command.get("command_id", "") or "")
+                cmd_type = str(command.get("command_type") or "")
+                if cmd_type == "request_permission" or not cid:
                     continue
-                # 1. Permission gate before ACK
+
+                recorded = (
+                    command_journal.get(cid) if command_journal is not None else None
+                )
+                if recorded is not None:
+                    logger.info(
+                        "Skipping already-recorded command id=%s status=%s",
+                        cid,
+                        recorded.get("status"),
+                    )
+                    await _deliver_recorded_command(
+                        client,
+                        config,
+                        device_id,
+                        retry_queue,
+                        command_journal,
+                        recorded,
+                        attempt_ack=True,
+                    )
+                    continue
+
+                # 1. Permission gate before execution
                 from homepot.agent.utils.command_poller import _check_permission
 
                 denial = _check_permission(
-                    command.get("command_type", ""),
+                    cmd_type,
                     cached_permissions,
                     command.get("payload"),
                 )
                 if denial is not None:
                     logger.warning(
-                        "Command rejected before ACK id=%s type=%s reason=%s",
+                        "Command rejected before execution id=%s type=%s reason=%s",
                         cid,
-                        command.get("command_type"),
+                        cmd_type,
                         denial,
                     )
-                    result = {
-                        "command_id": cid,
-                        "status": "failed",
-                        "result": {"error": denial},
-                    }
-                    ok = await update_command_status(
-                        client, config, cid, result["status"], result.get("result")
+                    entry = _record_command_entry(
+                        command_journal,
+                        cid,
+                        cmd_type,
+                        "failed",
+                        {"error": denial},
+                        acked=True,
                     )
-                    if not ok:
-                        retry_queue.enqueue(
-                            {
-                                "url": (
-                                    f"{config['backend_url'].rstrip('/')}"
-                                    f"/api/v1/devices/{cid}/status"
-                                ),
-                                "payload": build_status_update_payload(
-                                    cid, result["status"], result.get("result")
-                                ),
-                                "method": "PUT",
-                            }
-                        )
+                    await _deliver_recorded_command(
+                        client,
+                        config,
+                        device_id,
+                        retry_queue,
+                        command_journal,
+                        entry,
+                        attempt_ack=False,
+                    )
                     continue
 
-                # 2. Ack to backend
-                acked = await ack_command_backend(client, config, device_id, cid)
-                if not acked:
-                    retry_queue.enqueue(
-                        {
-                            "url": (
-                                f"{config['backend_url'].rstrip('/')}"
-                                f"/api/v1/devices/{device_id}/commands/{cid}/ack"
-                            ),
-                            "payload": {},
-                        }
-                    )
-                    continue
-                # 3. Route to IPC or process locally
+                # 2. Route to IPC or execute locally before ACK/report
                 if ipc_available and should_route_command_to_ipc(
-                    str(command.get("command_type") or ""), command_consumer
+                    cmd_type, command_consumer
                 ):
                     app = cast(Any, ipc_server.config.app)  # type: ignore[union-attr]
                     push_pending_command(app, command)
+                    entry = _record_command_entry(
+                        command_journal,
+                        cid,
+                        cmd_type,
+                        "sent",
+                        None,
+                        routed=True,
+                    )
+                    await _deliver_recorded_command(
+                        client,
+                        config,
+                        device_id,
+                        retry_queue,
+                        command_journal,
+                        entry,
+                        attempt_ack=True,
+                    )
+                    continue
+
+                result: Dict[str, Any]
+                if cmd_type == "status_request":
+                    report = build_status_report(config)
+                    result = {
+                        "command_id": cid,
+                        "status": "completed",
+                        "result": report,
+                    }
                 else:
-                    if command.get("command_type") == "status_request":
-                        report = build_status_report(config)
+                    try:
+                        result = process_command(command, cached_permissions)
+                        # For collect_support_bundle, upload the zip to the
+                        # backend so technicians can download it centrally.
+                        if (
+                            cmd_type == "collect_support_bundle"
+                            and isinstance(result, dict)
+                            and result.get("status") == "completed"
+                        ):
+                            res: Any = result.get("result", {})
+                            zip_path = (
+                                res.get("path") if isinstance(res, dict) else None
+                            )
+                            if zip_path and os.path.exists(zip_path):
+                                try:
+                                    upload_url = (
+                                        f"{config['backend_url'].rstrip('/')}"
+                                        f"/api/v1/devices/{device_id}/support-bundle"
+                                    )
+                                    headers = get_auth_headers(config)
+                                    with open(zip_path, "rb") as fh:
+                                        files = {
+                                            "file": (
+                                                os.path.basename(zip_path),
+                                                fh,
+                                                "application/zip",
+                                            )
+                                        }
+                                        data = {"command_id": cid}
+                                        resp = await client.post(
+                                            upload_url,
+                                            headers=headers,
+                                            files=files,
+                                            data=data,
+                                            timeout=agent_timeout(
+                                                "http_upload_seconds"
+                                            ),
+                                        )
+                                    if resp.status_code == 200:
+                                        upload_info = resp.json()
+                                        res["download_url"] = upload_info.get(
+                                            "download_url"
+                                        )
+                                        res["bundle_id"] = upload_info.get("bundle_id")
+                                        result["result"] = res
+                                        logger.info(
+                                            "Support bundle uploaded: %s",
+                                            upload_info.get("download_url"),
+                                        )
+                                    else:
+                                        logger.warning(
+                                            "Support bundle upload failed: HTTP %d",
+                                            resp.status_code,
+                                        )
+                                except Exception as exc:  # noqa: BLE001
+                                    logger.warning(
+                                        "Support bundle upload failed: %s", exc
+                                    )
+                        # Emit command execution event to Live Logs
+                        try:
+                            from homepot.agent.utils.event_reporter import (
+                                emit_log_event,
+                            )
+
+                            cmd_status = result.get("status", "unknown")
+                            level = (
+                                "error" if cmd_status in ("failed", "error") else "info"
+                            )
+                            await emit_log_event(
+                                client,
+                                config,
+                                level=level,
+                                category="command",
+                                message=(
+                                    f"Command {cmd_status}: {cmd_type} "
+                                    f"({str(cid)[:8]})"
+                                ),
+                                context={
+                                    "command_id": cid,
+                                    "command_type": cmd_type,
+                                    "status": cmd_status,
+                                },
+                            )
+                        except Exception:
+                            pass
+                    except Exception as exc:
+                        logger.error(
+                            "Command %s failed to execute: %s",
+                            cid,
+                            exc,
+                            exc_info=True,
+                        )
                         result = {
                             "command_id": cid,
-                            "status": "completed",
-                            "result": report,
+                            "status": "failed",
+                            "result": {"error": f"Execution error: {exc}"},
                         }
-                    else:
-                        try:
-                            result = process_command(command, cached_permissions)
-                            # For collect_support_bundle, upload the zip to the
-                            # backend so technicians can download it centrally.
-                            if (
-                                command.get("command_type") == "collect_support_bundle"
-                                and isinstance(result, dict)
-                                and result.get("status") == "completed"
-                            ):
-                                res = result.get("result", {})
-                                zip_path = (
-                                    res.get("path") if isinstance(res, dict) else None
-                                )
-                                if zip_path and os.path.exists(zip_path):
-                                    try:
-                                        upload_url = (
-                                            f"{config['backend_url'].rstrip('/')}"
-                                            f"/api/v1/devices/{device_id}/support-bundle"
-                                        )
-                                        headers = get_auth_headers(config)
-                                        with open(zip_path, "rb") as fh:
-                                            files = {
-                                                "file": (
-                                                    os.path.basename(zip_path),
-                                                    fh,
-                                                    "application/zip",
-                                                )
-                                            }
-                                            data = {"command_id": cid}
-                                            resp = await client.post(
-                                                upload_url,
-                                                headers=headers,
-                                                files=files,
-                                                data=data,
-                                                timeout=agent_timeout(
-                                                    "http_upload_seconds"
-                                                ),
-                                            )
-                                        if resp.status_code == 200:
-                                            upload_info = resp.json()
-                                            res["download_url"] = upload_info.get(
-                                                "download_url"
-                                            )
-                                            res["bundle_id"] = upload_info.get(
-                                                "bundle_id"
-                                            )
-                                            result["result"] = res
-                                            logger.info(
-                                                "Support bundle uploaded: %s",
-                                                upload_info.get("download_url"),
-                                            )
-                                        else:
-                                            logger.warning(
-                                                "Support bundle upload failed: HTTP %d",
-                                                resp.status_code,
-                                            )
-                                    except Exception as exc:  # noqa: BLE001
-                                        logger.warning(
-                                            "Support bundle upload failed: %s", exc
-                                        )
-                            # Emit command execution event to Live Logs
-                            try:
-                                from homepot.agent.utils.event_reporter import (
-                                    emit_log_event,
-                                )
 
-                                cmd_type = command.get("command_type", "unknown")
-                                cmd_status = result.get("status", "unknown")
-                                level = (
-                                    "error"
-                                    if cmd_status in ("failed", "error")
-                                    else "info"
-                                )
-                                await emit_log_event(
-                                    client,
-                                    config,
-                                    level=level,
-                                    category="command",
-                                    message=(
-                                        f"Command {cmd_status}: {cmd_type} "
-                                        f"({str(cid)[:8]})"
-                                    ),
-                                    context={
-                                        "command_id": cid,
-                                        "command_type": cmd_type,
-                                        "status": cmd_status,
-                                    },
-                                )
-                            except Exception:
-                                pass
-                        except Exception as exc:
-                            logger.error(
-                                "Command %s failed to execute: %s",
-                                cid,
-                                exc,
-                                exc_info=True,
-                            )
-                            result = {
-                                "command_id": cid,
-                                "status": "failed",
-                                "result": {"error": f"Execution error: {exc}"},
-                            }
-                    # Native Android update/rollback commands are acknowledged
-                    # by the receiver report; do not post a non-terminal write
-                    # that could overwrite a fast native failure.
-                    if not result.get("deferred"):
-                        ok = await update_command_status(
-                            client,
-                            config,
-                            cid,
-                            result["status"],
-                            result.get("result"),
-                        )
-                        if not ok:
-                            retry_queue.enqueue(
-                                {
-                                    "url": (
-                                        f"{config['backend_url'].rstrip('/')}"
-                                        f"/api/v1/devices/{cid}/status"
-                                    ),
-                                    "payload": build_status_update_payload(
-                                        cid, result["status"], result.get("result")
-                                    ),
-                                    "method": "PUT",
-                                }
-                            )
-                    if command.get("command_type") == "status_request" and result.get(
-                        "result"
-                    ):
-                        await _report_status_to_live_logs(
-                            client, config, result["result"]
-                        )
-                    if command.get("command_type") == "restart_agent":
-                        # The result has been posted (or queued for retry); now
-                        # trigger a graceful shutdown that ends with the reserved
-                        # exit code so the Electron supervisor respawns the agent.
+                # Persist the result before ACK/status network I/O. This is
+                # the at-most-once commit point and the recovery source after
+                # process death or device reboot.
+                deferred = bool(result.get("deferred"))
+                entry = _record_command_entry(
+                    command_journal,
+                    cid,
+                    cmd_type,
+                    str(result.get("status") or "failed"),
+                    result.get("result"),
+                    deferred=deferred,
+                )
+                await _deliver_recorded_command(
+                    client,
+                    config,
+                    device_id,
+                    retry_queue,
+                    command_journal,
+                    entry,
+                    attempt_ack=True,
+                )
+
+                if cmd_type == "status_request" and result.get("result"):
+                    await _report_status_to_live_logs(client, config, result["result"])
+                if cmd_type == "restart_agent":
+                    # The result is persisted and reported (or queued for
+                    # retry); now trigger a graceful shutdown that ends with
+                    # the reserved exit code so the supervisor respawns it.
+                    logger.info("restart_agent: acknowledged; requesting agent restart")
+                    _request_agent_restart()
+                    shutdown_event.set()
+                    return
+                if cmd_type == "update_app":
+                    # Android update results are deferred/acknowledged until
+                    # the installer receiver reports terminal status, so never
+                    # signal on a failed result.
+                    if result.get("status") in {"completed", "sent"}:
                         logger.info(
-                            "restart_agent: acknowledged; requesting agent restart"
+                            "update_app: acknowledged; signaling host supervisor"
                         )
-                        _request_agent_restart()
-                        shutdown_event.set()
-                        return
-                    if command.get("command_type") == "update_app":
-                        # The result has been posted; signal the host
-                        # supervisor (native bridge on Android, reserved
-                        # stdout marker on desktop) to run the one-shot update.
-                        # Android native update results are deferred/acknowledged
-                        # until the installer receiver reports terminal status, so
-                        # never signal on a failed result.
-                        if result.get("status") in {"completed", "sent"}:
-                            logger.info(
-                                "update_app: acknowledged; signaling host supervisor"
-                            )
-                            _emit_app_action_request(
-                                "update_app", command.get("command_id")
-                            )
-                    if command.get("command_type") == "rollback_app":
-                        # Same channel as update_app, but the supervisor switches
-                        # to the `previous` update channel and allows a downgrade.
-                        if result.get("status") in {"completed", "sent"}:
-                            logger.info(
-                                "rollback_app: acknowledged; signaling host supervisor"
-                            )
-                            _emit_app_action_request(
-                                "rollback_app", command.get("command_id")
-                            )
+                        _emit_app_action_request(
+                            "update_app", command.get("command_id")
+                        )
+                if cmd_type == "rollback_app":
+                    # Same channel as update_app, but the supervisor switches
+                    # to the `previous` update channel and allows a downgrade.
+                    if result.get("status") in {"completed", "sent"}:
+                        logger.info(
+                            "rollback_app: acknowledged; signaling host supervisor"
+                        )
+                        _emit_app_action_request(
+                            "rollback_app", command.get("command_id")
+                        )
         except DeviceSuspendedError as e:
             logger.info("Pending commands paused: device suspended (%s)", e)
         except DeviceRemovedError as e:
@@ -1304,13 +1498,16 @@ async def command_result_loop(
     config: Dict[str, Any],
     retry_queue: RetryQueue,
     ipc_server: Server | None,
+    command_journal: Optional[CommandJournal] = None,
 ) -> None:
     """Pick up command results submitted by the real device via IPC and forward to backend.
 
     Polls the IPC result store at a fixed interval and submits each result
-    via ``PUT /api/v1/devices/{command_id}/status``.
+    via ``PUT /api/v1/devices/{command_id}/status``. When a journal is
+    configured the result is persisted before the network write.
     """
     interval = int(config.get("command_poll_interval_seconds", 60))
+    device_id = str(config.get("device_id", ""))
     while True:
         try:
             if ipc_server is not None:
@@ -1319,6 +1516,35 @@ async def command_result_loop(
                     cid, result = _pop_next_result(app)
                     if cid is None or result is None:
                         break
+                    if command_journal is not None:
+                        existing = command_journal.get(cid)
+                        command_type = (
+                            str(existing.get("command_type") or "ipc")
+                            if existing is not None
+                            else "ipc"
+                        )
+                        entry = command_journal.record(
+                            cid,
+                            command_type,
+                            str(result.get("status") or "failed"),
+                            result.get("result"),
+                            acked=(
+                                bool(existing.get("acked"))
+                                if existing is not None
+                                else False
+                            ),
+                            reported=False,
+                        )
+                        await _deliver_recorded_command(
+                            client,
+                            config,
+                            device_id,
+                            retry_queue,
+                            command_journal,
+                            entry,
+                            attempt_ack=True,
+                        )
+                        continue
                     ok = await update_command_status(
                         client,
                         config,
@@ -1327,17 +1553,12 @@ async def command_result_loop(
                         result.get("result"),
                     )
                     if not ok:
-                        retry_queue.enqueue(
-                            {
-                                "url": (
-                                    f"{config['backend_url'].rstrip('/')}"
-                                    f"/api/v1/devices/{cid}/status"
-                                ),
-                                "payload": build_status_update_payload(
-                                    cid, result["status"], result.get("result")
-                                ),
-                                "method": "PUT",
-                            }
+                        _enqueue_status_retry(
+                            retry_queue,
+                            config,
+                            cid,
+                            result["status"],
+                            result.get("result"),
                         )
         except DeviceSuspendedError as e:
             logger.info("Command results paused: device suspended (%s)", e)
@@ -2454,6 +2675,10 @@ async def run_agent(
 
     cred = create_credential_storage()
     retry_queue = RetryQueue()
+    command_journal = CommandJournal(
+        max_entries=int(config.get("command_journal_max_entries", 500)),
+        ttl_seconds=int(config.get("command_journal_ttl_seconds", 86400)),
+    )
     submission_log = SubmissionLog(
         Path(config["submission_log_path"])
         if config.get("submission_log_path")
@@ -2595,10 +2820,17 @@ async def run_agent(
                     ipc_server,
                     push_listener.wake_event,
                     shutdown_event,
+                    command_journal=command_journal,
                 )
             ),
             asyncio.ensure_future(
-                command_result_loop(client, config, retry_queue, ipc_server)
+                command_result_loop(
+                    client,
+                    config,
+                    retry_queue,
+                    ipc_server,
+                    command_journal=command_journal,
+                )
             ),
             asyncio.ensure_future(
                 _watchdog_loop(
