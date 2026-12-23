@@ -3,11 +3,17 @@
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import random
 import tempfile
 
 import pytest
 
-from homepot.agent.utils.retry_queue import RetryQueue, _backoff_delay
+from homepot.agent.utils import retry_queue as retry_queue_module
+from homepot.agent.utils.retry_queue import (
+    RetryQueue,
+    _backoff_delay,
+    _jittered_backoff,
+)
 
 
 def _make_item(
@@ -292,3 +298,200 @@ class TestRetryQueue:
         queue = RetryQueue(queue_file=nested)
         queue.save([{"url": "http://x.com", "payload": {}}])
         assert nested.exists()
+
+
+class TestRetryQueueHardening:
+    """Tests for bounds, TTL, dedupe, priority, jitter, and atomic writes."""
+
+    @pytest.fixture
+    def queue_file(self, tmp_path: Path) -> Path:
+        """Return a temporary queue file path."""
+        return tmp_path / "retry_queue.json"
+
+    def test_jitter_stays_within_configured_bounds(self) -> None:
+        """Jittered backoff remains within 80-120% of the base delay."""
+        rng = random.Random(42)
+        for retry_count in range(0, 9):
+            base = _backoff_delay(retry_count)
+            upper = min(retry_queue_module._MAX_DELAY, base * 1.2)
+            for _ in range(20):
+                delay = _jittered_backoff(retry_count, rng)
+                assert base * 0.8 <= delay <= upper
+
+    def test_queue_is_capped_and_keeps_high_priority(self, queue_file: Path) -> None:
+        """A long outage cannot exceed max_entries and preserves command traffic."""
+        queue = RetryQueue(queue_file=queue_file, max_entries=2)
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/agent/heartbeat",
+                "payload": {"status": "ONLINE"},
+            }
+        )
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/agent/telemetry",
+                "payload": {"cpu": 1},
+            }
+        )
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/devices/cmd-1/status",
+                "payload": {"status": "completed"},
+                "method": "PUT",
+            }
+        )
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/agent/alert",
+                "payload": {"title": "offline"},
+            }
+        )
+        items = queue.load()
+        assert len(items) == 2
+        urls = [item["url"] for item in items]
+        assert any("cmd-1/status" in url for url in urls)
+        assert any("/agent/alert" in url for url in urls)
+        assert not any("heartbeat" in url for url in urls)
+        assert not any("telemetry" in url for url in urls)
+
+    def test_expired_items_are_pruned_by_ttl(self, queue_file: Path) -> None:
+        """Per-item TTL removes stale queued payloads."""
+        now = datetime.now(timezone.utc)
+        queue = RetryQueue(queue_file=queue_file, ttl_seconds=60)
+        queue.save(
+            [
+                {
+                    "url": "https://api.example.com/api/v1/agent/telemetry",
+                    "payload": {"old": True},
+                    "queued_at": (now - timedelta(hours=2)).isoformat(),
+                },
+                {
+                    "url": "https://api.example.com/api/v1/agent/alert",
+                    "payload": {"fresh": True},
+                    "queued_at": now.isoformat(),
+                },
+            ]
+        )
+        items = queue.load()
+        assert len(items) == 1
+        assert items[0]["payload"] == {"fresh": True}
+
+    def test_snapshot_endpoints_dedupe_to_latest_payload(
+        self, queue_file: Path
+    ) -> None:
+        """Heartbeat/telemetry snapshots replace older queued snapshots."""
+        queue = RetryQueue(queue_file=queue_file)
+        heartbeat = "https://api.example.com/api/v1/agent/heartbeat"
+        telemetry = "https://api.example.com/api/v1/agent/telemetry"
+        queue.enqueue({"url": heartbeat, "payload": {"seq": 1}})
+        queue.enqueue({"url": telemetry, "payload": {"cpu": 1}})
+        queue.enqueue({"url": heartbeat, "payload": {"seq": 2}})
+        queue.enqueue({"url": telemetry, "payload": {"cpu": 2}})
+        items = queue.load()
+        assert len(items) == 2
+        by_url = {item["url"]: item["payload"] for item in items}
+        assert by_url[heartbeat] == {"seq": 2}
+        assert by_url[telemetry] == {"cpu": 2}
+
+        # Different command IDs must not dedupe into one another.
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/devices/cmd-1/status",
+                "payload": {"status": "completed"},
+                "method": "PUT",
+            }
+        )
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/devices/cmd-2/status",
+                "payload": {"status": "completed"},
+                "method": "PUT",
+            }
+        )
+        urls = [item["url"] for item in queue.load()]
+        assert sum("cmd-1/status" in url for url in urls) == 1
+        assert sum("cmd-2/status" in url for url in urls) == 1
+        assert all(
+            item.get("method") == "PUT"
+            for item in queue.load()
+            if "/status" in item["url"]
+        )
+
+    def test_dequeue_ready_prioritises_command_traffic(self, queue_file: Path) -> None:
+        """Command ACK/status entries are returned before alerts/logs/snapshots."""
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        queue = RetryQueue(queue_file=queue_file)
+        queue.save(
+            [
+                {
+                    "url": "https://api.example.com/api/v1/agent/telemetry",
+                    "payload": {"cpu": 1},
+                    "next_retry_at": past,
+                },
+                {
+                    "url": "https://api.example.com/api/v1/agent/logs",
+                    "payload": {"message": "line"},
+                    "next_retry_at": past,
+                },
+                {
+                    "url": "https://api.example.com/api/v1/agent/alert",
+                    "payload": {"title": "alert"},
+                    "next_retry_at": past,
+                },
+                {
+                    "url": "https://api.example.com/api/v1/devices/cmd-1/status",
+                    "payload": {"status": "completed"},
+                    "method": "PUT",
+                    "next_retry_at": past,
+                },
+                {
+                    "url": "https://api.example.com/api/v1/devices/dev-1/commands/cmd-1/ack",
+                    "payload": {},
+                    "next_retry_at": past,
+                },
+            ]
+        )
+        ready = queue.dequeue_ready()
+        assert len(ready) == 5
+        assert "/status" in ready[0]["url"] or "/ack" in ready[0]["url"]
+        assert "/status" in ready[1]["url"] or "/ack" in ready[1]["url"]
+        assert "/agent/alert" in ready[2]["url"]
+        assert "/agent/logs" in ready[3]["url"]
+        assert "/agent/telemetry" in ready[4]["url"]
+
+    def test_atomic_write_leaves_previous_file_on_replace_failure(
+        self, queue_file: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed atomic replace preserves the last valid queue file."""
+        queue = RetryQueue(queue_file=queue_file)
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/agent/alert",
+                "payload": {"seq": 1},
+            }
+        )
+        before = json.loads(queue_file.read_text(encoding="utf-8"))
+
+        def fail_replace(_src: str, _dst: Path) -> None:
+            raise OSError("simulated process kill before replace")
+
+        monkeypatch.setattr(retry_queue_module.os, "replace", fail_replace)
+        queue.enqueue(
+            {
+                "url": "https://api.example.com/api/v1/agent/alert",
+                "payload": {"seq": 2},
+            }
+        )
+        after = json.loads(queue_file.read_text(encoding="utf-8"))
+        assert after == before
+        assert not list(queue_file.parent.glob("*.tmp"))
+
+    def test_corrupt_file_is_quarantined_and_recoverable(
+        self, queue_file: Path
+    ) -> None:
+        """Malformed queue files are moved aside instead of silently lost."""
+        queue_file.write_text("{bad json", encoding="utf-8")
+        queue = RetryQueue(queue_file=queue_file)
+        assert queue.load() == []
+        assert not queue_file.exists()
+        assert list(queue_file.parent.glob("retry_queue.json.corrupt-*"))

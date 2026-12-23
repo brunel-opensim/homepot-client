@@ -2674,7 +2674,10 @@ async def run_agent(
     configure_agent_logging(**log_kwargs)
 
     cred = create_credential_storage()
-    retry_queue = RetryQueue()
+    retry_queue = RetryQueue(
+        max_entries=int(config.get("retry_queue_max_entries", 500)),
+        ttl_seconds=int(config.get("retry_queue_ttl_seconds", 7 * 24 * 60 * 60)),
+    )
     command_journal = CommandJournal(
         max_entries=int(config.get("command_journal_max_entries", 500)),
         ttl_seconds=int(config.get("command_journal_ttl_seconds", 86400)),
