@@ -5,7 +5,7 @@ import json
 import logging
 import sys
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 from homepot.agent.utils.wns_push import WNSPushChannelManager
 
@@ -52,34 +52,86 @@ class PushWakeupListener:
         self._mqtt_password = mqtt_password
         self._topic = f"{topic_prefix}/{device_id}/commands"
         self._event = asyncio.Event()
+        self._heartbeat_event = asyncio.Event()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._client: Any = None
         self._wns_mgr = wns_channel_mgr
+        self._wake_callback: Optional[Callable[[], Awaitable[None]]] = None
+        self._wake_scheduled = False
+        self._wake_task: Optional[asyncio.Task[None]] = None
 
     @property
     def wake_event(self) -> asyncio.Event:
-        """Return the ``asyncio.Event`` set when a push notification arrives."""
+        """Return the command-poller event set when a push arrives."""
         return self._event
+
+    @property
+    def heartbeat_wake_event(self) -> asyncio.Event:
+        """Return the heartbeat event set when a push/network wake arrives."""
+        return self._heartbeat_event
 
     @property
     def wns_channel_mgr(self) -> Optional[WNSPushChannelManager]:
         """Return the optional WNS channel manager."""
         return self._wns_mgr
 
-    def wake(self) -> None:
-        """Set the wake event safely from any thread.
+    def set_wake_callback(
+        self, callback: Optional[Callable[[], Awaitable[None]]]
+    ) -> None:
+        """Set an async callback to run before waking receivers.
 
-        Native FCM callbacks and manual refresh actions can call this without
-        running on the asyncio event loop thread.
+        The agent uses this to reset stale HTTP connections after a network
+        handoff or Doze resume before heartbeat and command polling resume.
+        """
+        self._wake_callback = callback
+
+    def _set_wake_events(self) -> None:
+        """Set both wake events on the event-loop thread."""
+        self._wake_scheduled = False
+        self._event.set()
+        self._heartbeat_event.set()
+
+    async def _run_wake_callback(self) -> None:
+        """Run the optional connection reset callback, then wake receivers."""
+        callback = self._wake_callback
+        try:
+            if callback is not None:
+                try:
+                    await callback()
+                except Exception as exc:  # noqa: BLE001 - never lose the wake signal
+                    logger.warning("Wake callback failed: %s", exc)
+            self._set_wake_events()
+        except asyncio.CancelledError:
+            self._wake_scheduled = False
+            raise
+        finally:
+            self._wake_task = None
+
+    def _handle_loop_wake(self) -> None:
+        """Schedule one wake callback run on the event-loop thread."""
+        if self._wake_scheduled:
+            return
+        self._wake_scheduled = True
+        if self._wake_callback is None:
+            self._set_wake_events()
+            return
+        self._wake_task = asyncio.ensure_future(self._run_wake_callback())
+
+    def wake(self) -> None:
+        """Set the wake events safely from any thread.
+
+        Native FCM callbacks, network-change callbacks, and manual refresh
+        actions can call this without running on the asyncio event loop thread.
         """
         loop = self._loop
         if loop is not None and not loop.is_closed():
             try:
-                loop.call_soon_threadsafe(self._event.set)
+                loop.call_soon_threadsafe(self._handle_loop_wake)
                 return
             except RuntimeError:
                 pass
         self._event.set()
+        self._heartbeat_event.set()
 
     async def start(self) -> None:
         """Connect to the MQTT broker and start WNS channel registration."""
@@ -147,6 +199,15 @@ class PushWakeupListener:
         """Stop WNS refresh and disconnect from MQTT broker."""
         _unregister_active_listener(self)
         self._loop = None
+        self._wake_callback = None
+        wake_task = self._wake_task
+        self._wake_task = None
+        if wake_task is not None and not wake_task.done():
+            wake_task.cancel()
+            try:
+                await wake_task
+            except asyncio.CancelledError:
+                pass
         if self._wns_mgr is not None:
             await self._wns_mgr.stop_background_refresh()
         if self._client is not None:

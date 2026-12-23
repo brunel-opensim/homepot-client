@@ -161,11 +161,11 @@ and record the evidence directory and command in the Notes column. See
 | 8.2 | Reconnect network → device shows online and queued payloads flush | Dashboard shows online; no duplicate commands | | |
 | 8.3 | Offline escalation alert created after 5 min | Warning alert in Alerts page | | |
 | 8.4 | Wi-Fi to mobile-data handoff | At most one missed heartbeat/poll; automatic recovery | | |
-| 8.5 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes | | |
+| 8.5 | Screen off / device sleeps → wakes → reconnects | Heartbeat resumes; record FCM/network wake marker and HTTP reset recovery | | |
 | 8.6 | Battery optimisation / Doze observed | Document effect on heartbeat and polling | | |
 | 8.7 | App in background | Heartbeat continues or document background restriction | | |
 | 8.8 | Ordinary process kill → service restarts | `START_STICKY`/service recreation returns runtime and heartbeat | | |
-| 8.9 | Force-stop app | Stopped state documented; no automatic restart until user launch; offline after threshold | | |
+| 8.9 | Force-stop app | Stopped state documented; no automatic restart or FCM/network wake until user launch; offline after threshold | | |
 | 8.10 | Hung runtime | Watchdog force-stops and restarts; or record JVM test coverage if not device-testable | | |
 | 8.11 | Reboot/unlock without opening app | Service and agent return online after unlock | | |
 | 8.12 | App update/package replacement | Agent returns online and credentials persist | | |

@@ -116,7 +116,7 @@ Key files:
 | Area | Path |
 |---|---|
 | Plugin and service | `user_app/android/app/src/main/java/com/homepot/agent/HomepotAgentPlugin.java`, `HomepotAgentService.java` |
-| Supervision/runtime host | `AgentSupervisor.java`, `PythonRuntimeHost.java`, `AgentRuntimeManager.java` |
+| Supervision/runtime host | `AgentSupervisor.java`, `PythonRuntimeHost.java`, `AgentRuntimeManager.java`, `AgentNetworkMonitor.java` |
 | Native action bridge | `PythonBridgeCallback.java`, `NativeActionExecutor.java` |
 | APK updater | `ApkUpdateFeed.java`, `ApkUpdateManager.java`, `ApkInstallReceiver.java`, `ApkResultOutbox.java`, `ApkResultRetryService.java` |
 | Process IPC/storage | `AgentProcess.java`, `AgentControlProvider.java`, `AgentControlClient.java`, `AgentStoreProvider.java`, `AgentStatusJson.java`, `AgentPython.java` |
@@ -124,8 +124,8 @@ Key files:
 | FCM | `AgentPushTokens.java`, `HomepotFirebaseMessagingService.java` |
 | Boot/battery | `BootReceiver.java`, `HomepotAgentPlugin.batteryOptimizationSettingsIntent()` |
 | Python bridge/entry | `backend/src/homepot/agent/android_bridge.py`, `android_entry.py` |
-| Python runtime/commands | `backend/src/homepot/agent/real_device_agent.py`, `utils/command_poller.py` |
-| Tests | `backend/tests/test_android_bridge.py`, `AgentSupervisorTest.java`, `AgentStatusTest.java`, `AgentLifecycleTest.java`, `PythonRuntimeTest.java` |
+| Python runtime/commands | `backend/src/homepot/agent/real_device_agent.py`, `utils/command_poller.py`, `utils/http_client.py`, `utils/push_listener.py` |
+| Tests | `backend/tests/test_android_bridge.py`, `backend/tests/test_agent_network_resilience.py`, `AgentSupervisorTest.java`, `AgentStatusTest.java`, `AgentLifecycleTest.java`, `PythonRuntimeTest.java` |
 
 ## 3. Embedded runtime and lifecycle
 
@@ -160,6 +160,20 @@ Key files:
   Python watchdog, independent of backend heartbeat success. If no activity
   arrives within the watchdog window, the supervisor forces the old runtime
   down and starts a fresh one.
+- `AgentRuntimeManager` registers `AgentNetworkMonitor`
+  (`ConnectivityManager.registerDefaultNetworkCallback`) while the local
+  runtime is started and unregisters it on intentional stop, cleanup, remote
+  unpair, and service destruction. When the default network regains validated
+  internet capabilities after a Wi-Fi/mobile handoff or Doze wake, the
+  `:agent` process wakes the Python runtime through the same native wake path
+  used by FCM and manual refresh. The wake callback swaps the shared
+  `ResettableAsyncClient` to a fresh `httpx.AsyncClient` connection pool
+  before setting the heartbeat, command-poll, and retry-flush wake events, so
+  stale keep-alive sockets are retired (closed after 15 seconds to let
+  in-flight requests finish) and the next request runs without waiting out
+  the heartbeat, poll, or retry interval. `httpx` has no `pool_pre_ping`
+  option; its default 5-second keep-alive expiry plus this explicit reset
+  cover idle and handoff sockets without custom pool limits.
 - `PythonRuntimeHost` keeps ownership of the Python-owning thread separate from
   restart waiters, serializes startup with stop requests, joins/interrupts the
   previous owner before a new runtime starts, and latches early stop requests.
@@ -373,10 +387,24 @@ and Live Logs pages for runtime visibility. Native logcat tags include
   `pushChannel=unavailable`, and `pollingFallback=true`.
 - Data-only high-priority messages call the runtime wake bridge
   (`AgentRuntimeManager.onPushWakeup` -> `AgentSupervisor.wake` -> Python
-  `request_push_wake`) and emit a `pushWakeup` plugin event. Visible payloads
-  post a native user notification. Each received payload emits the
-  credential-free `HomepotFcmService` log marker `FCM push payload received` so
-  device validation can distinguish FCM delivery from HTTP polling.
+  `request_push_wake`) and emit a `pushWakeup` plugin event. The same Python
+  wake path resets HTTP connections and wakes heartbeat, command-poll, and
+  retry-flush loops. Visible payloads post a native user notification. Each
+  received payload emits the credential-free `HomepotFcmService` log marker
+  `FCM push payload received` so device validation can distinguish FCM
+  delivery from HTTP polling.
+- FCM wake-up only covers an active runtime. A high-priority data message can
+  wake the running foreground `:agent` process (for example during Doze), but
+  it cannot wake a force-stopped package, a stopped service, or an unpaired
+  device; Android blocks delivery to force-stopped packages until the user
+  opens the app. Ordinary process-kill recovery relies on the foreground
+  `START_STICKY` service path, not on FCM.
+- WakeLock trade-off: no persistent partial `WakeLock` is held. The foreground
+  service plus high-priority FCM wake and network callbacks are sufficient to
+  resume sends, and a continuous lock would regress battery and Doze behavior.
+  A bounded one-shot `WakeLock` around critical network sends is only
+  justified if on-device Doze evidence shows deferred sends after wake; record
+  that evidence before adding one.
 - Native token forwarding uses a single-thread executor and reads the latest
   persisted token at delivery time; Python deduplicates identical token
   updates.
@@ -555,8 +583,9 @@ behaviour.
 
 - Python unit tests: bridge events/actions, credential key reconciliation and
   identity, config loading, command gating, battery native action errors,
-  token refresh ordering/stale-retry supersession, lifecycle result codes, and
-  notification/permission failure behavior.
+  token refresh ordering/stale-retry supersession, lifecycle result codes,
+  notification/permission failure behavior, and network-wake HTTP client reset
+  with immediate heartbeat/command/retry wake-ups.
 - JVM unit tests: supervisor backoff/crash budget/intentional stop/unpair/hang
   watchdog and status JSON serialization without secrets.
 - Instrumented API 37 emulator tests: manifest permissions/receiver/services/

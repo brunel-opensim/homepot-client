@@ -72,6 +72,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     private final ScheduledExecutorService executor;
     private final PythonRuntimeHost host;
     private final AgentSupervisor supervisor;
+    private final AgentNetworkMonitor networkMonitor;
     private final ApkUpdateManager apkUpdateManager;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final Object stateLock = new Object();
@@ -101,6 +102,7 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             );
             this.host = null;
             this.supervisor = null;
+            this.networkMonitor = null;
             this.apkUpdateManager = null;
             registerRemoteEventReceiver();
             return;
@@ -154,6 +156,19 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             scheduler,
             System::currentTimeMillis
         );
+        this.networkMonitor = new AgentNetworkMonitor(
+            appContext,
+            this::onNetworkAvailable
+        );
+    }
+
+    /** Wake heartbeat/command polling when the default network is regained. */
+    private void onNetworkAvailable() {
+        if (remote) {
+            return;
+        }
+        Log.i(TAG, "Default network available; waking agent runtime");
+        wake();
     }
 
     private void registerRemoteEventReceiver() {
@@ -241,6 +256,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             if (supervisor.isUnpaired()) {
                 supervisor.clearUnpaired();
             }
+            if (networkMonitor != null) {
+                networkMonitor.start();
+            }
             supervisor.start();
             return true;
         }
@@ -255,6 +273,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
                 null
             );
             return;
+        }
+        if (networkMonitor != null) {
+            networkMonitor.stop();
         }
         supervisor.stop();
     }
@@ -407,6 +428,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
             cleaningUp = true;
         }
         setAgentEnabledBestEffort(false);
+        if (networkMonitor != null) {
+            networkMonitor.stop();
+        }
         supervisor.stop();
         executor.execute(() -> {
             long stopWaitMs = shutdownWaitTimeoutMs();
@@ -945,6 +969,9 @@ final class AgentRuntimeManager implements AgentSupervisor.Listener {
     @Override
     public void onUnpaired() {
         setAgentEnabledBestEffort(false);
+        if (networkMonitor != null) {
+            networkMonitor.stop();
+        }
         try {
             cleanupLocalState();
         } catch (RuntimeException error) {

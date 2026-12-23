@@ -51,6 +51,7 @@ RUNTIME_MODULES = (
     "homepot.agent.android_entry",
     "homepot.agent.utils.command_journal",
     "homepot.agent.utils.command_poller",
+    "homepot.agent.utils.http_client",
     "homepot.agent.utils.local_ipc",
     "homepot.agent.utils.os_identity",
     "homepot.agent.utils.push_listener",
@@ -315,7 +316,7 @@ def request_stop() -> bool:
 
 
 def wake() -> bool:
-    """Wake the command poller from any thread (native push / manual refresh)."""
+    """Wake heartbeat/command polling from any thread (push/network/refresh)."""
     return request_push_wake()
 
 
