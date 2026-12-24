@@ -11,7 +11,9 @@ behaviour with a test certificate. They do not prove OEM firmware behaviour,
 production signing, or real FCM delivery. Record those results with
 `docs/test-results/android-device-template.md`. Raw snapshots stay under the
 git-ignored `soak-runs/android-evidence/` directory; put only reviewed
-summaries and findings in the committed test report.
+summaries and findings in the committed test report. Completed resilience
+examples: `docs/test-results/android-brunel-2026-12-23.md` and
+`docs/test-results/android-brunel-2026-12-24.md` (with reproducible commands).
 
 ## 1. What the collector does
 
