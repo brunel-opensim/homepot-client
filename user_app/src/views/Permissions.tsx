@@ -457,7 +457,7 @@ export default function Permissions() {
               <span className="text-slate-500 text-xs">
                 {manageSupported
                   ? manageKey === MANAGE_ACCESS_KEY
-                    ? "Update/roll back the HOMEPOT app, apply configuration and screen-lock/app policies, start/stop apps, restart the agent, and reboot with device owner. Android does not grant root access."
+                    ? "Update/roll back the HOMEPOT app, apply configuration and screen-lock/app policies, start/stop apps, restart the agent, allow the app-sandbox shell, and reboot with device owner. Android does not grant root access."
                     : "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system."
                   : "Not supported on this OS"}
               </span>

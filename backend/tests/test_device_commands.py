@@ -529,6 +529,43 @@ def test_run_command_queues_after_root_grant(client: TestClient) -> None:
     assert resp.json()["command_type"] == "run_command"
 
 
+def test_unprivileged_shell_requires_manage_grant(client: TestClient) -> None:
+    """Free-form shell commands are Manage-gated on desktop and Android."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], "Windows 11")
+    _set_permissions(ctx["device_id"], {"command_execution": True})
+    payload = {
+        "command_type": "run_command_unprivileged",
+        "payload": {"data": {"command": "whoami"}},
+    }
+    denied = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json=payload,
+        headers=ctx["auth_headers"],
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["missing_permissions"] == ["root_access"]
+
+    _set_device_os(ctx["device_id"], "Android 14")
+    _set_permissions(ctx["device_id"], {"command_execution": True})
+    denied_android = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json=payload,
+        headers=ctx["auth_headers"],
+    )
+    assert denied_android.status_code == 403
+    assert denied_android.json()["detail"]["missing_permissions"] == ["manage_access"]
+
+    _set_permissions(ctx["device_id"], {"manage_access": True})
+    allowed_android = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json=payload,
+        headers=ctx["auth_headers"],
+    )
+    assert allowed_android.status_code == 201, allowed_android.text
+    assert allowed_android.json()["command_type"] == "run_command_unprivileged"
+
+
 def test_android_update_commands_use_manage_access_grant(
     client: TestClient,
 ) -> None:

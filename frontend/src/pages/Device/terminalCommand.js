@@ -35,20 +35,22 @@ export function localTerminalCommand(input) {
  * Build the device command for a terminal entry.
  *
  * Single-line input uses `run_command` (elevated) or `run_command_unprivileged`
- * (Monitor tier). Multi-line input uses `run_script` when the owner granted
- * root_access, because that is the only path that preserves newlines all the
- * way to the shell. Without root_access the unprivileged runner still receives
- * the whole text as a single argument, so its newlines survive too.
+ * (unprivileged user/app-sandbox shell). Multi-line input uses `run_script`
+ * when the owner granted Manage/root_access on desktop, because that is the
+ * only path that preserves newlines all the way to the shell. On Android the
+ * request always stays `run_command_unprivileged`; the unprivileged runner
+ * receives the whole text as a single argument, so its newlines survive too.
  *
  * @param {string} input Raw terminal input.
- * @param {{elevated?: boolean}} options Owner grants for this device.
+ * @param {{elevated?: boolean, osFamily?: string|null}} options Owner grants and OS family for this device.
  * @returns {{commandType: string, data: object}|null} Command, or null when empty.
  */
-export function buildRemoteShellRequest(input, { elevated = false } = {}) {
+export function buildRemoteShellRequest(input, { elevated = false, osFamily = null } = {}) {
   const trimmed = String(input ?? '').trim();
   if (!trimmed) return null;
   const timeout_seconds = 300;
-  if (!elevated) {
+  const isAndroid = String(osFamily ?? '').toLowerCase() === 'android';
+  if (isAndroid || !elevated) {
     return {
       commandType: 'run_command_unprivileged',
       data: { command: trimmed, timeout_seconds },

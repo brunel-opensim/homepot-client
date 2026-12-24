@@ -49,6 +49,7 @@ Desktop/server keeps `root_access` for the same command types.
 | `set_app_policy` / Set App Policy | `DevicePolicyManager.setApplicationHidden` | Device owner | See [app policy details](#5-app-policy-details). Persists `app_policy.json` and tracks packages hidden by HOMEPOT in `shared_prefs/homepot_device_policy.xml`. |
 | `start_program` / Start Program | `PackageManager` launch intent (device-owner background launch exemption) | Device owner | Accepts `package` (or resolves a launcher app label/name); unsuspends a package first if HOMEPOT suspended it, then launches its launcher activity. Args are rejected; no `working_dir`/`wait` handling. |
 | `stop_program` / Stop Program | `DevicePolicyManager.setPackagesSuspended` | Device owner | Suspends the app package so it cannot launch/run and hides its notifications; Start Program resumes it. Refuses to stop HOMEPOT Agent itself. `force`/`pid` are not used on Android; `package` is required. |
+| `run_command_unprivileged` / Direct Connect shell | `/system/bin/sh` in the app sandbox | App-level | Fresh process per entry as the HOMEPOT app UID; no root or elevation; Manage grant required; agent revalidates Manage immediately before execution; 300-second timeout and 64 KiB output cap; full Dashboard Push History and limited User App history. |
 
 The Dashboard composer maps these actions to `manage_access` on Android and
 shows **Not Supported** for root-gated commands Android cannot perform.
@@ -134,8 +135,10 @@ These remain Monitor-tier (`command_execution`), not `manage_access`:
   libraries, and apps without a launcher icon are not listed. Package names
   from this listing are the intended input for `set_app_policy`,
   `start_program`, and `stop_program`.
-- `run_command_unprivileged`: app-sandbox shell context; it is not a root
-  shell.
+- `run_command_unprivileged` / Direct Connect shell is **not** in this
+  Monitor-tier list: it is Manage-gated on Android because free-form shell
+  access can modify app-private state. See section 2 and
+  `docs/android-direct-connect.md`.
 
 ## 7. Unsupported commands and why
 
@@ -145,7 +148,7 @@ These commands remain root-gated on Android and the Dashboard shows
 | Command(s) | Why Android cannot do it as a normal app | Current behaviour / workaround |
 |---|---|---|
 | `run_command`, `run_script` | No root/elevated execution and no SYSTEM service equivalent. App sandbox shell already exists as `run_command_unprivileged` | Permission denied (root_access). Do not map root shell commands to Manage; that would downgrade their meaning. |
-| `scan_filesystem` | No root filesystem access; only the app sandbox is visible | Permission denied. Use `run_command_unprivileged` or app-private diagnostics for sandbox inspection. |
+| `scan_filesystem` | No root filesystem access; only the app sandbox is visible | Permission denied. Use app-private diagnostics or the Manage-gated app-sandbox shell (`run_command_unprivileged` / Direct Connect) for sandbox inspection. |
 | `shutdown` | `DevicePolicyManager` exposes `reboot()`, not power-off; `PowerManager.shutdown` is not a public app API | Permission denied. Use `restart` with device owner. |
 | `restart_service`, `set_service_state` | Android has no public API for third-party apps/DPC to control arbitrary OS services | Permission denied. Use `restart_agent` for the HOMEPOT foreground agent service, or OEM/EMM tooling for OS services. |
 | `set_wifi_policy` | No standard device-owner API for SSID allow/block lists across OEM builds; Wi-Fi configuration is increasingly delegated to EMM/network suggestions | Permission denied and the handler returns an explicit Android-unsupported error. Use Android EMM/MDM for Wi-Fi policy. |

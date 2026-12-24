@@ -144,13 +144,14 @@ The command poller (`command_poller.py:589-609`) includes macOS-specific impleme
 ### Remote Access (Direct Connect)
 
 The Dashboard's Direct Connect widget opens a remote terminal to the device.
-Each line typed is queued as `run_command` (Manage tier) or
-`run_command_unprivileged` (Monitor tier) and executed on the host:
+Direct Connect requires the Manage grant (`root_access`). Monitor-only devices
+have no shell access. Each entry is queued as `run_command`/`run_script`
+(elevated) or `run_command_unprivileged` (unprivileged desktop shell):
 
 - `run_command` runs through the scoped `homepot-ctl run exec` helper
   (elevated).
 - `run_command_unprivileged` runs via `/bin/sh -c` in the agent's own
-  context.
+  context and is also Manage-gated.
 
 See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 `docs/pos-management.md` (Direct Connect) for tiers, limits and security.

@@ -79,7 +79,7 @@ const FALLBACK_COMMAND_TEMPLATES = {
     action: 'run_command_unprivileged',
     supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Run Commands',
-    permission: 'command_execution',
+    permission: 'root_access',
     defaultData: {
       command: 'ipconfig',
       timeout_seconds: 30,
@@ -99,12 +99,12 @@ const FALLBACK_COMMAND_TEMPLATES = {
       },
     },
     description:
-      'Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android).',
+      'Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android). Requires Manage access.',
     permissionByOS: {
-      windows: 'command_execution',
-      macos: 'command_execution',
-      linux: 'command_execution',
-      android: 'command_execution',
+      windows: 'root_access',
+      macos: 'root_access',
+      linux: 'root_access',
+      android: 'manage_access',
     },
   },
   APPLY_CONFIG: {

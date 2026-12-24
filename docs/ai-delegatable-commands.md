@@ -75,7 +75,7 @@ combinations fail closed rather than silently downgrading:
 | 16 | `install_program` | `install_program` | `package`, `timeout_seconds` | Install via winget |
 | 17 | `uninstall_program` | `uninstall_program` | `package`, `timeout_seconds` | Uninstall via winget |
 | 18 | `update_program` | `update_program` | `package`, `timeout_seconds` | Update a single program |
-| 19 | `run_command_unprivileged` | `run_command_unprivileged` | `command`, `timeout_seconds` | Run command as user |
+| 19 | `run_command_unprivileged` | `run_command_unprivileged` | `command`, `timeout_seconds` | Run command as unprivileged user; Manage-gated (Android uses app-sandbox `/system/bin/sh`) |
 | 20 | `notify_user` | `notify_user` | `message`, `title` (optional) | Show a message to the person at the device |
 | 21 | `disk_cleanup` | `disk_cleanup` | `max_age_days` | Clear old temp files and caches to reclaim space |
 | 22 | `set_service_state` | `set_service_state` | `service_name`, `action` | Enable/disable/start/stop a service |

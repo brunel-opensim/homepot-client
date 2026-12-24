@@ -24,7 +24,8 @@ export function emitPermissionsChanged(): void {
 //   filesystem scans, config/firmware updates, reboot/shutdown);
 // - Android: manage_access (non-root Manage tier for app update/rollback,
 //   configuration, screen-lock/app policies, app controls, agent restart,
-//   and device-owner reboot; Android deliberately has no root_access).
+//   app-sandbox shell / Direct Connect, and device-owner reboot; Android
+//   deliberately has no root_access).
 export const MANAGE_KEY = 'root_access'
 export const MANAGE_ACCESS_KEY = 'manage_access'
 export const MANAGE_KEYS = [MANAGE_KEY, MANAGE_ACCESS_KEY]

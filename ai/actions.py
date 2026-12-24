@@ -293,8 +293,11 @@ ACTION_REGISTRY: Dict[str, ActionSpec] = {
         command_type="run_command_unprivileged",
         risk_tier="T2",
         reversible=True,
-        required_permission="command_execution",
-        description="Run a command as the unprivileged user on the device.",
+        required_permission="root_access",
+        description=(
+            "Run a command as the unprivileged device user. Requires Manage "
+            "access (app-sandbox shell on Android)."
+        ),
         required_params=("command",),
     ),
     "run_script": ActionSpec(

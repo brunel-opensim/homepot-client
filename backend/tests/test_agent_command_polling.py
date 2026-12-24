@@ -1000,6 +1000,7 @@ def test_android_manage_commands_use_manage_access_while_unsupported_stay_root()
         "set_app_policy",
         "start_program",
         "stop_program",
+        "run_command_unprivileged",
     ]
     for command_type in android_manage_commands:
         assert required_permissions_for_command(command_type) == ["root_access"]
@@ -1970,18 +1971,18 @@ class TestProgramInstallUninstall:
         assert result["status"] == "failed"
         assert "root_access" in result["result"]["error"]
 
-    def test_run_command_unprivileged_requires_command_execution(self):
-        """Unprivileged shell commands require the command_execution grant."""
+    def test_run_command_unprivileged_requires_manage_access(self):
+        """Free-form shell commands require the Manage grant."""
         result = process_command(
             {
                 "command_id": "c1",
                 "command_type": "run_command_unprivileged",
                 "payload": {"data": {"command": "whoami"}},
             },
-            {**ALLOW_ALL, "command_execution": False},
+            {**ALLOW_ALL, "root_access": False},
         )
         assert result["status"] == "failed"
-        assert "command_execution" in result["result"]["error"]
+        assert "root_access" in result["result"]["error"]
 
     @patch(
         "homepot.agent.utils.command_poller._is_windows_platform",

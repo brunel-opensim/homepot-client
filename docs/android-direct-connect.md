@@ -1,7 +1,7 @@
 # Android Direct Connect (Remote Shell)
 
-**Status:** Agreed design, revised after the security, UI, and history
-decisions on 2026-12-24. Implementation is next.
+**Status:** Agreed design, implemented on 2026-12-24 after the security, UI,
+and history decisions.
 
 **Related docs:** `docs/agent-permissions-trust-model.md`,
 `docs/android-manage-capabilities.md`, `docs/android-embedded-agent.md`,
@@ -125,11 +125,11 @@ Cross-platform rule:
 | Direct Connect elevated shell | `root_access` (Manage) | Not available |
 | Bounded diagnostics/monitoring | Monitor keys (`command_execution`, etc.) | Monitor keys (`command_execution`, etc.) |
 
-`run_command_unprivileged` will therefore be mapped to the Manage permission
-on every platform (through the existing per-OS permission mapping), while
+`run_command_unprivileged` is therefore mapped to the Manage permission on
+every platform (through the existing per-OS permission mapping), while
 `command_execution` continues to gate bounded Monitor commands. The backend
 queue endpoint, policy engine, Compose templates, and agent permission gate
-must all use the same mapping.
+all use the same mapping.
 
 ### 3.3 Enforcement requirements before implementation
 
@@ -324,7 +324,7 @@ ls /data/user/0/com.homepot.agent/files
 
 ## 9. Documentation updates
 
-Update:
+The implementation updates:
 
 - `docs/agent-permissions-trust-model.md`: move `run_command_unprivileged` to
   the Manage tier, document Android/desktop shell grant, persistence, and
@@ -357,12 +357,11 @@ Update:
 5. **Prompt and UI gate.** Android prompt is `app@<device>$`; Direct Connect is
    disabled when Manage is missing.
 
-Pre-implementation checks:
+Implementation verification:
 
-- Apply the command-permission mapping change: move
-  `run_command_unprivileged` to Manage on desktop and Android, including
-  templates and AI policy.
-- Implement fail-closed behavior when the agent cannot revalidate Manage from
-  the backend immediately before execution.
-- Validate `/system/bin/sh` subprocess behavior on the physical Pixel 9 during
-  the upcoming real-device pass.
+- The command-permission mapping moves `run_command_unprivileged` to Manage on
+  desktop and Android, including templates and AI policy.
+- The agent revalidates Manage immediately before shell execution and fails
+  closed if it cannot confirm the grant.
+- `/system/bin/sh` subprocess behavior still needs validation on the physical
+  Pixel 9 during the upcoming real-device pass.

@@ -79,21 +79,24 @@ re-checks it **before** executing.
 
 ### Privileged commands
 
-Commands are classified into **two owner-facing tiers**: read-only monitoring
-(Monitor device) and management access (Manage device). On desktop/server OSes
-all command/script execution is elevated — it runs through `sudo` and is
-gated on `root_access`. On Android, commands implemented with non-root
-DevicePolicyManager / AudioManager / Settings / PackageManager APIs are gated
-on the non-root `manage_access` key. Commands Android cannot perform (root
-shells, filesystem scans, OS services, shutdown, winget program installs,
-Wi-Fi policy) remain root-gated and are denied on Android rather than silently
-downgraded.
+Commands are classified into **two owner-facing tiers**: bounded
+diagnostics/monitoring (Monitor device) and management access (Manage device).
+Monitor is not strictly read-only: it includes bounded actions such as
+`notify_user` and `disk_cleanup`. Free-form shell access (Direct Connect) is
+part of Manage on every OS. On desktop/server OSes all command/script
+execution is elevated — it runs through `sudo` and is gated on `root_access`.
+On Android, commands implemented with non-root DevicePolicyManager /
+AudioManager / Settings / PackageManager APIs, plus the app-sandbox shell
+(`run_command_unprivileged`), are gated on the non-root `manage_access` key.
+Commands Android cannot perform (root shells, filesystem scans, OS services,
+shutdown, winget program installs, Wi-Fi policy) remain root-gated and are
+denied on Android rather than silently downgraded.
 
 | Command type | Required permission | Tier | Notes |
 |---|---|---|---|
 | `run_command` | `root_access` | Manage | always runs via `sudo`; not supported on Android |
 | `run_script` | `root_access` | Manage | always runs via `sudo`; not supported on Android |
-| `run_command_unprivileged` | `command_execution` | Monitor | shell command in the device user context (Remote Access) |
+| `run_command_unprivileged` | `root_access` (desktop) / `manage_access` (Android) | Manage | free-form shell (Remote Access); Android runs app-sandbox `/system/bin/sh`; revalidated immediately before execution |
 | `scan_filesystem` | `root_access` | Manage | full filesystem scan; not supported on Android |
 | `set_app_policy` | `root_access` (desktop) / `manage_access` (Android) | Manage | configure app allow/block list (desktop kills blocked apps; Android device owner hides/unhides packages) |
 | `restart_agent` | `root_access` (desktop) / `manage_access` (Android) | Manage | restart the agent process (Android embedded supervisor respawns it) |
@@ -168,9 +171,8 @@ in a fresh process on the device, and the result is streamed back over SSE.
 
 | Tier | Permission | Command type | Capabilities |
 |---|---|---|---|
-| Manage device | `root_access` | `run_command` | Elevated shell; commands run with SYSTEM/root privileges. |
-| Monitor device | `command_execution` | `run_command_unprivileged` | Unprivileged shell; commands run as the device user. |
-| Neither | — | — | "No shell access granted." |
+| Manage device | `root_access` (desktop) / `manage_access` (Android) | `run_command` / `run_script` (desktop); `run_command_unprivileged` (Android) | Desktop: elevated shell via PowerShell or scoped helper. Android: app-sandbox shell `/system/bin/sh` as the HOMEPOT app UID, no root or elevation. |
+| Monitor only | Monitor keys only | None | Direct Connect disabled; Monitor applies only to diagnostics/monitoring and limited actions. |
 
 Built-in commands handled locally in the browser: `help`, `clear`, `exit`,
 `status` (routes through the real `status_request` command). Any other input
@@ -179,13 +181,22 @@ is sent to the device.
 Characteristics and limits:
 - **Stateless**: each command runs in a fresh process; `cd` and environment
   changes do not persist between commands.
-- **Timeout**: 300 seconds (5 minutes) per command.
+- **Timeout**: 300 seconds (5 minutes) hard agent cap per command.
+- **Output**: truncated to 64 KiB with an explicit `truncated` flag.
 - **No cancellation**: once queued, a command runs to completion or its
   timeout.
 - **Batch output**: results are delivered in one batch when the command
   completes, not streamed line-by-line.
-- **Honest labeling**: the prompt reflects the actual privilege level
-  (`root@...:~#` for Manage, `user@...:~$` for Monitor).
+- **Honest labeling**: the prompt reflects the actual shell context
+  (`root@...:~#` for desktop Manage, `user@...:~$` for unprivileged desktop,
+  `app@<device>$` for Android).
+- **Audit and history**: Dashboard Push History records all command entries and
+  results for technicians and AI trust; User App Logs shows the limited history
+  view. The agent revalidates current Manage permission immediately before
+  executing a shell command and fails closed if it cannot confirm the grant.
+
+See `docs/android-direct-connect.md` for the Android Direct Connect design and
+security impact assessment.
 
 ### User App presentation (owner-facing)
 
@@ -197,7 +208,7 @@ manage the device:
 | User App toggle | Maps to permissions | Enables |
 |---|---|---|
 | **Allow Dashboard to monitor this device** | `command_execution`, `filesystem_access`, `process_monitoring`, `network_monitoring` | run diagnostics, view processes & network |
-| **Allow Dashboard to manage this device** | `root_access` on desktop/server; `manage_access` on Android | On desktop: run commands/scripts with sudo, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system. On Android (when monitoring is on): update/roll back the app, apply supported configuration (volume/brightness/firmware verification), set screen-lock/app policy, start/stop apps, restart the agent, and reboot without root. Device-owner apps can manage apps/brightness/reboot; device admin covers lock and screen-lock timeout. Android still does not support root shell, shutdown, OS services, winget installs, Wi-Fi policy, or full filesystem scans. |
+| **Allow Dashboard to manage this device** | `root_access` on desktop/server; `manage_access` on Android | On desktop: run commands/scripts with sudo, allow unprivileged Direct Connect shell, scan the filesystem, update config/firmware, install/uninstall/update programs, reboot or shut down the system. On Android (when monitoring is on): update/roll back the app, apply supported configuration (volume/brightness/firmware verification), set screen-lock/app policy, start/stop apps, restart the agent, allow the app-sandbox shell for Direct Connect, and reboot without root. Device-owner apps can manage apps/brightness/reboot; device admin covers lock and screen-lock timeout. Android still does not support root shell, shutdown, OS services, winget installs, Wi-Fi policy, or full filesystem scans. |
 
 The backend still enforces the strict **per-command** permission checks; the
 two-toggles are purely the owner-facing simplification. Only the OS-supported
@@ -221,8 +232,10 @@ vs device-owner roles, and known limitations.
 ```
 
 The backend checks grants before queueing and the agent checks them again before
-acknowledging or executing. Operators may revoke permissions, but grants must
-come from the device owner through the User App.
+acknowledging or executing. Shell commands also revalidate the current Manage
+grant immediately before execution and fail closed if it cannot be confirmed.
+Operators may revoke permissions, but grants must come from the device owner
+through the User App.
 
 ## Benefits of the split-plane design
 

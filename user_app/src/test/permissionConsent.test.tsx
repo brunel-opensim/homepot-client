@@ -364,7 +364,9 @@ describe('PermissionConsentPrompt', () => {
         .mockResolvedValueOnce(ok({})) // audit
         .mockResolvedValueOnce(ok({})) // PUT status
       render(<PermissionConsentPrompt />)
-      expect(await screen.findByText(/Manage device \(device management\)/)).toBeInTheDocument()
+      expect(
+        await screen.findByText(/Manage device \(device management and app shell\)/)
+      ).toBeInTheDocument()
       fireEvent.click(screen.getByText('Allow'))
 
       await waitFor(() => {

@@ -251,6 +251,7 @@ def test_policy_accepts_android_manage_access_for_supported_commands():
             "set_app_policy",
             "start_program",
             "stop_program",
+            "run_command_unprivileged",
         ):
             params = {}
             if action == "update_config":
@@ -264,6 +265,8 @@ def test_policy_accepts_android_manage_access_for_supported_commands():
                 params = {"path": "com.example.app"}
             elif action == "stop_program":
                 params = {"name": "com.example.app"}
+            elif action == "run_command_unprivileged":
+                params = {"command": "id"}
             result = evaluate_plan(
                 db, _make_plan(db, "POS-A", action=action, params=params)
             )
@@ -274,9 +277,15 @@ def test_policy_accepts_android_manage_access_for_supported_commands():
             "manage_access": False,
         }
         db.commit()
-        denied = evaluate_plan(db, _make_plan(db, "POS-A", action="update_app"))
-        assert not denied.allowed
-        assert any("manage_access" in reason for reason in denied.reasons)
+        for action, params in (
+            ("update_app", {}),
+            ("run_command_unprivileged", {"command": "id"}),
+        ):
+            denied = evaluate_plan(
+                db, _make_plan(db, "POS-A", action=action, params=params)
+            )
+            assert not denied.allowed
+            assert any("manage_access" in reason for reason in denied.reasons)
 
         # Commands Android cannot perform stay root-gated.
         seed["device"].device_permissions = {

@@ -47,6 +47,15 @@ describe('buildRemoteShellRequest', () => {
     });
   });
 
+  it('always keeps Android on the app-sandbox unprivileged path', () => {
+    expect(
+      buildRemoteShellRequest('id\nuname -a', { elevated: true, osFamily: 'android' })
+    ).toEqual({
+      commandType: 'run_command_unprivileged',
+      data: { command: 'id\nuname -a', timeout_seconds: 300 },
+    });
+  });
+
   it('keeps newlines when only the Monitor tier is granted', () => {
     const script = 'Get-Service HomepotAgent\nGet-Process homepot-agent';
     const request = buildRemoteShellRequest(script, { elevated: false });

@@ -126,6 +126,12 @@ _TASK_LAST_ACTIVITY: Dict[str, float] = {}
 
 # Security posture fields cached by ``security_loop`` and attached to the next
 # telemetry payload. Missing values are treated as ``unknown`` by the server.
+# Free-form shell command types that must revalidate the current Manage grant
+# immediately before execution, rather than trusting a poll-cycle cache.
+_SHELL_COMMAND_TYPES = frozenset(
+    {"run_command", "run_script", "run_command_unprivileged"}
+)
+
 _SECURITY_METRIC_KEYS = (
     "av_status",
     "av_real_time_protection",
@@ -1153,6 +1159,60 @@ async def _flush_command_journal(
             journal.mark_reported(command_id)
 
 
+async def _reject_command_permission(
+    client: httpx.AsyncClient,
+    config: Dict[str, Any],
+    device_id: str,
+    retry_queue: Optional[RetryQueue],
+    command_journal: Optional[CommandJournal],
+    command_id: str,
+    command_type: str,
+    reason: str,
+) -> None:
+    """Record and report a command rejected by the permission gate."""
+    logger.warning(
+        "Command rejected before execution id=%s type=%s reason=%s",
+        command_id,
+        command_type,
+        reason,
+    )
+    try:
+        from homepot.agent.utils.event_reporter import emit_audit_event
+
+        await emit_audit_event(
+            client,
+            config,
+            event_type="command_permission_denied",
+            description=(
+                f"Command '{command_type}' rejected by permission gate: {reason}"
+            ),
+            metadata={
+                "command_id": command_id,
+                "command_type": command_type,
+                "reason": reason,
+            },
+        )
+    except Exception:  # noqa: BLE001 - audit must never block the denial
+        pass
+    entry = _record_command_entry(
+        command_journal,
+        command_id,
+        command_type,
+        "failed",
+        {"error": reason},
+        acked=True,
+    )
+    await _deliver_recorded_command(
+        client,
+        config,
+        device_id,
+        retry_queue,
+        command_journal,
+        entry,
+        attempt_ack=False,
+    )
+
+
 async def pending_commands_loop(
     client: httpx.AsyncClient,
     config: Dict[str, Any],
@@ -1261,30 +1321,68 @@ async def pending_commands_loop(
                     command.get("payload"),
                 )
                 if denial is not None:
-                    logger.warning(
-                        "Command rejected before execution id=%s type=%s reason=%s",
-                        cid,
-                        cmd_type,
-                        denial,
-                    )
-                    entry = _record_command_entry(
-                        command_journal,
-                        cid,
-                        cmd_type,
-                        "failed",
-                        {"error": denial},
-                        acked=True,
-                    )
-                    await _deliver_recorded_command(
+                    await _reject_command_permission(
                         client,
                         config,
                         device_id,
                         retry_queue,
                         command_journal,
-                        entry,
-                        attempt_ack=False,
+                        cid,
+                        cmd_type,
+                        denial,
                     )
                     continue
+
+                # 1b. Shell commands revalidate the live Manage grant right
+                # before execution. A revoked grant or unreachable backend must
+                # fail closed rather than executing on stale cached permissions.
+                if cmd_type in _SHELL_COMMAND_TYPES:
+                    revalidated_perms = await fetch_device_permissions(
+                        client, config, headers
+                    )
+                    if revalidated_perms is None:
+                        await _reject_command_permission(
+                            client,
+                            config,
+                            device_id,
+                            retry_queue,
+                            command_journal,
+                            cid,
+                            cmd_type,
+                            (
+                                f"Permission revalidation failed for '{cmd_type}': "
+                                "current Manage grant could not be confirmed"
+                            ),
+                        )
+                        continue
+                    cached_permissions = revalidated_perms
+                    if not is_android():
+                        from homepot.agent.utils.elevation import sync_os_elevation
+
+                        try:
+                            sync_os_elevation(cached_permissions)
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("OS elevation sync failed: %s", e)
+                    revalidation_denial = _check_permission(
+                        cmd_type,
+                        cached_permissions,
+                        command.get("payload"),
+                    )
+                    if revalidation_denial is not None:
+                        await _reject_command_permission(
+                            client,
+                            config,
+                            device_id,
+                            retry_queue,
+                            command_journal,
+                            cid,
+                            cmd_type,
+                            (
+                                f"Permission revalidation rejected '{cmd_type}': "
+                                f"{revalidation_denial}"
+                            ),
+                        )
+                        continue
 
                 # 2. Route to IPC or execute locally before ACK/report
                 if ipc_available and should_route_command_to_ipc(

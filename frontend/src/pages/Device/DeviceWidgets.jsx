@@ -1099,6 +1099,7 @@ export const DirectConnectWidget = ({
   terminalBusy,
   deviceName,
   elevated = false,
+  osFamily = null,
 }) => {
   if (!isOpen) return null;
 
@@ -1158,7 +1159,7 @@ export const DirectConnectWidget = ({
         className="border-t border-[#1e293b] bg-[#0f172a] p-2 flex flex-col gap-1"
       >
         <span className="text-teal-500 font-mono text-sm whitespace-nowrap">
-          {shellPrompt(deviceName, { elevated })}
+          {shellPrompt(deviceName, { elevated, osFamily })}
         </span>
         <textarea
           id="terminal-input"
@@ -1167,7 +1168,8 @@ export const DirectConnectWidget = ({
           onChange={(e) => setTerminalInput(e.target.value)}
           // Enter runs the entry; Shift+Enter inserts a newline so a script can
           // be pasted or typed across several lines. Multi-line entries are
-          // queued as run_script (see terminalCommand.js), never flattened.
+          // queued as run_script on desktop Manage access and stay
+          // run_command_unprivileged on Android (see terminalCommand.js).
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
             e.preventDefault();
