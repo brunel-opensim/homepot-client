@@ -595,7 +595,10 @@ behaviour.
   so updates across different CI debug keys still require uninstall/reinstall.
   Stable release signing continuity is required for real over-the-air APK
   updates; keep the environment restricted to `main` (optionally with required
-  reviewers) and back up the key outside the repository.
+  reviewers) and back up the key outside the repository. Published releases
+  fail closed if only the debug-signed fallback is available. If Play Store
+  distribution is ever considered, review the Play App Signing channel split
+  in `docs/user-app-releases.md` before broad enrollment.
 - Expected APK permissions are asserted exactly:
   `INTERNET`, `ACCESS_NETWORK_STATE`, `MODIFY_AUDIO_SETTINGS`,
   `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`,

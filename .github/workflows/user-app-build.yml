@@ -649,6 +649,8 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     environment: android-release-signing
+    outputs:
+      signing_label: ${{ steps.stage_android.outputs.signing_label }}
     timeout-minutes: 30
     defaults:
       run:
@@ -865,6 +867,7 @@ jobs:
           echo "Signed release APK metadata and signature verified for $VERSION"
 
       - name: Stage Android release artifacts and metadata
+        id: stage_android
         working-directory: user_app
         shell: bash
         run: |
@@ -932,6 +935,7 @@ jobs:
           )
           PY
           echo "Android release artifact source: $SIGNING_LABEL"
+          echo "signing_label=$SIGNING_LABEL" >> "$GITHUB_OUTPUT"
           ls -lh "$OUT_DIR"
 
       - name: Upload Android release APK
@@ -1794,6 +1798,19 @@ jobs:
       - name: Get version from app package
         id: version
         run: echo "APP_VERSION=v$(node -p "require('./user_app/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Require production-signed Android APK when publishing
+        if: github.event.inputs.publish == 'true'
+        env:
+          ANDROID_SIGNING_LABEL: ${{ needs.android-release.outputs.signing_label }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$ANDROID_SIGNING_LABEL" != "release-signed" ]; then
+            echo "ERROR: refusing to publish: Android APK is '${ANDROID_SIGNING_LABEL:-missing}', not release-signed." >&2
+            echo "Configure the android-release-signing environment secrets before publishing." >&2
+            exit 1
+          fi
 
       # A version number must mean one set of bytes. This release is published
       # (and mirrored to the Downloads page) under the version in

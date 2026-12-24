@@ -415,10 +415,10 @@ non-zero — it is `(0, 0)` on every build published to date.
 
 ### Android APK signing
 
-Android release signing is optional and configured through a protected GitHub
-Environment named `android-release-signing`. Configure its deployment branch
-policy to allow only `main` (optionally with required reviewers) and add these
-four **environment secrets** (not repository secrets, so pull-request workflows
+Android release signing is configured through a protected GitHub Environment
+named `android-release-signing`. Configure its deployment branch policy to
+allow only `main` (optionally with required reviewers) and add these four
+**environment secrets** (not repository secrets, so pull-request workflows
 cannot access production credentials):
 
 - `ANDROID_KEYSTORE_BASE64` (base64-encoded PKCS12/JKS keystore)
@@ -450,6 +450,11 @@ keys, so `adb install -r` over an older install fails with
 adb uninstall com.homepot.agent
 adb install homepot-agent-<version>-android.apk
 ```
+
+The debug-signed fallback remains available for pull-request builds and draft
+(`publish=false`) staging, but a **published** release (`publish=true`) must be
+release-signed: the publish job fails closed when the Android artifact is only
+the debug-signed fallback.
 
 Keep the production release keystore and credentials backed up securely outside
 the repository: losing or rotating the key breaks upgrade installs across
@@ -489,6 +494,24 @@ only runner runtime dependency namespaces (`kotlin`, `androidx.tracing`) from
 the shared app classpath; no application classes are kept, and shipping release
 builds do not apply that harness file. It does not replace the real-device
 signed-update validation.
-Play/enterprise distribution signing and a signed-release real-device update
-test remain future steps; until then Android can still be distributed as a
-sideloaded real-device build.
+
+#### Play Store distribution (future)
+
+The self-managed keystore is the stable signing identity for Dashboard/GitHub
+sideloaded releases and app-owned updates, and is the default distribution
+model. If Play Store distribution is ever considered, plan the signing
+transition before enrolling a large fleet:
+
+- Google Play App Signing uses an upload key for developer uploads and a
+  Google-managed app signing key for builds delivered by Play.
+- A Play-installed build is therefore a separate signing channel from the
+  sideloaded Dashboard APK: an APK signed with the self-managed keystore will
+  not update over a Play-installed app, and a Play build will not update over a
+  Dashboard-installed app unless the keys and migration are handled
+  deliberately.
+- Decide the primary channel (sideloaded Dashboard/GitHub releases vs Play),
+  validate migration on a pilot device, and keep the production keystore backed
+  up regardless.
+
+Play distribution and a signed-release real-device update test remain future
+steps; until then Android is distributed as a sideloaded real-device build.
