@@ -93,6 +93,12 @@ spawned with `HOMEPOT_AGENT_HEARTBEAT=1`, and the app SIGKILLs it after 60 s of
 silence, after which the supervisor restarts it. See
 [ADR-0002](adr/0002-agent-supervision-and-lifetime.md).
 
+On Windows, child processes are terminated without a catchable SIGTERM, so the
+Electron supervisor and the frozen service wrapper write the agent's
+`clean-shutdown.marker` before intentional stops (update, quit, service stop).
+This keeps intentional stops from being reported as unexpected exits on the
+next start; genuine crashes and hang kills still leave the marker absent.
+
 The remaining gap is boot-time start: the agent is a child of the User App and
 returns only when the app runs, which today means a login item (see the
 "Reboot / Shut Down resume" section below).

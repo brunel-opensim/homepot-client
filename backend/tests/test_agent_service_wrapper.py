@@ -131,6 +131,24 @@ def test_service_sets_accepted_controls_via_class_attribute():
         ), f"{relative}: accepted controls must be a class attribute"
 
 
+def test_service_marks_clean_shutdown_before_terminating_agent():
+    """An intentional service stop must write the agent clean-shutdown marker.
+
+    The wrapper terminates its child process without a catchable signal, so
+    otherwise the next agent start misreports the stop as an unexpected exit.
+    """
+    source = _wrapper_source()
+    assert "clean-shutdown.marker" in source
+    assert "def _mark_clean_shutdown" in source
+    signal_body = source[
+        source.index("def _signal_shutdown") : source.index("def _report_status")
+    ]
+    assert "_mark_clean_shutdown()" in signal_body
+    assert signal_body.index("_mark_clean_shutdown()") < signal_body.index(
+        "proc.terminate()"
+    )
+
+
 def test_service_spawns_agent_with_heartbeat_enabled():
     """The service must spawn the agent with HOMEPOT_AGENT_HEARTBEAT set.
 

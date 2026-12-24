@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { AgentSupervisor, AGENT_SHUTDOWN_GRACE_MS } from './agentSupervisor'
+import { cleanShutdownMarkerPath, writeCleanShutdownMarker } from './agentLifecycle'
 import { NOTIFY_USER_MARKER, decodeNotifyMarker } from './notifyMarker'
 import {
   extractPendingCommands,
@@ -2282,10 +2283,25 @@ function startAgentProcess(): boolean {
   return true
 }
 
+function markAgentIntentionalStop(): void {
+  try {
+    writeCleanShutdownMarker()
+  } catch (error) {
+    recordAppEvent(
+      'warning',
+      'agent',
+      `Could not write agent clean-shutdown marker (${cleanShutdownMarkerPath()}): ${String(error)}`,
+    )
+  }
+}
+
 function killAgent(): void {
   if (!agentProcess) return
   recordAppEvent('info', 'agent', 'Stopping device agent')
   agentSupervisor.markIntentionalStop()
+  // On Windows Node terminates child processes rather than delivering SIGTERM,
+  // so the Python agent cannot write its own marker before an intentional stop.
+  markAgentIntentionalStop()
   const processToKill = agentProcess
   try {
     processToKill.kill('SIGTERM')

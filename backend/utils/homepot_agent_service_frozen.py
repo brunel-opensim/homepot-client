@@ -47,6 +47,12 @@ _SERVICE_CONFIG_PATH = (
     / "agent-service.json"
 )
 
+_CLEAN_SHUTDOWN_MARKER = (
+    Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    / "Homepot"
+    / "clean-shutdown.marker"
+)
+
 # Poll cadence while waiting for either a stop request or the child to exit.
 _WAIT_POLL_MS = 1000
 
@@ -84,6 +90,18 @@ def _clear_identity_files() -> None:
             target.unlink(missing_ok=True)
         except OSError as exc:
             logger.warning("unpair cleanup: could not remove %s: %s", target, exc)
+
+
+def _mark_clean_shutdown() -> None:
+    """Write the marker the Python agent expects for an intentional stop."""
+    try:
+        _CLEAN_SHUTDOWN_MARKER.parent.mkdir(parents=True, exist_ok=True)
+        _CLEAN_SHUTDOWN_MARKER.write_text(
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        logger.warning("Could not write clean-shutdown marker: %s", exc)
 
 
 def _load_agent_binary() -> Optional[str]:
@@ -170,6 +188,10 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         self._signal_shutdown()
 
     def _signal_shutdown(self) -> None:
+        # The service stops its child by terminating it; mark the stop as
+        # intentional before doing so, otherwise the next agent start reports
+        # the previous session as an unexpected exit.
+        _mark_clean_shutdown()
         win32event.SetEvent(self._stop_event)
         proc = self._proc
         if proc is not None and proc.poll() is None:
