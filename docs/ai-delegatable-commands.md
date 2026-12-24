@@ -38,6 +38,14 @@ combinations fail closed rather than silently downgrading:
   and error code `command_not_supported_on_os` before creating a command.
 - The device agent also checks the host OS before permissions/handlers and
   returns an explicit OS-unsupported error for direct or legacy commands.
+- AI action metadata derives supported OS families from the same matrix.
+  `list_compose_templates` filters templates by the focus device OS, the
+  system prompt adds a focus-device OS command filter, and the command payload
+  reference includes per-command OS support summaries.
+- AI proposal validation and `ai_ops/policy.py` plan/step evaluation reject
+  actions unsupported on the target device's OS with reasons naming that OS.
+  An explicit unrecognised OS fails closed; missing `os_details` keeps legacy
+  compatibility until the device reports its OS.
 
 ## T1 — Read-only (no state change, no approval required)
 
