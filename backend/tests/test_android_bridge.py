@@ -1018,10 +1018,35 @@ def test_resolve_lifecycle_result_flags() -> None:
     assert rda._resolve_lifecycle_result() is AgentLifecycleResult.STOPPED
 
 
+@pytest.mark.parametrize(
+    (
+        "restart_reason",
+        "prior_restart_count",
+        "expected_unclean",
+        "expected_lifecycle_log",
+    ),
+    [
+        (
+            "Agent runtime hung: no activity for 90000ms",
+            False,
+            True,
+            True,
+        ),
+        (None, False, False, False),
+        (None, True, True, True),
+    ],
+)
 def test_run_agent_returns_typed_lifecycle_on_android(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    restart_reason: Any,
+    prior_restart_count: bool,
+    expected_unclean: bool,
+    expected_lifecycle_log: bool,
 ) -> None:
-    """Android run_agent returns UNPAIRED and emits an event instead of exit."""
+    """Android run_agent classifies restart context and returns a typed result."""
+    if prior_restart_count:
+        (tmp_path / ".agent_restart_count").write_text("1")
     events, callback = _events_sink()
     configure_android_runtime(
         files_dir=tmp_path,
@@ -1039,8 +1064,9 @@ def test_run_agent_returns_typed_lifecycle_on_android(
         "watchdog_interval_seconds": 1,
         "shutdown_timeout_seconds": 1,
         "command_poll_interval_seconds": 1,
-        "last_restart_reason": "Agent runtime hung: no activity for 90000ms",
     }
+    if restart_reason is not None:
+        config["last_restart_reason"] = restart_reason
 
     class FakePushListener:
         """Minimal push listener double for run_agent lifecycle testing."""
@@ -1129,31 +1155,35 @@ def test_run_agent_returns_typed_lifecycle_on_android(
     running_event = next(
         item for item in lifecycle_events if item["payload"].get("state") == "running"
     )
-    assert running_event["payload"]["unclean_shutdown"] is True
+    assert running_event["payload"]["unclean_shutdown"] is expected_unclean
     assert running_event["payload"]["restart_count"] >= 1
-    assert (
-        running_event["payload"]["last_restart_reason"]
-        == "Agent runtime hung: no activity for 90000ms"
-    )
+    if restart_reason is not None:
+        assert running_event["payload"]["last_restart_reason"] == restart_reason
+    else:
+        assert "last_restart_reason" not in running_event["payload"]
     restart_logs = [
         event for event in log_events if event.get("category") == "lifecycle"
     ]
-    assert len(restart_logs) == 1
-    assert restart_logs[0]["level"] == "warning"
-    assert "Agent runtime hung" in restart_logs[0]["message"]
-    assert restart_logs[0]["context"]["unclean_shutdown"] is True
-    assert (
-        restart_logs[0]["context"]["last_restart_reason"]
-        == "Agent runtime hung: no activity for 90000ms"
-    )
+    if expected_lifecycle_log:
+        assert len(restart_logs) == 1
+        assert restart_logs[0]["level"] == "warning"
+        assert (
+            restart_reason or "previous session did not exit cleanly"
+        ) in restart_logs[0]["message"]
+        assert restart_logs[0]["context"]["unclean_shutdown"] is True
+        if restart_reason is not None:
+            assert restart_logs[0]["context"]["last_restart_reason"] == restart_reason
+    else:
+        assert restart_logs == []
     started_audit = next(
         event for event in audit_events if event.get("event_type") == "agent_started"
     )
-    assert started_audit["metadata"]["unclean_shutdown"] is True
-    assert (
-        started_audit["metadata"]["last_restart_reason"]
-        == "Agent runtime hung: no activity for 90000ms"
-    )
+    assert started_audit["metadata"]["unclean_shutdown"] is expected_unclean
+    if restart_reason is not None:
+        assert started_audit["metadata"]["last_restart_reason"] == restart_reason
+    else:
+        assert "last_restart_reason" not in started_audit["metadata"]
+    assert (tmp_path / "clean-shutdown.marker").exists()
 
 
 # ---------------------------------------------------------------------------

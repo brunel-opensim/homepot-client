@@ -367,8 +367,10 @@ files/
   Python startup config as `last_restart_reason`. Python includes restart
   context in its `lifecycle_changed` bridge event and backend `agent_started`
   audit metadata, and posts a `lifecycle` log event after unexpected exits or
-  restarts once the backend is reachable. The backend continues to classify
-  offline recovery reasons from heartbeat/restart data.
+  restarts once the backend is reachable. A fresh install or post-cleanup first
+  start has neither a clean-shutdown marker nor a prior restart counter and is
+  treated as a clean first session rather than an unexpected exit. The backend
+  continues to classify offline recovery reasons from heartbeat/restart data.
 - `submissions.jsonl` is the active submission-attempt log; `.agent_retry_queue.json`
   is the bounded, atomic offline retry queue (max entries/TTL, snapshot
   deduplication, jittered backoff, and command-first reconnect ordering);

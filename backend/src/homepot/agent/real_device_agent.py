@@ -2767,8 +2767,8 @@ async def run_agent(
 
     # Detect unclean shutdown from a previous session: if the clean-shutdown
     # marker is absent the previous process did not exit gracefully (e.g.
-    # power loss, crash, kill). Log it locally and report it after startup
-    # when the backend is reachable.
+    # power loss, crash, kill). A fresh install or post-cleanup first start has
+    # neither the marker nor the restart counter; do not flag it as a crash.
     _clean_shutdown_marker = _clean_shutdown_marker_path(config)
     previous_runtime_error_raw = config.get("last_restart_reason")
     previous_runtime_error: Optional[str] = None
@@ -2776,17 +2776,27 @@ async def run_agent(
         cleaned_reason = str(previous_runtime_error_raw).strip()
         if cleaned_reason:
             previous_runtime_error = cleaned_reason[:300]
-    unclean_previous = not os.path.exists(_clean_shutdown_marker)
+    marker_present = os.path.exists(_clean_shutdown_marker)
+    try:
+        has_prior_restart_count = _restart_count_file().exists()
+    except Exception:  # noqa: BLE001 - fail safe: keep crash detection enabled
+        has_prior_restart_count = True
+    first_session = (
+        not marker_present
+        and not has_prior_restart_count
+        and previous_runtime_error is None
+    )
+    unclean_previous = not marker_present and not first_session
+    if marker_present:
+        try:
+            os.remove(_clean_shutdown_marker)
+        except OSError:
+            pass
     if unclean_previous:
         logger.warning(
             "Previous session ended unexpectedly (unclean shutdown detected). "
             "This may indicate a power loss, crash, or forced termination."
         )
-    else:
-        try:
-            os.remove(_clean_shutdown_marker)
-        except OSError:
-            pass
 
     # Track agent restarts for health monitoring
     restart_count = _increment_restart_count()
