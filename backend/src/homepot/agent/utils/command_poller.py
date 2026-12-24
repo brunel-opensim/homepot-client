@@ -566,10 +566,11 @@ def _execute_local(command: Dict[str, Any], script: bool) -> Dict[str, Any]:
 def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
     """Run a command in the device's own (unprivileged) context.
 
-    This is the Monitor-tier half of the technician "Remote Access" shell:
-    the command runs as the device user, without elevation, and is gated on
-    ``command_execution`` rather than ``root_access``. The elevated half is
-    ``run_command`` (Manage tier).
+    This is the unprivileged side of the Direct Connect shell. The command
+    runs as the device user (or the HOMEPOT app UID via ``/system/bin/sh`` on
+    Android), without elevation, and is part of the Manage grant
+    (``root_access`` on desktop, ``manage_access`` on Android). The elevated
+    side is ``run_command``.
     """
     source = data.get("command")
     if not isinstance(source, str) or not source.strip():

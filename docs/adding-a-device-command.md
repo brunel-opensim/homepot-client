@@ -126,7 +126,7 @@ shapes work. Field names are action-specific:
 |---|---|---|
 | `run_command` | `command` | `root_access` |
 | `run_script` | `script` | `root_access` |
-| `run_command_unprivileged` | `command` | `command_execution` |
+| `run_command_unprivileged` | `command` | `root_access` (desktop) / `manage_access` (Android) |
 
 `timeout_seconds` is clamped to `MAX_COMMAND_TIMEOUT` (300).
 

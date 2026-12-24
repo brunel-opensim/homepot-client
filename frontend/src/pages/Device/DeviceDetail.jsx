@@ -6,7 +6,7 @@ import { trackActivity } from '@/utils/analytics';
 import { DEVICE_POLL_MS, DEVICE_STATUS_POLL_MS } from '@/config/polling';
 import { buildStatsFromMetrics } from './deviceStats';
 import { buildRemoteShellRequest, localTerminalCommand } from './terminalCommand';
-import { commandEcho, shellPrompt } from './devicePrompt';
+import { commandEcho, deviceOsFamily, hasDirectConnectAccess, shellPrompt } from './devicePrompt';
 import {
   ArrowLeft,
   Loader2,
@@ -439,7 +439,7 @@ export default function Device() {
 
   // Auto-scroll terminal
   useEffect(() => {
-    terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    terminalEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   }, [terminalOutput, isTerminalOpen]);
 
   const handleToggleMonitor = async () => {
@@ -599,11 +599,34 @@ export default function Device() {
         device_id: id,
       });
 
-      const elevated = device?.device_permissions?.root_access === true;
-      const unprivileged = device?.device_permissions?.command_execution === true;
+      const osFamily = deviceOsFamily(device);
+      const hasAccess = hasDirectConnectAccess(device);
+      const elevated = osFamily !== 'android' && device?.device_permissions?.root_access === true;
 
       setIsTerminalOpen(true);
-      if (elevated) {
+      if (!hasAccess) {
+        setTerminalOutput([
+          { type: 'error', text: 'No shell access granted.' },
+          {
+            type: 'info',
+            text:
+              osFamily === 'android'
+                ? 'Ask the device owner to grant Manage access on Android.'
+                : 'Ask the device owner to grant Manage device access.',
+          },
+        ]);
+      } else if (osFamily === 'android') {
+        setTerminalOutput([
+          {
+            type: 'info',
+            text: `Connected to ${device?.name || id} — Android app shell (Manage access).`,
+          },
+          {
+            type: 'info',
+            text: 'Commands run as the HOMEPOT app UID via /system/bin/sh. No root or system privileges. Type "help" for available commands.',
+          },
+        ]);
+      } else if (elevated) {
         setTerminalOutput([
           {
             type: 'info',
@@ -614,21 +637,16 @@ export default function Device() {
             text: 'Commands run with SYSTEM privileges. Type "help" for available commands.',
           },
         ]);
-      } else if (unprivileged) {
+      } else {
         setTerminalOutput([
           {
             type: 'info',
-            text: `Connected to ${device?.name || id} — unprivileged shell (Monitor device).`,
+            text: `Connected to ${device?.name || id} — shell (Manage device).`,
           },
           {
             type: 'info',
             text: 'Commands run as the device user. Type "help" for available commands.',
           },
-        ]);
-      } else {
-        setTerminalOutput([
-          { type: 'error', text: 'No shell access granted.' },
-          { type: 'info', text: 'Ask the device owner to grant Monitor or Manage device access.' },
         ]);
       }
     } catch (err) {
@@ -654,12 +672,13 @@ export default function Device() {
     if (!terminalInput.trim() || terminalBusy) return;
 
     const cmd = terminalInput.trim();
-    const elevated = device?.device_permissions?.root_access === true;
-    const unprivileged = device?.device_permissions?.command_execution === true;
+    const osFamily = deviceOsFamily(device);
+    const hasAccess = hasDirectConnectAccess(device);
+    const elevated = osFamily !== 'android' && device?.device_permissions?.root_access === true;
 
     // Echo the command the way a shell does: the same prompt as the input line,
     // with the command on the line under it.
-    const promptText = commandEcho(shellPrompt(device?.name, { elevated }), cmd);
+    const promptText = commandEcho(shellPrompt(device?.name, { elevated, osFamily }), cmd);
     setTerminalOutput((prev) => [...prev, { type: 'input', text: promptText }]);
     setTerminalInput('');
     setTerminalBusy(true);
@@ -679,13 +698,11 @@ export default function Device() {
       return;
     }
     if (local === 'help') {
-      setTerminalOutput((prev) => [
-        ...prev,
-        {
-          type: 'output',
-          text: 'Available commands: status, help, clear, exit\nAny other command is sent to the device as a remote shell command.\nMulti-line input runs as a script (Shift+Enter adds a line).',
-        },
-      ]);
+      const helpText =
+        osFamily === 'android'
+          ? 'Android app-sandbox shell (/system/bin/sh). Fresh process per command;\nno root or system elevation. Requires Manage access.\nState such as cd and exported variables does not persist between commands.\nExamples: id, uname -a, getprop ro.build.version.release,\nls /data/user/0/com.homepot.agent/files\nBuilt-in commands: status, help, clear, exit'
+          : 'Available commands: status, help, clear, exit\nAny other command is sent to the device as a remote shell command.\nMulti-line input runs as a script (Shift+Enter adds a line).';
+      setTerminalOutput((prev) => [...prev, { type: 'output', text: helpText }]);
       setTerminalBusy(false);
       return;
     }
@@ -711,15 +728,15 @@ export default function Device() {
       return;
     }
 
-    // Remote shell command via the device command pipeline (elevated or
-    // unprivileged, depending on the owner's grant). Multi-line input becomes a
-    // run_script so the newlines reach the shell intact.
-    if (!elevated && !unprivileged) {
+    // Remote shell command via the device command pipeline. Direct Connect is
+    // part of the Manage grant: root_access on desktop, manage_access on
+    // Android. Monitor-only devices get diagnostics, not a shell.
+    if (!hasAccess) {
       setTerminalOutput((prev) => [...prev, { type: 'error', text: 'No shell access granted.' }]);
       setTerminalBusy(false);
       return;
     }
-    const request = buildRemoteShellRequest(cmd, { elevated });
+    const request = buildRemoteShellRequest(cmd, { elevated, osFamily });
     if (!request) {
       setTerminalBusy(false);
       return;
@@ -1108,7 +1125,16 @@ export default function Device() {
                   {device?.monitoring_active ? 'Remove from Dashboard' : 'Add to Dashboard'}
                 </ActionButton>
 
-                <ActionButton onClick={handleDirectConnect} className="flex items-center gap-2">
+                <ActionButton
+                  onClick={handleDirectConnect}
+                  disabled={!hasDirectConnectAccess(device)}
+                  title={
+                    hasDirectConnectAccess(device)
+                      ? 'Open the remote shell'
+                      : 'Manage access required for Direct Connect'
+                  }
+                  className="flex items-center gap-2"
+                >
                   <Radio className="w-4 h-4" />
                   Direct Connect
                 </ActionButton>
@@ -1253,7 +1279,11 @@ export default function Device() {
                 terminalEndRef={terminalEndRef}
                 terminalBusy={terminalBusy}
                 deviceName={device?.name}
-                elevated={device?.device_permissions?.root_access === true}
+                elevated={
+                  deviceOsFamily(device) !== 'android' &&
+                  device?.device_permissions?.root_access === true
+                }
+                osFamily={deviceOsFamily(device)}
               />
 
               <PeripheralsWidget peripherals={device?.peripherals} />
@@ -1265,11 +1295,13 @@ export default function Device() {
   );
 }
 
-function ActionButton({ children, onClick, className }) {
+function ActionButton({ children, onClick, className, disabled = false, title }) {
   return (
     <button
       onClick={onClick}
-      className={`px-4 py-2 rounded-md text-sm font-medium border backdrop-blur-sm border-[#0b3b3f] text-teal-200 hover:brightness-105 ${className || ''}`}
+      disabled={disabled}
+      title={title}
+      className={`px-4 py-2 rounded-md text-sm font-medium border backdrop-blur-sm border-[#0b3b3f] text-teal-200 hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 ${className || ''}`}
     >
       {children}
     </button>

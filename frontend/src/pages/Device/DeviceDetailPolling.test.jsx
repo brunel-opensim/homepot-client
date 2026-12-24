@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 // The page fans out to many widgets on mount. Only the polling cadence is under
@@ -133,5 +133,66 @@ describe('Device detail polling cadence', () => {
     expect(screen.getByRole('button', { name: 'Request Status' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Compose Command' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Suspend Device' })).toBeInTheDocument();
+  });
+
+  it('disables Direct Connect for Monitor-only Android devices', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      device_id: '1',
+      name: 'Android POS',
+      device_type: 'other',
+      lifecycle_state: 'active',
+      connectivity_state: 'online',
+      os_family: 'android',
+      os_details: 'Android 17',
+      device_permissions: { command_execution: true, manage_access: false },
+    });
+    renderPage();
+    await settle();
+
+    const direct = screen.getByRole('button', { name: /Direct Connect/i });
+    expect(direct).toBeDisabled();
+    expect(direct).toHaveAttribute('title', 'Manage access required for Direct Connect');
+  });
+
+  it('enables Android Direct Connect with Manage access and shows app prompt', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      device_id: '1',
+      name: 'Android POS',
+      device_type: 'other',
+      lifecycle_state: 'active',
+      connectivity_state: 'online',
+      os_family: 'android',
+      os_details: 'Android 17',
+      device_permissions: { command_execution: true, manage_access: true },
+    });
+    renderPage();
+    await settle();
+
+    const direct = screen.getByRole('button', { name: /Direct Connect/i });
+    expect(direct).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(direct);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('app@android-pos$')).toBeInTheDocument();
+    expect(screen.getByText(/Android app shell \(Manage access\)/)).toBeInTheDocument();
+  });
+
+  it('disables Direct Connect for Monitor-only desktop devices', async () => {
+    api.devices.getDeviceById.mockResolvedValue({
+      device_id: '1',
+      name: 'Windows POS',
+      device_type: 'other',
+      lifecycle_state: 'active',
+      connectivity_state: 'online',
+      os_family: 'windows',
+      os_details: 'Windows 11',
+      device_permissions: { command_execution: true, root_access: false },
+    });
+    renderPage();
+    await settle();
+
+    expect(screen.getByRole('button', { name: /Direct Connect/i })).toBeDisabled();
   });
 });

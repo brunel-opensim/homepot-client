@@ -394,6 +394,28 @@ reboot, Doze, FCM, and update phases.
 3. Record evidence paths, timings, and OEM-specific notes in the Android test
    report.
 
+### 8.6 Direct Connect Android app-sandbox shell
+
+1. Confirm Monitor-only access disables the Dashboard **Direct Connect**
+   button; grant Manage and confirm it becomes enabled.
+2. Open Direct Connect and confirm the prompt is `app@<device>$`, the banner
+   names the Android app shell (Manage access), and `help` describes
+   `/system/bin/sh` and the HOMEPOT app UID.
+3. Queue harmless commands such as `id`, `uname -a`,
+   `getprop ro.build.version.release`, and app-private `ls`/`cat` commands.
+   Confirm multi-line entries stay `run_command_unprivileged` and retain their
+   newlines. Confirm the Dashboard Push History records the full command and
+   result while User App Logs shows the limited history view.
+4. Revoke Manage in the User App and confirm new queue attempts are rejected
+   and the agent's immediate pre-execution permission revalidation fails closed
+   with an audit event (`command_permission_denied`) if a shell command was
+   already queued. Reinstate Manage and confirm shell access returns.
+5. Confirm output is capped with a `truncated` flag and timeout is enforced by
+   the agent (300-second hard cap). Confirm `run_command`/`run_script` remain
+   unsupported and root-gated commands stay denied on Android.
+6. Record findings and screenshots in the Android device report and note any
+   `/system/bin/sh` OEM-specific behavior.
+
 ## 9. Phase update: production-signed update and rollback boundaries
 
 Activate production signing first, following `docs/user-app-releases.md`.

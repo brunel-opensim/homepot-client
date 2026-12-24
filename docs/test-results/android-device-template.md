@@ -93,7 +93,7 @@ for app update/rollback):
 | 4.5 | Push "Get Battery Status" | Battery information returned | | |
 | 4.6 | Push "List Installed Programs" | Installed apps list returned | | |
 | 4.7 | Push "Network Test" | Connectivity result returned | | |
-| 4.8 | Push "Run Command (Unprivileged)" | Command runs as app user | | |
+| 4.8 | Direct Connect / Push "Run Command (Unprivileged)" | Manage required; Monitor-only disables Direct Connect; shell runs as app UID via `/system/bin/sh` with `app@<device>$` prompt; fresh process per entry; agent revalidates Manage; timeout/output limits enforced | | |
 | 4.9 | Push "Notify User" | Android notification shown | | |
 | 4.10 | Push "Lock Screen" | First time: fails with "needs HOMEPOT Agent to be a device admin" and a notification appears; tap it and Activate, resend, and the screen locks | | |
 | 4.11 | Push "Collect Support Bundle" | Bundle returned | | |

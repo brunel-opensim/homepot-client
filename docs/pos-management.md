@@ -137,15 +137,19 @@ finishes.
   open the terminal panel.
 - **Built-in commands** (handled locally in the browser): `help`, `clear`,
   `exit`, `status` (routes through the real `status_request` command).
-- **Remote commands**: any other input is queued as `run_command` (Manage
-  tier) or `run_command_unprivileged` (Monitor tier), depending on the
-  technician's grants.
+- **Remote commands**: Direct Connect is part of the **Manage** grant on all
+  platforms. Desktop uses `run_command` / `run_script` (elevated) or
+  `run_command_unprivileged` (unprivileged desktop); Android uses
+  `run_command_unprivileged` through the app-sandbox `/system/bin/sh`.
 - **Permission tiers**:
-  - **Manage device** (`root_access`) - elevated shell; commands run with
-    SYSTEM/root privileges. Prompt shows `root@<device>:~#`.
-  - **Monitor device** (`command_execution`) - unprivileged shell; commands run
-    as the device user. Prompt shows `user@<device>:~$`.
-  - Neither grant - "No shell access granted."
+  - **Manage device** (`root_access` on desktop, `manage_access` on Android) -
+    enables the remote shell. Desktop prompt shows `root@<device>:~#` for
+    elevated entries; Android prompt shows `app@<device>$` and runs as the
+    HOMEPOT app UID with no root or system privileges.
+  - **Monitor only** - Direct Connect is disabled; Monitor grants diagnostics
+    and monitoring, not shell access.
+  - No Manage grant - Direct Connect is disabled and the terminal reports
+    "No shell access granted."
 - **Timeout**: each command is capped at 300 seconds (5 minutes); the terminal
   waits up to 5 minutes for the result. Commands that exceed the cap are
   reported as failed.

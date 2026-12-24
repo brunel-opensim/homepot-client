@@ -111,7 +111,7 @@ REQUIRED_PERMISSION: Dict[str, str] = {
     "collect_support_bundle": "command_execution",
     "disk_cleanup": "command_execution",
     "scan_filesystem": "root_access",
-    "run_command_unprivileged": "command_execution",
+    "run_command_unprivileged": "root_access",
     "install_program": "root_access",
     "uninstall_program": "root_access",
     "list_installed_programs": "command_execution",
@@ -136,6 +136,7 @@ ANDROID_MANAGE_ACCESS_COMMANDS: FrozenSet[str] = frozenset(
         "set_app_policy",
         "start_program",
         "stop_program",
+        "run_command_unprivileged",
     }
 )
 

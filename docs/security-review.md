@@ -87,7 +87,11 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 - No command audit trail for the actual OS command executed (the `command_executed`
   field in the result helps, but it's not tamper-proof).
 - `run_command_unprivileged` runs without elevation but still executes
-  arbitrary commands.
+  arbitrary commands. Mitigated by Manage-gating it on desktop and Android,
+  revalidating the current grant immediately before execution, and failing
+  closed when the agent cannot confirm Manage. On Android it is the
+  app-sandbox shell (`/system/bin/sh` as the HOMEPOT app UID); Monitor alone
+  does not enable Direct Connect.
 
 ## 4. Data Protection
 

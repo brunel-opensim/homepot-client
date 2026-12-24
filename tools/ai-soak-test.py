@@ -149,7 +149,7 @@ REQUIRED_PERMISSIONS: Dict[str, str] = {
     "notify_user": "command_execution",
     "collect_support_bundle": "command_execution",
     "scan_filesystem": "root_access",
-    "run_command_unprivileged": "command_execution",
+    "run_command_unprivileged": "root_access",
     "install_program": "root_access",
     "uninstall_program": "root_access",
     "list_installed_programs": "command_execution",

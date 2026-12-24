@@ -199,6 +199,7 @@ describe('PushReview Android command permissions', () => {
     'SET_APP_POLICY',
     'START_PROGRAM',
     'STOP_PROGRAM',
+    'RUN_COMMAND_UNPRIVILEGED',
   ])('allows %s with the manage_access grant on Android', async (template) => {
     renderCompose(template);
     expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();

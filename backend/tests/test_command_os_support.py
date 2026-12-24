@@ -88,6 +88,14 @@ def test_android_manage_permission_mapping_is_canonical(
         "manage_access"
     ]
 
+    assert REQUIRED_PERMISSION["run_command_unprivileged"] == "root_access"
+    assert required_permissions_for_command(
+        "run_command_unprivileged", os_family="android"
+    ) == ["manage_access"]
+    assert required_permissions_for_command(
+        "run_command_unprivileged", os_family="windows"
+    ) == ["root_access"]
+
     android_manage = {
         command_type
         for command_type, by_os in COMMAND_PERMISSION_BY_OS.items()

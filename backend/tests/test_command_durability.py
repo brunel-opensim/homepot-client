@@ -96,6 +96,12 @@ def _common_patches() -> Any:
             new=AsyncMock(return_value=True),
         )
     )
+    stack.enter_context(
+        patch(
+            "homepot.agent.utils.event_reporter.emit_audit_event",
+            new=AsyncMock(return_value=True),
+        )
+    )
     return stack
 
 
@@ -334,6 +340,187 @@ def test_reboot_restart_result_is_journaled_before_status_report(
     assert process.call_count == 1
     assert status_after.await_args.args[2] == "cmd-reboot"
     assert status_after.await_args.args[3] == "completed"
+
+
+def test_shell_command_revalidates_permissions_before_execution(
+    tmp_path: Path,
+) -> None:
+    """Shell commands fetch fresh permissions again immediately before running."""
+    journal = CommandJournal(tmp_path / "journal.json")
+    retry_queue = RetryQueue(tmp_path / "retry.json")
+    process = MagicMock(
+        side_effect=lambda cmd, perms: {
+            "command_id": cmd["command_id"],
+            "status": "completed",
+            "result": {"stdout": "ok"},
+        }
+    )
+    fetch_mock = AsyncMock(
+        return_value={
+            "root_access": True,
+            "manage_access": True,
+            "command_execution": True,
+            "process_monitoring": True,
+            "filesystem_access": True,
+            "network_monitoring": True,
+        }
+    )
+    get_json = AsyncMock(
+        return_value=[_command("cmd-shell", "run_command_unprivileged")]
+    )
+
+    async def run() -> None:
+        with _common_patches() as stack:
+            stack.enter_context(
+                patch.object(rda, "fetch_device_permissions", new=fetch_mock)
+            )
+            stack.enter_context(patch.object(rda, "process_command", new=process))
+            stack.enter_context(
+                patch.object(
+                    rda, "ack_command_backend", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    rda, "update_command_status", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(patch.object(rda, "get_json", new=get_json))
+            await _run_loop_until(
+                _loop(journal, retry_queue),
+                lambda: (journal.get("cmd-shell") or {}).get("reported") is True,
+            )
+
+    asyncio.run(run())
+
+    assert process.call_count == 1
+    assert fetch_mock.await_count >= 2
+    assert (journal.get("cmd-shell") or {}).get("status") == "completed"
+
+
+def test_shell_command_fails_closed_when_revalidation_unavailable(
+    tmp_path: Path,
+) -> None:
+    """A shell command is not run if fresh permissions cannot be confirmed."""
+    journal = CommandJournal(tmp_path / "journal.json")
+    retry_queue = RetryQueue(tmp_path / "retry.json")
+    process = MagicMock()
+    calls = {"count": 0}
+
+    async def fetch_permissions(*args: Any, **kwargs: Any) -> Optional[Dict[str, bool]]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {
+                "root_access": True,
+                "manage_access": True,
+                "command_execution": True,
+                "process_monitoring": True,
+                "filesystem_access": True,
+                "network_monitoring": True,
+            }
+        return None
+
+    get_json = AsyncMock(
+        return_value=[_command("cmd-shell", "run_command_unprivileged")]
+    )
+
+    async def run() -> None:
+        with _common_patches() as stack:
+            stack.enter_context(
+                patch.object(
+                    rda,
+                    "fetch_device_permissions",
+                    new=AsyncMock(side_effect=fetch_permissions),
+                )
+            )
+            stack.enter_context(patch.object(rda, "process_command", new=process))
+            stack.enter_context(
+                patch.object(
+                    rda, "ack_command_backend", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    rda, "update_command_status", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(patch.object(rda, "get_json", new=get_json))
+            await _run_loop_until(
+                _loop(journal, retry_queue),
+                lambda: (journal.get("cmd-shell") or {}).get("reported") is True,
+            )
+
+    asyncio.run(run())
+
+    process.assert_not_called()
+    entry = journal.get("cmd-shell")
+    assert entry is not None
+    assert entry["status"] == "failed"
+    assert "Permission revalidation failed" in entry["result"]["error"]
+    assert "could not be confirmed" in entry["result"]["error"]
+
+
+def test_shell_command_rejects_revoked_manage_on_revalidation(
+    tmp_path: Path,
+) -> None:
+    """A Manage revocation between poll and execution blocks the shell command."""
+    journal = CommandJournal(tmp_path / "journal.json")
+    retry_queue = RetryQueue(tmp_path / "retry.json")
+    process = MagicMock()
+    calls = {"count": 0}
+
+    async def fetch_permissions(*args: Any, **kwargs: Any) -> Dict[str, bool]:
+        calls["count"] += 1
+        base = {
+            "root_access": True,
+            "manage_access": True,
+            "command_execution": True,
+            "process_monitoring": True,
+            "filesystem_access": True,
+            "network_monitoring": True,
+        }
+        if calls["count"] >= 2:
+            base["root_access"] = False
+        return base
+
+    get_json = AsyncMock(
+        return_value=[_command("cmd-shell", "run_command_unprivileged")]
+    )
+
+    async def run() -> None:
+        with _common_patches() as stack:
+            stack.enter_context(
+                patch.object(
+                    rda,
+                    "fetch_device_permissions",
+                    new=AsyncMock(side_effect=fetch_permissions),
+                )
+            )
+            stack.enter_context(patch.object(rda, "process_command", new=process))
+            stack.enter_context(
+                patch.object(
+                    rda, "ack_command_backend", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    rda, "update_command_status", new=AsyncMock(return_value=True)
+                )
+            )
+            stack.enter_context(patch.object(rda, "get_json", new=get_json))
+            await _run_loop_until(
+                _loop(journal, retry_queue),
+                lambda: (journal.get("cmd-shell") or {}).get("reported") is True,
+            )
+
+    asyncio.run(run())
+
+    process.assert_not_called()
+    entry = journal.get("cmd-shell")
+    assert entry is not None
+    assert entry["status"] == "failed"
+    assert "Permission revalidation rejected" in entry["result"]["error"]
+    assert "root_access" in entry["result"]["error"]
 
 
 def test_pre_recorded_command_is_delivered_without_execution(tmp_path: Path) -> None:

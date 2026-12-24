@@ -115,7 +115,8 @@ Rationale:
                      via the scoped homepot-ctl helper / sudo; on Android
                      manage_access (app update/rollback, configuration,
                      screen-lock/app policy, app launch/suspend, agent
-                     restart, device-owner reboot)
+                     restart, app-sandbox shell / Direct Connect,
+                     device-owner reboot)
                      without root
 5. The dispatch service executes against the host OS
    - renderer -> IPC -> main process -> OS call
@@ -164,6 +165,7 @@ for every command type. Status as of writing:
 |---|---|---|
 | `run_command` | Manage | Yes real (free-form, via scoped `homepot-ctl run exec` on POSIX / direct on Windows) |
 | `run_script` | Manage | Yes real (free-form, via scoped `homepot-ctl run exec` on POSIX / PowerShell on Windows) |
+| `run_command_unprivileged` | Manage | Yes real (free-form, Manage-gated on desktop and Android; Android runs `/system/bin/sh` in the app sandbox) |
 | `ping` / `status_request` | — | Yes real |
 | `update_config` | Manage | Yes real — volume/brightness OS actions; unbound keys acknowledged |
 | `restart` / `shutdown` | Manage | Yes real — via scoped `homepot-ctl run restart\|shutdown` |

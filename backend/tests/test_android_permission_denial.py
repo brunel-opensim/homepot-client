@@ -61,6 +61,7 @@ ANDROID_MANAGE_COMMANDS = [
     "set_app_policy",
     "start_program",
     "stop_program",
+    "run_command_unprivileged",
 ]
 
 ANDROID_UNSUPPORTED_ROOT_COMMANDS = [
@@ -89,7 +90,6 @@ ALLOWED_COMMANDS = [
     "get_battery_status",
     "set_battery_alert",
     "network_test",
-    "run_command_unprivileged",
     "notify_user",
     "lock_screen",
     "tail_system_log",

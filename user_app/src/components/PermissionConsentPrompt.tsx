@@ -18,7 +18,7 @@ import { CONSENT_PROMPT_POLL_MS } from '../config/polling'
 
 const PERMISSION_LABELS: Record<string, string> = {
   root_access: 'Manage device (root/sudo access)',
-  manage_access: 'Manage device (device management)',
+  manage_access: 'Manage device (device management and app shell)',
   command_execution: 'Monitor device (diagnostics)',
   process_monitoring: 'Monitor device (processes)',
   filesystem_access: 'Monitor device (files)',

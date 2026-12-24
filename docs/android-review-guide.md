@@ -223,13 +223,18 @@ rather than Linux defaults.
 - [ ] Confirm Android Manage-tier commands are allowed with `manage_access`
       and denied when Manage is off: `update_app`, `rollback_app`, `restart`,
       `restart_agent`, `update_config`, `set_screen_lock_policy`,
-      `set_app_policy`, `start_program`, and `stop_program`. Verify role
-      errors are explicit when the app is not device admin/device owner.
+      `set_app_policy`, `start_program`, `stop_program`, and
+      `run_command_unprivileged`. Verify role errors are explicit when the app
+      is not device admin/device owner.
+- [ ] Confirm Direct Connect is disabled on Monitor-only Android devices and
+      enabled with Manage; prompt shows `app@<device>$`; shell runs via
+      `/system/bin/sh` as the HOMEPOT app UID with no root; agent revalidates
+      Manage before execution and respects timeout/output limits.
 - [ ] Confirm allowed Monitor commands work: `health_check`, `list_processes`,
       `list_connections`, `list_drives`, `get_system_info`, `get_battery_status`,
-      `list_installed_programs`, `network_test`, `run_command_unprivileged`,
-      `notify_user`, `lock_screen`, `tail_system_log`, `list_sessions`,
-      `collect_support_bundle`, `disk_cleanup`, and `set_battery_alert`.
+      `list_installed_programs`, `network_test`, `notify_user`, `lock_screen`,
+      `tail_system_log`, `list_sessions`, `collect_support_bundle`,
+      `disk_cleanup`, and `set_battery_alert`.
 
 ### 3.4 Push and delivery
 

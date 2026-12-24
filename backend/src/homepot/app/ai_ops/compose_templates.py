@@ -89,7 +89,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "action": "run_command_unprivileged",
         "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Run Commands",
-        "permission": "command_execution",
+        "permission": "root_access",
         "defaultData": {"command": "ipconfig", "timeout_seconds": 30},
         "defaultDataByOS": {
             "windows": {"command": "ipconfig"},
@@ -97,7 +97,7 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "macos": {"command": "sw_vers"},
             "android": {"command": "id"},
         },
-        "description": "Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android).",
+        "description": "Run a command as the unprivileged device user (no elevation, PowerShell on Windows, sh on macOS/Linux, app sandbox shell on Android). Requires Manage access.",
     },
     "APPLY_CONFIG": {
         "label": "Apply Configuration",

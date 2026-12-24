@@ -489,6 +489,10 @@ behaviour.
     resumes a suspended package first. `stop_program` suspends the app package
     with `setPackagesSuspended` (device owner). Both expect `package`.
   - `lock_screen` uses `DevicePolicyManager.lockNow()` (device admin).
+  - `run_command_unprivileged` is the Direct Connect/app-sandbox shell:
+    `/system/bin/sh` as the HOMEPOT app UID, Manage-gated, revalidated
+    immediately before execution, with the shared 300-second timeout and
+    64 KiB output cap.
 - Commands with no standard Android non-root API remain root-gated and the
   Dashboard marks them Not Supported on Android: `run_command`, `run_script`,
   `scan_filesystem`, `shutdown`, `restart_service`, `set_service_state`,
