@@ -66,22 +66,27 @@ def test_agent_rejects_desktop_only_command_on_android(monkeypatch: Any) -> None
     assert "not supported on Android" in result["result"]["error"]
 
 
-def test_agent_rejects_macos_service_command(monkeypatch: Any) -> None:
-    """Service control is not exposed on macOS until launchd support exists."""
+def test_agent_accepts_macos_service_command(monkeypatch: Any) -> None:
+    """The macOS service command reaches the launchd-backed handler."""
     _host_os(monkeypatch, system="Darwin")
-    with patch.object(command_poller, "_restart_service") as handler:
+    expected = {"message": "restarted"}
+    with patch.object(
+        command_poller,
+        "_restart_service",
+        return_value={"status": "completed", "result": expected},
+    ) as handler:
         result = process_command(
             {
                 "command_id": "cmd-service",
                 "command_type": "restart_service",
-                "payload": {"data": {"service_name": "cron"}},
+                "payload": {"data": {"service_name": "com.apple.syslogd"}},
             },
             ALL_ALLOW,
         )
 
-    handler.assert_not_called()
-    assert result["status"] == "failed"
-    assert "not supported on macOS" in result["result"]["error"]
+    handler.assert_called_once()
+    assert result["status"] == "completed"
+    assert result["result"]["message"] == "restarted"
 
 
 def test_agent_accepts_supported_linux_command(monkeypatch: Any) -> None:

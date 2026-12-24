@@ -669,16 +669,21 @@ const FALLBACK_COMMAND_TEMPLATES = {
   COLLECT_SUPPORT_BUNDLE: {
     label: 'Collect Support Bundle',
     action: 'collect_support_bundle',
-    supportedOs: ['windows', 'macos', 'linux'],
+    supportedOs: ['windows', 'macos', 'linux', 'android'],
     group: 'Diagnostics',
     permission: 'command_execution',
     defaultData: {},
     description:
       'Bundle hardware/OS, disk, process, and metrics snapshots into a single zip support artifact.',
+    descriptionByOS: {
+      android:
+        'Bundle hardware/app-visible processes, drives, native Android metrics, battery status, and app-private logs/policies into a single zip support artifact.',
+    },
     permissionByOS: {
       windows: 'command_execution',
       macos: 'command_execution',
       linux: 'command_execution',
+      android: 'command_execution',
     },
   },
   SCAN_FILESYSTEM: {
@@ -756,28 +761,32 @@ const FALLBACK_COMMAND_TEMPLATES = {
   RESTART_SERVICE: {
     label: 'Restart Service',
     action: 'restart_service',
-    supportedOs: ['windows', 'linux'],
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Services & Agent',
     permission: 'root_access',
     defaultData: {
       service_name: 'Spooler',
     },
     defaultDataByOS: {
+      macos: {
+        service_name: 'com.apple.syslogd',
+      },
       linux: {
         service_name: 'cron',
       },
     },
     description:
-      'Restart a named OS service (Windows service or systemd unit on Linux) with root privileges.',
+      'Restart a named OS service (Windows service, launchd job on macOS, or systemd unit on Linux) with root privileges.',
     permissionByOS: {
       windows: 'root_access',
+      macos: 'root_access',
       linux: 'root_access',
     },
   },
   SET_SERVICE_STATE: {
     label: 'Set Service State',
     action: 'set_service_state',
-    supportedOs: ['windows', 'linux'],
+    supportedOs: ['windows', 'macos', 'linux'],
     group: 'Services & Agent',
     permission: 'root_access',
     defaultData: {
@@ -785,15 +794,20 @@ const FALLBACK_COMMAND_TEMPLATES = {
       action: 'start',
     },
     defaultDataByOS: {
+      macos: {
+        service_name: 'com.apple.syslogd',
+        action: 'start',
+      },
       linux: {
         service_name: 'cron',
         action: 'start',
       },
     },
     description:
-      'Enable, disable, start, or stop a named OS service (Windows service or systemd unit on Linux) with root privileges.',
+      'Enable, disable, start, or stop a named OS service (Windows service, launchd job on macOS, or systemd unit on Linux) with root privileges.',
     permissionByOS: {
       windows: 'root_access',
+      macos: 'root_access',
       linux: 'root_access',
     },
   },

@@ -19,13 +19,13 @@ Current support classes:
   `update_program`, `upgrade_all_programs`, `set_wifi_policy`.
 - **Windows and Android:** `list_installed_programs`,
   `set_screen_lock_policy`.
-- **Windows and Linux:** `restart_service`, `set_service_state`.
+- **Windows, macOS, and Linux:** `restart_service`, `set_service_state`
+  (launchd on macOS, systemd on Linux, PowerShell services on Windows).
 - **Desktop only (Windows, macOS, Linux):** `run_command`, `run_script`,
-  `shutdown`, `scan_filesystem`, `tail_system_log`, `list_sessions`,
-  `collect_support_bundle`.
+  `shutdown`, `scan_filesystem`, `tail_system_log`, `list_sessions`.
 - **Agent OS families (Windows, macOS, Linux, Android):** diagnostics,
-  monitoring, configuration, agent/app updates, screen lock, notification, and
-  program start/stop commands.
+  monitoring, configuration, agent/app updates, screen lock, notification,
+  support bundle, and program start/stop commands.
 - **iOS:** no commands until an iOS agent runtime exists; devices are
   inventory-only.
 
@@ -85,7 +85,7 @@ combinations fail closed rather than silently downgrading:
 
 | # | Action | Command type | Params | Description |
 |---|--------|-------------|--------|-------------|
-| 24 | `restart_service` | `restart_service` | `service_name` | Restart a named OS service (Windows: PowerShell `Restart-Service`; POSIX: `systemctl`) |
+| 24 | `restart_service` | `restart_service` | `service_name` | Restart a named OS service (Windows: PowerShell `Restart-Service`; macOS: `launchctl kickstart -k`; Linux: `systemctl`) |
 | 25 | `upgrade_all_programs` | `upgrade_all_programs` | `timeout_seconds` | Upgrade all programs via winget |
 | 26 | `run_command` | `run_command` | `command`, `timeout_seconds` | Run elevated command |
 | 27 | `run_script` | `run_script` | `script`, `timeout_seconds` | Run elevated script |

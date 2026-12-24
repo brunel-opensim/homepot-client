@@ -413,11 +413,14 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "COLLECT_SUPPORT_BUNDLE": {
         "label": "Collect Support Bundle",
         "action": "collect_support_bundle",
-        "supportedOs": ["windows", "macos", "linux"],
+        "supportedOs": ["windows", "macos", "linux", "android"],
         "group": "Diagnostics",
         "permission": "command_execution",
         "defaultData": {},
         "description": "Bundle hardware/OS, disk, process, and metrics snapshots into a single zip support artifact.",
+        "descriptionByOS": {
+            "android": "Bundle hardware/app-visible processes, drives, native Android metrics, battery status, and app-private logs/policies into a single zip support artifact.",
+        },
     },
     "SCAN_FILESYSTEM": {
         "label": "Scan Filesystem",
@@ -459,26 +462,28 @@ COMPOSE_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "RESTART_SERVICE": {
         "label": "Restart Service",
         "action": "restart_service",
-        "supportedOs": ["windows", "linux"],
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {"service_name": "Spooler"},
         "defaultDataByOS": {
+            "macos": {"service_name": "com.apple.syslogd"},
             "linux": {"service_name": "cron"},
         },
-        "description": "Restart a named OS service (Windows service or systemd unit on Linux) with root privileges.",
+        "description": "Restart a named OS service (Windows service, launchd job on macOS, or systemd unit on Linux) with root privileges.",
     },
     "SET_SERVICE_STATE": {
         "label": "Set Service State",
         "action": "set_service_state",
-        "supportedOs": ["windows", "linux"],
+        "supportedOs": ["windows", "macos", "linux"],
         "group": "Services & Agent",
         "permission": "root_access",
         "defaultData": {"service_name": "Spooler", "action": "start"},
         "defaultDataByOS": {
+            "macos": {"service_name": "com.apple.syslogd", "action": "start"},
             "linux": {"service_name": "cron", "action": "start"},
         },
-        "description": "Enable, disable, start, or stop a named OS service (Windows service or systemd unit on Linux) with root privileges.",
+        "description": "Enable, disable, start, or stop a named OS service (Windows service, launchd job on macOS, or systemd unit on Linux) with root privileges.",
     },
     "NOTIFY_USER": {
         "label": "Notify User",

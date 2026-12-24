@@ -125,7 +125,7 @@ def fake_elevation(tmp_path, monkeypatch):
 
 
 def test_restart_service_builds_os_command(monkeypatch):
-    """_restart_service builds PowerShell on Windows, systemctl on POSIX."""
+    """_restart_service builds PowerShell/launchctl/systemctl per OS."""
     from homepot.agent.utils.command_poller import _restart_service
 
     calls = []
@@ -146,8 +146,20 @@ def test_restart_service_builds_os_command(monkeypatch):
     monkeypatch.setattr(
         "homepot.agent.utils.command_poller._is_windows_platform", lambda: False
     )
+    monkeypatch.setattr(
+        "homepot.agent.utils.command_poller.platform.system", lambda: "Linux"
+    )
     _restart_service({"service_name": "spooler"})
     assert calls[-1]["payload"]["data"]["command"] == "systemctl restart 'spooler'"
+
+    monkeypatch.setattr(
+        "homepot.agent.utils.command_poller.platform.system", lambda: "Darwin"
+    )
+    _restart_service({"service_name": "com.apple.syslogd"})
+    assert (
+        calls[-1]["payload"]["data"]["command"]
+        == "launchctl kickstart -k 'system/com.apple.syslogd'"
+    )
 
     # Missing service_name fails cleanly without touching _execute_local.
     calls.clear()
@@ -157,7 +169,7 @@ def test_restart_service_builds_os_command(monkeypatch):
 
 
 def test_set_service_state_builds_os_command(monkeypatch):
-    """_set_service_state maps actions to PowerShell (Windows) / systemctl (POSIX)."""
+    """_set_service_state maps actions to PowerShell/launchctl/systemctl per OS."""
     from homepot.agent.utils.command_poller import _set_service_state
 
     calls = []
@@ -190,10 +202,37 @@ def test_set_service_state_builds_os_command(monkeypatch):
     monkeypatch.setattr(
         "homepot.agent.utils.command_poller._is_windows_platform", lambda: False
     )
+    monkeypatch.setattr(
+        "homepot.agent.utils.command_poller.platform.system", lambda: "Linux"
+    )
     _set_service_state({"service_name": "spooler", "action": "start"})
     assert calls[-1]["payload"]["data"]["command"] == "systemctl start 'spooler'"
     _set_service_state({"service_name": "spooler", "action": "disable"})
     assert calls[-1]["payload"]["data"]["command"] == "systemctl disable 'spooler'"
+
+    monkeypatch.setattr(
+        "homepot.agent.utils.command_poller.platform.system", lambda: "Darwin"
+    )
+    _set_service_state({"service_name": "com.apple.syslogd", "action": "start"})
+    assert (
+        calls[-1]["payload"]["data"]["command"]
+        == "launchctl kickstart 'system/com.apple.syslogd'"
+    )
+    _set_service_state({"service_name": "com.apple.syslogd", "action": "stop"})
+    assert (
+        calls[-1]["payload"]["data"]["command"]
+        == "launchctl kill SIGTERM 'system/com.apple.syslogd'"
+    )
+    _set_service_state({"service_name": "com.apple.syslogd", "action": "enable"})
+    assert (
+        calls[-1]["payload"]["data"]["command"]
+        == "launchctl enable 'system/com.apple.syslogd'"
+    )
+    _set_service_state({"service_name": "com.apple.syslogd", "action": "disable"})
+    assert (
+        calls[-1]["payload"]["data"]["command"]
+        == "launchctl disable 'system/com.apple.syslogd'"
+    )
 
     # Missing service_name / invalid action fail cleanly without executing.
     calls.clear()
@@ -227,6 +266,12 @@ def test_describe_executed_command_matches_actual_os_command():
         _describe_executed_command("restart_service", restart, is_windows=False)
         == "systemctl restart 'Spooler'"
     )
+    assert (
+        _describe_executed_command(
+            "restart_service", restart, is_windows=False, os_family="macos"
+        )
+        == "launchctl kickstart -k 'system/Spooler'"
+    )
 
     set_state = {
         "command_type": "set_service_state",
@@ -239,6 +284,12 @@ def test_describe_executed_command_matches_actual_os_command():
     assert (
         _describe_executed_command("set_service_state", set_state, is_windows=False)
         == "systemctl stop 'Spooler'"
+    )
+    assert (
+        _describe_executed_command(
+            "set_service_state", set_state, is_windows=False, os_family="macos"
+        )
+        == "launchctl kill SIGTERM 'system/Spooler'"
     )
 
     notify = {

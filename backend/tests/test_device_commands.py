@@ -384,7 +384,7 @@ def _set_device_os(device_id: str, os_details: str | None) -> None:
             ["linux", "macos", "windows"],
         ),
         ("Linux 6.8", "set_wifi_policy", "linux", ["windows"]),
-        ("macOS 14", "restart_service", "macos", ["linux", "windows"]),
+        ("macOS 14", "set_wifi_policy", "macos", ["windows"]),
     ],
 )
 def test_queue_command_rejects_command_unsupported_on_device_os(
@@ -449,7 +449,9 @@ def test_queue_command_rejects_unrecognised_device_os(client: TestClient) -> Non
     [
         ("Windows 11", "install_program", {"root_access": True}),
         ("Ubuntu 24.04", "run_command", {"root_access": True}),
+        ("macOS 14", "restart_service", {"root_access": True}),
         ("Android 14", "update_app", {"manage_access": True}),
+        ("Android 14", "collect_support_bundle", {"command_execution": True}),
     ],
 )
 def test_queue_command_accepts_command_supported_on_device_os(

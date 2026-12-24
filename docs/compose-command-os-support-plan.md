@@ -1,8 +1,8 @@
 # OS-Oriented Compose Command Catalog — Draft Design and Implementation Plan
 
-**Status:** In implementation. PR 1 (matrix), PR 2 (Compose picker), PR 3
-(queue/agent enforcement), and PR 4 (AI proposal/policy awareness) are
-implemented; PR 5+ handler parity fixes remain.
+**Status:** Implemented. PR 1 (matrix), PR 2 (Compose picker), PR 3
+(queue/agent enforcement), PR 4 (AI proposal/policy awareness), and PR 5+
+(handler parity decisions and fixes) are implemented.
 
 This document proposes making the Dashboard Compose Command catalog
 OS-oriented so technicians only see commands that can actually run on the
@@ -214,7 +214,7 @@ on iOS unless a future iOS agent is introduced.
 |---|---|---|---|---|---|
 | `RUN_COMMAND` / `run_command` | Yes | Yes | Yes | No | Elevated shell; Android has no `root_access` |
 | `RUN_SCRIPT` / `run_script` | Yes | Yes | Yes | No | Elevated script; Android has no `root_access` |
-| `RUN_COMMAND_UNPRIVILEGED` / `run_command_unprivileged` | Yes | Yes | Yes | Yes | Add Android default (`id` or `getprop`) |
+| `RUN_COMMAND_UNPRIVILEGED` / `run_command_unprivileged` | Yes | Yes | Yes | Yes | Android default `id`; runs through `/system/bin/sh` |
 | `APPLY_CONFIG` / `update_config` | Yes | Yes | Yes | Yes | Android limited keys; add OS-specific copy/defaults |
 | `REBOOT_SYSTEM` / `restart` | Yes | Yes | Yes | Yes | Android requires device owner |
 | `RESTART_AGENT` / `restart_agent` | Yes | Yes | Yes | Yes | Android uses supervisor typed restart |
@@ -233,23 +233,23 @@ on iOS unless a future iOS agent is introduced.
 | `LIST_PROCESSES` / `list_processes` | Yes | Yes | Yes | Yes | Android app-visible/own-process scope |
 | `LIST_CONNECTIONS` / `list_connections` | Yes | Yes | Yes | Yes | Cross-platform |
 | `LIST_DRIVES` / `list_drives` | Yes | Yes | Yes | Yes | Android app-visible volumes only |
-| `TAIL_SYSTEM_LOG` / `tail_system_log` | Yes | Yes | Yes | No | Android needs a logcat implementation before enabling |
+| `TAIL_SYSTEM_LOG` / `tail_system_log` | Yes | Yes | Yes | No | No enabled logcat path; Android handler fails closed |
 | `DIAGNOSE_AGENT_SERVICE` / `run_script` | Yes | No | No | No | Windows PowerShell diagnostic |
 | `NETWORK_TEST` / `network_test` | Yes | Yes | Yes | Yes | Cross-platform |
-| `LIST_SESSIONS` / `list_sessions` | Yes | Yes | Yes | Partial | Verify Android `psutil.users()` behavior; hide until verified if empty |
+| `LIST_SESSIONS` / `list_sessions` | Yes | Yes | Yes | No | Android apps cannot enumerate interactive OS sessions; handler fails closed |
 | `GET_SYSTEM_INFO` / `get_system_info` | Yes | Yes | Yes | Yes | Windows adds WMI fields |
 | `GET_BATTERY_STATUS` / `get_battery_status` | Yes | Yes | Yes | Yes | Android native battery bridge |
 | `SET_BATTERY_ALERT` / `set_battery_alert` | Yes | Yes | Yes | Yes | Verify Android policy path |
 | `SET_APP_POLICY` / `set_app_policy` | Yes | Yes | Yes | Yes | Verify Linux/macOS enforcement; Android device owner hides/unhides |
-| `SET_WIFI_POLICY` / `set_wifi_policy` | Yes | No | No | No | Currently only Windows applies policy; Linux/macOS only persist |
-| `SET_SCREEN_LOCK_POLICY` / `set_screen_lock_policy` | Yes | Partial | Partial | Yes | Windows/Android enforce; Linux/macOS currently record only |
-| `COLLECT_SUPPORT_BUNDLE` / `collect_support_bundle` | Yes | Yes | Yes | Partial | Android support bundle parity remains a known follow-up |
+| `SET_WIFI_POLICY` / `set_wifi_policy` | Yes | No | No | No | Windows-only enforced policy; Linux/macOS handlers fail closed |
+| `SET_SCREEN_LOCK_POLICY` / `set_screen_lock_policy` | Yes | No | No | Yes | Windows/Android enforce; Linux/macOS handlers fail closed |
+| `COLLECT_SUPPORT_BUNDLE` / `collect_support_bundle` | Yes | Yes | Yes | Yes | Android includes app-private logs/policies, native metrics, and battery snapshot |
 | `SCAN_FILESYSTEM` / `scan_filesystem` | Yes | Yes | Yes | No | Android has no root filesystem access |
 | `SHUT_DOWN` / `shutdown` | Yes | Yes | Yes | No | Android has no public shutdown API |
 | `DISK_CLEANUP` / `disk_cleanup` | Yes | Yes | Yes | Yes | Uses temp/app-private paths |
 | `LOCK_SCREEN` / `lock_screen` | Yes | Yes | Yes | Yes | Android device admin |
-| `RESTART_SERVICE` / `restart_service` | Yes | No | Yes | No | macOS launchd handler parity is missing; fix before enabling |
-| `SET_SERVICE_STATE` / `set_service_state` | Yes | No | Yes | No | Same macOS launchd gap |
+| `RESTART_SERVICE` / `restart_service` | Yes | Yes | Yes | No | macOS uses launchd (`launchctl kickstart -k`) |
+| `SET_SERVICE_STATE` / `set_service_state` | Yes | Yes | Yes | No | macOS uses launchd (`launchctl` start/stop/enable/disable) |
 | `NOTIFY_USER` / `notify_user` | Yes | Yes | Yes | Yes | Android native notification path |
 
 Decisions needed during review:
@@ -389,8 +389,12 @@ after device execution.
 
 ### PR 5+ — Follow-up OS handler parity fixes
 
-Work through the `Partial` and mismatch items exposed by the matrix in focused
-PRs:
+**Status:** Implemented. macOS service control now uses launchd; Android
+support bundles include app-private files/native metrics/battery; remaining
+unsupported pairs fail closed explicitly in their handlers.
+
+The follow-up decisions and fixes cover the `Partial` and mismatch items
+exposed by the matrix:
 
 1. macOS `RESTART_SERVICE` / `SET_SERVICE_STATE` launchd support or explicit
    removal of macOS support/defaults.

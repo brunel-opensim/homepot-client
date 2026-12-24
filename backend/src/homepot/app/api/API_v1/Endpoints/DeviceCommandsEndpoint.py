@@ -485,13 +485,14 @@ async def update_command_status(
                 cmd = await db.get_command(command_id)
                 if cmd is not None:
                     enriched_result = dict(enriched_result)
+                    device_family = os_family(
+                        cast(Optional[str], current_device.os_details)
+                    )
                     enriched_result["command_executed"] = _describe_executed_command(
                         str(cmd.command_type),
                         {"command_type": cmd.command_type, "payload": cmd.payload},
-                        is_windows=(
-                            os_family(cast(Optional[str], current_device.os_details))
-                            == "windows"
-                        ),
+                        is_windows=(device_family == "windows"),
+                        os_family=device_family,
                     )
             except Exception:  # noqa: BLE001
                 pass

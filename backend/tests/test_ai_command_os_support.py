@@ -154,7 +154,11 @@ def test_action_metadata_derives_os_support_from_canonical_matrix() -> None:
             sorted(COMMAND_OS_SUPPORT[spec.command_type])
         ), name
     assert ACTION_REGISTRY["install_program"].supported_os == ("windows",)
-    assert ACTION_REGISTRY["restart_service"].supported_os == ("linux", "windows")
+    assert ACTION_REGISTRY["restart_service"].supported_os == (
+        "linux",
+        "macos",
+        "windows",
+    )
 
 
 def test_validate_proposal_rejects_action_unsupported_on_os() -> None:
@@ -255,7 +259,12 @@ def test_list_compose_templates_ios_fails_closed() -> None:
             "Linux",
         ),
         ("Android 14", "run_command", {"command": "id"}, "Android"),
-        ("macOS 14", "restart_service", {"service_name": "cups"}, "macOS"),
+        (
+            "macOS 14",
+            "set_wifi_policy",
+            {"mode": "blocklist", "networks": ["x"]},
+            "macOS",
+        ),
     ],
 )
 async def test_propose_device_action_rejects_os_mismatch(
@@ -508,6 +517,7 @@ def test_command_payload_reference_filters_by_focus_os() -> None:
     android_ref = knowledge.get_command_payload_reference(focus_os="android")
     assert "FOCUS DEVICE OS: Android" in android_ref
     assert "- update_config —" in android_ref
+    assert "- collect_support_bundle —" in android_ref
     assert "- run_command —" not in android_ref
     assert "- tail_system_log —" not in android_ref
 
