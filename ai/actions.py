@@ -37,6 +37,13 @@ class ActionSpec:
     description: str
     required_params: Tuple[str, ...] = ()
 
+    @property
+    def supported_os(self) -> Tuple[str, ...]:
+        """Return supported OS families from the canonical command matrix."""
+        from homepot.agent.utils.command_support import supported_os_for_command
+
+        return tuple(sorted(supported_os_for_command(self.command_type)))
+
 
 # The single source of truth for what the AI may propose. Keep this small and
 # explicit; every entry is a promise about risk, reversibility and permission.
@@ -490,16 +497,45 @@ def get_action_spec(action: str) -> Optional[ActionSpec]:
     return ACTION_REGISTRY.get(action)
 
 
+def device_os_support_error(
+    command_type: str,
+    os_details: Optional[str],
+) -> Optional[str]:
+    """Return an OS-support error for a device's stored ``os_details`` value.
+
+    Missing ``os_details`` keeps legacy compatibility and returns ``None``.
+    An explicit but unrecognised OS fails closed, while a recognised OS is
+    checked against the canonical command OS-support matrix.
+    """
+    raw = os_details.strip() if isinstance(os_details, str) else ""
+    if not raw:
+        return None
+
+    from homepot.agent.utils.command_support import command_os_support_error
+    from homepot.app.schemas.os_capabilities import os_family
+
+    family = os_family(raw)
+    if family is None:
+        return (
+            f"device OS '{raw}' is not recognised; command "
+            f"'{command_type}' support cannot be verified"
+        )
+    return command_os_support_error(command_type, family)
+
+
 def validate_proposal(
     action: str,
     target_device_id: Optional[str],
     params: Optional[Dict[str, Any]],
+    *,
+    os_family: Optional[str] = None,
 ) -> Tuple[Optional[ActionSpec], Optional[str]]:
     """Validate a model-produced proposal against the registry.
 
     Returns ``(spec, None)`` when the proposal is well-formed, or
     ``(None, reason)`` explaining why it was rejected. This is the deterministic
     gate that stops the model inventing capabilities or omitting required data.
+    When ``os_family`` is supplied, actions unsupported on that OS are rejected.
     """
     spec = ACTION_REGISTRY.get(action)
     if spec is None:
@@ -516,6 +552,13 @@ def validate_proposal(
             f"Action '{action}' is missing required parameter(s): "
             f"{', '.join(missing)}."
         )
+
+    if os_family is not None:
+        from homepot.agent.utils.command_support import command_os_support_error
+
+        os_error = command_os_support_error(spec.command_type, os_family)
+        if os_error is not None:
+            return None, os_error
 
     return spec, None
 

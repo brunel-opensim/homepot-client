@@ -22,11 +22,13 @@ from ai.repo_tools import REPO_TOOL_FUNCTIONS, REPO_TOOL_REGISTRY
 from ai.tools import (
     TOOL_FUNCTIONS,
     TOOL_REGISTRY,
+    reset_tool_focus_device_os,
     reset_tool_memory_scope,
     reset_tool_proposal_block_reason,
     reset_tool_proposal_sink,
     reset_tool_template_grounding,
     reset_tool_user_scope,
+    set_tool_focus_device_os,
     set_tool_memory_scope,
     set_tool_proposal_block_reason,
     set_tool_proposal_sink,
@@ -124,6 +126,10 @@ GUIDELINES:
   with that action and only those keys. Never invent an action or a bespoke
   run_command string for a named capability such as setting volume or
   restarting a service.
+- Commands are OS-specific. Only propose actions supported on the target
+  device's operating system; list_compose_templates filters to the focus
+  device's OS when known, and proposals unsupported on the device OS are
+  rejected.
 - Historical configuration or command results never cancel an action request.
   "Set volume to 50" still needs a proposal even if context says volume is
   already 50. Never answer "already set" or "no changes needed" to an
@@ -354,6 +360,7 @@ async def run_agent(
     context: str,
     llm: LLMService,
     device_id: Optional[str] = None,
+    focus_device_os: Optional[str] = None,
     max_iterations: int = MAX_ITERATIONS,
     gate: Optional[Any] = None,
     memory_scope: Optional[Any] = None,
@@ -380,6 +387,8 @@ async def run_agent(
         context: Pre-assembled context from ContextBuilder.
         llm: LLM service instance.
         device_id: Optional device ID for context.
+        focus_device_os: Optional focus device OS family for OS-filtered tools
+            and prompts.
         max_iterations: Maximum number of tool-calling iterations.
         gate: Optional concurrency gate (anything with a blocking ``run``
             method). Each LLM call goes through it so agentic mode shares the
@@ -445,6 +454,11 @@ async def run_agent(
             system_content += REPO_TOOLS_PROMPT
     if device_id:
         system_content += f"\nCurrent device under investigation: {device_id}"
+    if focus_device_os:
+        system_content += (
+            f"\nCurrent device OS family: {focus_device_os}. Only propose "
+            "actions and Compose templates supported on this OS."
+        )
 
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": system_content},
@@ -459,6 +473,7 @@ async def run_agent(
     proposal_block_token = set_tool_proposal_block_reason(proposal_block_reason)
     template_token = set_tool_template_grounding(require_action_proposal)
     user_scope_token = set_tool_user_scope(user_scope)
+    focus_os_token = set_tool_focus_device_os(focus_device_os)
 
     async def _handle_response(response: Any, iteration: int) -> Tuple[bool, bool]:
         """Append the assistant turn, execute any tools, and report stop signals.
@@ -685,12 +700,14 @@ async def run_agent(
         reset_tool_proposal_block_reason(proposal_block_token)
         reset_tool_template_grounding(template_token)
         reset_tool_user_scope(user_scope_token)
+        reset_tool_focus_device_os(focus_os_token)
         # Mark as consumed so finally doesn't double-reset
         scope_token = None  # type: ignore[assignment]
         sink_token = None  # type: ignore[assignment]
         proposal_block_token = None  # type: ignore[assignment]
         template_token = None  # type: ignore[assignment]
         user_scope_token = None  # type: ignore[assignment]
+        focus_os_token = None  # type: ignore[assignment]
 
         total_ms = int((time.monotonic() - start_time) * 1000)
         return AgentResult(
@@ -829,6 +846,8 @@ async def run_agent(
             reset_tool_template_grounding(template_token)
         if user_scope_token is not None:
             reset_tool_user_scope(user_scope_token)
+        if focus_os_token is not None:
+            reset_tool_focus_device_os(focus_os_token)
 
     total_ms = int((time.monotonic() - start_time) * 1000)
 

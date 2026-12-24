@@ -1612,6 +1612,7 @@ async def _query_ai_impl(
             # can both use it.
             device_int_id = None
             device_os_family = None
+            device_os_details = None
             if request.device_id:
                 device_int_id = await DeviceResolver(session).resolve(request.device_id)
                 try:
@@ -1626,9 +1627,10 @@ async def _query_ai_impl(
                         .first()
                     )
                     if _dev is not None:
-                        device_os_family = _os_family(
-                            cast(Optional[str], _dev.os_details)
-                        )
+                        _raw_os = cast(Optional[str], _dev.os_details)
+                        if _raw_os and _raw_os.strip():
+                            device_os_details = _raw_os.strip()
+                        device_os_family = _os_family(_raw_os)
                         if device_os_family:
                             full_context += f"\nOS family: {device_os_family}"
                             # Add per-OS reliability summary so the AI is aware
@@ -1665,8 +1667,15 @@ async def _query_ai_impl(
                                     )
                             except Exception:
                                 pass
+                        elif device_os_details:
+                            full_context += (
+                                f"\nOS details: {device_os_details} "
+                                "(unrecognised OS family; device commands fail closed)"
+                            )
                 except Exception:
                     device_os_family = None
+                    device_os_details = None
+            focus_device_os = device_os_family or device_os_details
 
             # Enriched diagnostic context: gather all ContextBuilder sources
             # in parallel so total latency = slowest single query, not the sum.
@@ -2014,7 +2023,10 @@ async def _query_ai_impl(
 
         # Static system prompt. Built by SystemKnowledge so the startup warm-up
         # can prime Ollama's KV cache with the exact same prefix (see main.py).
-        system_prompt_text = knowledge.get_system_prompt()
+        # A focus-device OS filter is appended after that cached prefix.
+        system_prompt_text = knowledge.get_system_prompt(
+            focus_device_os=focus_device_os
+        )
 
         # Cancel check (1/2): the technician may have pressed Stop/Esc while the
         # context was being assembled. Nothing has been generated yet, so skip
@@ -2102,6 +2114,7 @@ async def _query_ai_impl(
                     context=full_context,
                     llm=llm,
                     device_id=request.device_id,
+                    focus_device_os=focus_device_os,
                     gate=gate,
                     memory_scope=memory_scope,
                     user_scope=_user_scope,

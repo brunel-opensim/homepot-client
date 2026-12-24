@@ -15,7 +15,12 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai.actions import ActionProposal, allowed_actions_summary, validate_proposal
+from ai.actions import (
+    ActionProposal,
+    allowed_actions_summary,
+    device_os_support_error,
+    validate_proposal,
+)
 from ai.context_builder import (
     COMMAND_HISTORY_FRESH_WINDOW_MINUTES,
     ContextBuilder,
@@ -191,6 +196,33 @@ def template_grounding_error() -> Optional[str]:
             "raw run_command string for a named capability."
         )
     return None
+
+
+# ---------------------------------------------------------------------------
+# Focus device OS — per-run ContextVar
+# ---------------------------------------------------------------------------
+# The agent endpoint resolves the focus device's OS family so tools and prompts
+# can filter to commands this device can actually run. ``None`` keeps the
+# legacy unfiltered behavior when no device is focused.
+
+_tool_focus_device_os: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "tool_focus_device_os", default=None
+)
+
+
+def set_tool_focus_device_os(os_family: Optional[str]) -> contextvars.Token:
+    """Bind the focus device's OS family for the current run; returns a token."""
+    return _tool_focus_device_os.set(os_family)
+
+
+def reset_tool_focus_device_os(token: contextvars.Token) -> None:
+    """Restore the previous focus device OS using ``set_...`` token."""
+    _tool_focus_device_os.reset(token)
+
+
+def get_tool_focus_device_os() -> Optional[str]:
+    """Return the focus device OS family bound to this run (or ``None``)."""
+    return _tool_focus_device_os.get()
 
 
 # ---------------------------------------------------------------------------
@@ -741,6 +773,27 @@ def _device_online_gate(device_id: str) -> Optional[str]:
     return None
 
 
+def _device_os_details(device_id: str) -> Optional[str]:
+    """Return stored ``os_details`` for a device, or ``None`` if unavailable."""
+    try:
+        from homepot.database import SessionLocal
+        from homepot.models import Device as DeviceModel
+
+        db = SessionLocal()
+        try:
+            device = (
+                db.query(DeviceModel).filter(DeviceModel.device_id == device_id).first()
+            )
+            if device is None:
+                return None
+            raw = getattr(device, "os_details", None)
+            return str(raw) if raw is not None else None
+        finally:
+            db.close()
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Tool 6c: list_devices (full device list at a site or across the fleet)
 # ---------------------------------------------------------------------------
@@ -981,18 +1034,41 @@ def list_compose_templates(action: str = "") -> str:
         The matching Compose Command template(s) from the shared backend registry.
     """
     try:
+        from homepot.agent.utils.command_support import (
+            os_family_label,
+            template_supported_on_os,
+        )
         from homepot.app.ai_ops.compose_templates import COMPOSE_TEMPLATES
     except Exception as e:
         logger.error("list_compose_templates failed: %s", e)
         return f"Error loading Compose Command templates: {e}"
 
+    focus_os = get_tool_focus_device_os()
+    focus_family = (
+        str(focus_os).strip().lower() if focus_os and str(focus_os).strip() else None
+    )
     wanted = (action or "").strip()
     entries = [
         (key, template)
         for key, template in COMPOSE_TEMPLATES.items()
         if not wanted or str(template.get("action", "")) == wanted
     ]
+    if focus_family is not None:
+        entries = [
+            (key, template)
+            for key, template in entries
+            if template_supported_on_os(template, focus_family)
+        ]
     if not entries:
+        if focus_family is not None:
+            mark_compose_templates_loaded()
+            focus_label = os_family_label(focus_family)
+            if wanted:
+                return (
+                    f"No Compose Command template found for action '{wanted}' "
+                    f"supported on {focus_label}."
+                )
+            return f"No Compose Command templates are supported on {focus_label}."
         return f"No Compose Command template found for action '{wanted}'."
 
     mark_compose_templates_loaded()
@@ -1018,11 +1094,20 @@ def list_compose_templates(action: str = "") -> str:
         "REGISTRY-BACKED COMPOSE COMMAND TEMPLATES",
         "Call list_compose_templates(action=...) for one template's full defaults.",
     ]
+    if focus_family is not None:
+        lines.insert(
+            1,
+            f"FOCUS DEVICE OS: {os_family_label(focus_family)} - showing only "
+            "templates supported on this OS.",
+        )
     for key, template in entries:
         params = ", ".join(sorted((template.get("defaultData") or {}).keys())) or "-"
+        supported = ", ".join(
+            os_family_label(item) for item in template.get("supportedOs", [])
+        )
         lines.append(
             f"- {key}: {template.get('label')} -> {template.get('action')} "
-            f"[{params}]"
+            f"[{params}] | OS: {supported}"
         )
     return "\n".join(lines)
 
@@ -1151,6 +1236,11 @@ async def propose_device_action(
     spec, error = validate_proposal(action, target_device_id, parsed)
     if error or spec is None:
         return f"Proposal rejected: {error}"
+
+    os_details = _device_os_details(target_device_id)
+    os_error = device_os_support_error(spec.command_type, os_details)
+    if os_error is not None:
+        return f"Proposal rejected: {os_error}."
 
     proposal = ActionProposal(
         action=spec.name,
@@ -1311,6 +1401,13 @@ async def propose_fleet_action(
             spec, error = validate_proposal(action, str(d.device_id), parsed)
             if error or spec is None:
                 rejected.append(f"{d.device_id}: {error}")
+                continue
+            raw_os = getattr(d, "os_details", None)
+            os_error = device_os_support_error(
+                spec.command_type, str(raw_os) if raw_os is not None else None
+            )
+            if os_error is not None:
+                rejected.append(f"{d.device_id}: {os_error}")
                 continue
             proposal = ActionProposal(
                 action=spec.name,

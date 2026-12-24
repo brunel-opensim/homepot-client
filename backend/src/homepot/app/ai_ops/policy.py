@@ -87,6 +87,23 @@ def _missing_permissions(device: Device, command_type: str) -> List[str]:
     ]
 
 
+def _os_support_reason(
+    device: Device,
+    action: str,
+    command_type: str,
+) -> Optional[str]:
+    """Return a policy reason when ``action`` is unsupported on the device OS."""
+    from ai.actions import device_os_support_error
+
+    os_error = device_os_support_error(
+        command_type,
+        cast(Optional[str], device.os_details),
+    )
+    if os_error is None:
+        return None
+    return f"Device '{device.device_id}' cannot run action '{action}': " f"{os_error}."
+
+
 def is_maintenance_window(db: SASession, device: Device) -> bool:
     """Check if the device's site is currently in a maintenance window.
 
@@ -165,6 +182,10 @@ def evaluate_plan(
                 f"(state '{_lifecycle_value(device)}')."
             )
 
+        os_reason = _os_support_reason(device, step.action, spec.command_type)
+        if os_reason is not None:
+            reasons.append(os_reason)
+
         for missing_permission in _missing_permissions(device, spec.command_type):
             reasons.append(
                 f"Device '{device_id}' has not granted " f"'{missing_permission}'."
@@ -220,6 +241,10 @@ def evaluate_step(
             f"Device '{device_id}' is not active "
             f"(state '{_lifecycle_value(device)}')."
         )
+
+    os_reason = _os_support_reason(device, step.action, spec.command_type)
+    if os_reason is not None:
+        reasons.append(os_reason)
 
     for missing_permission in _missing_permissions(device, spec.command_type):
         reasons.append(

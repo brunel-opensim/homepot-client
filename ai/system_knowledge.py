@@ -6,6 +6,7 @@ and documentation to give the AI context about "what it is" and "where it lives"
 
 import logging
 import os
+from typing import Optional
 
 from ai.actions import ACTION_REGISTRY
 
@@ -197,7 +198,7 @@ class SystemKnowledge:
             pass
         return f"SYSTEM CONTEXT:\n{shared}\n\n{_DEFINED_SYSTEM_ROLES}"
 
-    def get_system_prompt(self) -> str:
+    def get_system_prompt(self, focus_device_os: Optional[str] = None) -> str:
         """Build the full static system prompt sent to the LLM.
 
         Centralised here so the startup warm-up (see
@@ -206,11 +207,14 @@ class SystemKnowledge:
         real query pays the whole prompt-eval cost (tens of seconds on CPU).
         It leads with :meth:`_shared_prefix` so the diagnostic and knowledge
         paths both reuse that primed prefix (see that method).
+
+        When ``focus_device_os`` is supplied, a compact OS command filter is
+        appended after the static prompt so the cached prefix stays identical.
         """
         doc_context = self.get_documentation_context()
         doc_block = f"{doc_context}\n\n" if doc_context else ""
 
-        return (
+        prompt = (
             self._shared_prefix() + "IDENTITY:\n"
             "You are the HOMEPOT System Diagnostics AI, an advanced operational "
             "assistant for the HOMEPOT Client ecosystem.\n"
@@ -257,6 +261,10 @@ class SystemKnowledge:
             "- Do not use emoji or emoji-like symbols in your answer; express "
             "status and severity with plain words and markdown only."
         )
+        focus_block = _focus_os_command_block(focus_device_os)
+        if focus_block:
+            prompt += f"\n\n{focus_block}"
+        return prompt
 
     def get_knowledge_prompt(self, include_repo_tools: bool = False) -> str:
         """Build the system prompt for the knowledge (documentation) path.
@@ -373,24 +381,98 @@ class SystemKnowledge:
             return ""
         return "\n\n".join(parts)
 
-    def get_command_payload_reference(self) -> str:
+    def get_command_payload_reference(self, focus_os: Optional[str] = None) -> str:
         """Return a structured reference of all command types and their payloads.
 
         Gives the LLM the schema knowledge needed to generate valid push
-        notification payloads and device command JSON for technicians.
+        notification payloads and device command JSON for technicians. When
+        ``focus_os`` is supplied, only commands supported on that OS are listed.
         """
-        return _build_command_payload_reference()
+        return _build_command_payload_reference(focus_os=focus_os)
 
 
-def _build_command_payload_reference() -> str:
+def _focus_os_command_block(focus_os: Optional[str]) -> str:
+    """Return a compact focus-device OS action filter for the system prompt."""
+    if not focus_os or not str(focus_os).strip():
+        return ""
+
+    from homepot.agent.utils.command_support import (
+        OS_FAMILIES,
+        command_supported_on_os,
+        os_family_label,
+    )
+
+    family = str(focus_os).strip().lower()
+    label = os_family_label(family)
+    supported_actions = []
+    unsupported_actions = []
+    for name in sorted(ACTION_REGISTRY):
+        spec = ACTION_REGISTRY[name]
+        if command_supported_on_os(spec.command_type, family):
+            supported_actions.append(name)
+        else:
+            unsupported_actions.append(name)
+
+    lines = [
+        "[FOCUS DEVICE OS COMMAND FILTER]",
+        f"Focus device OS family: {label} ({family}).",
+    ]
+    if family not in OS_FAMILIES:
+        lines.append(
+            "Unrecognised OS family: no device commands may be proposed for "
+            "this device."
+        )
+    else:
+        if supported_actions:
+            lines.append(
+                "Supported AI-proposable actions on this OS: "
+                + ", ".join(supported_actions)
+                + "."
+            )
+        else:
+            lines.append("No device commands are supported on this OS.")
+        if unsupported_actions:
+            lines.append(
+                "Do not propose these actions on this OS: "
+                + ", ".join(unsupported_actions)
+                + "."
+            )
+        lines.append(
+            "list_compose_templates returns only templates supported on this OS; "
+            "proposals for unsupported actions are rejected."
+        )
+    return "\n".join(lines)
+
+
+def _build_command_payload_reference(focus_os: Optional[str] = None) -> str:
     """Build the command payload reference from the action registry.
 
     ``ACTION_REGISTRY`` is the single source of truth for the AI-proposable
     command types, their required params, and their permissions, so the
     reference can never drift from the registry when an action is added. The
     three internal command types (ping, request_permission, status_request) are
-    not proposed by the AI and are listed separately.
+    not proposed by the AI and are listed separately. Each entry includes the
+    OS support summary from the canonical matrix; ``focus_os`` filters the list.
     """
+    from homepot.agent.utils.command_support import (
+        command_supported_on_os,
+        os_family_label,
+        supported_os_for_command,
+    )
+
+    focus_family = (
+        str(focus_os).strip().lower() if focus_os and str(focus_os).strip() else None
+    )
+
+    def _supported_summary(command_type: str) -> str:
+        supported = sorted(supported_os_for_command(command_type))
+        return ", ".join(os_family_label(item) for item in supported) or "none"
+
+    def _includes(command_type: str) -> bool:
+        if focus_family is None:
+            return True
+        return command_supported_on_os(command_type, focus_family)
+
     lines = [
         "[COMMAND PAYLOAD REFERENCE]",
         "The system supports these device command types. Each command is sent",
@@ -401,28 +483,60 @@ def _build_command_payload_reference() -> str:
         "COMMAND TYPES (AI-proposable actions):",
         "",
     ]
+    if focus_family is not None:
+        lines.insert(
+            1,
+            f"FOCUS DEVICE OS: {os_family_label(focus_family)} ({focus_family}) - "
+            "listing only commands supported on this OS.",
+        )
+        lines.insert(2, "")
+
+    included_actions = 0
     for name in sorted(ACTION_REGISTRY):
         spec = ACTION_REGISTRY[name]
         if spec.name != spec.command_type:
             # rollback_config reuses update_config's command type.
             continue
+        if not _includes(spec.command_type):
+            continue
+        included_actions += 1
         params = ", ".join(spec.required_params) if spec.required_params else "none"
         permission = spec.required_permission or "none"
         lines.append(f"- {spec.command_type} — {spec.description}")
         lines.append(f"  required_params: {params}")
         lines.append(f"  Permission: {permission}")
+        lines.append(f"  Supported OS: {_supported_summary(spec.command_type)}")
+        lines.append("")
+    if focus_family is not None and included_actions == 0:
+        lines.append(
+            f"No AI-proposable commands are supported on "
+            f"{os_family_label(focus_family)}."
+        )
         lines.append("")
 
+    internal_commands = [
+        ("ping", "Lightweight connectivity check."),
+        ("request_permission", "Agent requests a permission grant."),
+        ("status_request", "Request current device status."),
+    ]
+    lines.append("INTERNAL COMMAND TYPES (not AI-proposable):")
+    for command_type, description in internal_commands:
+        if not _includes(command_type):
+            continue
+        lines.append(f"- {command_type} — {description}")
+        lines.append(f"  Supported OS: {_supported_summary(command_type)}")
+    lines.append("")
+
+    lines.append("TECHNICIAN-ONLY UTILITY COMMANDS (not AI-proposable):")
+    if _includes("bootstrap_winget"):
+        lines.append(
+            "- bootstrap_winget — Ensure winget (App Installer) is installed on a "
+            "Windows device before using winget-based program commands."
+        )
+        lines.append(f"  Supported OS: {_supported_summary('bootstrap_winget')}")
+    lines.append("")
+
     lines += [
-        "INTERNAL COMMAND TYPES (not AI-proposable):",
-        "- ping — Lightweight connectivity check.",
-        "- request_permission — Agent requests a permission grant.",
-        "- status_request — Request current device status.",
-        "",
-        "TECHNICIAN-ONLY UTILITY COMMANDS (not AI-proposable):",
-        "- bootstrap_winget — Ensure winget (App Installer) is installed on a "
-        "Windows device before using winget-based program commands.",
-        "",
         "PUSH NOTIFICATION PAYLOAD WRAPPER:",
         "When a command is delivered via push notification, the wire format is:",
         "{",

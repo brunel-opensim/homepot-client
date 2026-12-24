@@ -1,6 +1,8 @@
 # OS-Oriented Compose Command Catalog — Draft Design and Implementation Plan
 
-**Status:** Draft design only. No implementation changes yet.
+**Status:** In implementation. PR 1 (matrix), PR 2 (Compose picker), PR 3
+(queue/agent enforcement), and PR 4 (AI proposal/policy awareness) are
+implemented; PR 5+ handler parity fixes remain.
 
 This document proposes making the Dashboard Compose Command catalog
 OS-oriented so technicians only see commands that can actually run on the
@@ -280,6 +282,8 @@ behavior is covered by tests.
 
 ### PR 1 — Shared command OS support matrix
 
+**Status:** Implemented.
+
 **Goal:** Add the canonical command-to-OS support and permission-by-OS data
 without changing user-facing behavior yet.
 
@@ -303,6 +307,8 @@ without changing user-facing behavior yet.
 - Android permission mapping has one canonical source.
 
 ### PR 2 — OS-filtered Compose Command picker
+
+**Status:** Implemented.
 
 **Goal:** Make the Dashboard Compose Command page show OS-appropriate commands
 and defaults.
@@ -334,6 +340,8 @@ and defaults.
 
 ### PR 3 — Backend queue and agent enforcement
 
+**Status:** Implemented.
+
 **Goal:** Prevent unsupported commands from being accepted and reported only
 after device execution.
 
@@ -357,6 +365,8 @@ after device execution.
 - Existing valid command flows continue to pass.
 
 ### PR 4 — AI proposal and policy OS awareness
+
+**Status:** Implemented.
 
 **Goal:** Keep AI proposals aligned with the same OS support matrix.
 
