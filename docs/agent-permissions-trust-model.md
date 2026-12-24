@@ -49,10 +49,12 @@ device.
 6. **Agent executes** only commands that pass the permission gate (U5)
 
 On desktop/server OSes, technician command and script execution is always
-elevated: it requires `root_access` and runs through non-interactive `sudo`;
-an unavailable or disallowed sudo policy fails the command rather than
-prompting on the device. Android does not support root access and exposes the
-non-root `manage_access` key for its Manage tier instead.
+elevated: it requires `root_access` and runs through the scoped `homepot-ctl`
+helper via non-interactive `sudo -n` on macOS/Linux (or the PowerShell helper
+and scheduled task on Windows); an unavailable helper or elevation rule fails
+the command rather than prompting on the device. Android does not support root
+access and exposes the non-root `manage_access` key for its Manage tier
+instead.
 
 ## Heterogeneous device handling
 
@@ -62,6 +64,7 @@ this through device-reported OS DNA (set at provision/registration time):
 | OS | `root_access` | `manage_access` | `command_execution` | `process_monitoring` | `filesystem_access` | `network_monitoring` |
 |---|---|---|---|---|---|---|
 | Linux | Yes | No | Yes | Yes | Yes | Yes |
+| macOS | Yes | No | Yes | Yes | Yes | Yes |
 | Windows | Yes | No | Yes | Yes | Yes | Yes |
 | iOS (non-jailbroken) | No | No | No | No | No | Yes |
 | Android | No | Yes | Yes | Yes | Yes | Yes |

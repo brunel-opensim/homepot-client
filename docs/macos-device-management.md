@@ -67,11 +67,12 @@ The `derive_push_channel()` function in `backend/src/homepot/app/schemas/os_capa
 
 ## OS Capabilities
 
-macOS is grouped with Linux and receives **all capabilities enabled** (`os_capabilities.py:60-89`):
+macOS is grouped with Linux and receives the full desktop capability set (`os_capabilities.py:60-89`); `manage_access` stays `False` because it is Android-only:
 
 ```python
 {
     "root_access": True,
+    "manage_access": False,
     "command_execution": True,
     "process_monitoring": True,
     "filesystem_access": True,
@@ -79,7 +80,7 @@ macOS is grouped with Linux and receives **all capabilities enabled** (`os_capab
 }
 ```
 
-This means macOS devices can execute privileged operations (restart, shutdown, script execution) through the scoped elevation layer.
+This means macOS devices can execute privileged operations (restart, shutdown, script execution) through the scoped elevation layer. Direct Connect shell access is part of Manage on macOS as well: `run_command` / `run_script` use the elevated `homepot-ctl` helper and `run_command_unprivileged` runs `/bin/sh -c` as the device user, all gated on `root_access`.
 
 ---
 
@@ -141,6 +142,14 @@ The command poller (`command_poller.py:589-609`) includes macOS-specific impleme
 | `brightness` | Uses Homebrew's `brightness` helper (`brew install brightness`) |
 | `volume` | Uses `osascript -e 'set volume output volume <value>'` |
 
+Service management commands (`restart_service`, `set_service_state`) build
+\"launchctl\" commands targeting `system/<service_name>` (for example
+`launchctl kickstart -k 'system/com.apple.syslogd'`) and run them elevated
+through the scoped `homepot-ctl` helper; user-domain LaunchAgents are not
+covered by the `system/` target. These handlers are unit-tested for command
+construction; real-device launchd validation should be included in the next
+macOS test pass.
+
 ### Remote Access (Direct Connect)
 
 The Dashboard's Direct Connect widget opens a remote terminal to the device.
@@ -155,6 +164,18 @@ have no shell access. Each entry is queued as `run_command`/`run_script`
 
 See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 `docs/pos-management.md` (Direct Connect) for tiers, limits and security.
+
+### Code Signing and Auto-Update
+
+macOS release artifacts are currently **unsigned and unnotarized**: packaging
+logs report `skipped macOS application code signing` because no Apple
+Developer ID Application identity is configured in CI. Manual DMG/ZIP installs
+therefore trigger Gatekeeper warnings, and `electron-updater` / Squirrel.Mac
+self-updates require a validly signed app (notarization is also needed for a
+clean first launch). Until Apple Developer ID signing and notarization secrets
+are wired into the packaging workflow, macOS updates should be installed
+manually from the Downloads page and in-app auto-update should be treated as
+unverified.
 
 ### Device Recovery (Start at Login)
 
@@ -264,7 +285,7 @@ capability derivation.
 macOS device management in HOMEPOT is polling-based by design:
 
 - **No push channel** — macOS relies entirely on HTTP polling (60s interval)
-- **Full capability set** — All permissions including `root_access` enabled
+- **Full desktop capability set** — `root_access` and manager/monitor permissions enabled; `manage_access` is Android-only
 - **Platform-native tooling** — `osascript` for volume, `brightness` helper for screen brightness
 - **Secure elevation** — Scoped sudo via `homepot-ctl` helper
 - **No third-party push SDK** — The entire push system is custom; macOS simply doesn't use it

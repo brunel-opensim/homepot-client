@@ -317,7 +317,7 @@ Downloads page. This is the one-step-back path.
   `/downloads`. A draft is never mirrored, so it never reaches a device.
 - The agent binary inside the app is updated as part of the app update — no separate agent update needed.
 - On Windows, the NSIS installer runs silently and replaces the app in `%LOCALAPPDATA%\Programs\homepot-agent\`.
-- Windows artifacts are **not code-signed**; see [§11](#11-code-signing).
+- Windows and macOS artifacts are **not code-signed**; see [§11](#11-code-signing).
 
 ## 11. Code signing
 
@@ -412,6 +412,17 @@ Get-AuthenticodeSignature .\homepot-agent-<version>-windows-x64.exe | Format-Lis
 
 `Status` must read `Valid`. Equivalently, the PE Authenticode directory must be
 non-zero — it is `(0, 0)` on every build published to date.
+
+### macOS signing and notarization
+
+macOS artifacts are not currently Developer ID signed or notarized. The
+packaging job logs `skipped macOS application code signing` because no
+`Developer ID Application` identity is configured. Downloaded DMG/ZIP builds
+trigger Gatekeeper warnings, and `electron-updater` / Squirrel.Mac self-updates
+require a validly signed app; notarization is also needed for clean first
+launch. Until Apple Developer ID signing and notarization secrets are wired
+into the packaging workflow, treat macOS updates as manual DMG/ZIP installs
+from the Downloads page and mark in-app auto-update on macOS as unverified.
 
 ### Android APK signing
 
