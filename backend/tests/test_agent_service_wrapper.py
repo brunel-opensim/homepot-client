@@ -76,6 +76,35 @@ def test_unpair_removes_the_machine_wide_identity():
     assert "rmtree" not in source
 
 
+def test_manage_revoke_service_removal_is_not_treated_as_remote_unpair():
+    """Revoking Manage stops the service intentionally and keeps enrolment.
+
+    ``removeAgentService`` is called while toggling Manage off. The IPC poller
+    must not treat that expected stop as a remote unpair (which would clear
+    credentials and route the UI to setup), and the app must fall back to the
+    unprivileged child-process agent so Monitor-only access continues.
+    """
+    source = APP_MAIN.read_text(encoding="utf-8")
+    remove_body = source[
+        source.index("async function removeAgentService") : source.index(
+            "async function handleServiceStopped"
+        )
+    ]
+    assert "serviceStopExpected = true" in remove_body
+    assert "stopServiceCommandExecutor()" in remove_body
+
+    poll_body = source[
+        source.index("async function pollServiceCommands") : source.index(
+            "function startServiceCommandExecutor"
+        )
+    ]
+    assert "!serviceStopExpected" in poll_body
+
+    deprovision_idx = source.index("ipcMain.handle('elevation:deprovision'")
+    deprovision_body = source[deprovision_idx : source.index("})", deprovision_idx) + 2]
+    assert "startAgentProcess()" in deprovision_body
+
+
 def test_report_status_does_not_use_missing_win32service_constant():
     """``win32service`` has no ``NO_ERROR`` attribute.
 

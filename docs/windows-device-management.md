@@ -257,7 +257,7 @@ Packaged builds of the User App register a **Windows startup entry**:
 
 - **Scoped elevation:** Only `restart`, `shutdown`, and `exec` operations are allowlisted
 - **Scheduled task:** Runs with SYSTEM privileges but only for the elevation helper
-- **Autonomous teardown:** Removing `root_access` permission automatically removes the scheduled task
+- **Autonomous teardown:** Removing `root_access` permission automatically removes the scheduled task and boot-time service, then resumes the unprivileged child-process agent so the device stays enrolled with Monitor-only access
 - **No blanket sudo:** Windows elevation is scoped to the helper, not a general admin context
 
 ### Credential Security
