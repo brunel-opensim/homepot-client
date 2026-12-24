@@ -15,6 +15,8 @@ It is a collaborative, multi-partner project that aims to unify the way organisa
 The HOMEPOT Client is one of the building blocks of this vision.
 It is designed as a flexible, extensible client system that enables secure, scalable interactions with devices in real-world scenarios such as retail, hospitality, and industrial operations.
 
+The central **research question** is how can a unified device management platform provide consistent monitoring, diagnostics and recovery across heterogeneous operating systems and hardware platforms while respecting platform-specific security constraints and device-owner trust?
+
 ## Quick Start (macOS & Linux)
 
 We recommend running the project locally without Docker for the best development experience.
