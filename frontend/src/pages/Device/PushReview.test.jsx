@@ -174,6 +174,7 @@ describe('PushReview Android command permissions', () => {
     expect(await screen.findByDisplayValue(/"command": "id"/)).toBeInTheDocument();
     const trigger = await screen.findByRole('button', { name: /Run Command \(Unprivileged\)/i });
     fireEvent.click(trigger);
+    expect(screen.getByRole('button', { name: /Collect Support Bundle/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /List Installed Programs/i }));
     expect(
       await screen.findByText(/launchable apps installed on the Android device/i)
@@ -267,8 +268,8 @@ describe('PushReview OS-oriented command catalog', () => {
     fireEvent.click(trigger);
     expect(screen.getByRole('button', { name: /Run Script/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tail System Log/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Restart Service/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Set Service State/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Restart Service/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Set Service State/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Set Screen Lock Policy/i })
     ).not.toBeInTheDocument();
@@ -277,12 +278,20 @@ describe('PushReview OS-oriented command catalog', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('falls back to Health Check when a reused command is unsupported on macOS', async () => {
+  it('uses launchd macOS defaults for service commands', async () => {
     api.devices.getDeviceById.mockResolvedValue(MACOS_DEVICE);
-    renderCompose('RESTART_SERVICE');
+    renderCompose('SET_SERVICE_STATE');
+    expect(
+      await screen.findByDisplayValue(/"service_name": "com\.apple\.syslogd"/)
+    ).toBeInTheDocument();
+  });
+
+  it('falls back to Health Check when a command is unsupported on macOS', async () => {
+    api.devices.getDeviceById.mockResolvedValue(MACOS_DEVICE);
+    renderCompose('SET_WIFI_POLICY');
     expect(await screen.findByRole('button', { name: /Queue Command/i })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Health Check/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Restart Service/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Set Wi-Fi Policy/i })).not.toBeInTheDocument();
   });
 
   it.each([

@@ -20,7 +20,8 @@ technician can then download the bundle from the device's push history.
 | `system_info.json` | `_run_get_system_info` | Hardware/OS inventory (CPU, RAM, OS build, serial, GPU) |
 | `drives.json` | `_run_list_drives` | Mounted drives and free space |
 | `processes.json` | `_run_list_processes` | Running processes (top 50 by CPU) |
-| `metrics.json` | `_metrics_snapshot` | CPU, memory, disk utilization |
+| `metrics.json` | `_metrics_snapshot` | CPU, memory, disk utilization (native Android metrics on Android) |
+| `battery.json` | `get_battery_snapshot` | Android battery status snapshot |
 | `homepot_data/logs/agent.log` | `C:\ProgramData\Homepot\logs\` | Agent structured log (rotating, 10 MB max) |
 | `homepot_data/logs/agent-*.log` | `C:\ProgramData\Homepot\logs\` | Electron supervisor stdout/stderr capture |
 | `homepot_data/app-events.json` | `C:\ProgramData\Homepot\` | User App application events (Electron) |
@@ -58,9 +59,10 @@ Located in `backend/src/homepot/agent/utils/command_poller.py`. The function:
 
 1. Gathers snapshots (system info, drives, processes, metrics) as JSON files.
 2. Copies the contents of the Homepot data directory (`C:\ProgramData\Homepot\` on
-   Windows, `~/AppData/Local/Homepot/` as dev fallback) into a `homepot_data/`
-   subdirectory of the temp bundle, skipping credentials/secrets and capping
-   per-file size at 5 MiB.
+   Windows, `~/AppData/Local/Homepot/` as dev fallback, `~/Homepot/` on
+   Linux/macOS, and the app-private files directory on Android) into a
+   `homepot_data/` subdirectory of the temp bundle, skipping credentials/secrets
+   and capping per-file size at 5 MiB.
 3. Creates a zip archive in the system temp directory.
 4. Saves a copy to the persistent directory `C:\ProgramData\Homepot\support-bundles\`.
 5. Uploads the zip to `POST /api/v1/devices/{device_id}/support-bundle`.

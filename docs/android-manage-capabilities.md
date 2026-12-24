@@ -198,9 +198,10 @@ These commands remain root-gated on Android and the Dashboard shows
     `app_policy.json` / `screen_lock_policy.json`. Hidden-app state also
     persists at the OS level until a later policy update or manual/admin
     restoration. Dashboard history remains the audit source.
-13. **No dedicated Android Manage support bundle slice yet.** Android logs
-    and runtime state are visible on-device/Live Logs, but the next logging
-    parity slice still needs to include them in `collect_support_bundle`.
+13. **Android support bundle slice is baseline parity.** `collect_support_bundle`
+    now includes app-private logs and persisted policy files, native Android
+    metrics, and a battery snapshot. Richer native role/permission snapshots
+    can be added later if operators need them in the bundle.
 14. **OEM/enterprise variations.** Some OEM builds restrict background
     activity, hide packages differently, or require EMM provisioning for
     policy features; failures are reported explicitly but may vary by device.
@@ -228,8 +229,9 @@ The next PRs can address the limitations above in focused slices:
 6. **Power/process hardening:** pre-check call state before reboot, improve
    delayed reboot reporting, and evaluate OEM/privileged approaches only where
    explicitly supported by the deployment.
-7. **Android support bundle parity:** include native Android logs, permissions,
-   role state, policies, and runtime status in `collect_support_bundle`.
+7. **Android support bundle parity:** baseline bundle includes app-private
+   logs/policies, native metrics, and battery status; add richer native
+   permission/role snapshots if needed.
 8. **Service/agent controls:** expand safe HOMEPOT-owned agent/service controls
    without claiming generic OS service management.
 9. **Unpair/cleanup hardening:** define whether unpair restores hidden packages

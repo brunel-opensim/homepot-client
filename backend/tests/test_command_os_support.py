@@ -152,10 +152,10 @@ def test_os_specific_template_matrix_decisions() -> None:
         "DIAGNOSE_AGENT_SERVICE": ["windows"],
         "SET_WIFI_POLICY": ["windows"],
         "SET_SCREEN_LOCK_POLICY": ["windows", "android"],
-        "COLLECT_SUPPORT_BUNDLE": ["windows", "macos", "linux"],
+        "COLLECT_SUPPORT_BUNDLE": ["windows", "macos", "linux", "android"],
         "SHUT_DOWN": ["windows", "macos", "linux"],
-        "RESTART_SERVICE": ["windows", "linux"],
-        "SET_SERVICE_STATE": ["windows", "linux"],
+        "RESTART_SERVICE": ["windows", "macos", "linux"],
+        "SET_SERVICE_STATE": ["windows", "macos", "linux"],
     }
     for key, supported in expected.items():
         assert COMPOSE_TEMPLATES[key]["supportedOs"] == supported, key
@@ -186,12 +186,17 @@ def test_os_specific_defaults_do_not_leak_windows_values() -> None:
 
     service_state = COMPOSE_TEMPLATES["SET_SERVICE_STATE"]
     assert service_state["defaultDataByOS"]["linux"]["service_name"] == "cron"
-
-    assert "macos" not in COMPOSE_TEMPLATES["RESTART_SERVICE"].get(
-        "defaultDataByOS", {}
+    assert (
+        service_state["defaultDataByOS"]["macos"]["service_name"] == "com.apple.syslogd"
     )
+    assert (
+        COMPOSE_TEMPLATES["RESTART_SERVICE"]["defaultDataByOS"]["macos"]["service_name"]
+        == "com.apple.syslogd"
+    )
+
     installed = COMPOSE_TEMPLATES["LIST_INSTALLED_PROGRAMS"]
     assert set(installed["descriptionByOS"]) == {"windows", "android"}
+    assert "android" in COMPOSE_TEMPLATES["COLLECT_SUPPORT_BUNDLE"]["descriptionByOS"]
 
 
 def test_compose_templates_endpoint_includes_os_metadata() -> None:

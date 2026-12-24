@@ -586,6 +586,8 @@ def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
     # No elevation: run through the target shell in the agent's own context.
     if _is_windows_platform():
         argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command", source]
+    elif is_android():
+        argv = ["/system/bin/sh", "-c", source]
     else:
         argv = ["/bin/sh", "-c", source]
 
@@ -796,8 +798,19 @@ def _run_list_drives(data: Dict[str, Any]) -> Dict[str, Any]:
 def _run_list_sessions(data: Dict[str, Any]) -> Dict[str, Any]:
     """Snapshot the users currently logged into the device.
 
-    Read-only and cross-platform via ``psutil.users()``.
+    Read-only via ``psutil.users()`` on desktop platforms. Android apps cannot
+    enumerate interactive OS sessions, so Android fails closed explicitly.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "list_sessions is not supported on Android; Android apps "
+                    "cannot enumerate interactive OS sessions"
+                )
+            },
+        }
     try:
         users = psutil.users()
     except Exception as exc:  # noqa: BLE001 - surface any enumeration error
@@ -867,8 +880,19 @@ def _run_tail_system_log(data: Dict[str, Any]) -> Dict[str, Any]:
 
     Windows reads the System event log (Critical/Error/Warning) via
     ``Get-WinEvent``; Linux reads ``journalctl``; macOS reads the unified log
-    via ``log show``. Read-only; no elevation required.
+    via ``log show``. Android has no enabled logcat path yet and fails closed.
+    Read-only; no elevation required.
     """
+    if is_android():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "tail_system_log is not supported on Android; system log "
+                    "access is not available through the Android agent"
+                )
+            },
+        }
     try:
         lines = max(1, min(int(data.get("lines", 50)), 500))
     except (TypeError, ValueError):
@@ -1461,7 +1485,8 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
 
     On Windows uses ``netsh wlan`` for profile management. Persists policy to
     ``wifi_policy.json`` for periodic re-enforcement. Android has no standard
-    device-owner API for SSID allow/block lists, so it is refused explicitly.
+    device-owner API for SSID allow/block lists, and Linux/macOS have no
+    enforced policy path, so those platforms fail closed explicitly.
     """
     if is_android():
         return {
@@ -1470,6 +1495,17 @@ def _run_set_wifi_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                 "error": (
                     "set_wifi_policy is not supported on Android; use your "
                     "Android EMM/MDM to manage Wi-Fi networks."
+                )
+            },
+        }
+    if not _is_windows_platform():
+        host_label = "macOS" if _is_macos_platform() else "Linux"
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    f"set_wifi_policy is not supported on {host_label}; "
+                    "enforced Wi-Fi allow/block policy is Windows-only"
                 )
             },
         }
@@ -1702,6 +1738,7 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
     Sets the inactivity timeout before the screen locks and whether a
     PIN/password is required to unlock. On Windows uses registry and
     powercfg. On Android uses DevicePolicyManager through the native bridge.
+    Linux/macOS have no enforced policy path, so they fail closed explicitly.
     Persists policy to ``screen_lock_policy.json``.
     """
     timeout_minutes = data.get("timeout_minutes")
@@ -1728,6 +1765,19 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
             "status": "failed",
             "result": {
                 "error": "at least one of timeout_minutes or require_password must be provided"
+            },
+        }
+
+    if not is_android() and not _is_windows_platform():
+        host_label = "macOS" if _is_macos_platform() else "Linux"
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    f"set_screen_lock_policy is not supported on {host_label}; "
+                    "enforced screen-lock policy is supported on Windows and "
+                    "Android only"
+                )
             },
         }
 
@@ -1859,12 +1909,6 @@ def _run_set_screen_lock_policy(data: Dict[str, Any]) -> Dict[str, Any]:
                 )
             except Exception:  # noqa: BLE001
                 pass
-    else:
-        # Non-Windows: best-effort via xset or gsettings
-        if timeout_minutes is not None:
-            applied["timeout_minutes"] = timeout_minutes
-        if require_password is not None:
-            applied["require_password"] = require_password
 
     # Persist policy file
     policy_dir = _homepot_data_dir()
@@ -2101,6 +2145,16 @@ def _run_notify_user(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def _metrics_snapshot() -> Dict[str, Any]:
     """Return a point-in-time CPU/memory/disk metrics snapshot (best-effort)."""
+    if is_android():
+        try:
+            response = execute_native_action("get_system_metrics", {})
+        except Exception:  # noqa: BLE001 - native bridge optional
+            response = None
+        if isinstance(response, dict) and response.get("ok"):
+            native = response.get("result")
+            if isinstance(native, dict):
+                return dict(native)
+
     snapshot: Dict[str, Any] = {}
     try:
         snapshot["cpu_percent"] = round(float(psutil.cpu_percent(interval=0.1)), 1)
@@ -2125,7 +2179,8 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
     """Bundle logs, config, and metrics into a single zip support artifact.
 
     Read-only: gathers a point-in-time snapshot of hardware/OS info, drives,
-    processes, and live metrics into a zip file under the system temp dir.
+    processes, and live metrics (native Android metrics/battery when on
+    Android) into a zip file under the system temp dir.
     """
     try:
         snapshots = {
@@ -2134,6 +2189,8 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
             "processes.json": _run_list_processes({}).get("result", {}),
             "metrics.json": _metrics_snapshot(),
         }
+        if is_android():
+            snapshots["battery.json"] = get_battery_snapshot()
 
         tmp_dir = tempfile.mkdtemp(prefix="homepot-support-")
         try:
@@ -2142,15 +2199,20 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
                     json.dump(payload, fh, default=str, indent=2)
 
             # Include the contents of the Homepot data directory (logs, config,
-            # identity, etc.) so support bundles capture the on-device state.
-            # Skips credential files and caps individual file size to avoid
-            # leaking secrets or ballooning the bundle.
-            homepot_dir = (
-                Path(os.environ.get("PROGRAMDATA", "C:\\\\ProgramData")) / "Homepot"
-            )
-            if not homepot_dir.is_dir():
-                # Fall back to the user-profile location used in dev mode.
-                homepot_dir = Path.home() / "AppData" / "Local" / "Homepot"
+            # identity, policies, etc.) so support bundles capture the on-device
+            # state. Skips credential files and caps individual file size to
+            # avoid leaking secrets or ballooning the bundle.
+            if is_android():
+                homepot_dir = Path(_homepot_data_dir())
+            elif _is_windows_platform():
+                homepot_dir = (
+                    Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Homepot"
+                )
+                if not homepot_dir.is_dir():
+                    # Fall back to the user-profile location used in dev mode.
+                    homepot_dir = Path.home() / "AppData" / "Local" / "Homepot"
+            else:
+                homepot_dir = Path(_homepot_data_dir())
             if homepot_dir.is_dir():
                 bundle_root = os.path.join(tmp_dir, "homepot_data")
                 os.makedirs(bundle_root, exist_ok=True)
@@ -4137,9 +4199,10 @@ def _stop_program(data: Dict[str, Any]) -> Dict[str, Any]:
 def _restart_service(data: Dict[str, Any]) -> Dict[str, Any]:
     """Restart a named OS service, using the OS-appropriate command.
 
-    Windows restarts via PowerShell (``Restart-Service``); POSIX via
-    ``systemctl``. Execution reuses the elevated command path so a service
-    restart carries the same elevation and permission gating as ``run_command``.
+    Windows restarts via PowerShell (``Restart-Service``), macOS via launchd
+    (``launchctl kickstart -k``), and Linux via ``systemctl``. Execution reuses
+    the elevated command path so a service restart carries the same elevation
+    and permission gating as ``run_command``.
     """
     if is_android():
         return {
@@ -4152,6 +4215,8 @@ def _restart_service(data: Dict[str, Any]) -> Dict[str, Any]:
     service_name = service_name.strip()
     if _is_windows_platform():
         command = f"Restart-Service -Name '{service_name}'"
+    elif _is_macos_platform():
+        command = f"launchctl kickstart -k 'system/{service_name}'"
     else:
         command = f"systemctl restart '{service_name}'"
     return _execute_local({"payload": {"data": {"command": command}}}, script=False)
@@ -4160,11 +4225,17 @@ def _restart_service(data: Dict[str, Any]) -> Dict[str, Any]:
 _SERVICE_STATE_ACTIONS = ("start", "stop", "enable", "disable")
 
 
-def _service_state_command(service_name: str, action: str, windows: bool) -> str:
+def _service_state_command(
+    service_name: str,
+    action: str,
+    windows: bool,
+    macos: bool = False,
+) -> str:
     """Return the OS command for enabling/disabling/starting/stopping a service.
 
     Windows uses PowerShell (``Start-Service``/``Stop-Service``/
-    ``Set-Service``); POSIX uses ``systemctl``.
+    ``Set-Service``); macOS uses launchd (``launchctl``); Linux uses
+    ``systemctl``.
     """
     if windows:
         if action == "start":
@@ -4174,6 +4245,15 @@ def _service_state_command(service_name: str, action: str, windows: bool) -> str
         if action == "enable":
             return f"Set-Service -Name '{service_name}' -StartupType Automatic"
         return f"Set-Service -Name '{service_name}' -StartupType Disabled"
+    if macos:
+        target = f"system/{service_name}"
+        if action == "start":
+            return f"launchctl kickstart '{target}'"
+        if action == "stop":
+            return f"launchctl kill SIGTERM '{target}'"
+        if action == "enable":
+            return f"launchctl enable '{target}'"
+        return f"launchctl disable '{target}'"
     return f"systemctl {action} '{service_name}'"
 
 
@@ -4181,9 +4261,10 @@ def _set_service_state(data: Dict[str, Any]) -> Dict[str, Any]:
     """Enable, disable, start, or stop a named OS service.
 
     Windows uses PowerShell (``Start-Service``/``Stop-Service``/
-    ``Set-Service``); POSIX uses ``systemctl``. Execution reuses the elevated
-    command path so a service state change carries the same elevation and
-    permission gating as ``restart_service``.
+    ``Set-Service``), macOS uses launchd (``launchctl``), and Linux uses
+    ``systemctl``. Execution reuses the elevated command path so a service
+    state change carries the same elevation and permission gating as
+    ``restart_service``.
     """
     if is_android():
         return {
@@ -4203,7 +4284,12 @@ def _set_service_state(data: Dict[str, Any]) -> Dict[str, Any]:
             "result": {"error": f"'action' must be one of: {allowed}"},
         }
 
-    command = _service_state_command(service_name, action, _is_windows_platform())
+    command = _service_state_command(
+        service_name,
+        action,
+        _is_windows_platform(),
+        macos=_is_macos_platform(),
+    )
     return _execute_local({"payload": {"data": {"command": command}}}, script=False)
 
 
@@ -5451,18 +5537,27 @@ def _describe_executed_command(
     command_type: str,
     command: Dict[str, Any],
     is_windows: Optional[bool] = None,
+    os_family: Optional[str] = None,
 ) -> str:
     """Return the OS command that was (or would be) executed.
 
     Mirrors the argv/script used by the corresponding runner so the stored
     ``command_executed`` value is an accurate audit trail. Commands that run
     in-process (or as agent/app lifecycle acks) get a descriptive string.
-    ``is_windows`` lets the backend describe an older agent's command using the
-    device's OS instead of the server's OS (where ``_is_windows_platform``
-    would be wrong).
+    ``is_windows``/``os_family`` let the backend describe an older agent's
+    command using the device's OS instead of the server's OS (where
+    ``_is_windows_platform`` would be wrong).
     """
     data = _command_data(command)
+    family = os_family.strip().lower() if os_family else None
+    if family is None and is_windows is None:
+        family = _current_os_family()
     windows = _is_windows_platform() if is_windows is None else is_windows
+    macos = (
+        family == "macos"
+        if family
+        else (is_windows is None and _is_macos_platform() and not is_android())
+    )
 
     if command_type in ("run_command", "run_script", "run_command_unprivileged"):
         return str(data.get("command") or data.get("script") or command_type)
@@ -5490,12 +5585,14 @@ def _describe_executed_command(
         name = data.get("service_name", "")
         if windows:
             return "Restart-Service -Name '%s'" % name
+        if macos:
+            return "launchctl kickstart -k 'system/%s'" % name
         return "systemctl restart '%s'" % name
 
     if command_type == "set_service_state":
         name = data.get("service_name", "")
         action = str(data.get("action") or "").strip().lower()
-        return _service_state_command(name, action, windows)
+        return _service_state_command(name, action, windows, macos=macos)
 
     if command_type == "update_config":
         return _describe_config_update(data, windows, android=is_android())
