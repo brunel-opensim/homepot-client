@@ -1,7 +1,7 @@
-# Android Direct Connect (Remote Shell) — Draft
+# Android Direct Connect (Remote Shell)
 
-**Status:** Draft for review, revised after the security, UI, and history
-decisions on 2026-12-24. Implementation changes will follow after agreement.
+**Status:** Agreed design, revised after the security, UI, and history
+decisions on 2026-12-24. Implementation is next.
 
 **Related docs:** `docs/agent-permissions-trust-model.md`,
 `docs/android-manage-capabilities.md`, `docs/android-embedded-agent.md`,
@@ -14,7 +14,7 @@ On Android, **Direct Connect** is a command-pipeline terminal backed by the
 HOMEPOT app-sandbox shell. It is not an interactive SSH session and it does not
 provide root or elevated privileges.
 
-Proposed description:
+Description:
 
 > On Android, Direct Connect opens the HOMEPOT app-sandbox shell through
 > `run_command_unprivileged`. Each entry runs in a fresh `/system/bin/sh`
@@ -117,7 +117,7 @@ Yes, the concern applies to Windows, macOS, and Linux:
 - The current mapping gates this on `command_execution` (Monitor), so Monitor
   already exposes arbitrary user-context command execution on desktop.
 
-Proposed cross-platform rule:
+Cross-platform rule:
 
 | Shell path | Desktop required grant | Android required grant |
 |---|---|---|
@@ -133,7 +133,7 @@ must all use the same mapping.
 
 ### 3.3 Enforcement requirements before implementation
 
-The draft proposes these mandatory controls:
+The design requires these mandatory controls:
 
 1. **Backend queue gate**
    - Validate OS support, lifecycle, device access, and Manage access
@@ -203,7 +203,7 @@ Dashboard:
    normal command result path.
 6. The terminal displays the result over the existing SSE command stream.
 
-Proposed operational characteristics:
+Operational characteristics:
 
 | Characteristic | Android behavior |
 |---|---|
@@ -276,7 +276,7 @@ successful.
 | Prompt | `root@<host>:~#` or `user@<host>:~$` | `app@<host>$` |
 | Timeout / output / history | Same command pipeline | Same command pipeline |
 
-## 8. Proposed UI wording
+## 8. UI wording
 
 ### Connection banner
 
@@ -322,9 +322,9 @@ Examples: id, uname -a, getprop ro.build.version.release,
 ls /data/user/0/com.homepot.agent/files
 ```
 
-## 9. Proposed documentation updates after review
+## 9. Documentation updates
 
-When wording is agreed, update:
+Update:
 
 - `docs/agent-permissions-trust-model.md`: move `run_command_unprivileged` to
   the Manage tier, document Android/desktop shell grant, persistence, and
@@ -357,12 +357,12 @@ When wording is agreed, update:
 5. **Prompt and UI gate.** Android prompt is `app@<device>$`; Direct Connect is
    disabled when Manage is missing.
 
-Remaining pre-implementation checks:
+Pre-implementation checks:
 
-- Confirm the exact command-permission mapping change: move
+- Apply the command-permission mapping change: move
   `run_command_unprivileged` to Manage on desktop and Android, including
   templates and AI policy.
-- Confirm fail-closed behavior when the agent cannot revalidate Manage from the
-  backend immediately before execution.
+- Implement fail-closed behavior when the agent cannot revalidate Manage from
+  the backend immediately before execution.
 - Validate `/system/bin/sh` subprocess behavior on the physical Pixel 9 during
   the upcoming real-device pass.

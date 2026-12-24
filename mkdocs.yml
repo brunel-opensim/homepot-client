@@ -234,6 +234,7 @@ nav:
       - Android Device Validation: android-device-validation.md
       - Android Resilience Plan: android-resilience-plan.md
       - Android Manage Details & Limitations: android-manage-capabilities.md
+      - Android Direct Connect (Remote Shell): android-direct-connect.md
       - Embedded Python Agent for Android: android-embedded-agent.md
       - Trust Model & OS Elevation: user-app-trust-and-elevation.md
       - Host OS Interaction: userapp-os-interaction.md
