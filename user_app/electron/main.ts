@@ -215,10 +215,12 @@ const serviceCommandsInFlight = new Set<string>()
 // agent will never remove is not logged on every poll.
 const serviceCommandsIgnored = new Set<string>()
 let serviceCommandExecutorStarted = false
+let serviceCommandPollTimer: NodeJS.Timeout | null = null
 let serviceIpcAuthFailureLogged = false
 let serviceWasRunning = false
 let ipcFailureCount = 0
 let serviceUpdateInProgress = false
+let serviceStopExpected = false
 let serviceUnpairHandled = false
 
 // True while a rollback to the `previous` channel is in flight, so the update
@@ -1525,7 +1527,20 @@ function registerIpcHandlers() {
     // would leave no way to stop a SYSTEM service once "Manage device" is
     // revoked, which is exactly what the owner asked to undo.
     await removeAgentService()
-    return deprovisionManagedElevation()
+    const result = await deprovisionManagedElevation()
+    // Revoking Manage must not unenrol the device. The SYSTEM service is gone,
+    // so resume the unprivileged child-process agent with the same credentials
+    // (Monitor-only access continues from the device-user context).
+    const credentials = readCredentialsFile()
+    if (
+      credentials.device_id &&
+      credentials.api_key &&
+      credentials.enrollment_method !== 'emulated'
+    ) {
+      agentSupervisor.resetCrashLoop()
+      startAgentProcess()
+    }
+    return result
   })
 }
 
@@ -1807,7 +1822,7 @@ async function pollServiceCommands(): Promise<void> {
     // Track consecutive failures so a stopped service (e.g. after a remote
     // unpair) is detected and cleaned up instead of failing silently.
     ipcFailureCount++
-    if (ipcFailureCount >= 6 && !serviceUpdateInProgress) {
+    if (ipcFailureCount >= 6 && !serviceUpdateInProgress && !serviceStopExpected) {
       // ~30 s of no IPC. Check whether the service has gone away.
       const stillRunning = agentServiceRunning(true)
       if (serviceWasRunning && !stillRunning) {
@@ -1846,11 +1861,25 @@ function startServiceCommandExecutor(): void {
   if (serviceCommandExecutorStarted) return
   serviceCommandExecutorStarted = true
   serviceWasRunning = true
+  serviceStopExpected = false
+  serviceUnpairHandled = false
   recordAppEvent('info', 'agent', 'Agent service detected; polling the agent IPC queue for app commands')
   void pollServiceCommands()
-  setInterval(() => {
+  serviceCommandPollTimer = setInterval(() => {
     void pollServiceCommands()
   }, AGENT_IPC_POLL_INTERVAL_MS)
+}
+
+/** Stop polling the service-owned agent IPC queue after an intentional stop. */
+function stopServiceCommandExecutor(): void {
+  if (serviceCommandPollTimer) {
+    clearInterval(serviceCommandPollTimer)
+    serviceCommandPollTimer = null
+  }
+  serviceCommandExecutorStarted = false
+  serviceWasRunning = false
+  ipcFailureCount = 0
+  serviceIpcAuthFailureLogged = false
 }
 
 // --- Agent service installation (Windows, through the elevation helper) -----
@@ -1986,15 +2015,23 @@ async function removeAgentService(): Promise<boolean> {
   if (process.platform !== 'win32' || !agentServiceInstalled()) return false
   const binaries = agentServiceBinaries()
   const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
-  const result = await runWindowsElevationOp('uninstall-agent-service', script)
-  agentServiceState = null
-  if (!result.ok) {
-    const detail = result.error || result.stderr || result.stdout || 'unknown error'
-    recordAppEvent('warning', 'agent', `Agent service removal failed: ${detail}`)
-    return false
+  // This stop is intentional (Manage revoked or unpair cleanup); do not let
+  // the IPC failure watcher misclassify it as a remote unpair and wipe the UI.
+  serviceStopExpected = true
+  try {
+    const result = await runWindowsElevationOp('uninstall-agent-service', script)
+    agentServiceState = null
+    if (!result.ok) {
+      const detail = result.error || result.stderr || result.stdout || 'unknown error'
+      recordAppEvent('warning', 'agent', `Agent service removal failed: ${detail}`)
+      return false
+    }
+    stopServiceCommandExecutor()
+    recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
+    return true
+  } finally {
+    serviceStopExpected = false
   }
-  recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
-  return true
 }
 
 /**
@@ -2003,7 +2040,7 @@ async function removeAgentService(): Promise<boolean> {
  * app must finish the cleanup and tell the renderer so the UI resets.
  */
 async function handleServiceStopped(): Promise<void> {
-  if (serviceUnpairHandled) return
+  if (serviceUnpairHandled || serviceStopExpected) return
   serviceUnpairHandled = true
   serviceWasRunning = false
   recordAppEvent('info', 'agent', 'HomepotAgent service stopped; running unpair cleanup')
