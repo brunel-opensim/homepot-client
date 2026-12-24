@@ -1,9 +1,7 @@
 # Android Direct Connect (Remote Shell) — Draft
 
-**Status:** Draft for review, revised after the security and UI review on
-2026-12-24. This document describes the proposed Android Direct Connect
-experience, permission model, security impact assessment, and wording.
-Implementation changes will follow after review and agreement.
+**Status:** Draft for review, revised after the security, UI, and history
+decisions on 2026-12-24. Implementation changes will follow after agreement.
 
 **Related docs:** `docs/agent-permissions-trust-model.md`,
 `docs/android-manage-capabilities.md`, `docs/android-embedded-agent.md`,
@@ -18,72 +16,60 @@ provide root or elevated privileges.
 
 Proposed description:
 
-> On Android, Direct Connect opens the HOMEPOT app-sandbox shell through the
-> remote shell command path. Each entry runs in a fresh `/system/bin/sh`
+> On Android, Direct Connect opens the HOMEPOT app-sandbox shell through
+> `run_command_unprivileged`. Each entry runs in a fresh `/system/bin/sh`
 > process as the HOMEPOT Agent app UID, without root, elevation, or
-> system-service privileges. Direct Connect requires both the owner's Manage
-> grant (`manage_access`) and an explicit Remote shell grant; Monitor access
-> alone keeps Direct Connect disabled. Android managed actions continue to use
-> their dedicated commands instead of the shell.
+> system-service privileges. Direct Connect requires the owner's Manage grant
+> (`manage_access` on Android; `root_access` on desktop/server). Monitor access
+> alone keeps Direct Connect disabled. Manage access is a persistent owner
+> grant and encompasses shell access; no extra shell button is added.
 
-## 2. Permission and capability model
+## 2. Permission model
 
 The review identified an important mismatch: Monitor device is described as
 read-only, but an unrestricted shell can modify app-private files and local
-state. The revised proposal therefore separates bounded monitoring from
-arbitrary shell access.
+state. The agreed model fixes this by moving unrestricted shell access under
+the existing Manage grant instead of adding another permission key or button.
 
-### 2.1 Proposed owner grants
-
-Direct Connect requires all of the following:
-
-1. **Monitor device** (`command_execution`, plus the other Monitor keys) for
-   base device visibility and command transport.
-2. **Manage device** (`manage_access` on Android; `root_access` on
-   desktop/server) as the owner-facing management gate.
-3. **Explicit Remote shell grant** (`remote_shell`, proposed new permission
-   key), false by default, shown as a separate owner toggle under Manage
-   device in the User App.
+### 2.1 Owner grants
 
 | Access | Android permission state | Direct Connect |
 |---|---|---|
 | No grants | All false | Disabled |
-| Monitor only | `command_execution` true; `manage_access` false; `remote_shell` false | Disabled; Monitor applies only to diagnostics/monitoring |
-| Manage without shell consent | `manage_access` true; `remote_shell` false | Disabled; owner must explicitly grant Remote shell |
-| Manage + shell consent | `manage_access` true; `remote_shell` true | Enabled as app-sandbox shell via `/system/bin/sh` |
+| Monitor only | Monitor keys true; `manage_access` false | Disabled; Monitor applies only to diagnostics and monitoring |
+| Manage granted | `manage_access` true (owner UI requires Monitor on) | Enabled as app-sandbox shell via `/system/bin/sh` |
+| Manage revoked | `manage_access` false | Disabled immediately for subsequent entries; owner can reinstate Manage at any time |
 
-The same explicit `remote_shell` grant is proposed for desktop/server
-platforms, where the Manage key is `root_access`. On every OS, both the Manage
-key and `remote_shell` are required for free-form Direct Connect shell entries;
-see the security assessment in section 3.
+Native desktop/server equivalents use `root_access` as the Manage key.
 
 Key constraints:
 
 - `root_access` is never exposed on Android, so the elevated Direct Connect path
   (`run_command` / `run_script`) remains unavailable there.
-- `manage_access` authorises Android Manage-tier commands such as app policy,
-  screen lock, and agent restart. It must not unlock an Android shell by itself.
-- `remote_shell` is required for Direct Connect and any free-form shell command
-  (`run_command_unprivileged`, and elevated `run_command` / `run_script` on
-  desktop). It is not implied by `command_execution`.
+- `manage_access` already authorises Android Manage-tier commands such as app
+  policy, screen lock, and agent restart. Under this model it also covers the
+  app-sandbox shell on Android.
+- On desktop, `run_command_unprivileged` moves out of the Monitor tier and is
+  gated on the Manage key (`root_access`), matching the existing elevated
+  `run_command` / `run_script` Manage boundary.
 - `run_command` and `run_script` remain unsupported on Android and are rejected
   by both the queue endpoint and the device agent OS gate.
-- Revoking either the Manage grant or `remote_shell` disables Direct Connect
-  immediately for subsequent entries.
+- There is no new permission key and no new User App button. Manage is the
+  explicit owner consent boundary for shell access.
 
-### 2.2 Proposed User App presentation
+### 2.2 Persistence and backward compatibility
 
-The User App currently has Monitor and Manage toggles. Add an explicit shell
-consent control under Manage:
-
-- Manage device: required; existing OS-specific meaning (`manage_access` on
-  Android, `root_access` on desktop).
-- Remote shell access: separate toggle, default off, enabled only when Manage
-  is on.
-- Turning Monitor or Manage off clears the shell ability; revoking Remote shell
-  leaves Manage commands available.
-- Android copy: "Allow an app-sandbox shell (`/system/bin/sh`) as the HOMEPOT
-  app UID. No root or system privileges."
+- The owner grants Manage once; the grant is stored in `device_permissions`
+  and survives app updates, agent restarts, device reboots, and network
+  interruptions.
+- The agent remembers the last confirmed grant across its runtime and keeps the
+  desktop OS elevation helper in step; Android's `manage_access` is stored in
+  backend device permissions and persists with the device record.
+- Toggling Manage off revokes shell access; toggling it back on reinstates it
+  without re-provisioning the device.
+- No migration or re-consent is needed for devices that already have Manage
+  granted. Devices with Monitor-only access lose Direct Connect after this
+  security change until the owner grants Manage.
 
 ## 3. Security impact assessment
 
@@ -110,15 +96,14 @@ access, including:
   own policy/audit state and attempt actions the app has permission to run.
 
 Therefore an unrestricted app-sandbox shell is **not a read-only Monitor
-capability**. It needs explicit owner consent and should sit under the Manage
-feature boundary rather than being implied by Monitor.
+capability**. It sits under the explicit Manage consent boundary: Monitor alone
+must not enable Direct Connect.
 
-The current Monitor tier is already not strictly read-only: `notify_user` and
+The current Monitor tier is also not strictly read-only: `notify_user` and
 `disk_cleanup` are command-execution commands that mutate device state, and
-desktop `run_command_unprivileged` already runs in the device-user context.
+desktop `run_command_unprivileged` previously ran in the device-user context.
 Documentation should call Monitor **bounded diagnostics/monitoring and limited
-actions**, not read-only, and free-form shell access should be carved out under
-explicit `remote_shell` consent.
+actions**, not read-only, and shell access is carved out under Manage.
 
 ### 3.2 Desktop platforms have the same concern
 
@@ -131,47 +116,48 @@ Yes, the concern applies to Windows, macOS, and Linux:
   even without `root_access`/sudo.
 - The current mapping gates this on `command_execution` (Monitor), so Monitor
   already exposes arbitrary user-context command execution on desktop.
-- Elevated `run_command` / `run_script` are already under `root_access`
-  (Manage), but adding `remote_shell` to both elevated and unprivileged shell
-  paths makes shell consent explicit and consistent across platforms.
 
 Proposed cross-platform rule:
 
-| Shell path | Desktop required grants | Android required grants |
+| Shell path | Desktop required grant | Android required grant |
 |---|---|---|
-| Direct Connect unprivileged shell | `root_access` + `remote_shell` | `manage_access` + `remote_shell` (plus `command_execution` for transport) |
-| Direct Connect elevated shell | `root_access` + `remote_shell` | Not available |
+| Direct Connect unprivileged shell | `root_access` (Manage) | `manage_access` (Manage) |
+| Direct Connect elevated shell | `root_access` (Manage) | Not available |
 | Bounded diagnostics/monitoring | Monitor keys (`command_execution`, etc.) | Monitor keys (`command_execution`, etc.) |
 
-The exact implementation can choose whether `command_execution` remains an
-additional Android gate for shell transport. The security boundary is that
-Monitor alone must not grant arbitrary shell execution.
+`run_command_unprivileged` will therefore be mapped to the Manage permission
+on every platform (through the existing per-OS permission mapping), while
+`command_execution` continues to gate bounded Monitor commands. The backend
+queue endpoint, policy engine, Compose templates, and agent permission gate
+must all use the same mapping.
 
 ### 3.3 Enforcement requirements before implementation
 
 The draft proposes these mandatory controls:
 
 1. **Backend queue gate**
-   - Validate OS support, lifecycle, device access, `remote_shell`, and the
-     Manage key before creating a shell command.
+   - Validate OS support, lifecycle, device access, and Manage access
+     (`manage_access` on Android, `root_access` on desktop) before creating a
+     shell command.
    - Return a structured permission error that names the missing grant and does
      not enqueue the command.
    - Keep the existing command queue audit event with actor, device, command
      type, payload, and timestamps.
 
 2. **Agent-side revalidation immediately before execution**
-   - Re-fetch the device's current permissions immediately before executing any
-     shell command, rather than relying only on cached grants from polling.
-   - Re-check OS support first, then Manage + `remote_shell`, immediately before
+   - Fetch current device permissions immediately before executing any shell
+     command, rather than relying only on a permission cache from an earlier
+     poll cycle.
+   - Re-check OS support first, then the Manage grant, immediately before
      spawning `/system/bin/sh`.
    - Fail closed with an explicit error and audit event if the grant was revoked
-     after queueing or if permissions cannot be confirmed from the backend.
+     after queueing or if Manage cannot be confirmed from the backend.
    - Keep the device agent as final authority even if the backend queue check
-     was bypassed by a legacy/direct command.
+     was bypassed by a legacy or direct command.
 
 3. **Timeout enforcement**
    - Clamp the request timeout to the agent's hard maximum of 300 seconds;
-     reject or normalize values below/above the allowed range.
+     reject or normalize values outside the allowed range.
    - Terminate the child process on timeout and report a clear timeout failure.
    - Preserve the existing 5-minute browser wait; do not allow the UI to extend
      the agent-side cap.
@@ -183,21 +169,24 @@ The draft proposes these mandatory controls:
      no `cd`/environment persistence.
    - No cancellation once a command has started; document that limitation.
 
-5. **Audit trail**
+5. **Audit trail and history**
    - Record permission changes, queue, denial, execution start/result, exit
      code, timeout, truncation, actor, device, duration, and command identifier.
-   - Keep the executed command text/result in command history for transparency,
-     while warning operators that shell output may contain sensitive data.
-   - Record explicit denial reasons when `remote_shell` or Manage is missing or
-     revoked between queue and execution.
+   - Keep full command text and results in Dashboard Push History so
+     technicians can see what succeeded or failed and AI can build trust from
+     command outcomes.
+   - Keep the User App Logs view limited to the compact command history visible
+     there today; the Dashboard remains the complete audit/history surface.
+   - No additional output-redaction gate is proposed before launch. Operators
+     should still avoid putting secrets directly in shell commands because the
+     command text is recorded in history.
 
 6. **UI gating**
-   - Disable the Direct Connect button when Manage is missing or
-     `remote_shell` is not granted.
-   - Show a concise reason, for example "Manage access required" or "Remote
-     shell access not granted".
+   - Disable the Direct Connect button when Manage is missing.
+   - Show a concise reason, for example "Manage access required".
    - Keep Monitor-only devices on diagnostics and monitoring; Monitor alone
      must not enable Direct Connect.
+   - Prompt Android as `app@<device>$`.
 
 ## 4. Execution model
 
@@ -205,10 +194,10 @@ Each Direct Connect entry follows the same command pipeline as the rest of the
 Dashboard:
 
 1. The browser queues a shell command with a `Remote Shell` title.
-2. The backend validates device access, lifecycle, OS support, Manage access,
-   and `remote_shell`.
-3. The agent re-fetches current permissions and re-checks OS support, Manage,
-   and `remote_shell` immediately before execution.
+2. The backend validates device access, lifecycle, OS support, and Manage
+   access.
+3. The agent re-fetches current permissions and re-checks OS support and Manage
+   access immediately before execution.
 4. The Android agent runs `/system/bin/sh -c <entry>` as the HOMEPOT app UID.
 5. stdout, stderr, exit code, timeout, and truncation state return through the
    normal command result path.
@@ -221,13 +210,13 @@ Proposed operational characteristics:
 | Shell | `/system/bin/sh` |
 | Identity | HOMEPOT Agent app UID, not root or system |
 | Elevation | None |
-| Required grants | Manage (`manage_access`) + explicit `remote_shell` |
+| Required grant | Manage (`manage_access`) |
 | State | Fresh process per entry; `cd` and exported variables do not persist |
 | Multi-line input | Stays unprivileged command with newlines preserved |
 | Timeout | 300 seconds hard agent cap per entry |
 | Output | Truncated to 64 KB with explicit `truncated` flag |
 | Cancellation | Not available once queued |
-| History | Command queue history with title `Remote Shell` |
+| History | Dashboard Push History stores all entries; User App Logs shows limited history |
 | Built-in local commands | `help`, `clear`, `exit`, `status` |
 
 ## 5. What Android Direct Connect can inspect
@@ -279,9 +268,9 @@ successful.
 
 | Aspect | Windows / macOS / Linux | Android |
 |---|---|---|
-| Elevated tier | `run_command` / `run_script` with `root_access` + `remote_shell` | Not available |
-| Unprivileged shell | `run_command_unprivileged` with Manage + `remote_shell` | `run_command_unprivileged` with `manage_access` + `remote_shell` |
-| Bounded Monitor tier | Diagnostics/monitoring; no free-form shell without `remote_shell` | Diagnostics/monitoring; Direct Connect disabled on Monitor alone |
+| Elevated shell | `run_command` / `run_script` with Manage (`root_access`) | Not available |
+| Unprivileged shell | `run_command_unprivileged` with Manage (`root_access`) | `run_command_unprivileged` with Manage (`manage_access`) |
+| Bounded Monitor tier | Diagnostics/monitoring; no free-form shell | Diagnostics/monitoring; Direct Connect disabled on Monitor alone |
 | Shell | PowerShell on Windows; `/bin/sh` on macOS/Linux | `/system/bin/sh` |
 | Multi-line input | Elevated input becomes `run_script`; unprivileged input preserves newlines | Preserves newlines on unprivileged path |
 | Prompt | `root@<host>:~#` or `user@<host>:~$` | `app@<host>$` |
@@ -291,18 +280,18 @@ successful.
 
 ### Connection banner
 
-When Manage and `remote_shell` are granted:
+When Manage is granted:
 
 ```text
 Connected to <device> — Android app shell (Manage access).
 Commands run as the HOMEPOT app UID via /system/bin/sh. No root or system privileges.
 ```
 
-When Manage or `remote_shell` is missing:
+When Manage is missing:
 
 ```text
 No shell access granted.
-Direct Connect requires Manage access and an explicit Remote shell grant on Android.
+Ask the device owner to grant Manage access on Android.
 ```
 
 ### Terminal prompt
@@ -327,7 +316,7 @@ context when the device OS is Android:
 
 ```text
 Android app-sandbox shell (/system/bin/sh). Fresh process per command;
-no root or system elevation. Requires Manage access and Remote shell consent.
+no root or system elevation. Requires Manage access.
 State such as cd and exported variables does not persist between commands.
 Examples: id, uname -a, getprop ro.build.version.release,
 ls /data/user/0/com.homepot.agent/files
@@ -337,36 +326,43 @@ ls /data/user/0/com.homepot.agent/files
 
 When wording is agreed, update:
 
-- `docs/agent-permissions-trust-model.md` Remote Access section: add
-  `remote_shell`, Manage requirement, and desktop applicability.
-- `docs/android-manage-capabilities.md` with Android Direct Connect behavior,
-  permission model, and limits.
-- `docs/android-embedded-agent.md` with the app-sandbox shell note and link.
-- `docs/pos-management.md` Direct Connect section with permission/prompt
-  behavior.
-- `docs/security-review.md` command execution gap for unprivileged shell.
+- `docs/agent-permissions-trust-model.md`: move `run_command_unprivileged` to
+  the Manage tier, document Android/desktop shell grant, persistence, and
+  revalidation.
+- `docs/android-manage-capabilities.md`: Android Direct Connect behavior,
+  Manage permission model, limits, and history notes.
+- `docs/android-embedded-agent.md`: app-sandbox shell note and link.
+- `docs/pos-management.md`: Direct Connect permission/prompt behavior.
+- `docs/security-review.md`: command execution gap for unprivileged shell and
+  the Manage-gated mitigation.
 - Frontend `devicePrompt.js` / `DeviceDetail.jsx` tests and copy.
-- User App Permissions page with the explicit Remote shell toggle and tests.
 - Android device validation checklist covering shell examples, restricted
   commands, permission revocation, agent-side revalidation, timeout, output
-  truncation, and multi-line input.
+  truncation, multi-line input, and Dashboard/User App history behavior.
 
-## 10. Open review decisions
+## 10. Resolved review decisions
 
-1. Confirm the new explicit permission name `remote_shell` and its placement
-   under Manage in the User App. Alternative: reuse only `manage_access` with
-   no separate key; that is simpler but gives every Manage grant shell access.
-2. Confirm whether `run_command_unprivileged` should be gated on
-   `remote_shell` alone (with Manage required at Direct Connect UI/policy layer)
-   or require both `remote_shell` and the Manage key in the command permission
-   map itself. Recommendation: require both centrally so the API and agent
-   enforce the same rule.
-3. Confirm the backward-compatibility policy: existing users with
-   `command_execution` but no `remote_shell` lose Direct Connect until the
-   owner explicitly grants it after the upgrade. Recommendation: fail closed
-   and require re-consent.
-4. Confirm whether shell command text and result output should remain stored in
-   command history as today, or whether sensitive-output redaction is required
-   before launch.
-5. Confirm whether a real-device validation dependency for `/system/bin/sh`
-   subprocess behavior should appear in the UI or remain documentation-only.
+1. **No new shell button or permission key.** Manage access (`manage_access` on
+   Android, `root_access` on desktop) encompasses shell access; Monitor alone
+   does not.
+2. **Enforce centrally in backend and agent.** Direct Connect requires Manage
+   in the UI, API queue, policy engine, templates, and agent gate.
+3. **Persistence across updates and interruptions.** Existing Manage grants
+   remain effective after upgrades/restarts; no re-consent is required. Revoking
+   Manage removes access; the owner can reinstate it at any time.
+4. **History retained.** Dashboard Push History records all command entries
+   and results for technicians and AI trust; User App Logs shows the limited
+   history view. No extra redaction gate before launch, but operators should
+   avoid putting secrets in shell commands.
+5. **Prompt and UI gate.** Android prompt is `app@<device>$`; Direct Connect is
+   disabled when Manage is missing.
+
+Remaining pre-implementation checks:
+
+- Confirm the exact command-permission mapping change: move
+  `run_command_unprivileged` to Manage on desktop and Android, including
+  templates and AI policy.
+- Confirm fail-closed behavior when the agent cannot revalidate Manage from the
+  backend immediately before execution.
+- Validate `/system/bin/sh` subprocess behavior on the physical Pixel 9 during
+  the upcoming real-device pass.
