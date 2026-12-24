@@ -541,7 +541,10 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         return
       }
 
-      if (isDev) {
+      // Plain browser-only Vite runs have no desktop agent or credential store,
+      // so keep a local simulation there. The Electron source app must always
+      // provision with the backend and start its agent, just like packaged builds.
+      if (isDev && !window.electronAPI) {
         await credentialStorage.save({
           deviceId: `dev-device-${Date.now()}`,
           apiKey: `dev-api-key-${crypto.randomUUID()}`,
