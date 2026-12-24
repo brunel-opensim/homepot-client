@@ -292,6 +292,8 @@ def _current_os_family() -> Optional[str]:
         return "macos"
     if system == "linux":
         return "linux"
+    if system in ("windows", "win32", "win64", "nt"):
+        return "windows"
     return None
 
 

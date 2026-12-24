@@ -107,6 +107,15 @@ def test_agent_accepts_supported_linux_command(monkeypatch: Any) -> None:
     assert result["result"]["count"] == 0
 
 
+def test_host_os_detection_uses_platform_when_override_is_patched(
+    monkeypatch: Any,
+) -> None:
+    """Windows host detection still works when only the helper is patched."""
+    _host_os(monkeypatch, system="Windows")
+    monkeypatch.setattr(command_poller, "_is_windows_platform", lambda: False)
+    assert command_poller._current_os_family() == "windows"
+
+
 def test_agent_rejects_unknown_host_os(monkeypatch: Any) -> None:
     """Unknown host OS detection fails closed instead of running a handler."""
     _host_os(monkeypatch, system="Plan9")
