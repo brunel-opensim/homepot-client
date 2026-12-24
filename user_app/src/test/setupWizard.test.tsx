@@ -430,6 +430,56 @@ describe('SetupWizard Emulator Review', () => {
     }
   })
 
+  it('provisions with the backend in Vite dev mode when running inside Electron', async () => {
+    const agentStart = vi.fn().mockResolvedValue({ started: true })
+    window.electronAPI = {
+      agent: { start: agentStart },
+    } as unknown as NonNullable<Window['electronAPI']>
+    vi.stubEnv('DEV', true)
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes('/verify-bootstrap')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { verified: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/check-name')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ data: { available: true } }), { status: 200 }),
+        )
+      }
+      if (String(url).includes('/bootstrap-provision')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ data: { device_id: 'DEVICE-REAL-1', api_key: 'key-1', site_id: 'site-001' } }),
+            { status: 200 },
+          ),
+        )
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    })
+    try {
+      renderSetup()
+      await proceedToMethod()
+      fireEvent.click(screen.getByRole('button', { name: /set up a real device/i }))
+      fireEvent.click(screen.getByRole('button', { name: /next/i }))
+      expect(await screen.findByText('Review Settings')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
+      await vi.waitFor(() => expect(agentStart).toHaveBeenCalledTimes(1))
+      const provisionCalls = mockFetch.mock.calls.filter(([url]) =>
+        String(url).includes('/bootstrap-provision'),
+      )
+      expect(provisionCalls).toHaveLength(1)
+      expect(JSON.parse(String(provisionCalls[0][1].body))).toMatchObject({
+        site_id: 'site-001',
+        bootstrap_key: 'bk-abc123',
+        device_name: 'Device-001',
+      })
+      expect(localStorage.getItem('homepot_device_id')).toBe('DEVICE-REAL-1')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('keeps provisioning and reports an embedded agent start failure', async () => {
     mockAndroidAgent.available = true
     mockAndroidAgent.start.mockRejectedValue(new Error('Credential storage unavailable'))
