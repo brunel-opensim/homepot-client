@@ -118,7 +118,9 @@ acceptance evidence exists.
 **Status:** Done (Android 17 emulator baseline recorded; physical Pixel 9 OEM
 pass still pending)
 
-**Evidence:** `docs/test-results/android-brunel-2026-12-23.md`
+**Evidence:** `docs/test-results/android-brunel-2026-12-23.md` and the
+`0.3.64` follow-up pass in
+`docs/test-results/android-brunel-2026-12-24.md`
 
 **Why first:** the Windows claims were trustworthy because they were tested on
 real devices with recorded results. Android has the evidence collector and
@@ -164,6 +166,9 @@ emulator reporting as `DEVICE-6FYU-9U2U-6Q6N`. It found a new false-positive
 hang/restart issue after long screen-off idle and left offline escalation,
 update/package replacement, and server-unavailable checks as Blocked for a
 follow-up window/staging test. Physical Pixel 9 validation remains pending.
+The `0.3.64` follow-up report records emulator passes for network
+loss/reconnect, ordinary process kill, force-stop/relaunch, screen-off/Doze,
+and reboot/unlock without the earlier false-positive hang restart.
 
 ### R2 — Command delivery durability and reboot/restart semantics
 
@@ -333,12 +338,16 @@ not require app launch or reboot.
 
 ### R6 — Network-change and Doze reconnection hook
 
-**Status:** Partial (implementation and automated tests complete; on-device
-Wi-Fi/mobile handoff and Doze evidence pending the next installable APK)
+**Status:** Partial (implementation and automated tests complete; emulator
+Doze/FCM wake evidence passed on `0.3.64` in
+`docs/test-results/android-brunel-2026-12-24.md`; Wi-Fi/mobile handoff and
+physical Pixel 9 OEM evidence pending)
 
 **Evidence:** `test_agent_network_resilience.py` covers the resettable client
 swap/retirement/shutdown, wake callback ordering, pending/thread-safe wake
 behavior, immediate heartbeat and retry-flush wakes, and Android entry wake.
+`docs/test-results/android-brunel-2026-12-24.md` records the emulator network
+loss/reconnect and screen-off/Doze/FCM pass on `0.3.64`.
 
 **Why:** Android has no `ConnectivityManager.NetworkCallback` and no
 `pool_pre_ping`/HTTP client reset; Wi-Fi/mobile handoff and Doze exit can hit
@@ -378,22 +387,26 @@ available; waking agent runtime" and Python connectivity events. FCM wake is
 documented as active-runtime only; force-stopped packages require a user
 launch, and ordinary process kill recovery uses `START_STICKY`. No persistent
 `WakeLock` was added; a bounded one-shot lock is deferred unless Doze
-evidence shows deferred sends. On-device Wi-Fi-to-mobile handoff, Doze wake,
-and battery/notification comparison remain pending the next installable APK
-because the connected emulator build uses a different debug signing key.
+evidence shows deferred sends. The `0.3.64` emulator pass recorded FCM wake delivery and command completion
+during forced deep idle plus stable PIDs/restart count through screen-off/wake,
+and network restore with stale-heartbeat/queue recovery. On-device
+Wi-Fi-to-mobile handoff, a longer Doze soak, battery/notification comparison,
+and physical Pixel 9 OEM evidence remain pending.
 
 ### R7 — Boot and package-replacement recovery
 
 **Status:** Partial (implementation and automated/manifest tests complete;
 package-replacement on-device evidence and physical OEM lock-screen validation
 pending the next installable signed APK; reboot after unlock already Pass on
-the Android 17 emulator in `docs/test-results/android-brunel-2026-12-23.md`)
+the Android 17 emulator in `docs/test-results/android-brunel-2026-12-23.md` and
+`docs/test-results/android-brunel-2026-12-24.md`)
 
 **Evidence:** `AgentLifecycleTest` manifest assertions cover
 `BOOT_COMPLETED`/`MY_PACKAGE_REPLACED` filters and non-direct-boot declaration;
 `packageReplacementStartsEnabledAgent` covers enabled start, event logging, and
-disabled no-start. R1 device report section 8.11 records the emulator reboot
-after unlock.
+disabled no-start. R1 device reports sections 8.11 record the emulator reboot
+after unlock; the `0.3.64` report confirms `BOOT_COMPLETED` startup, credential
+and push-token persistence, and heartbeat recovery without opening the app.
 
 **Why:** Android currently handles only `BOOT_COMPLETED` after first unlock and
 has no `MY_PACKAGE_REPLACED` receiver; an update can leave the agent down until
@@ -442,7 +455,8 @@ backend-unreachable validation pending the next installable APK)
 `AgentStatusTest` covers local/backend state serialization and credential
 redaction; `logs.test.tsx` covers the compact Android status strip;
 `test_android_bridge.py` covers restart context in lifecycle, audit, and log
-events.
+events. `docs/test-results/android-brunel-2026-12-24.md` records emulator
+process-kill/force-stop/reboot recovery and server audit evidence on `0.3.64`.
 
 **Why:** Windows gap W8 remains: during a server outage, missing heartbeats
 cannot distinguish "agent crashed" from "agent healthy, server unreachable".
