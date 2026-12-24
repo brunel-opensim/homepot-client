@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import os
 import secrets
 import tempfile
-from typing import Any, Dict
+from typing import Any, Dict, Generator
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
@@ -78,6 +78,16 @@ def mock_db_url(monkeypatch):
             os.unlink(path)
         except OSError:
             pass
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter() -> Generator[None, None, None]:
+    """Keep per-test command requests from exhausting the shared limiter."""
+    from homepot.app.utils.limiter import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 # Use the client fixture from conftest.py
@@ -343,6 +353,124 @@ def _set_permissions(device_id: str, permissions: Dict[str, bool]) -> None:
         db.commit()
     finally:
         db.close()
+
+
+def _set_device_os(device_id: str, os_details: str | None) -> None:
+    db = homepot.database.SessionLocal()
+    try:
+        device = db.query(Device).filter(Device.device_id == device_id).first()
+        assert device is not None
+        device.os_details = os_details
+        db.commit()
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    ("os_details", "command_type", "expected_family", "expected_supported"),
+    [
+        ("Ubuntu 24.04", "bootstrap_winget", "linux", ["windows"]),
+        ("macOS 14", "install_program", "macos", ["windows"]),
+        (
+            "Android 14",
+            "tail_system_log",
+            "android",
+            ["linux", "macos", "windows"],
+        ),
+        (
+            "Android 14",
+            "run_script",
+            "android",
+            ["linux", "macos", "windows"],
+        ),
+        ("Linux 6.8", "set_wifi_policy", "linux", ["windows"]),
+        ("macOS 14", "restart_service", "macos", ["linux", "windows"]),
+    ],
+)
+def test_queue_command_rejects_command_unsupported_on_device_os(
+    client: TestClient,
+    os_details: str,
+    command_type: str,
+    expected_family: str,
+    expected_supported: list[str],
+) -> None:
+    """The queue endpoint rejects command/OS mismatches before creating a row."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], os_details)
+    _set_permissions(
+        ctx["device_id"],
+        {"root_access": True, "manage_access": True},
+    )
+
+    response = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json={"command_type": command_type, "payload": {"data": {}}},
+        headers=ctx["auth_headers"],
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "command_not_supported_on_os"
+    assert detail["command_type"] == command_type
+    assert detail["os_family"] == expected_family
+    assert detail["supported_os"] == expected_supported
+    assert "not supported on" in detail["message"]
+
+    history = client.get(
+        f"/api/v1/devices/device/{ctx['device_id']}/commands",
+        headers=ctx["auth_headers"],
+    )
+    assert history.status_code == 200
+    assert history.json() == []
+
+
+def test_queue_command_rejects_unrecognised_device_os(client: TestClient) -> None:
+    """An explicit but unrecognised OS fails closed at queue time."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], "TestOS 1.0")
+    _set_permissions(ctx["device_id"], {"root_access": True})
+
+    response = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json={"command_type": "ping", "payload": {}},
+        headers=ctx["auth_headers"],
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "command_not_supported_on_os"
+    assert detail["os_family"] is None
+    assert "TestOS 1.0" in detail["message"]
+    assert detail["supported_os"] == ["android", "linux", "macos", "windows"]
+
+
+@pytest.mark.parametrize(
+    ("os_details", "command_type", "permissions"),
+    [
+        ("Windows 11", "install_program", {"root_access": True}),
+        ("Ubuntu 24.04", "run_command", {"root_access": True}),
+        ("Android 14", "update_app", {"manage_access": True}),
+    ],
+)
+def test_queue_command_accepts_command_supported_on_device_os(
+    client: TestClient,
+    os_details: str,
+    command_type: str,
+    permissions: Dict[str, bool],
+) -> None:
+    """Supported command/OS pairs continue to queue normally."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], os_details)
+    _set_permissions(ctx["device_id"], permissions)
+
+    response = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands",
+        json={"command_type": command_type, "payload": {"data": {}}},
+        headers=ctx["auth_headers"],
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["command_type"] == command_type
 
 
 def test_run_command_requires_root_grant(client: TestClient) -> None:

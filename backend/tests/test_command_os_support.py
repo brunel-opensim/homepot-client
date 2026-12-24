@@ -15,8 +15,11 @@ from homepot.agent.utils.command_support import (
     COMMAND_OS_SUPPORT,
     COMMAND_PERMISSION_BY_OS,
     OS_FAMILIES,
+    OS_FAMILY_LABELS,
     REQUIRED_PERMISSION,
+    command_os_support_error,
     command_supported_on_os,
+    os_family_label,
     permission_by_os_for_command,
     permission_for_command_on_os,
     required_permissions_for_command,
@@ -47,6 +50,26 @@ def test_os_support_helpers_fail_closed_for_unknown_or_missing_os() -> None:
     assert command_supported_on_os("not-a-command", "windows") is False
     assert supported_os_for_command("bootstrap_winget") == frozenset({"windows"})
     assert supported_os_for_command("not-a-command") == frozenset()
+
+
+def test_os_support_error_messages_are_explicit() -> None:
+    """Unsupported command/OS pairs and unknown OSes have explicit errors."""
+    assert command_os_support_error("bootstrap_winget", "windows") is None
+    linux_error = command_os_support_error("bootstrap_winget", "linux")
+    assert linux_error == (
+        "Command 'bootstrap_winget' is not supported on Linux "
+        "(supported OS: Windows)"
+    )
+    android_error = command_os_support_error("run_command", "android")
+    assert android_error is not None
+    assert "not supported on Android" in android_error
+    assert "Linux, macOS, Windows" in android_error
+    unknown_error = command_os_support_error("ping", None)
+    assert unknown_error is not None
+    assert "operating system is unknown" in unknown_error
+    assert set(OS_FAMILY_LABELS) == set(OS_FAMILIES)
+    assert os_family_label("macos") == "macOS"
+    assert os_family_label(None) == "unknown OS"
 
 
 def test_android_manage_permission_mapping_is_canonical(
