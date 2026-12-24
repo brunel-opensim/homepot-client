@@ -53,12 +53,13 @@ denied.
 The User App exposes two toggles that map onto the capability keys:
 
 - **Monitor** — a group: `command_execution`, `process_monitoring`,
-  `filesystem_access`, `network_monitoring`. Read-heavy diagnostics and
-  introspection; no OS elevation.
-- **Manage** — `root_access` on desktop/server OSes (scoped elevated or
-  host-modifying operations) or `manage_access` on Android (non-root
-  DevicePolicyManager/AudioManager/Settings/PackageManager controls). The
-  Manage toggle stays disabled where the OS supports neither key.
+  `filesystem_access`, `network_monitoring`. Bounded diagnostics and monitoring
+  plus limited non-shell actions; no OS elevation and no free-form shell.
+- **Manage** — `root_access` on desktop/server OSes (scoped elevation, elevated
+  or host-modifying operations, and Direct Connect shell) or `manage_access` on
+  Android (non-root DevicePolicyManager/AudioManager/Settings/PackageManager
+  controls plus the app-sandbox Direct Connect shell). The Manage toggle stays
+  disabled where the OS supports neither key.
 
 Only the **device owner** can grant or revoke these. The Dashboard can only
 **request** a grant; operators may revoke (never grant) via `admin-override`.
@@ -159,7 +160,7 @@ Recorded evidence from a live run against `DEVICE-P9CQ-TTBX-NFPJ`:
 |---|---|---|---|
 | 1 | ~~OS elevation not provisioned by the app~~ | **Closed** — User App provisions scoped `homepot-ctl` + `/etc/sudoers.d/homepot` NOPASSWD drop-in on Manage grant (one-time owner admin prompt) | — |
 | 2 | ~~Revoking Manage does not remove OS capability~~ | **Closed** — owner revoke triggers autonomous deprovision that removes the drop-in and allowlist (binary intentionally retained) | — |
-| 3 | No privileged-helper channel | Privileged commands run in-process via `sudo -n homepot-ctl` (free-form `exec`, power ops) | Introduce a small root helper (LaunchDaemon / `SMJobBless`) exposed over IPC, keeping the agent itself unprivileged (preferred, audit-friendly) |
+| 3 | No long-lived privileged helper daemon | Privileged commands run through the scoped `homepot-ctl` binary via `sudo -n` (free-form `exec`, power ops) | Optionally introduce a small LaunchDaemon / `SMJobBless` helper exposed over IPC, keeping the agent itself unprivileged (preferred, audit-friendly) |
 | 4 | Mobile platforms cannot honour `root_access` | Desktop/server elevation stays desktop-only. Android exposes the non-root Manage-tier `manage_access` key for app update/rollback and supported device-policy controls; iOS exposes no Manage capability | Keep elevation desktop/server-only; expose the Manage tier only through an OS-supported key (`root_access` or Android `manage_access`) |
 
 ## Recommended elevation design
@@ -168,15 +169,16 @@ Recorded evidence from a live run against `DEVICE-P9CQ-TTBX-NFPJ`:
   user (or a dedicated `homepot` system user).
 - Prefer a **privileged helper** (a `launchd` LaunchDaemon or systemd-style
   helper binary that runs as root and exposes a tiny, authenticated command
-  interface) over broad sudo. If sudo is used, scope the NOPASSWD rule to
-  HOMEPOT's command set — **not** `ALL` (as the current drop-in does):
+  interface) over broad sudo. The current NOPASSWD drop-in already scopes sudo
+  to the single helper, never `ALL`:
   ```
-  homepot ALL=(ALL) NOPASSWD: /usr/local/homepot/homepot-ctl
+  <user> ALL=(ALL) NOPASSWD: /usr/local/homepot/homepot-ctl
   ```
 - **Provision elevation only when the owner grants Manage**, under a fresh
   owner-elevation prompt, and **tear it down when Manage is revoked**.
-- Keep the two tiers intact: Monitor = read-only diagnostics (no elevation
-  needed), Manage = scoped elevation only.
+- Keep the two tiers intact: Monitor = bounded diagnostics/monitoring and
+  limited actions (no elevation, no free-form shell), Manage = scoped elevation
+  plus Direct Connect shell.
 - **Consent is one-time, not per-command.** The owner's single `root_access`
   grant authorises operators using the Manage tier to run power ops and
   free-form shell commands until revoked. Fleet-scale management therefore
