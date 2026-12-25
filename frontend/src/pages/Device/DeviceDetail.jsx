@@ -7,151 +7,24 @@ import { DEVICE_POLL_MS, DEVICE_STATUS_POLL_MS } from '@/config/polling';
 import { buildStatsFromMetrics } from './deviceStats';
 import { buildRemoteShellRequest, localTerminalCommand } from './terminalCommand';
 import { commandEcho, deviceOsFamily, hasDirectConnectAccess, shellPrompt } from './devicePrompt';
-import {
-  ArrowLeft,
-  Loader2,
-  Radio,
-  FileText,
-  Shield,
-  ShieldCheck,
-  TerminalSquare,
-  History,
-  Activity,
-  AlertTriangle,
-  Copy,
-  Check,
-} from 'lucide-react';
+import { Loader2, Activity } from 'lucide-react';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  AlertsWidget,
-  AuditWidget,
-  JobHistoryWidget,
-  CommandHistoryWidget,
   DeviceActionsWidget,
   DeviceInfoWidget,
   DirectConnectWidget,
-  LogsWidget,
   PeripheralsWidget,
-  StatBlock,
-  PostureWidget,
 } from './DeviceWidgets';
-
-// Device Capability Definitions
-const DEVICE_CAPABILITIES = {
-  pos_terminal: {
-    showHealth: true,
-    showCommandHistory: true,
-    showConnections: true,
-    showAudit: true,
-    showMonitoring: true,
-  },
-  iot_sensor: {
-    showHealth: true,
-    showCommandHistory: true,
-    showConnections: true,
-    showAudit: true,
-    showMonitoring: true,
-  },
-  industrial_controller: {
-    showHealth: true,
-    showCommandHistory: true,
-    showConnections: true,
-    showAudit: true,
-    showMonitoring: true,
-  },
-  gateway: {
-    showHealth: true,
-    showCommandHistory: true,
-    showConnections: true,
-    showAudit: true,
-    showMonitoring: true,
-  },
-  unknown: {
-    showHealth: true,
-    showCommandHistory: true,
-    showConnections: true,
-    showAudit: true,
-    showMonitoring: true,
-  },
-};
-
-// Define available actions per device type
-const DEVICE_ACTIONS = {
-  pos_terminal: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  iot_sensor: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  industrial_controller: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  gateway: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  unknown: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  desktop: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  laptop: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  virtual_terminal: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  kiosk: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  tablet: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  phone: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-  mobile_scanner: [
-    { key: 'status_request', label: 'Request Status' },
-    { key: 'update_settings', label: 'Compose Command' },
-    { key: 'suspend', label: 'Suspend Device' },
-    { key: 'resume', label: 'Resume Device' },
-  ],
-};
+import {
+  ConfirmDeviceModal,
+  DeviceActivityPanel,
+  DeviceHeader,
+  DeviceMetricsGrid,
+  PushNotificationModal,
+} from './deviceDetailSections';
+import { buildDeviceActions, buildStatCards } from './deviceDetailHelpers';
 
 /* === Helpers === */
 
@@ -884,377 +757,99 @@ export default function Device() {
     small: [6, 3, 5, 4, 7, 6, 8],
     medium: [10, 14, 9, 12, 18, 16, 20, 18, 22],
   };
+  const statCards = buildStatCards(stats, alerts, sparkData);
+  const actions = buildDeviceActions(device);
 
-  // Consolidated Metrics for Tier 2
-  const statCards = [
-    {
-      key: 'cpu',
-      label: 'CPU',
-      value: stats.cpu.value,
-      subtitle: stats.cpu.subtitle,
-      data: stats.cpu.data.length > 0 ? stats.cpu.data : sparkData.small,
-    },
-    {
-      key: 'memory',
-      label: 'Memory',
-      value: stats.memory.value,
-      subtitle: stats.memory.subtitle,
-      data: stats.memory.data.length > 0 ? stats.memory.data : sparkData.small,
-    },
-    {
-      key: 'disk',
-      label: 'Disk',
-      value: stats.disk.value,
-      subtitle: stats.disk.subtitle,
-      data: stats.disk.data.length > 0 ? stats.disk.data : sparkData.small,
-    },
-    {
-      key: 'uptime',
-      label: 'Uptime',
-      value: stats.uptime?.value || '0s',
-      subtitle: stats.uptime?.subtitle || 'system up',
-      data: stats.uptime?.data?.length > 0 ? stats.uptime.data : [0, 1, 2, 3, 4],
-    },
-    {
-      key: 'network',
-      label: 'Network',
-      value: stats.network.value,
-      subtitle: stats.network.subtitle,
-      data: stats.network.data.length > 0 ? stats.network.data : sparkData.medium,
-    },
-    {
-      key: 'alerts',
-      label: 'Alerts',
-      value: alerts.length.toString(),
-      subtitle: 'active',
-      data: [4, 6, 5, 6, 7, 6, 8],
-    },
-  ];
-
-  // Determine capabilities based on device type
-  // const deviceType = device?.device_type || 'unknown';
-  // const capabilities = DEVICE_CAPABILITIES[deviceType] || DEVICE_CAPABILITIES['unknown'];
-  // NOTE: Capabilities are now handled by tab visibility or individual widget logic in the new layout
-  // Unpair is a lifecycle action available to every device type, so it is
-  // appended once here rather than duplicated in each DEVICE_ACTIONS entry.
-  const actions = [
-    ...(DEVICE_ACTIONS[device?.device_type] || DEVICE_ACTIONS.unknown),
-    { key: 'unpair', label: 'Unpair Device' },
-  ].filter((action) => {
-    if (action.key === 'suspend') {
-      return device?.lifecycle_state === 'active' && device?.connectivity_state === 'online';
+  const refreshCommandHistory = async () => {
+    try {
+      const historyData = await api.devices.getCommands(id, 10);
+      setPushHistory(historyData || []);
+    } catch (err) {
+      console.debug('History refresh skipped', err);
     }
-    if (action.key === 'resume') {
-      return device?.lifecycle_state === 'suspended';
-    }
-    if (action.key === 'unpair') {
-      return ['pending', 'active', 'suspended'].includes(device?.lifecycle_state);
-    }
-    return true;
-  });
+  };
 
   return (
     <>
       {toast && <Toast message={toast.message} type={toast.type} onClose={handleToastClose} />}
 
       {showPushModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-[#062125] border border-[#0e3b3f] rounded-xl p-6 w-96 shadow-xl">
-            <h2 className="text-xl font-semibold text-teal-300 mb-4">Send Push Notification</h2>
-            <textarea
-              className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg p-3 text-slate-200 focus:outline-none focus:border-teal-500 mb-4 h-32 resize-none"
-              placeholder="Enter your message here..."
-              value={pushMessage}
-              onChange={(e) => setPushMessage(e.target.value)}
-            />
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setShowPushModal(false)}
-                className="px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSendPush}
-                className="px-4 py-2 rounded-md text-sm font-medium bg-teal-600 text-white hover:bg-teal-500"
-              >
-                Send
-              </button>
-            </div>
-          </div>
-        </div>
+        <PushNotificationModal
+          message={pushMessage}
+          onMessageChange={setPushMessage}
+          onCancel={() => setShowPushModal(false)}
+          onSend={handleSendPush}
+        />
       )}
 
       {showSuspendModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-[#062125] border border-[#0e3b3f] rounded-xl p-6 w-96 shadow-xl">
-            <h2 className="text-xl font-semibold text-amber-400 mb-2">Suspend Device</h2>
-            <p className="text-sm text-slate-400 mb-4">
-              This will immediately stop telemetry collection and mark the device as offline. Only
-              an authorized operator or administrator can resume this device.
-            </p>
-            <input
-              type="text"
-              className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg p-3 text-slate-200 focus:outline-none focus:border-amber-500 mb-4 text-sm"
-              placeholder="Reason (optional)"
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-            />
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => {
-                  setShowSuspendModal(false);
-                  setSuspendReason('');
-                  setActionLoading(null);
-                }}
-                className="px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSuspendConfirm}
-                className="px-4 py-2 rounded-md text-sm font-medium bg-amber-600 text-white hover:bg-amber-500"
-              >
-                Suspend Device
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeviceModal
+          tone="warn"
+          title="Suspend Device"
+          description="This will immediately stop telemetry collection and mark the device as offline. Only an authorized operator or administrator can resume this device."
+          reason={suspendReason}
+          onReasonChange={setSuspendReason}
+          onCancel={() => {
+            setShowSuspendModal(false);
+            setSuspendReason('');
+            setActionLoading(null);
+          }}
+          onConfirm={handleSuspendConfirm}
+          confirmLabel="Suspend Device"
+          busyLabel="Suspending..."
+        />
       )}
 
       {showUnpairModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-[#062125] border border-[#0e3b3f] rounded-xl p-6 w-96 shadow-xl">
-            <h2 className="text-xl font-semibold text-red-400 mb-2">Unpair Device</h2>
-            <p className="text-sm text-slate-400 mb-4">
-              This revokes the device&apos;s credentials, expires pending commands and hides it from
-              the Dashboard. Its history is retained. Re-enrollment through the User App is required
-              to bring it back.
-            </p>
-            <input
-              type="text"
-              className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg p-3 text-slate-200 focus:outline-none focus:border-red-500 mb-4 text-sm"
-              placeholder="Reason (optional)"
-              value={unpairReason}
-              onChange={(e) => setUnpairReason(e.target.value)}
-            />
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => {
-                  setShowUnpairModal(false);
-                  setUnpairReason('');
-                  setActionLoading(null);
-                }}
-                className="px-4 py-2 rounded-md text-sm font-medium text-slate-400 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleUnpairConfirm}
-                disabled={actionLoading === 'unpair'}
-                className="px-4 py-2 rounded-md text-sm font-medium bg-red-600 text-white hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {actionLoading === 'unpair' ? 'Unpairing...' : 'Unpair Device'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeviceModal
+          tone="danger"
+          title="Unpair Device"
+          description="This revokes the device's credentials, expires pending commands and hides it from the Dashboard. Its history is retained. Re-enrollment through the User App is required to bring it back."
+          reason={unpairReason}
+          onReasonChange={setUnpairReason}
+          onCancel={() => {
+            setShowUnpairModal(false);
+            setUnpairReason('');
+            setActionLoading(null);
+          }}
+          onConfirm={handleUnpairConfirm}
+          confirmLabel="Unpair Device"
+          busyLabel="Unpairing..."
+          busy={actionLoading === 'unpair'}
+        />
       )}
 
       <div className="h-full bg-gradient-to-b from-[#041014] to-[#03121a] text-slate-200 p-2 font-sans flex flex-col overflow-hidden">
         <div className="max-w-content mx-auto w-full h-full flex flex-col">
-          {/* Fixed Header Section */}
-          <div className="shrink-0 space-y-2 mb-4">
-            <Button
-              variant="ghost"
-              onClick={navigateBackOrToSite}
-              className="pl-0 hover:pl-1 transition-all text-gray-400 hover:text-white hover:bg-transparent"
-            >
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              {location.state?.from === 'site' || device?.site_id ? 'Back to Site' : 'Back'}
-            </Button>
-
-            <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-xl bg-gradient-to-tr from-teal-400 to-cyan-400 flex items-center justify-center shadow-[0_6px_24px_rgba(2,136,153,0.18)] ring-1 ring-white/5">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-9 h-9 text-[#022426]"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M9 12h6M9 16h6M8 8h8M5 21h14a1 1 0 001-1V8a1 1 0 00-1-1H5a1 1 0 00-1 1v12a1 1 0 001 1z"
-                    />
-                  </svg>
-                </div>
-
-                <div className="leading-tight">
-                  <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-                    {device?.name || device?.device_id || 'Unknown Device'}
-                  </h1>
-
-                  <div className="text-xs text-slate-500 mt-1 font-mono tracking-wider flex items-center gap-1.5">
-                    Device ID: {device?.device_id || 'NO ID'}
-                    {device?.device_id && (
-                      <button
-                        onClick={handleCopyDeviceId}
-                        className="p-0.5 rounded text-gray-400 hover:text-teal-400 transition-colors shrink-0"
-                        title="Copy Device ID"
-                      >
-                        {copiedDeviceId === device?.device_id ? (
-                          <Check size={12} className="text-teal-400" />
-                        ) : (
-                          <Copy size={12} />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <ActionButton
-                  onClick={handleToggleMonitor}
-                  className={device?.monitoring_active ? 'text-yellow-400 border-yellow-400' : ''}
-                >
-                  {device?.monitoring_active ? 'Remove from Dashboard' : 'Add to Dashboard'}
-                </ActionButton>
-
-                <ActionButton
-                  onClick={handleDirectConnect}
-                  disabled={!hasDirectConnectAccess(device)}
-                  title={
-                    hasDirectConnectAccess(device)
-                      ? 'Open the remote shell'
-                      : 'Manage access required for Direct Connect'
-                  }
-                  className="flex items-center gap-2"
-                >
-                  <Radio className="w-4 h-4" />
-                  Direct Connect
-                </ActionButton>
-
-                <ActionButton onClick={() => navigate('/dashboard')}>Exit</ActionButton>
-              </div>
-            </header>
-          </div>
+          <DeviceHeader
+            device={device}
+            location={location}
+            copiedDeviceId={copiedDeviceId}
+            onBack={navigateBackOrToSite}
+            onCopyDeviceId={handleCopyDeviceId}
+            onToggleMonitor={handleToggleMonitor}
+            directConnectAllowed={hasDirectConnectAccess(device)}
+            onDirectConnect={handleDirectConnect}
+            onExit={() => navigate('/dashboard')}
+          />
 
           {/* Main Layout: Right Actions (Sidebar) + Left Content */}
           <div className="flex flex-col lg:flex-row gap-4 items-stretch flex-1 min-h-0 overflow-hidden">
             {/* Main Column: Context & History */}
             <div className="w-full lg:w-3/4 flex flex-col gap-4 h-full overflow-hidden">
-              {/* Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 shrink-0">
-                {statCards.map((metric) => (
-                  <StatBlock
-                    key={metric.key}
-                    title={metric.label}
-                    value={metric.value}
-                    subtitle={metric.subtitle}
-                    data={metric.data}
-                  />
-                ))}
-              </div>
-
-              {/* Activity Tabs */}
-              <div className="bg-[#06181c] border border-[#0e3b3f] rounded-xl overflow-hidden shadow-sm flex flex-col flex-1 min-h-0">
-                <div className="flex border-b border-[#0e3b3f] bg-[#041014] overflow-x-auto shrink-0">
-                  <button
-                    onClick={() => setActiveTab('logs')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'logs'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <FileText className="w-4 h-4" /> Live Logs
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('audit')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'audit'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Shield className="w-4 h-4" /> Audit Trail
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('jobs')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'jobs'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <History className="w-4 h-4" /> Job History
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('alerts')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'alerts'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <AlertTriangle className="w-4 h-4" /> Alerts
-                    {alerts.length > 0 && (
-                      <span className="ml-1 px-1.5 py-0.5 text-xs bg-red-500/20 text-red-400 rounded-full">
-                        {alerts.length}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('posture')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'posture'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <ShieldCheck className="w-4 h-4" /> Posture
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('commands')}
-                    className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                      activeTab === 'commands'
-                        ? 'border-teal-500 text-teal-400 bg-teal-500/5'
-                        : 'border-transparent text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <TerminalSquare className="w-4 h-4" /> Commands
-                  </button>
-                </div>
-
-                <div className="p-4 flex-1 overflow-auto">
-                  {activeTab === 'logs' && (
-                    <LogsWidget logs={errorLogs} taskHealth={device?.task_health} />
-                  )}
-                  {activeTab === 'audit' && <AuditWidget audit={auditLogs} />}
-                  {activeTab === 'jobs' && <JobHistoryWidget jobs={jobHistory} />}
-                  {activeTab === 'alerts' && <AlertsWidget alerts={alerts} />}
-                  {activeTab === 'posture' && <PostureWidget postureHistory={postureEvents} />}
-                  {activeTab === 'commands' && (
-                    <CommandHistoryWidget
-                      device={device}
-                      history={pushHistory}
-                      onCancelled={async () => {
-                        try {
-                          const historyData = await api.devices.getCommands(id, 10);
-                          setPushHistory(historyData || []);
-                        } catch (err) {
-                          console.debug('History refresh skipped', err);
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
+              <DeviceMetricsGrid statCards={statCards} />
+              <DeviceActivityPanel
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                device={device}
+                alerts={alerts}
+                errorLogs={errorLogs}
+                auditLogs={auditLogs}
+                jobHistory={jobHistory}
+                postureEvents={postureEvents}
+                pushHistory={pushHistory}
+                onRefreshCommands={refreshCommandHistory}
+              />
             </div>
 
             {/* Sidebar Column: Identity & Actions */}
@@ -1292,18 +887,5 @@ export default function Device() {
         </div>
       </div>
     </>
-  );
-}
-
-function ActionButton({ children, onClick, className, disabled = false, title }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className={`px-4 py-2 rounded-md text-sm font-medium border backdrop-blur-sm border-[#0b3b3f] text-teal-200 hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 ${className || ''}`}
-    >
-      {children}
-    </button>
   );
 }
