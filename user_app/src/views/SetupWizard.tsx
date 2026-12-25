@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
-import { useApp } from '../context/AppContext'
+import { useApp, type SetupState } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials } from '../services/api'
@@ -221,6 +221,46 @@ function StepIndicator({ current, steps }: { current: number; steps: SetupStep[]
   )
 }
 
+function CredentialStatusHint({ status }: { status: string }) {
+  if (status === 'checking') return <p className="text-slate-500 text-xs">Checking site credentials...</p>
+  if (status === 'verified') return <p className="text-emerald-500 text-xs">Site credentials verified</p>
+  if (status === 'invalid') return <p className="text-red-400 text-xs">Site ID or bootstrap key is incorrect.</p>
+  if (status === 'unavailable') return <p className="text-amber-400 text-xs">Unable to verify site credentials. Please try again.</p>
+  return null
+}
+
+function NameStatusHint({ credentialStatus, nameStatus }: { credentialStatus: string; nameStatus: string }) {
+  if (credentialStatus !== 'verified') {
+    return <p className="text-slate-500 text-xs">Verify the Site ID and bootstrap key first.</p>
+  }
+  if (nameStatus === 'checking') return <p className="text-slate-500 text-xs">Checking name availability…</p>
+  if (nameStatus === 'available') return <p className="text-emerald-500 text-xs">Name available</p>
+  if (nameStatus === 'taken') {
+    return <p className="text-red-400 text-xs">Name already in use in this site — pick a different name.</p>
+  }
+  return null
+}
+
+function setupOsOptions(deviceOs: string) {
+  const options = [
+    { value: 'auto', label: 'Auto-detect' },
+    { value: 'windows', label: 'Windows' },
+    { value: 'linux', label: 'Linux' },
+    { value: 'mac', label: 'macOS' },
+    { value: 'android', label: 'Android' },
+    { value: 'ios', label: 'iOS' },
+    { value: 'web', label: 'Web Browser' },
+  ]
+  const known = options.some((option) => option.value === deviceOs)
+  if (deviceOs && !known) options.push({ value: deviceOs, label: deviceOs })
+  return options
+}
+
+function setupOsHint(deviceOs: string, detectedOs: string | null): string | undefined {
+  if (deviceOs !== 'auto') return undefined
+  return detectedOs ? `Detected: ${detectedOs}` : 'Detect the operating system automatically.'
+}
+
 function Step1() {
   const navigate = useNavigate()
   const { setupState, setSetupState } = useApp()
@@ -346,18 +386,7 @@ function Step1() {
         <p className="text-slate-500 text-xs">
           Provided by your IT administrator. For emulator testing use the dev key: <span className="text-slate-400">homepot-dev-emulator-key</span>.
         </p>
-        {credentialStatus === 'checking' && (
-          <p className="text-slate-500 text-xs">Checking site credentials...</p>
-        )}
-        {credentialStatus === 'verified' && (
-          <p className="text-emerald-500 text-xs">Site credentials verified</p>
-        )}
-        {credentialStatus === 'invalid' && (
-          <p className="text-red-400 text-xs">Site ID or bootstrap key is incorrect.</p>
-        )}
-        {credentialStatus === 'unavailable' && (
-          <p className="text-amber-400 text-xs">Unable to verify site credentials. Please try again.</p>
-        )}
+        <CredentialStatusHint status={credentialStatus} />
       </div>
 
       <div className="flex flex-col gap-1">
@@ -375,18 +404,7 @@ function Step1() {
           disabled={credentialStatus !== 'verified'}
           className="w-full px-3 py-2.5 rounded-lg bg-slate-700 border border-slate-600 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition-colors"
         />
-        {credentialStatus !== 'verified' && (
-          <p className="text-slate-500 text-xs">Verify the Site ID and bootstrap key first.</p>
-        )}
-        {nameStatus === 'checking' && (
-          <p className="text-slate-500 text-xs">Checking name availability…</p>
-        )}
-        {nameStatus === 'available' && (
-          <p className="text-emerald-500 text-xs">Name available</p>
-        )}
-        {nameStatus === 'taken' && (
-          <p className="text-red-400 text-xs">Name already in use in this site — pick a different name.</p>
-        )}
+        <NameStatusHint credentialStatus={credentialStatus} nameStatus={nameStatus} />
       </div>
 
       <ThemeSelect
@@ -406,25 +424,8 @@ function Step1() {
         required
         value={deviceOs}
         onChange={setDeviceOs}
-        options={[
-          { value: 'auto', label: 'Auto-detect' },
-          { value: 'windows', label: 'Windows' },
-          { value: 'linux', label: 'Linux' },
-          { value: 'mac', label: 'macOS' },
-          { value: 'android', label: 'Android' },
-          { value: 'ios', label: 'iOS' },
-          { value: 'web', label: 'Web Browser' },
-          ...(!['auto', 'windows', 'linux', 'mac', 'android', 'ios', 'web'].includes(deviceOs) && deviceOs
-            ? [{ value: deviceOs, label: deviceOs }]
-            : []),
-        ]}
-        hint={
-          deviceOs === 'auto'
-            ? detectedOs
-              ? `Detected: ${detectedOs}`
-              : 'Detect the operating system automatically.'
-            : undefined
-        }
+        options={setupOsOptions(deviceOs)}
+        hint={setupOsHint(deviceOs, detectedOs)}
       />
 
       <button
@@ -435,6 +436,96 @@ function Step1() {
         Next →
       </button>
     </div>
+  )
+}
+
+function ReviewSummary({
+  useEmulator,
+  emulatorLabel,
+  siteId,
+  deviceName,
+  deviceType,
+  deviceOs,
+}: {
+  useEmulator: boolean | null
+  emulatorLabel: string
+  siteId: string
+  deviceName: string
+  deviceType: string
+  deviceOs: string
+}) {
+  return (
+    <div className="w-full bg-slate-700 rounded-lg p-3 text-left text-sm space-y-1">
+      <div className="flex justify-between">
+        <span className="text-slate-400">Setup Method</span>
+        <span className="text-slate-200 font-medium">
+          {useEmulator ? 'Simulated device (desktop app)' : 'Physical device'}
+        </span>
+      </div>
+      {useEmulator && (
+        <div className="flex justify-between">
+          <span className="text-slate-400">Simulated Device Profile</span>
+          <span className="text-slate-200 font-medium">{emulatorLabel}</span>
+        </div>
+      )}
+      <div className="flex justify-between">
+        <span className="text-slate-400">Site ID</span>
+        <span className="text-slate-200 font-medium">{siteId}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-slate-400">Device Name</span>
+        <span className="text-slate-200 font-medium">{deviceName || '—'}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-slate-400">Device Type</span>
+        <span className="text-slate-200 font-medium capitalize">{formatDeviceType(deviceType)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-slate-400">Operating System</span>
+        <span className="text-slate-200 font-medium capitalize">{deviceOs}</span>
+      </div>
+    </div>
+  )
+}
+
+function CompletionButtonContent({
+  loading,
+  useEmulator,
+  provisionedLocally,
+}: {
+  loading: boolean
+  useEmulator: boolean | null
+  provisionedLocally: boolean
+}) {
+  if (loading) {
+    return (
+      <>
+        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+        {useEmulator ? 'Launching...' : 'Provisioning...'}
+      </>
+    )
+  }
+  if (provisionedLocally) return <>Continue to Dashboard</>
+  return <>{useEmulator ? 'Launch Simulated Device' : 'Complete Setup'}</>
+}
+
+function EmulatorUnavailableNote({
+  useEmulator,
+  emulatorAvailable,
+  androidShell,
+}: {
+  useEmulator: boolean | null
+  emulatorAvailable: boolean
+  androidShell: boolean
+}) {
+  if (!useEmulator || emulatorAvailable) return null
+  return (
+    <p className="w-full text-left text-xs text-amber-400">
+      Simulated device launch requires the Electron desktop app.
+      {androidShell
+        ? ' The Android app cannot start a local simulator.'
+        : ' Browser mode cannot start a local simulator.'}
+    </p>
   )
 }
 
@@ -481,6 +572,84 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
     }
   }
 
+  async function finishProvisioning() {
+    setLoading(false)
+    setIsProvisioned(true)
+    navigate('/home')
+  }
+
+  async function completeEmulatorSetup() {
+    if (!window.electronAPI?.emulator) {
+      throw new Error('Simulated device launch requires the Electron desktop app.')
+    }
+    const config = {
+      emulatorType,
+      backendUrl: setupState.backendUrl || backendBaseUrl,
+      siteId,
+      bootstrapKey,
+      deviceName: deviceName || 'Emulated Device',
+      deviceType: legacyType,
+    }
+    const result = await window.electronAPI.emulator.start(config)
+    await credentialStorage.save({
+      deviceId: result.deviceId,
+      apiKey: result.apiKey,
+      siteId,
+      deviceName: deviceName || 'Emulated Device',
+      deviceType,
+      deviceOs,
+      enrollmentMethod: 'emulated',
+    })
+    setLoading(false)
+    setIsEmulatorRunning(true)
+    setIsProvisioned(true)
+    navigate('/home')
+  }
+
+  async function completeBrowserDevSetup() {
+    await credentialStorage.save({
+      deviceId: `dev-device-${Date.now()}`,
+      apiKey: `dev-api-key-${crypto.randomUUID()}`,
+      siteId: siteId || 'dev-site',
+      deviceName: deviceName || 'Dev Device',
+      deviceType,
+      deviceOs,
+      enrollmentMethod: 'self-enrolled',
+    })
+    markCredentialsSaved()
+    if (!(await startProvisionedAgent())) return
+    await finishProvisioning()
+  }
+
+  async function completeBackendSetup() {
+    const reqBody = {
+      site_id: siteId,
+      bootstrap_key: bootstrapKey,
+      device_name: deviceName || 'My Device',
+      device_type: legacyType,
+      os_details: deviceOs,
+    }
+    const d = await bootstrapProvision(reqBody)
+    if (!d?.device_id || !d?.api_key) {
+      throw new Error('Provisioning response did not include device credentials.')
+    }
+    await credentialStorage.save({
+      deviceId: d.device_id,
+      apiKey: d.api_key,
+      siteId,
+      deviceName: deviceName || 'My Device',
+      deviceType,
+      deviceOs,
+      enrollmentMethod: 'self-enrolled',
+      backendUrl: setupState.backendUrl || backendBaseUrl,
+    })
+    markCredentialsSaved()
+    if (!(await startProvisionedAgent())) return
+    await window.electronAPI?.agent.start()
+    void recordAndroidAppEvent('info', 'setup', 'Device setup completed')
+    await finishProvisioning()
+  }
+
   async function handleComplete() {
     if (provisionedLocally) {
       navigate('/home')
@@ -490,73 +659,17 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
     setError('')
     try {
       if (useEmulator) {
-        if (!window.electronAPI?.emulator) {
-          throw new Error('Simulated device launch requires the Electron desktop app.')
-        }
-        const config = {
-          emulatorType,
-          backendUrl: setupState.backendUrl || backendBaseUrl,
-          siteId,
-          bootstrapKey,
-          deviceName: deviceName || 'Emulated Device',
-          deviceType: legacyType,
-        }
-        const result = await window.electronAPI.emulator.start(config)
-        await credentialStorage.save({
-          deviceId: result.deviceId,
-          apiKey: result.apiKey,
-          siteId,
-          deviceName: deviceName || 'Emulated Device',
-          deviceType,
-          deviceOs,
-          enrollmentMethod: 'emulated',
-        })
-        setLoading(false)
-        setIsEmulatorRunning(true)
-        setIsProvisioned(true)
-        navigate('/home')
+        await completeEmulatorSetup()
         return
       }
-
       // Plain browser-only Vite runs have no desktop agent or credential store,
       // so keep a local simulation there. The Electron source app must always
       // provision with the backend and start its agent, just like packaged builds.
       if (isDev && !window.electronAPI) {
-        await credentialStorage.save({
-          deviceId: `dev-device-${Date.now()}`,
-          apiKey: `dev-api-key-${crypto.randomUUID()}`,
-          siteId: siteId || 'dev-site',
-          deviceName: deviceName || 'Dev Device',
-          deviceType,
-          deviceOs,
-          enrollmentMethod: 'self-enrolled',
-        })
-        markCredentialsSaved()
-        if (!(await startProvisionedAgent())) return
-        setLoading(false)
-        setIsProvisioned(true)
-        navigate('/home')
+        await completeBrowserDevSetup()
         return
       }
-
-      const reqBody = {
-        site_id: siteId,
-        bootstrap_key: bootstrapKey,
-        device_name: deviceName || 'My Device',
-        device_type: legacyType,
-        os_details: deviceOs,
-      }
-      const d = await bootstrapProvision(reqBody)
-      if (!d?.device_id || !d?.api_key) throw new Error('Provisioning response did not include device credentials.')
-
-      await credentialStorage.save({ deviceId: d.device_id, apiKey: d.api_key, siteId, deviceName: deviceName || 'My Device', deviceType, deviceOs, enrollmentMethod: 'self-enrolled', backendUrl: setupState.backendUrl || backendBaseUrl })
-      markCredentialsSaved()
-      if (!(await startProvisionedAgent())) return
-      await window.electronAPI?.agent.start()
-      void recordAndroidAppEvent('info', 'setup', 'Device setup completed')
-      setLoading(false)
-      setIsProvisioned(true)
-      navigate('/home')
+      await completeBackendSetup()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Provisioning failed.')
       setLoading(false)
@@ -576,34 +689,14 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         <p className="text-slate-400 text-xs mt-1">Please confirm your device details before provisioning.</p>
       </div>
 
-      <div className="w-full bg-slate-700 rounded-lg p-3 text-left text-sm space-y-1">
-        <div className="flex justify-between">
-          <span className="text-slate-400">Setup Method</span>
-          <span className="text-slate-200 font-medium">{useEmulator ? 'Simulated device (desktop app)' : 'Physical device'}</span>
-        </div>
-        {useEmulator && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Simulated Device Profile</span>
-            <span className="text-slate-200 font-medium">{selectedEmulator?.label ?? emulatorType}</span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Site ID</span>
-          <span className="text-slate-200 font-medium">{siteId}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Device Name</span>
-          <span className="text-slate-200 font-medium">{deviceName || '—'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Device Type</span>
-          <span className="text-slate-200 font-medium capitalize">{formatDeviceType(deviceType)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Operating System</span>
-          <span className="text-slate-200 font-medium capitalize">{deviceOs}</span>
-        </div>
-      </div>
+      <ReviewSummary
+        useEmulator={useEmulator}
+        emulatorLabel={selectedEmulator?.label ?? emulatorType}
+        siteId={siteId}
+        deviceName={deviceName}
+        deviceType={deviceType}
+        deviceOs={deviceOs}
+      />
 
       <div className="w-full flex gap-3 mt-2">
         <button
@@ -618,23 +711,18 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
           disabled={loading || (useEmulator === true && !emulatorAvailable)}
           className="flex-[2] py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2"
         >
-          {loading ? (
-            <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />{useEmulator ? 'Launching...' : 'Provisioning...'}</>
-          ) : provisionedLocally ? (
-            'Continue to Dashboard'
-          ) : (
-            useEmulator ? 'Launch Simulated Device' : 'Complete Setup'
-          )}
+          <CompletionButtonContent
+            loading={loading}
+            useEmulator={useEmulator}
+            provisionedLocally={provisionedLocally}
+          />
         </button>
       </div>
-      {useEmulator && !emulatorAvailable && (
-        <p className="w-full text-left text-xs text-amber-400">
-          Simulated device launch requires the Electron desktop app.
-          {androidShell
-            ? ' The Android app cannot start a local simulator.'
-            : ' Browser mode cannot start a local simulator.'}
-        </p>
-      )}
+      <EmulatorUnavailableNote
+        useEmulator={useEmulator}
+        emulatorAvailable={emulatorAvailable}
+        androidShell={androidShell}
+      />
       {error && <p className="w-full text-left text-xs text-red-400">{error}</p>}
     </div>
   )
@@ -797,67 +885,94 @@ function ModeStep() {
   )
 }
 
-export default function SetupWizard() {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const { setupState, useEmulator } = useApp()
-  const isReview = location.pathname === '/setup/review'
-  const isEmulatorConfig = location.pathname === '/emulator'
-  const isMode = location.pathname === '/method'
+function isSetupComplete(setupState: SetupState): boolean {
+  return Boolean(
+    setupState.siteId.trim()
+      && setupState.bootstrapKey.trim()
+      && setupState.deviceName.trim()
+      && setupState.deviceType
+      && setupState.deviceOs,
+  )
+}
+
+function wizardRouteState(pathname: string, setupState: SetupState, useEmulator: boolean | null) {
+  const isReview = pathname === '/setup/review'
+  const isEmulatorConfig = pathname === '/emulator'
+  const isMode = pathname === '/method'
   const requiresSetup = isMode || isEmulatorConfig || isReview
   const requiresMethod = isEmulatorConfig || isReview
-  const setupComplete = Boolean(
-    setupState.siteId.trim()
-    && setupState.bootstrapKey.trim()
-    && setupState.deviceName.trim()
-    && setupState.deviceType
-    && setupState.deviceOs,
-  )
-
-  useEffect(() => {
-    if (requiresSetup && !setupComplete) {
-      navigate('/setup', { replace: true })
-    } else if (requiresMethod && (useEmulator === null || (isEmulatorConfig && !useEmulator))) {
-      navigate('/method', { replace: true })
-    }
-  }, [isEmulatorConfig, navigate, requiresMethod, requiresSetup, setupComplete, useEmulator])
-
+  const redirectToSetup = requiresSetup && !isSetupComplete(setupState)
+  const redirectToMethod =
+    requiresMethod && (useEmulator === null || (isEmulatorConfig && !useEmulator))
   let stepIndex = 0
   if (isMode) stepIndex = 1
   else if (isEmulatorConfig) stepIndex = 2
   else if (isReview) stepIndex = useEmulator ? 3 : 2
-
-  const steps = useEmulator === true
-    ? [
-        { label: 'Device Setup', path: '/setup' },
-        { label: 'Method', path: '/method' },
-        { label: 'Simulator', path: '/emulator' },
-        { label: 'Complete', path: '/setup/review' },
-      ]
-    : useEmulator === false
-      ? [
-          { label: 'Device Setup', path: '/setup' },
-          { label: 'Method', path: '/method' },
-          { label: 'Complete', path: '/setup/review' },
-        ]
-      : [
-          { label: 'Device Setup', path: '/setup' },
-          { label: 'Method', path: '/method' },
-          { label: 'Configuration' },
-          { label: 'Complete' },
-        ]
-
-  function renderStep() {
-    if (isReview) return <ReviewStep onBack={() => navigate(useEmulator ? '/emulator' : '/method')} />
-    if (isEmulatorConfig) return <EmulatorConfigStep />
-    if (isMode) return <ModeStep />
-    return <Step1 />
+  return {
+    isReview,
+    isEmulatorConfig,
+    isMode,
+    isInitialStep: !isReview && !isMode && !isEmulatorConfig,
+    redirectToSetup,
+    redirectToMethod,
+    stepIndex,
   }
+}
 
-  if (
-    (requiresSetup && !setupComplete)
-    || (requiresMethod && (useEmulator === null || (isEmulatorConfig && !useEmulator)))
-  ) return null
+function wizardSteps(useEmulator: boolean | null): SetupStep[] {
+  if (useEmulator === true) {
+    return [
+      { label: 'Device Setup', path: '/setup' },
+      { label: 'Method', path: '/method' },
+      { label: 'Simulator', path: '/emulator' },
+      { label: 'Complete', path: '/setup/review' },
+    ]
+  }
+  if (useEmulator === false) {
+    return [
+      { label: 'Device Setup', path: '/setup' },
+      { label: 'Method', path: '/method' },
+      { label: 'Complete', path: '/setup/review' },
+    ]
+  }
+  return [
+    { label: 'Device Setup', path: '/setup' },
+    { label: 'Method', path: '/method' },
+    { label: 'Configuration' },
+    { label: 'Complete' },
+  ]
+}
+
+function WizardStepView({
+  route,
+  navigate,
+  useEmulator,
+}: {
+  route: ReturnType<typeof wizardRouteState>
+  navigate: ReturnType<typeof useNavigate>
+  useEmulator: boolean | null
+}) {
+  if (route.isReview) {
+    return <ReviewStep onBack={() => navigate(useEmulator ? '/emulator' : '/method')} />
+  }
+  if (route.isEmulatorConfig) return <EmulatorConfigStep />
+  if (route.isMode) return <ModeStep />
+  return <Step1 />
+}
+
+export default function SetupWizard() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { setupState, useEmulator } = useApp()
+  const route = wizardRouteState(location.pathname, setupState, useEmulator)
+  const steps = wizardSteps(useEmulator)
+
+  useEffect(() => {
+    if (route.redirectToSetup) navigate('/setup', { replace: true })
+    else if (route.redirectToMethod) navigate('/method', { replace: true })
+  }, [navigate, route.redirectToMethod, route.redirectToSetup])
+
+  if (route.redirectToSetup || route.redirectToMethod) return null
 
   return (
     <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
@@ -868,10 +983,10 @@ export default function SetupWizard() {
           <p className="text-slate-500 text-xs">Device Setup</p>
         </div>
 
-        <StepIndicator current={stepIndex} steps={steps} />
+        <StepIndicator current={route.stepIndex} steps={steps} />
 
         <div className="border-t border-slate-700 pt-4">
-          {!isReview && !isMode && !isEmulatorConfig && (
+          {route.isInitialStep && (
             <div className="mb-4">
               <button
                 onClick={() => navigate('/claim')}
@@ -884,11 +999,11 @@ export default function SetupWizard() {
             </div>
           )}
 
-          {renderStep()}
+          <WizardStepView route={route} navigate={navigate} useEmulator={useEmulator} />
         </div>
 
         <p className="text-center text-slate-600 text-xs">
-          Step {stepIndex + 1} of {steps.length}
+          Step {route.stepIndex + 1} of {steps.length}
         </p>
       </div>
     </div>

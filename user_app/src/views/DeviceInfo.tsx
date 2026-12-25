@@ -37,6 +37,117 @@ interface DnaRow {
   value: string
 }
 
+type UnpairStatus = 'idle' | 'disconnecting' | 'disconnected' | 'pending-revocation' | 'error'
+
+const ACTIVE_UPDATE_KINDS = new Set(['checking', 'downloading', 'downloaded', 'updating'])
+
+function isUpdateInProgress(kind: string): boolean {
+  return ACTIVE_UPDATE_KINDS.has(kind)
+}
+
+function shouldCheckDesktopUpdate(
+  seed: { state: UpdateState; lastCheckedAt?: string | null } | null | undefined,
+): boolean {
+  if (!seed || isUpdateInProgress(seed.state.kind)) return false
+  const last = seed.lastCheckedAt ? Date.parse(seed.lastCheckedAt) : 0
+  return !Number.isFinite(last) || Date.now() - last >= 60_000
+}
+
+function androidUpdateStateFromEvent(payload: {
+  status?: string
+  version?: string
+  message?: string
+}): UpdateState | null {
+  if (payload.status === 'downloading') return { kind: 'downloading', percent: 0 }
+  if (payload.status === 'installing' || payload.status === 'awaiting_confirmation') {
+    return {
+      kind: 'updating',
+      detail: payload.message || 'Confirm installation when prompted',
+    }
+  }
+  if (payload.status === 'error') {
+    return { kind: 'error', message: payload.message || 'Update failed' }
+  }
+  if (payload.status === 'installed') {
+    return {
+      kind: 'not-available',
+      detail: payload.message || `Installed ${payload.version ?? ''}`.trim(),
+    }
+  }
+  return null
+}
+
+function androidUpdateStateFromCheck(
+  result: NonNullable<Awaited<ReturnType<typeof checkAndroidAppUpdate>>>,
+): UpdateState {
+  if (result.status === 'available') return { kind: 'available', version: result.version ?? '' }
+  if (result.status === 'up-to-date') return { kind: 'not-available' }
+  return { kind: 'error', message: result.message || 'Update check failed' }
+}
+
+function dnaIdentityFor(
+  localDna: { hostname: string; mac: string; ip: string; platform: string } | null,
+  backend: DeviceRecord | null,
+  deviceName: string | null,
+  deviceOs: string | null,
+): { hostname: string; mac: string; ip: string; os: string } {
+  if (localDna) {
+    return {
+      hostname: localDna.hostname,
+      mac: backend?.mac_address || localDna.mac,
+      ip: backend?.local_ip || localDna.ip,
+      os: backend?.os_details ? formatOs(backend.os_details) : formatOs(localDna.platform),
+    }
+  }
+  return {
+    hostname: backend?.name || deviceName || 'My-Device',
+    mac: backend?.mac_address || '—',
+    ip: backend?.local_ip || '—',
+    os: backend?.os_details ? formatOs(backend.os_details) : deviceOs ? formatOs(deviceOs) : 'Web',
+  }
+}
+
+function buildDnaRows({
+  localDna,
+  backend,
+  deviceName,
+  siteId,
+  deviceType,
+  deviceOs,
+  version,
+}: {
+  localDna: { hostname: string; mac: string; ip: string; platform: string } | null
+  backend: DeviceRecord | null
+  deviceName: string | null
+  siteId: string | null
+  deviceType: string | null
+  deviceOs: string | null
+  version: string
+}): DnaRow[] {
+  const identity = dnaIdentityFor(localDna, backend, deviceName, deviceOs)
+  const lifecycle = backend?.lifecycle_state
+    ? backend.lifecycle_state.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    : null
+  const rows: DnaRow[] = [
+    { label: 'Hostname', value: identity.hostname },
+    { label: 'Site ID', value: backend?.site_id || siteId || '—' },
+    {
+      label: 'Device Type',
+      value: backend?.device_type
+        ? formatDeviceType(backend.device_type)
+        : deviceType
+          ? formatDeviceType(deviceType)
+          : 'POS Terminal',
+    },
+    { label: 'MAC Addr', value: identity.mac },
+    { label: 'Local IP', value: identity.ip },
+    { label: 'OS', value: identity.os },
+  ]
+  if (lifecycle) rows.push({ label: 'Lifecycle', value: lifecycle })
+  rows.push({ label: 'Agent Ver', value: version })
+  return rows
+}
+
 /** Best-effort "check with the Dashboard": poll the device record until the
  *  server reports connectivity OFFLINE. Stops early on a fetch error (the
  *  dashboard is unreachable — the later unpair response is authoritative). */
@@ -54,6 +165,513 @@ async function waitForOffline(deviceId: string, apiKey: string): Promise<boolean
   return false
 }
 
+async function performUnpair(
+  deviceId: string,
+  apiKey: string,
+  stopProcesses: () => Promise<void>,
+): Promise<void> {
+  let serviceMode = false
+  try {
+    const status = (await window.electronAPI?.agent?.status()) as { mode?: string } | undefined
+    serviceMode = status?.mode === 'service'
+  } catch {
+    // Fall back to the child-process flow.
+  }
+
+  if (!serviceMode) {
+    await stopProcesses()
+    await waitForOffline(deviceId, apiKey)
+  }
+
+  const ack = await unpairDevice(deviceId, apiKey, {
+    reason: 'User-initiated unpair from device settings',
+    idempotencyKey: `unpair-${deviceId}`,
+  })
+  if (!ack.confirmed) {
+    throw new ApiError('The Dashboard could not confirm the disconnect. Please retry.', 202)
+  }
+}
+
+async function resolveUnpairFailure(
+  err: unknown,
+  deviceId: string,
+  completeTeardown: () => Promise<void>,
+): Promise<{ status: Exclude<UnpairStatus, 'idle' | 'disconnecting'>; error?: string }> {
+  if (isAlreadyUnpairedError(err)) {
+    clearCachedTelemetry(deviceId)
+    await completeTeardown()
+    return { status: 'disconnected' }
+  }
+  if (err instanceof ApiError && err.status >= 500) {
+    clearCachedTelemetry(deviceId)
+    await completeTeardown()
+    return { status: 'pending-revocation' }
+  }
+  if (err instanceof ApiError) return { status: 'error', error: err.message }
+  clearCachedTelemetry(deviceId)
+  await completeTeardown()
+  return { status: 'pending-revocation' }
+}
+
+function DeviceDnaSection({ rows }: { rows: DnaRow[] }) {
+  return (
+    <div className="px-5 pt-4">
+      <p className="text-slate-500 text-xs font-medium uppercase tracking-widest mb-2">Device DNA</p>
+      <div className="bg-slate-700 rounded-xl overflow-hidden border border-slate-600">
+        {rows.map((row, index) => (
+          <div
+            key={row.label}
+            className={`flex items-center justify-between px-4 py-2.5 ${
+              index < rows.length - 1 ? 'border-b border-slate-600' : ''
+            }`}
+          >
+            <span className="text-slate-400 text-xs w-20">{row.label}</span>
+            <span className="text-slate-200 text-xs font-medium font-mono text-right flex-1">
+              {row.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function LaunchSettingsSection({
+  supported,
+  enabled,
+  onToggle,
+}: {
+  supported: boolean
+  enabled: boolean
+  onToggle: (enabled: boolean) => void
+}) {
+  if (!supported) return null
+  return (
+    <div className="px-5 pt-4">
+      <p className="text-slate-500 text-xs font-medium uppercase tracking-widest mb-2">
+        Launch Settings
+      </p>
+      <div className="bg-slate-700 rounded-xl border border-slate-600 p-4 flex items-center justify-between gap-3">
+        <div className="flex-1">
+          <p className="text-slate-200 text-xs font-medium">Start at login</p>
+          <p className="text-slate-400 text-xs mt-0.5">
+            {enabled
+              ? 'The agent resumes automatically after this device restarts'
+              : 'Opened manually — a reboot leaves the device offline until launched'}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Start at login"
+          aria-checked={enabled}
+          onClick={() => onToggle(!enabled)}
+          className={`relative w-12 h-6 rounded-full p-1 transition-colors shrink-0 ${
+            enabled ? 'bg-teal-600' : 'bg-slate-500'
+          }`}
+        >
+          <span
+            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+              enabled ? 'translate-x-6' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function UpdateErrorCard({
+  updateState,
+  appVersion,
+  onRetry,
+}: {
+  updateState: Extract<UpdateState, { kind: 'disabled' | 'error' }>
+  appVersion: string
+  onRetry: () => void
+}) {
+  const isError = updateState.kind === 'error'
+  const title = isError
+    ? 'Update check failed'
+    : 'Automatic updates are not enabled for this build'
+  const detail = isError ? updateState.message : updateState.reason
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-xl p-3 ${
+        isError ? 'bg-red-950 border border-red-800' : 'bg-slate-800 border border-slate-600'
+      }`}
+    >
+      <p
+        className={`text-xs font-medium text-center ${
+          isError ? 'text-red-300' : 'text-slate-300'
+        }`}
+      >
+        {title}
+      </p>
+      {detail && (
+        <p
+          className={`text-xs text-center break-words ${
+            isError ? 'text-red-400' : 'text-slate-400'
+          }`}
+        >
+          {detail}
+        </p>
+      )}
+      <p className="text-slate-400 text-xs text-center">
+        Current version {appVersion ? `v${appVersion}` : 'unknown'}
+      </p>
+      <button
+        onClick={onRetry}
+        className="w-full py-2 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors"
+      >
+        Retry
+      </button>
+    </div>
+  )
+}
+
+function UpdateCheckingButton() {
+  return (
+    <button
+      disabled
+      className="w-full py-2.5 rounded-lg border border-slate-600 bg-slate-700 text-slate-200 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
+    >
+      <span className="w-4 h-4 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" />
+      Checking for updates…
+    </button>
+  )
+}
+
+function UpdateAvailableCard({
+  updateState,
+  onUpdateNow,
+}: {
+  updateState: Extract<UpdateState, { kind: 'available' }>
+  onUpdateNow: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
+      <p className="text-teal-300 text-xs font-medium text-center">
+        Update v{updateState.version} available
+      </p>
+      {updateState.detail && (
+        <p className="text-teal-400 text-xs text-center break-words">{updateState.detail}</p>
+      )}
+      <button
+        onClick={onUpdateNow}
+        className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition-colors"
+      >
+        {updateState.channel === 'source' ? 'Update app from source' : 'Update app'}
+      </button>
+    </div>
+  )
+}
+
+function UpdateProgressCard({
+  title,
+  detail,
+  children,
+}: {
+  title: string
+  detail?: string
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
+      <p className="text-teal-300 text-xs font-medium text-center flex items-center justify-center gap-2">
+        <span className="w-4 h-4 border-2 border-teal-300 border-t-transparent rounded-full animate-spin" />
+        {title}
+      </p>
+      {detail && <p className="text-teal-400 text-xs text-center break-words">{detail}</p>}
+      {children}
+    </div>
+  )
+}
+
+function UpdateDownloadingCard({
+  updateState,
+}: {
+  updateState: Extract<UpdateState, { kind: 'downloading' }>
+}) {
+  return (
+    <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-4">
+      <p className="text-teal-300 text-xs font-medium text-center">
+        Downloading… {updateState.percent}%
+      </p>
+      <div className="w-full h-1.5 rounded-full bg-teal-900 overflow-hidden">
+        <div
+          className="h-full bg-teal-500 transition-all"
+          style={{ width: `${updateState.percent}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+function UpdateNotAvailableCard({
+  updateState,
+  appVersion,
+  onRefresh,
+}: {
+  updateState: Extract<UpdateState, { kind: 'not-available' }>
+  appVersion: string
+  onRefresh: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {updateState.detail && (
+        <p className="text-slate-400 text-xs text-center break-words">{updateState.detail}</p>
+      )}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3">
+        <div className="flex items-center gap-2">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20">
+            <svg
+              className="h-3 w-3 text-emerald-400"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </span>
+          <p className="text-emerald-300 text-xs font-medium leading-tight">
+            Up to date
+            <span className="text-slate-400 font-normal ml-1.5">· v{appVersion}</span>
+          </p>
+        </div>
+        <button
+          onClick={onRefresh}
+          title="Check again"
+          aria-label="Check again"
+          className="flex shrink-0 items-center justify-center h-7 w-7 rounded-lg border border-slate-600 bg-slate-700/60 hover:bg-slate-600 text-slate-300 transition-colors"
+        >
+          <svg
+            className="h-3.5 w-3.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function updateStateBody({
+  updateState,
+  appVersion,
+  onUpdateNow,
+  onUpdateRetry,
+  onUpdateRefresh,
+}: {
+  updateState: UpdateState
+  appVersion: string
+  onUpdateNow: () => void
+  onUpdateRetry: () => void
+  onUpdateRefresh: () => void
+}) {
+  if (updateState.kind === 'disabled' || updateState.kind === 'error') {
+    return <UpdateErrorCard updateState={updateState} appVersion={appVersion} onRetry={onUpdateRetry} />
+  }
+  if (updateState.kind === 'checking') return <UpdateCheckingButton />
+  if (updateState.kind === 'available') {
+    return <UpdateAvailableCard updateState={updateState} onUpdateNow={onUpdateNow} />
+  }
+  if (updateState.kind === 'updating') {
+    return <UpdateProgressCard title="Updating the app…" detail={updateState.detail} />
+  }
+  if (updateState.kind === 'downloading') {
+    return <UpdateDownloadingCard updateState={updateState} />
+  }
+  if (updateState.kind === 'downloaded') {
+    return (
+      <UpdateProgressCard
+        title={`Installing update v${updateState.version}…`}
+        detail={updateState.detail}
+      />
+    )
+  }
+  if (updateState.kind === 'not-available') {
+    return (
+      <UpdateNotAvailableCard
+        updateState={updateState}
+        appVersion={appVersion}
+        onRefresh={onUpdateRefresh}
+      />
+    )
+  }
+  return (
+    <button
+      onClick={onUpdateNow}
+      className="w-full py-2.5 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium transition-colors flex items-center justify-center gap-2"
+    >
+      <>↺  Update app</>
+    </button>
+  )
+}
+
+function UpdateSection({
+  updateState,
+  appVersion,
+  lastCheckedAt,
+  onUpdateNow,
+  onUpdateRetry,
+  onUpdateRefresh,
+}: {
+  updateState: UpdateState
+  appVersion: string
+  lastCheckedAt: string | null
+  onUpdateNow: () => void
+  onUpdateRetry: () => void
+  onUpdateRefresh: () => void
+}) {
+  return (
+    <div className="px-5 pt-4">
+      {updateStateBody({ updateState, appVersion, onUpdateNow, onUpdateRetry, onUpdateRefresh })}
+      {lastCheckedAt && (
+        <p className="text-slate-500 text-[10px] text-center mt-1">
+          Last checked: {new Date(lastCheckedAt).toLocaleString()}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function UnpairSection({
+  status,
+  error,
+  showConfirm,
+  onDismiss,
+  onUnpair,
+  onResetError,
+  onRequestConfirm,
+  onCancelConfirm,
+}: {
+  status: UnpairStatus
+  error: string
+  showConfirm: boolean
+  onDismiss: () => void
+  onUnpair: () => void
+  onResetError: () => void
+  onRequestConfirm: () => void
+  onCancelConfirm: () => void
+}) {
+  let content
+  if (status === 'pending-revocation') {
+    content = (
+      <div className="flex flex-col gap-2 bg-amber-950 border border-amber-800 rounded-xl p-4">
+        <p className="text-amber-300 text-xs font-medium text-center">
+          !  Local reset — server revocation pending
+        </p>
+        <p className="text-amber-400 text-xs text-center">
+          The server could not be reached. Local credentials were cleared but server revocation
+          could not be confirmed.
+        </p>
+        <button
+          onClick={onDismiss}
+          className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors"
+        >
+          Continue to setup
+        </button>
+      </div>
+    )
+  } else if (status === 'disconnecting') {
+    content = (
+      <div className="flex flex-col gap-2 bg-slate-800 border border-slate-600 rounded-xl p-4">
+        <p className="text-slate-200 text-xs font-medium text-center flex items-center justify-center gap-2">
+          <span className="w-4 h-4 border-2 border-teal-400 border-t-transparent rounded-full animate-spin" />
+          Disconnecting...
+        </p>
+        <p className="text-slate-400 text-xs text-center">
+          Stopping telemetry and verifying with the Dashboard…
+        </p>
+      </div>
+    )
+  } else if (status === 'disconnected') {
+    content = (
+      <div className="flex flex-col gap-2 bg-emerald-950 border border-emerald-800 rounded-xl p-4">
+        <p className="text-emerald-300 text-xs font-medium text-center">Disconnected</p>
+        <p className="text-emerald-400 text-xs text-center">
+          The Dashboard has confirmed the device is unpaired. Telemetry has been stopped and local
+          credentials cleared.
+        </p>
+      </div>
+    )
+  } else if (status === 'error') {
+    content = (
+      <div className="flex flex-col gap-2 bg-red-950 border border-red-800 rounded-xl p-4">
+        <p className="text-red-300 text-xs font-medium text-center">Unpair failed</p>
+        <p className="text-red-400 text-xs text-center">{error}</p>
+        <div className="flex gap-2">
+          <button
+            onClick={onResetError}
+            className="flex-1 py-2 rounded-lg border border-slate-600 text-slate-400 text-xs font-medium hover:text-slate-200 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onUnpair}
+            className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    )
+  } else if (!showConfirm) {
+    content = (
+      <button
+        onClick={onRequestConfirm}
+        className="w-full py-2.5 rounded-lg border border-red-800 bg-red-950 hover:bg-red-900 text-red-400 hover:text-red-300 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+      >
+        Disconnect & Unpair Device
+      </button>
+    )
+  } else {
+    content = (
+      <div className="flex flex-col gap-2 bg-red-950 border border-red-800 rounded-xl p-4">
+        <p className="text-red-300 text-xs font-medium text-center">
+          This will wipe your token and reset the app. Are you sure?
+        </p>
+        <div className="flex gap-2">
+          <button
+            onClick={onCancelConfirm}
+            className="flex-1 py-2 rounded-lg border border-slate-600 text-slate-400 text-xs font-medium hover:text-slate-200 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onUnpair}
+            className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors"
+          >
+            Yes, Unpair
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="px-5 pt-3 pb-5">
+      {content}
+      <p className="text-center text-slate-600 text-xs mt-2">
+        Verifies the disconnect with the Dashboard before clearing local credentials.
+      </p>
+    </div>
+  )
+}
+
 export default function DeviceInfo() {
   const navigate = useNavigate()
   const { setIsProvisioned, setIsEmulatorRunning } = useApp()
@@ -62,7 +680,7 @@ export default function DeviceInfo() {
   const appVersionRef = useRef('0.1.0')
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
   const [showConfirm, setShowConfirm] = useState(false)
-  const [unpairStatus, setUnpairStatus] = useState<'idle' | 'disconnecting' | 'disconnected' | 'pending-revocation' | 'error'>('idle')
+  const [unpairStatus, setUnpairStatus] = useState<UnpairStatus>('idle')
   const [unpairError, setUnpairError] = useState('')
   const [dnaRows, setDnaRows] = useState<DnaRow[]>([])
   const [loginItemEnabled, setLoginItemEnabled] = useState(false)
@@ -117,43 +735,18 @@ export default function DeviceInfo() {
       }
 
       const build = (backend: DeviceRecord | null) => {
-        let hostname: string
-        let mac: string
-        let ip: string
-        let os: string
         const version = `v${detectedVersion ?? appVersionRef.current}`
-        let lifecycle: string | null = null
-
-        if (localDna) {
-          hostname = localDna.hostname
-          mac = backend?.mac_address || localDna.mac
-          ip = backend?.local_ip || localDna.ip
-          os = backend?.os_details ? formatOs(backend.os_details) : formatOs(localDna.platform)
-        } else {
-          hostname = backend?.name || deviceName || 'My-Device'
-          mac = backend?.mac_address || '—'
-          ip = backend?.local_ip || '—'
-          os = backend?.os_details ? formatOs(backend.os_details) : (deviceOs ? formatOs(deviceOs) : 'Web')
-        }
-
-        if (backend?.lifecycle_state) {
-          lifecycle = backend.lifecycle_state.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-        }
-
-        const rows: DnaRow[] = [
-          { label: 'Hostname', value: hostname },
-          { label: 'Site ID', value: backend?.site_id || siteId || '—' },
-          { label: 'Device Type', value: backend?.device_type ? formatDeviceType(backend.device_type) : (deviceType ? formatDeviceType(deviceType) : 'POS Terminal') },
-          { label: 'MAC Addr', value: mac },
-          { label: 'Local IP', value: ip },
-          { label: 'OS', value: os },
-        ]
-        if (lifecycle) {
-          rows.push({ label: 'Lifecycle', value: lifecycle })
-        }
-        rows.push({ label: 'Agent Ver', value: version })
-
-        setDnaRows(rows)
+        setDnaRows(
+          buildDnaRows({
+            localDna,
+            backend,
+            deviceName,
+            siteId,
+            deviceType,
+            deviceOs,
+            version,
+          }),
+        )
       }
 
       // Phase 1: render immediately from a cached device record (or the local
@@ -227,16 +820,7 @@ export default function DeviceInfo() {
           ),
         )
       }
-      if (result.status === 'available') {
-        setUpdateState({ kind: 'available', version: result.version ?? '' })
-      } else if (result.status === 'up-to-date') {
-        setUpdateState({ kind: 'not-available' })
-      } else {
-        setUpdateState({
-          kind: 'error',
-          message: result.message || 'Update check failed',
-        })
-      }
+      setUpdateState(androidUpdateStateFromCheck(result))
       setLastCheckedAt(new Date().toISOString())
     } catch (err) {
       setUpdateState({
@@ -291,27 +875,8 @@ export default function DeviceInfo() {
         message?: string
       }
       const payload = envelope.payload ?? envelope
-      if (payload.status === 'downloading') {
-        setUpdateState({ kind: 'downloading', percent: 0 })
-      } else if (
-        payload.status === 'installing' ||
-        payload.status === 'awaiting_confirmation'
-      ) {
-        setUpdateState({
-          kind: 'updating',
-          detail: payload.message || 'Confirm installation when prompted',
-        })
-      } else if (payload.status === 'error') {
-        setUpdateState({
-          kind: 'error',
-          message: payload.message || 'Update failed',
-        })
-      } else if (payload.status === 'installed') {
-        setUpdateState({
-          kind: 'not-available',
-          detail: payload.message || `Installed ${payload.version ?? ''}`.trim(),
-        })
-      }
+      const nextState = androidUpdateStateFromEvent(payload)
+      if (nextState) setUpdateState(nextState)
     })
       .then((listener) => {
         if (!listener) return
@@ -342,9 +907,7 @@ export default function DeviceInfo() {
     async function refreshUpdateState() {
       if (cancelled) return
       const current = await window.electronAPI?.app?.getUpdateState?.()
-      if (!current || cancelled) return
-      // Never re-check while a check, download, or install is already running.
-      if (['checking', 'downloading', 'downloaded', 'updating'].includes(current.state.kind)) return
+      if (!current || cancelled || isUpdateInProgress(current.state.kind)) return
       void window.electronAPI?.app?.checkForUpdates?.()
     }
     async function setup() {
@@ -363,12 +926,7 @@ export default function DeviceInfo() {
           setUpdateState(seed.state)
           if (seed.lastCheckedAt) setLastCheckedAt(seed.lastCheckedAt)
         }
-        // Opening Settings is an explicit request for fresh state, so do not
-        // wait for the background poll. The main process coalesces checks and
-        // the seed timestamp throttles repeat mounts, so this stays cheap.
-        const active = seed && ['checking', 'downloading', 'downloaded', 'updating'].includes(seed.state.kind)
-        const last = seed?.lastCheckedAt ? Date.parse(seed.lastCheckedAt) : 0
-        if (!cancelled && !active && (!Number.isFinite(last) || Date.now() - last >= 60_000)) {
+        if (!cancelled && shouldCheckDesktopUpdate(seed)) {
           void window.electronAPI.app?.checkForUpdates?.()
         }
       } catch {
@@ -428,72 +986,21 @@ export default function DeviceInfo() {
       }
 
       try {
-        // Detect whether the boot-time service owns the agent. In that mode the
-        // agent cannot be stopped from the app (it is a SYSTEM service) and it
-        // will not go offline until the server revokes credentials, so the
-        // disconnect/offline steps below are skipped to keep unpair responsive.
-        let serviceMode = false
-        try {
-          const status = await window.electronAPI?.agent?.status() as { mode?: string } | undefined
-          serviceMode = status?.mode === 'service'
-        } catch {
-          /* fall back to the child-process flow */
-        }
-
-        if (!serviceMode) {
-          // 1) Disconnect: stop the emulator/agent so telemetry stops. The agent
-          //    posts a final OFFLINE heartbeat on graceful shutdown.
-          await stopDeviceProcesses()
-
-          // 2) Check: ask the Dashboard whether the device is now OFFLINE.
-          //    Best-effort and bounded — unpair below re-confirms the server-side
-          //    state authoritatively, so a timeout here still proceeds.
-          await waitForOffline(deviceId, apiKey ?? '')
-        }
-
-        // 3) Unpair: the server revokes credentials, marks the device unpaired and
-        //    returns an acknowledgement describing the confirmed end state.
-        const ack = await unpairDevice(deviceId, apiKey ?? '', {
-          reason: 'User-initiated unpair from device settings',
-          idempotencyKey: `unpair-${deviceId}`,
-        })
-
-        // 4) Acknowledge: only show "Disconnected" once the Dashboard has
-        //    confirmed the lifecycle is unpaired.
-        if (!ack.confirmed) {
-          throw new ApiError(
-            'The Dashboard could not confirm the disconnect. Please retry.',
-            202,
-          )
-        }
-
+        await performUnpair(deviceId, apiKey ?? '', stopDeviceProcesses)
         clearCachedTelemetry(deviceId)
         await completeLocalTeardown()
         setUnpairStatus('disconnected')
         window.setTimeout(() => navigate('/setup'), 1800)
       } catch (err) {
-        if (isAlreadyUnpairedError(err)) {
-          // The Dashboard already holds this device as unpaired (for example,
-          // an earlier unpair transitioned on the server but its response was
-          // lost). Finish the local disconnect instead of showing an error.
-          clearCachedTelemetry(deviceId)
-          await completeLocalTeardown()
-          setUnpairStatus('disconnected')
-          window.setTimeout(() => navigate('/setup'), 1800)
-        } else if (err instanceof ApiError && err.status >= 500) {
-          // The server failed before confirming the transition. Clear local
-          // credentials so the device is not stuck; report revocation pending.
-          clearCachedTelemetry(deviceId)
-          await completeLocalTeardown()
-          setUnpairStatus('pending-revocation')
-        } else if (err instanceof ApiError) {
-          setUnpairError(err.message)
+        const outcome = await resolveUnpairFailure(err, deviceId, completeLocalTeardown)
+        if (outcome.status === 'error') {
+          setUnpairError(outcome.error ?? 'Unpair failed')
           setUnpairStatus('error')
         } else {
-          // Network failure — perform local-only reset
-          clearCachedTelemetry(deviceId)
-          await completeLocalTeardown()
-          setUnpairStatus('pending-revocation')
+          setUnpairStatus(outcome.status)
+          if (outcome.status === 'disconnected') {
+            window.setTimeout(() => navigate('/setup'), 1800)
+          }
         }
       }
     } catch (err) {
@@ -529,273 +1036,39 @@ export default function DeviceInfo() {
     navigate('/setup')
   }
 
+  const handleCancelUnpairError = () => {
+    setUnpairStatus('idle')
+    setUnpairError('')
+  }
+
   return (
     <AppFrame subtitle="Device Info & Settings" icon="settings">
-        <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
-        {/* Device DNA */}
-        <div className="px-5 pt-4">
-          <p className="text-slate-500 text-xs font-medium uppercase tracking-widest mb-2">Device DNA</p>
-          <div className="bg-slate-700 rounded-xl overflow-hidden border border-slate-600">
-            {dnaRows.map((row, index) => (
-              <div
-                key={row.label}
-                className={`flex items-center justify-between px-4 py-2.5 ${
-                  index < dnaRows.length - 1 ? 'border-b border-slate-600' : ''
-                }`}
-              >
-                <span className="text-slate-400 text-xs w-20">{row.label}</span>
-                <span className="text-slate-200 text-xs font-medium font-mono text-right flex-1">
-                  {row.value}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Launch Settings */}
-        {loginItemSupported && (
-          <div className="px-5 pt-4">
-            <p className="text-slate-500 text-xs font-medium uppercase tracking-widest mb-2">Launch Settings</p>
-            <div className="bg-slate-700 rounded-xl border border-slate-600 p-4 flex items-center justify-between gap-3">
-              <div className="flex-1">
-                <p className="text-slate-200 text-xs font-medium">Start at login</p>
-                <p className="text-slate-400 text-xs mt-0.5">
-                  {loginItemEnabled
-                    ? 'The agent resumes automatically after this device restarts'
-                    : 'Opened manually — a reboot leaves the device offline until launched'}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-label="Start at login"
-                aria-checked={loginItemEnabled}
-                onClick={() => handleToggleLaunchAtLogin(!loginItemEnabled)}
-                className={`relative w-12 h-6 rounded-full p-1 transition-colors shrink-0 ${
-                  loginItemEnabled ? 'bg-teal-600' : 'bg-slate-500'
-                }`}
-              >
-                <span
-                  className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                    loginItemEnabled ? 'translate-x-6' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* App Update */}
-        <div className="px-5 pt-4">
-          {updateState.kind === 'disabled' || updateState.kind === 'error' ? (
-            <div className={`flex flex-col gap-2 rounded-xl p-3 ${updateState.kind === 'error' ? 'bg-red-950 border border-red-800' : 'bg-slate-800 border border-slate-600'}`}>
-              <p className={`text-xs font-medium text-center ${updateState.kind === 'error' ? 'text-red-300' : 'text-slate-300'}`}>
-                {updateState.kind === 'error' ? 'Update check failed' : 'Automatic updates are not enabled for this build'}
-              </p>
-              {(updateState.kind === 'error' ? updateState.message : updateState.reason) && (
-                <p className={`text-xs text-center break-words ${updateState.kind === 'error' ? 'text-red-400' : 'text-slate-400'}`}>
-                  {updateState.kind === 'error' ? updateState.message : updateState.reason}
-                </p>
-              )}
-              <p className="text-slate-400 text-xs text-center">Current version {appVersion ? `v${appVersion}` : 'unknown'}</p>
-              <button
-                onClick={handleUpdateRetry}
-                className="w-full py-2 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition-colors"
-              >
-                Retry
-              </button>
-            </div>
-          ) : updateState.kind === 'checking' ? (
-            <button
-              disabled
-              className="w-full py-2.5 rounded-lg border border-slate-600 bg-slate-700 text-slate-200 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <span className="w-4 h-4 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" />
-              Checking for updates…
-            </button>
-          ) : updateState.kind === 'available' ? (
-            <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
-              <p className="text-teal-300 text-xs font-medium text-center">
-                Update v{updateState.version} available
-              </p>
-              {updateState.detail && (
-                <p className="text-teal-400 text-xs text-center break-words">{updateState.detail}</p>
-              )}
-              <button
-                onClick={handleUpdateNow}
-                className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition-colors"
-              >
-                {updateState.channel === 'source' ? 'Update app from source' : 'Update app'}
-              </button>
-            </div>
-          ) : updateState.kind === 'updating' ? (
-            <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
-              <p className="text-teal-300 text-xs font-medium text-center flex items-center justify-center gap-2">
-                <span className="w-4 h-4 border-2 border-teal-300 border-t-transparent rounded-full animate-spin" />
-                Updating the app…
-              </p>
-              {updateState.detail && (
-                <p className="text-teal-400 text-xs text-center break-words">{updateState.detail}</p>
-              )}
-            </div>
-          ) : updateState.kind === 'downloading' ? (
-            <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-4">
-              <p className="text-teal-300 text-xs font-medium text-center">
-                Downloading… {updateState.percent}%
-              </p>
-              <div className="w-full h-1.5 rounded-full bg-teal-900 overflow-hidden">
-                <div className="h-full bg-teal-500 transition-all" style={{ width: `${updateState.percent}%` }} />
-              </div>
-            </div>
-          ) : updateState.kind === 'downloaded' ? (
-            <div className="flex flex-col gap-2 bg-teal-950 border border-teal-800 rounded-xl p-3">
-              <p className="text-teal-300 text-xs font-medium text-center flex items-center justify-center gap-2">
-                <span className="w-4 h-4 border-2 border-teal-300 border-t-transparent rounded-full animate-spin" />
-                Installing update v{updateState.version}…
-              </p>
-              {updateState.detail && (
-                <p className="text-teal-400 text-xs text-center break-words">{updateState.detail}</p>
-              )}
-            </div>
-          ) : updateState.kind === 'not-available' ? (
-            <div className="flex flex-col gap-2">
-              {updateState.detail && (
-                <p className="text-slate-400 text-xs text-center break-words">{updateState.detail}</p>
-              )}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-800/60 bg-emerald-950/40 p-3">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/20">
-                    <svg className="h-3 w-3 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  </span>
-                  <p className="text-emerald-300 text-xs font-medium leading-tight">
-                    Up to date
-                    <span className="text-slate-400 font-normal ml-1.5">· v{appVersion}</span>
-                  </p>
-                </div>
-                <button
-                  onClick={handleUpdateRefresh}
-                  title="Check again"
-                  aria-label="Check again"
-                  className="flex shrink-0 items-center justify-center h-7 w-7 rounded-lg border border-slate-600 bg-slate-700/60 hover:bg-slate-600 text-slate-300 transition-colors"
-                >
-                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                    <polyline points="21 3 21 9 15 9" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={handleUpdateNow}
-              className="w-full py-2.5 rounded-lg border border-slate-600 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-medium transition-colors flex items-center justify-center gap-2"
-            >
-              <>↺  Update app</>
-            </button>
-          )}
-          {lastCheckedAt && (
-            <p className="text-slate-500 text-[10px] text-center mt-1">
-              Last checked: {new Date(lastCheckedAt).toLocaleString()}
-            </p>
-          )}
-        </div>
-
-        {/* Disconnect & Unpair */}
-        <div className="px-5 pt-3 pb-5">
-          {unpairStatus === 'pending-revocation' ? (
-            <div className="flex flex-col gap-2 bg-amber-950 border border-amber-800 rounded-xl p-4">
-              <p className="text-amber-300 text-xs font-medium text-center">
-                !  Local reset — server revocation pending
-              </p>
-              <p className="text-amber-400 text-xs text-center">
-                The server could not be reached. Local credentials were cleared
-                but server revocation could not be confirmed.
-              </p>
-              <button
-                onClick={handleDismissPendingRevocation}
-                className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors"
-              >
-                Continue to setup
-              </button>
-            </div>
-          ) : unpairStatus === 'disconnecting' ? (
-            <div className="flex flex-col gap-2 bg-slate-800 border border-slate-600 rounded-xl p-4">
-              <p className="text-slate-200 text-xs font-medium text-center flex items-center justify-center gap-2">
-                <span className="w-4 h-4 border-2 border-teal-400 border-t-transparent rounded-full animate-spin" />
-                Disconnecting...
-              </p>
-              <p className="text-slate-400 text-xs text-center">
-                Stopping telemetry and verifying with the Dashboard…
-              </p>
-            </div>
-          ) : unpairStatus === 'disconnected' ? (
-            <div className="flex flex-col gap-2 bg-emerald-950 border border-emerald-800 rounded-xl p-4">
-              <p className="text-emerald-300 text-xs font-medium text-center">
-                Disconnected
-              </p>
-              <p className="text-emerald-400 text-xs text-center">
-                The Dashboard has confirmed the device is unpaired. Telemetry has
-                been stopped and local credentials cleared.
-              </p>
-            </div>
-          ) : unpairStatus === 'error' ? (
-            <div className="flex flex-col gap-2 bg-red-950 border border-red-800 rounded-xl p-4">
-              <p className="text-red-300 text-xs font-medium text-center">
-                Unpair failed
-              </p>
-              <p className="text-red-400 text-xs text-center">{unpairError}</p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => { setUnpairStatus('idle'); setUnpairError('') }}
-                  className="flex-1 py-2 rounded-lg border border-slate-600 text-slate-400 text-xs font-medium hover:text-slate-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleUnpair}
-                  className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors"
-                >
-                  Retry
-                </button>
-              </div>
-            </div>
-          ) : !showConfirm ? (
-            <button
-              onClick={() => setShowConfirm(true)}
-              className="w-full py-2.5 rounded-lg border border-red-800 bg-red-950 hover:bg-red-900 text-red-400 hover:text-red-300 text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              Disconnect & Unpair Device
-            </button>
-          ) : (
-            <div className="flex flex-col gap-2 bg-red-950 border border-red-800 rounded-xl p-4">
-              <p className="text-red-300 text-xs font-medium text-center">
-                This will wipe your token and reset the app. Are you sure?
-              </p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setShowConfirm(false)}
-                  className="flex-1 py-2 rounded-lg border border-slate-600 text-slate-400 text-xs font-medium hover:text-slate-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleUnpair}
-                  className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors"
-                >
-                  Yes, Unpair
-                </button>
-              </div>
-            </div>
-          )}
-          <p className="text-center text-slate-600 text-xs mt-2">
-            Verifies the disconnect with the Dashboard before clearing local
-            credentials.
-          </p>
-        </div>
-
-        </div>
+      <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
+        <DeviceDnaSection rows={dnaRows} />
+        <LaunchSettingsSection
+          supported={loginItemSupported}
+          enabled={loginItemEnabled}
+          onToggle={handleToggleLaunchAtLogin}
+        />
+        <UpdateSection
+          updateState={updateState}
+          appVersion={appVersion}
+          lastCheckedAt={lastCheckedAt}
+          onUpdateNow={handleUpdateNow}
+          onUpdateRetry={handleUpdateRetry}
+          onUpdateRefresh={handleUpdateRefresh}
+        />
+        <UnpairSection
+          status={unpairStatus}
+          error={unpairError}
+          showConfirm={showConfirm}
+          onDismiss={handleDismissPendingRevocation}
+          onUnpair={handleUnpair}
+          onResetError={handleCancelUnpairError}
+          onRequestConfirm={() => setShowConfirm(true)}
+          onCancelConfirm={() => setShowConfirm(false)}
+        />
+      </div>
     </AppFrame>
   )
 }
