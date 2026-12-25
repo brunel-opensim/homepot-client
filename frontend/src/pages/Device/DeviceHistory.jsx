@@ -355,6 +355,420 @@ function ActorLine({ email, time }) {
   );
 }
 
+function CommandStatusIcon({ status, done }) {
+  if (!done) {
+    return status === 'sent' ? (
+      <Loader2 className="h-4 w-4 text-blue-400 animate-spin" />
+    ) : (
+      <Clock className="h-4 w-4 text-amber-400" />
+    );
+  }
+  if (status === 'completed') return <CheckCircle2 className="h-4 w-4 text-green-500" />;
+  if (status === 'cancelled') return <Ban className="h-4 w-4 text-orange-400" />;
+  return <XCircle className="h-4 w-4 text-red-500" />;
+}
+
+function HistoryRow({ cmd, currentUserEmail, onOpenCancel, onReuse, onOpenDetails }) {
+  const { meta } = lifecycleStages(cmd);
+  const done = ['completed', 'failed', 'expired', 'cancelled'].includes(cmd.status);
+  const message = resultMessage(cmd.result);
+  const mine = isOwnCommand(cmd, currentUserEmail);
+  const fromColleague = Boolean(cmd.issued_by && !mine);
+  const aiCommand = isAiCommand(cmd);
+  return (
+    <Card
+      className={`p-3 bg-[#06181c] transition-colors group ${
+        fromColleague
+          ? 'border-amber-500/40 hover:border-amber-400/60'
+          : 'border-[#0e2f37] hover:border-teal-500/50'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className="mt-1 shrink-0">
+            <CommandStatusIcon status={cmd.status} done={done} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <h3 className="text-sm font-medium text-white truncate min-w-0">
+                {commandTitle(cmd)}
+              </h3>
+              {aiCommand && (
+                <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-medium">
+                  <Bot className="h-3 w-3" />
+                  AI
+                </span>
+              )}
+              <StatusBadge status={cmd.status} />
+              <span className="font-mono text-[10px] text-slate-500">
+                {cmd.command_id.substring(0, 8)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+              <StageStamp label="Queued" time={cmd.created_at} />
+              <StageStamp label="Acknowledged" time={cmd.sent_at} />
+              <StageStamp label="Executed" time={cmd.executed_at} />
+            </div>
+
+            {fromColleague && (
+              <div className="mt-1.5">
+                <ActorLine email={cmd.issued_by} time={cmd.created_at} />
+              </div>
+            )}
+            {aiCommand && (
+              <div className="mt-1.5">
+                <ActorLine email={`AI (${aiActorLabel(cmd)})`} time={cmd.created_at} />
+              </div>
+            )}
+
+            {message && (
+              <div className="mt-1.5 text-[11px] font-mono text-slate-400 truncate max-w-lg">
+                {message}
+              </div>
+            )}
+            {!done && <div className="mt-1 text-[10px] text-amber-400/90">{meta.description}</div>}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+          {(cmd.status === 'pending' || cmd.status === 'sent') && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenCancel(cmd)}
+              className="h-7 px-2 border-red-800/60 bg-transparent text-red-300 hover:text-white hover:bg-red-900/30 text-xs"
+              title="Cancel this in-flight command"
+            >
+              <Ban className="h-3 w-3 mr-1" />
+              Cancel
+            </Button>
+          )}
+          {cmd.payload && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onReuse(cmd)}
+              className="h-7 px-2 border-gray-700 bg-transparent text-gray-300 hover:text-white hover:bg-gray-800 text-xs"
+              title="Reuse Command"
+            >
+              <RefreshCw className="h-3 w-3 mr-1" />
+              Reuse
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenDetails(cmd)}
+            className="h-7 px-2 border-gray-700 bg-transparent text-gray-300 hover:text-white hover:bg-gray-800 text-xs"
+            title="View Details"
+          >
+            <Eye className="h-3 w-3 mr-1" />
+            Details
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const NESTED_STANDARD_KEYS = [
+  'status',
+  'message',
+  'verification',
+  'stdout',
+  'stderr',
+  'error',
+  'value',
+];
+
+function nestedExtraKeys(val) {
+  if (!val || typeof val !== 'object') return [];
+  return Object.keys(val).filter((key) => !NESTED_STANDARD_KEYS.includes(key));
+}
+
+function NestedResultEntry({ entryKey, val }) {
+  const extraKeys = nestedExtraKeys(val);
+  return (
+    <div className="border border-[#1f2735] rounded p-2">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-xs font-semibold text-slate-300 uppercase">{entryKey}</span>
+        <span
+          className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border ${nestedStatusClass(val?.status)}`}
+        >
+          {val?.status || 'unknown'}
+        </span>
+      </div>
+      {val?.value != null && (
+        <div className="text-xs text-slate-300">
+          Value: <span className="font-mono">{String(val.value)}</span>
+        </div>
+      )}
+      {val?.message && <div className="text-xs text-slate-400">{val.message}</div>}
+      {val?.verification && (
+        <div className="text-[10px] text-slate-500 font-mono mt-1">
+          before: {val.verification.before ?? 'N/A'} → after: {val.verification.after ?? 'N/A'}{' '}
+          (target: {val.verification.target}){val.verification.verified ? ' Yes' : ' No'}
+        </div>
+      )}
+      {val?.error && (
+        <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words mt-1">
+          {normalizeOutput(val.error)}
+        </pre>
+      )}
+      {val?.stdout && (
+        <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words mt-1">
+          {normalizeOutput(val.stdout)}
+        </pre>
+      )}
+      {val?.stderr && (
+        <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words mt-1">
+          {normalizeOutput(val.stderr)}
+        </pre>
+      )}
+      {extraKeys.map((extraKey) => (
+        <div key={extraKey} className="text-[11px] text-slate-400 font-mono mt-1">
+          {extraKey}:{' '}
+          {typeof val[extraKey] === 'object'
+            ? JSON.stringify(val[extraKey])
+            : String(val[extraKey])}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function nestedResultsList(results) {
+  return Object.entries(results).map(([key, val]) => (
+    <NestedResultEntry key={key} entryKey={key} val={val} />
+  ));
+}
+
+function hasDisplayableResult(result) {
+  return Boolean(
+    result.stdout ||
+      result.stderr ||
+      result.message ||
+      result.error ||
+      result.results ||
+      result.processes ||
+      result.connections ||
+      result.entries ||
+      result.programs ||
+      result.drives ||
+      result.events ||
+      result.sessions ||
+      isFlatResult(result)
+  );
+}
+
+function DownloadBundleLink({ downloadUrl, bundleId }) {
+  return (
+    <div className="mt-2">
+      <a
+        href={downloadUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-white bg-teal-600 hover:bg-teal-500 rounded-md transition-colors"
+      >
+        Download Support Bundle
+      </a>
+      {bundleId && <span className="ml-2 text-[10px] text-slate-500 font-mono">{bundleId}</span>}
+    </div>
+  );
+}
+
+function CommandResultView({ result, detailsLoading }) {
+  return (
+    <div className="bg-black/50 rounded-md p-4 overflow-auto max-h-[300px] space-y-2">
+      {detailsLoading && (
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Loading full output...
+        </div>
+      )}
+      {result.error && (
+        <div>
+          <span className="text-[10px] uppercase tracking-wide text-red-400">Error</span>
+          <pre className="text-xs font-mono text-red-300 whitespace-pre-wrap break-words">
+            {normalizeOutput(result.error)}
+          </pre>
+        </div>
+      )}
+      {result.exit_code != null && (
+        <div className="text-xs text-slate-400">
+          Exit code:{' '}
+          <span className={result.exit_code === 0 ? 'text-green-400' : 'text-red-400'}>
+            {result.exit_code}
+          </span>
+        </div>
+      )}
+      {result.truncated && (
+        <div className="text-[11px] text-amber-400">
+          (truncated — only part of the output is available)
+        </div>
+      )}
+      {result.message && (
+        <pre className="text-xs font-mono text-slate-200 whitespace-pre-wrap break-words">
+          {normalizeOutput(result.message)}
+        </pre>
+      )}
+      {result.download_url && (
+        <DownloadBundleLink downloadUrl={result.download_url} bundleId={result.bundle_id} />
+      )}
+      {result.stdout && (
+        <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words">
+          {normalizeOutput(result.stdout)}
+        </pre>
+      )}
+      {result.stderr && (
+        <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words">
+          {normalizeOutput(result.stderr)}
+        </pre>
+      )}
+      {result.results && <div className="mt-2 space-y-2">{nestedResultsList(result.results)}</div>}
+      {renderStructuredResult(result)}
+      {renderKeyValue(result)}
+      {renderLogEvents(result.events)}
+      {!hasDisplayableResult(result) && (
+        <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words">
+          {JSON.stringify(result, null, 2)}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function CommandDetailsDialog({ open, onOpenChange, selectedCommand, detailsLoading }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden bg-card border-gray-800 text-white">
+        <DialogHeader>
+          <DialogTitle>Command Details</DialogTitle>
+          <DialogDescription>
+            Full payload, lifecycle timestamps, and execution result.
+          </DialogDescription>
+        </DialogHeader>
+
+        {selectedCommand && (
+          <div className="mt-4 space-y-4 overflow-y-auto min-h-0">
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <span className="text-gray-500 block">Status</span>
+                <StatusBadge status={selectedCommand.status} />
+              </div>
+              <div>
+                <span className="text-gray-500 block">Command Type</span>
+                <span className="text-gray-300">{commandTitle(selectedCommand)}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Queued</span>
+                <span className="text-gray-300">
+                  {new Date(selectedCommand.created_at).toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Acknowledged</span>
+                <span className="text-gray-300">
+                  {selectedCommand.sent_at
+                    ? new Date(selectedCommand.sent_at).toLocaleString()
+                    : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Executed</span>
+                <span className="text-gray-300">
+                  {selectedCommand.executed_at
+                    ? new Date(selectedCommand.executed_at).toLocaleString()
+                    : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-gray-500 block">Command ID</span>
+                <span className="text-gray-300 font-mono text-xs">
+                  {selectedCommand.command_id}
+                </span>
+              </div>
+            </div>
+
+            {selectedCommand.payload && (
+              <div>
+                <span className="text-gray-500 block mb-2 text-sm">Payload</span>
+                <div className="bg-black/50 rounded-md p-4 overflow-auto max-h-[200px]">
+                  <pre className="text-xs font-mono text-green-400 whitespace-pre-wrap break-words">
+                    {JSON.stringify(selectedCommand.payload, null, 2)}
+                  </pre>
+                </div>
+              </div>
+            )}
+
+            {selectedCommand.result?.command_executed && (
+              <div>
+                <span className="text-gray-500 block mb-1 text-sm">Command executed</span>
+                <code className="block bg-black/50 rounded-md p-3 text-xs font-mono text-amber-300 whitespace-pre-wrap break-words">
+                  {selectedCommand.result.command_executed}
+                </code>
+              </div>
+            )}
+
+            {selectedCommand.result && (
+              <div>
+                <span className="text-gray-500 block mb-2 text-sm">Result</span>
+                <CommandResultView
+                  result={selectedCommand.result}
+                  detailsLoading={detailsLoading}
+                />
+              </div>
+            )}
+
+            {!selectedCommand.result &&
+              !['completed', 'failed', 'expired', 'cancelled'].includes(selectedCommand.status) && (
+                <div className="flex items-center gap-2 text-xs text-amber-400">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {getStatusMeta(selectedCommand.status).description}
+                </div>
+              )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ColleagueAlertBanner({ colleagueAlert, lastActor }) {
+  if (!colleagueAlert && !lastActor) return null;
+  return (
+    <div
+      className={
+        'mb-3 rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ' +
+        (colleagueAlert
+          ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+          : 'bg-[#06181c] border-[#0e2f37] text-slate-400')
+      }
+    >
+      <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+      <div className="min-w-0">
+        {colleagueAlert ? (
+          <span>
+            <span className="font-medium text-amber-100">{colleagueAlert.issuedBy}</span> sent a{' '}
+            <span className="font-mono">{colleagueAlert.commandType}</span> command to this device.
+          </span>
+        ) : (
+          <span>
+            Last commanded by <span className="font-medium text-slate-200">{lastActor.email}</span>
+            {lastActor.created_at ? (
+              <span className="text-slate-600">
+                {' · '}
+                {new Date(lastActor.created_at).toLocaleString()}
+              </span>
+            ) : null}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function DeviceHistory() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -533,38 +947,7 @@ export default function DeviceHistory() {
           </div>
         </div>
 
-        {(colleagueAlert || lastActor) && (
-          <div
-            className={
-              'mb-3 rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ' +
-              (colleagueAlert
-                ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-                : 'bg-[#06181c] border-[#0e2f37] text-slate-400')
-            }
-          >
-            <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              {colleagueAlert ? (
-                <span>
-                  <span className="font-medium text-amber-100">{colleagueAlert.issuedBy}</span> sent
-                  a <span className="font-mono">{colleagueAlert.commandType}</span> command to this
-                  device.
-                </span>
-              ) : (
-                <span>
-                  Last commanded by{' '}
-                  <span className="font-medium text-slate-200">{lastActor.email}</span>
-                  {lastActor.created_at ? (
-                    <span className="text-slate-600">
-                      {' · '}
-                      {new Date(lastActor.created_at).toLocaleString()}
-                    </span>
-                  ) : null}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+        <ColleagueAlertBanner colleagueAlert={colleagueAlert} lastActor={lastActor} />
 
         <div className="flex-1 overflow-y-auto pr-1 space-y-2">
           {history.length === 0 ? (
@@ -573,129 +956,16 @@ export default function DeviceHistory() {
               <p>No commands have been sent to this device yet.</p>
             </Card>
           ) : (
-            history.map((cmd) => {
-              const { meta } = lifecycleStages(cmd);
-              const done =
-                cmd.status === 'completed' ||
-                cmd.status === 'failed' ||
-                cmd.status === 'expired' ||
-                cmd.status === 'cancelled';
-              const message = resultMessage(cmd.result);
-              const mine = isOwnCommand(cmd, currentUserEmail);
-              const fromColleague = Boolean(cmd.issued_by && !mine);
-              return (
-                <Card
-                  key={cmd.command_id}
-                  className={`p-3 bg-[#06181c] transition-colors group ${
-                    fromColleague
-                      ? 'border-amber-500/40 hover:border-amber-400/60'
-                      : 'border-[#0e2f37] hover:border-teal-500/50'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-3 flex-1 min-w-0">
-                      <div className="mt-1 shrink-0">
-                        {done ? (
-                          cmd.status === 'completed' ? (
-                            <CheckCircle2 className="h-4 w-4 text-green-500" />
-                          ) : cmd.status === 'cancelled' ? (
-                            <Ban className="h-4 w-4 text-orange-400" />
-                          ) : (
-                            <XCircle className="h-4 w-4 text-red-500" />
-                          )
-                        ) : cmd.status === 'sent' ? (
-                          <Loader2 className="h-4 w-4 text-blue-400 animate-spin" />
-                        ) : (
-                          <Clock className="h-4 w-4 text-amber-400" />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                          <h3 className="text-sm font-medium text-white truncate min-w-0">
-                            {commandTitle(cmd)}
-                          </h3>
-                          {isAiCommand(cmd) && (
-                            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-medium">
-                              <Bot className="h-3 w-3" />
-                              AI
-                            </span>
-                          )}
-                          <StatusBadge status={cmd.status} />
-                          <span className="font-mono text-[10px] text-slate-500">
-                            {cmd.command_id.substring(0, 8)}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-                          <StageStamp label="Queued" time={cmd.created_at} />
-                          <StageStamp label="Acknowledged" time={cmd.sent_at} />
-                          <StageStamp label="Executed" time={cmd.executed_at} />
-                        </div>
-
-                        {fromColleague && (
-                          <div className="mt-1.5">
-                            <ActorLine email={cmd.issued_by} time={cmd.created_at} />
-                          </div>
-                        )}
-                        {isAiCommand(cmd) && (
-                          <div className="mt-1.5">
-                            <ActorLine email={`AI (${aiActorLabel(cmd)})`} time={cmd.created_at} />
-                          </div>
-                        )}
-
-                        {message && (
-                          <div className="mt-1.5 text-[11px] font-mono text-slate-400 truncate max-w-lg">
-                            {message}
-                          </div>
-                        )}
-                        {!done && (
-                          <div className="mt-1 text-[10px] text-amber-400/90">
-                            {meta.description}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {(cmd.status === 'pending' || cmd.status === 'sent') && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openCancelDialog(cmd)}
-                          className="h-7 px-2 border-red-800/60 bg-transparent text-red-300 hover:text-white hover:bg-red-900/30 text-xs"
-                          title="Cancel this in-flight command"
-                        >
-                          <Ban className="h-3 w-3 mr-1" />
-                          Cancel
-                        </Button>
-                      )}
-                      {cmd.payload && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleReuse(cmd)}
-                          className="h-7 px-2 border-gray-700 bg-transparent text-gray-300 hover:text-white hover:bg-gray-800 text-xs"
-                          title="Reuse Command"
-                        >
-                          <RefreshCw className="h-3 w-3 mr-1" />
-                          Reuse
-                        </Button>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openDetails(cmd)}
-                        className="h-7 px-2 border-gray-700 bg-transparent text-gray-300 hover:text-white hover:bg-gray-800 text-xs"
-                        title="View Details"
-                      >
-                        <Eye className="h-3 w-3 mr-1" />
-                        Details
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              );
-            })
+            history.map((cmd) => (
+              <HistoryRow
+                key={cmd.command_id}
+                cmd={cmd}
+                currentUserEmail={currentUserEmail}
+                onOpenCancel={openCancelDialog}
+                onReuse={handleReuse}
+                onOpenDetails={openDetails}
+              />
+            ))
           )}
         </div>
 
@@ -714,264 +984,12 @@ export default function DeviceHistory() {
           </div>
         )}
 
-        {/* Details Modal */}
-        <Dialog open={isDetailsModalOpen} onOpenChange={setIsDetailsModalOpen}>
-          <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden bg-card border-gray-800 text-white">
-            <DialogHeader>
-              <DialogTitle>Command Details</DialogTitle>
-              <DialogDescription>
-                Full payload, lifecycle timestamps, and execution result.
-              </DialogDescription>
-            </DialogHeader>
-
-            {selectedCommand && (
-              <div className="mt-4 space-y-4 overflow-y-auto min-h-0">
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <span className="text-gray-500 block">Status</span>
-                    <StatusBadge status={selectedCommand.status} />
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block">Command Type</span>
-                    <span className="text-gray-300">{commandTitle(selectedCommand)}</span>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block">Queued</span>
-                    <span className="text-gray-300">
-                      {new Date(selectedCommand.created_at).toLocaleString()}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block">Acknowledged</span>
-                    <span className="text-gray-300">
-                      {selectedCommand.sent_at
-                        ? new Date(selectedCommand.sent_at).toLocaleString()
-                        : '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block">Executed</span>
-                    <span className="text-gray-300">
-                      {selectedCommand.executed_at
-                        ? new Date(selectedCommand.executed_at).toLocaleString()
-                        : '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block">Command ID</span>
-                    <span className="text-gray-300 font-mono text-xs">
-                      {selectedCommand.command_id}
-                    </span>
-                  </div>
-                </div>
-
-                {selectedCommand.payload && (
-                  <div>
-                    <span className="text-gray-500 block mb-2 text-sm">Payload</span>
-                    <div className="bg-black/50 rounded-md p-4 overflow-auto max-h-[200px]">
-                      <pre className="text-xs font-mono text-green-400 whitespace-pre-wrap break-words">
-                        {JSON.stringify(selectedCommand.payload, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
-                )}
-
-                {selectedCommand.result?.command_executed && (
-                  <div>
-                    <span className="text-gray-500 block mb-1 text-sm">Command executed</span>
-                    <code className="block bg-black/50 rounded-md p-3 text-xs font-mono text-amber-300 whitespace-pre-wrap break-words">
-                      {selectedCommand.result.command_executed}
-                    </code>
-                  </div>
-                )}
-
-                {selectedCommand.result && (
-                  <div>
-                    <span className="text-gray-500 block mb-2 text-sm">Result</span>
-                    <div className="bg-black/50 rounded-md p-4 overflow-auto max-h-[300px] space-y-2">
-                      {detailsLoading && (
-                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Loading full output...
-                        </div>
-                      )}
-                      {selectedCommand.result.error && (
-                        <div>
-                          <span className="text-[10px] uppercase tracking-wide text-red-400">
-                            Error
-                          </span>
-                          <pre className="text-xs font-mono text-red-300 whitespace-pre-wrap break-words">
-                            {normalizeOutput(selectedCommand.result.error)}
-                          </pre>
-                        </div>
-                      )}
-                      {selectedCommand.result.exit_code != null && (
-                        <div className="text-xs text-slate-400">
-                          Exit code:{' '}
-                          <span
-                            className={
-                              selectedCommand.result.exit_code === 0
-                                ? 'text-green-400'
-                                : 'text-red-400'
-                            }
-                          >
-                            {selectedCommand.result.exit_code}
-                          </span>
-                        </div>
-                      )}
-                      {selectedCommand.result.truncated && (
-                        <div className="text-[11px] text-amber-400">
-                          (truncated — only part of the output is available)
-                        </div>
-                      )}
-                      {selectedCommand.result.message && (
-                        <pre className="text-xs font-mono text-slate-200 whitespace-pre-wrap break-words">
-                          {normalizeOutput(selectedCommand.result.message)}
-                        </pre>
-                      )}
-                      {selectedCommand.result.download_url && (
-                        <div className="mt-2">
-                          <a
-                            href={selectedCommand.result.download_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-white bg-teal-600 hover:bg-teal-500 rounded-md transition-colors"
-                          >
-                            Download Support Bundle
-                          </a>
-                          {selectedCommand.result.bundle_id && (
-                            <span className="ml-2 text-[10px] text-slate-500 font-mono">
-                              {selectedCommand.result.bundle_id}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {selectedCommand.result.stdout && (
-                        <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words">
-                          {normalizeOutput(selectedCommand.result.stdout)}
-                        </pre>
-                      )}
-                      {selectedCommand.result.stderr && (
-                        <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words">
-                          {normalizeOutput(selectedCommand.result.stderr)}
-                        </pre>
-                      )}
-                      {selectedCommand.result.results && (
-                        <div className="mt-2 space-y-2">
-                          {Object.entries(selectedCommand.result.results).map(([key, val]) => {
-                            const extraKeys =
-                              val && typeof val === 'object'
-                                ? Object.keys(val).filter(
-                                    (k) =>
-                                      ![
-                                        'status',
-                                        'message',
-                                        'verification',
-                                        'stdout',
-                                        'stderr',
-                                        'error',
-                                        'value',
-                                      ].includes(k)
-                                  )
-                                : [];
-                            return (
-                              <div key={key} className="border border-[#1f2735] rounded p-2">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <span className="text-xs font-semibold text-slate-300 uppercase">
-                                    {key}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded border ${nestedStatusClass(
-                                      val?.status
-                                    )}`}
-                                  >
-                                    {val?.status || 'unknown'}
-                                  </span>
-                                </div>
-                                {val?.value != null && (
-                                  <div className="text-xs text-slate-300">
-                                    Value: <span className="font-mono">{String(val.value)}</span>
-                                  </div>
-                                )}
-                                {val?.message && (
-                                  <div className="text-xs text-slate-400">{val.message}</div>
-                                )}
-                                {val?.verification && (
-                                  <div className="text-[10px] text-slate-500 font-mono mt-1">
-                                    before: {val.verification.before ?? 'N/A'} → after:{' '}
-                                    {val.verification.after ?? 'N/A'} (target:{' '}
-                                    {val.verification.target})
-                                    {val.verification.verified ? ' Yes' : ' No'}
-                                  </div>
-                                )}
-                                {val?.error && (
-                                  <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words mt-1">
-                                    {normalizeOutput(val.error)}
-                                  </pre>
-                                )}
-                                {val?.stdout && (
-                                  <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words mt-1">
-                                    {normalizeOutput(val.stdout)}
-                                  </pre>
-                                )}
-                                {val?.stderr && (
-                                  <pre className="text-xs font-mono text-red-400 whitespace-pre-wrap break-words mt-1">
-                                    {normalizeOutput(val.stderr)}
-                                  </pre>
-                                )}
-                                {extraKeys.map((extraKey) => (
-                                  <div
-                                    key={extraKey}
-                                    className="text-[11px] text-slate-400 font-mono mt-1"
-                                  >
-                                    {extraKey}:{' '}
-                                    {typeof val[extraKey] === 'object'
-                                      ? JSON.stringify(val[extraKey])
-                                      : String(val[extraKey])}
-                                  </div>
-                                ))}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                      {renderStructuredResult(selectedCommand.result)}
-                      {renderKeyValue(selectedCommand.result)}
-                      {renderLogEvents(selectedCommand.result.events)}
-                      {!selectedCommand.result.stdout &&
-                        !selectedCommand.result.stderr &&
-                        !selectedCommand.result.message &&
-                        !selectedCommand.result.error &&
-                        !selectedCommand.result.results &&
-                        !selectedCommand.result.processes &&
-                        !selectedCommand.result.connections &&
-                        !selectedCommand.result.entries &&
-                        !selectedCommand.result.programs &&
-                        !selectedCommand.result.drives &&
-                        !selectedCommand.result.events &&
-                        !selectedCommand.result.sessions &&
-                        !isFlatResult(selectedCommand.result) && (
-                          <pre className="text-xs font-mono text-blue-300 whitespace-pre-wrap break-words">
-                            {JSON.stringify(selectedCommand.result, null, 2)}
-                          </pre>
-                        )}
-                    </div>
-                  </div>
-                )}
-
-                {!selectedCommand.result &&
-                  !['completed', 'failed', 'expired', 'cancelled'].includes(
-                    selectedCommand.status
-                  ) && (
-                    <div className="flex items-center gap-2 text-xs text-amber-400">
-                      <AlertCircle className="h-4 w-4 shrink-0" />
-                      {getStatusMeta(selectedCommand.status).description}
-                    </div>
-                  )}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+        <CommandDetailsDialog
+          open={isDetailsModalOpen}
+          onOpenChange={setIsDetailsModalOpen}
+          selectedCommand={selectedCommand}
+          detailsLoading={detailsLoading}
+        />
 
         <CancelCommandDialog
           command={cancelTarget}
