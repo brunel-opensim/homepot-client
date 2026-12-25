@@ -66,6 +66,78 @@ export function pendingCommandId(command: PendingServiceCommand): string {
   return typeof id === 'string' ? id.trim() : id === undefined || id === null ? '' : String(id)
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+}
+
+function commandData(payload: unknown): Record<string, unknown> {
+  const data = asRecord(payload)
+  return typeof data.data === 'object' && data.data !== null
+    ? (data.data as Record<string, unknown>)
+    : data
+}
+
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function planStartProgram(payload: unknown): ServiceCommandPlan {
+  const outer = commandData(payload)
+  const path = trimmedString(outer.path ?? outer.program ?? outer.name ?? outer.executable)
+  if (!path) return { kind: 'failed', error: "'path' is required" }
+  const rawArgs = outer.args ?? outer.arguments
+  const args = Array.isArray(rawArgs)
+    ? rawArgs.map(String)
+    : typeof rawArgs === 'string'
+      ? rawArgs.split(/\s+/).filter(Boolean)
+      : []
+  const rawWorkingDir = outer.working_dir ?? outer.cwd
+  const workingDir =
+    typeof rawWorkingDir === 'string' && rawWorkingDir.trim() ? rawWorkingDir.trim() : null
+  return { kind: 'start_program', path, args, workingDir }
+}
+
+function planStopProgram(payload: unknown): ServiceCommandPlan {
+  const outer = commandData(payload)
+  const rawPid = outer.pid
+  const pid =
+    typeof rawPid === 'number'
+      ? rawPid
+      : typeof rawPid === 'string'
+        ? parseInt(rawPid, 10) || null
+        : null
+  const rawName = outer.name ?? outer.program
+  const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null
+  const force = outer.force === true
+  if (pid === null && name === null) return { kind: 'failed', error: "'pid' or 'name' is required" }
+  return { kind: 'stop_program', pid, name, force }
+}
+
+function planNotifyUser(payload: unknown): ServiceCommandPlan {
+  // The agent routes the command payload verbatim. Composed commands wrap
+  // their fields under `data` (title + data), while directly-issued ones
+  // put them at the top level, so check both shapes — mirroring
+  // `_command_data` in the agent's command_poller.
+  const outer = asRecord(payload)
+  const nested = asRecord(outer.data)
+  const rawMessage = typeof nested.message === 'string' ? nested.message : outer.message
+  const message = trimmedString(rawMessage)
+  if (!message) return { kind: 'failed', error: "A 'message' value is required" }
+  const rawTitle =
+    typeof nested.title === 'string'
+      ? nested.title
+      : typeof outer.title === 'string'
+        ? outer.title
+        : ''
+  return { kind: 'notify', title: rawTitle.trim() || DEFAULT_NOTIFY_TITLE, message }
+}
+
+const FIXED_COMMAND_PLANS: Record<string, ServiceCommandPlan> = {
+  update_app: { kind: 'update' },
+  rollback_app: { kind: 'rollback' },
+  lock_screen: { kind: 'lock' },
+}
+
 /**
  * Decide what the app should do with a routed command.
  *
@@ -75,44 +147,14 @@ export function pendingCommandId(command: PendingServiceCommand): string {
  * so this is defence in depth, not a routing decision.
  */
 export function planServiceCommand(commandType: unknown, payload: unknown): ServiceCommandPlan {
-  if (commandType === 'update_app') return { kind: 'update' }
-  if (commandType === 'rollback_app') return { kind: 'rollback' }
-  if (commandType === 'lock_screen') return { kind: 'lock' }
-  if (commandType === 'start_program') {
-    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
-    const outer = typeof data.data === 'object' && data.data !== null ? (data.data as Record<string, unknown>) : data
-    const rawPath = outer.path ?? outer.program ?? outer.name ?? outer.executable
-    const path = typeof rawPath === 'string' ? rawPath.trim() : ''
-    if (!path) return { kind: 'failed', error: "'path' is required" }
-    const rawArgs = outer.args ?? outer.arguments
-    const args = Array.isArray(rawArgs) ? rawArgs.map(String) : (typeof rawArgs === 'string' ? rawArgs.split(/\s+/).filter(Boolean) : [])
-    const rawWd = outer.working_dir ?? outer.cwd
-    const workingDir = typeof rawWd === 'string' && rawWd.trim() ? rawWd.trim() : null
-    return { kind: 'start_program', path, args, workingDir }
-  }
-  if (commandType === 'stop_program') {
-    const data = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
-    const outer = typeof data.data === 'object' && data.data !== null ? (data.data as Record<string, unknown>) : data
-    const rawPid = outer.pid
-    const pid = typeof rawPid === 'number' ? rawPid : (typeof rawPid === 'string' ? parseInt(rawPid, 10) || null : null)
-    const rawName = outer.name ?? outer.program
-    const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null
-    const force = outer.force === true
-    if (pid === null && name === null) return { kind: 'failed', error: "'pid' or 'name' is required" }
-    return { kind: 'stop_program', pid, name, force }
-  }
-  if (commandType === 'notify_user') {
-    // The agent routes the command payload verbatim. Composed commands wrap
-    // their fields under `data` (title + data), while directly-issued ones
-    // put them at the top level, so check both shapes — mirroring
-    // `_command_data` in the agent's command_poller.
-    const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
-    const nested = typeof outer.data === 'object' && outer.data !== null ? (outer.data as Record<string, unknown>) : {}
-    const rawMessage = typeof nested.message === 'string' ? nested.message : outer.message
-    const message = typeof rawMessage === 'string' ? rawMessage.trim() : ''
-    if (!message) return { kind: 'failed', error: "A 'message' value is required" }
-    const rawTitle = typeof nested.title === 'string' ? nested.title : (typeof outer.title === 'string' ? outer.title : '')
-    return { kind: 'notify', title: rawTitle.trim() || DEFAULT_NOTIFY_TITLE, message }
-  }
+  const fixed =
+    typeof commandType === 'string' &&
+    Object.prototype.hasOwnProperty.call(FIXED_COMMAND_PLANS, commandType)
+      ? FIXED_COMMAND_PLANS[commandType]
+      : null
+  if (fixed) return fixed
+  if (commandType === 'start_program') return planStartProgram(payload)
+  if (commandType === 'stop_program') return planStopProgram(payload)
+  if (commandType === 'notify_user') return planNotifyUser(payload)
   return { kind: 'ignore', reason: `not an app command: ${String(commandType)}` }
 }

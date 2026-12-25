@@ -110,6 +110,52 @@ describe('planServiceCommand', () => {
     })
   })
 
+  it('plans a lock-screen command', () => {
+    expect(planServiceCommand('lock_screen', {})).toEqual({ kind: 'lock' })
+  })
+
+  it('plans start_program from nested and top-level payloads', () => {
+    expect(
+      planServiceCommand('start_program', {
+        data: { path: ' /usr/bin/app ', args: ['--flag', 'value'], working_dir: '/tmp' },
+      }),
+    ).toEqual({
+      kind: 'start_program',
+      path: '/usr/bin/app',
+      args: ['--flag', 'value'],
+      workingDir: '/tmp',
+    })
+    expect(planServiceCommand('start_program', { program: 'app.exe', arguments: '--a --b' })).toEqual({
+      kind: 'start_program',
+      path: 'app.exe',
+      args: ['--a', '--b'],
+      workingDir: null,
+    })
+    expect(planServiceCommand('start_program', { path: '   ' })).toEqual({
+      kind: 'failed',
+      error: "'path' is required",
+    })
+  })
+
+  it('plans stop_program by pid or name', () => {
+    expect(planServiceCommand('stop_program', { data: { pid: '1234', force: true } })).toEqual({
+      kind: 'stop_program',
+      pid: 1234,
+      name: null,
+      force: true,
+    })
+    expect(planServiceCommand('stop_program', { data: { program: ' app.exe ' } })).toEqual({
+      kind: 'stop_program',
+      pid: null,
+      name: 'app.exe',
+      force: false,
+    })
+    expect(planServiceCommand('stop_program', { data: {} })).toEqual({
+      kind: 'failed',
+      error: "'pid' or 'name' is required",
+    })
+  })
+
   it('ignores command types the app does not execute', () => {
     const plan = planServiceCommand('run_command', { command: 'whoami' })
     expect(plan.kind).toBe('ignore')

@@ -117,6 +117,273 @@ function deviceIcon(deviceType: string | null): IconName {
   return 'monitor' // desktop, pos_terminal, and default
 }
 
+const STATUS_STYLES = {
+  online: {
+    card: 'bg-emerald-950 border border-emerald-800',
+    circle: 'border-emerald-400 bg-emerald-900',
+    text: 'text-emerald-400',
+    label: 'SECURE — ONLINE',
+    dot: 'bg-emerald-400 animate-pulse',
+  },
+  connecting: {
+    card: 'bg-amber-950 border border-amber-800',
+    circle: 'border-amber-400 bg-amber-900',
+    text: 'text-amber-400',
+    label: 'CONNECTING…',
+    dot: 'bg-amber-400 animate-pulse',
+  },
+  offline: {
+    card: 'bg-red-950 border border-red-800',
+    circle: 'border-red-400 bg-red-900',
+    text: 'text-red-400',
+    label: 'OFFLINE',
+    dot: 'bg-red-500',
+  },
+}
+
+function statusStylesFor(isOnline: boolean, isConnecting: boolean) {
+  if (isOnline) return STATUS_STYLES.online
+  return isConnecting ? STATUS_STYLES.connecting : STATUS_STYLES.offline
+}
+
+function isHeartbeatStale(status: DeviceStatus | null): boolean {
+  const lastHeartbeatAt = status?.last_heartbeat_at ?? null
+  if (!lastHeartbeatAt) return true
+  return Date.now() - new Date(lastHeartbeatAt).getTime() > 90_000
+}
+
+function isOfflineState({
+  browserOnline,
+  statusCheckFailedAt,
+  status,
+  heartbeatStale,
+  connectivity,
+  lifecycle,
+  recentlyResumed,
+}: {
+  browserOnline: boolean
+  statusCheckFailedAt: number | null
+  status: DeviceStatus | null
+  heartbeatStale: boolean
+  connectivity: string
+  lifecycle: string
+  recentlyResumed: boolean
+}): boolean {
+  if (!browserOnline) return true
+  if (statusCheckFailedAt !== null) return status !== null && heartbeatStale
+  const recentlySeen = lifecycle === 'active' && !heartbeatStale
+  const recentlyResumedOffline =
+    lifecycle === 'active' && connectivity === 'offline' && recentlyResumed
+  return connectivity === 'offline' && !recentlySeen && !recentlyResumedOffline
+}
+
+function resolveDisplayState({
+  browserOnline,
+  connectivity,
+  lifecycle,
+  status,
+  statusCheckFailedAt,
+  recentlyResumed,
+}: {
+  browserOnline: boolean
+  connectivity: string
+  lifecycle: string
+  status: DeviceStatus | null
+  statusCheckFailedAt: number | null
+  recentlyResumed: boolean
+}) {
+  const heartbeatStale = isHeartbeatStale(status)
+  const statusUnreachable = statusCheckFailedAt !== null || !browserOnline
+  const isOnline = connectivity === 'online' && !statusUnreachable
+  const isOffline = isOfflineState({
+    browserOnline,
+    statusCheckFailedAt,
+    status,
+    heartbeatStale,
+    connectivity,
+    lifecycle,
+    recentlyResumed,
+  })
+  return { isOnline, isOffline, isConnecting: !isOnline && !isOffline }
+}
+
+function monitorAccessGranted(permissions: Record<string, boolean> | null): boolean {
+  return !!permissions && MONITOR_KEYS.every((key) => permissions[key] === true)
+}
+
+function manageAccessGranted(
+  permissions: Record<string, boolean> | null,
+  capabilities: Record<string, boolean> | null,
+): boolean {
+  return !!permissions && permissions[resolveManageKey(capabilities)] === true
+}
+
+function shouldShowAccessPrompt(
+  isOnline: boolean,
+  permissions: Record<string, boolean> | null,
+  capabilities: Record<string, boolean> | null,
+): boolean {
+  if (!isOnline || permissions === null) return false
+  return !(monitorAccessGranted(permissions) && manageAccessGranted(permissions, capabilities))
+}
+
+function mergeHistoryWithMetrics(history: DeviceMetrics[], metrics: DeviceMetrics | null) {
+  const merged = Array.isArray(history) ? [...history] : []
+  if (!metrics || merged.length === 0) return merged
+  const last = merged[merged.length - 1]
+  const isNewer =
+    !last.timestamp ||
+    !metrics.timestamp ||
+    new Date(metrics.timestamp) > new Date(last.timestamp)
+  if (isNewer) {
+    merged.push(metrics)
+  } else {
+    merged[merged.length - 1] = metrics
+  }
+  return merged
+}
+
+function StatusSummary({
+  statusStyles,
+  isConnecting,
+  showAccessPrompt,
+}: {
+  statusStyles: (typeof STATUS_STYLES)[keyof typeof STATUS_STYLES]
+  isConnecting: boolean
+  showAccessPrompt: boolean
+}) {
+  return (
+    <div className="px-5 pt-4">
+      <div className={`w-full rounded-xl p-4 flex items-center gap-3 ${statusStyles.card}`}>
+        <div
+          className={`w-10 h-10 rounded-full flex items-center justify-center border-2 flex-shrink-0 ${statusStyles.circle}`}
+        >
+          {isConnecting ? <RadarPing /> : <StatusDot className={statusStyles.dot} />}
+        </div>
+        <div>
+          <p className={`font-bold text-sm ${statusStyles.text}`}>{statusStyles.label}</p>
+          {showAccessPrompt && (
+            <p className="text-[11px] text-emerald-100/80 mt-0.5 leading-snug">
+              Grant Monitor &amp; Manage access from the Perms page to enable telemetry.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AndroidGuidance({
+  androidShell,
+  isOnline,
+  androidNote,
+}: {
+  androidShell: boolean
+  isOnline: boolean
+  androidNote: string
+}) {
+  if (!androidShell || isOnline) return null
+  return (
+    <div className="px-5 pt-2">
+      <p className="rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-xs text-amber-200">
+        {androidNote}
+      </p>
+    </div>
+  )
+}
+
+function SuspendedBanner({ lifecycle }: { lifecycle: string }) {
+  if (lifecycle !== 'suspended') return null
+  return (
+    <div className="px-5 pt-3">
+      <div className="bg-orange-950 border border-orange-800 rounded-xl p-3 text-center">
+        <p className="text-orange-400 text-xs font-medium">DEVICE SUSPENDED</p>
+        <p className="text-orange-300 text-xs mt-1">
+          Contact your administrator to resume service.
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function ResourceUsage({ metrics }: { metrics: DeviceMetrics | null }) {
+  return (
+    <div className="px-5 pt-5">
+      <p className="text-slate-500 text-xs font-medium mb-3 uppercase tracking-widest">
+        Device Resource Usage
+      </p>
+      <div className="flex justify-around">
+        <GaugeRing label="CPU" value={metrics?.cpu_percent ?? 0} color="#10b981" />
+        <GaugeRing label="Memory" value={metrics?.memory_percent ?? 0} color="#f59e0b" />
+        <GaugeRing label="Disk" value={metrics?.disk_percent ?? 0} color="#3b82f6" />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="bg-slate-700 rounded-lg px-3 py-2 flex items-center justify-between">
+          <span className="text-slate-400 text-xs">Network</span>
+          <span className="text-slate-200 text-xs font-mono">
+            {metrics?.network_latency_ms != null
+              ? `${metrics.network_latency_ms.toFixed(1)}ms`
+              : '—'}
+          </span>
+        </div>
+        <div className="bg-slate-700 rounded-lg px-3 py-2 flex items-center justify-between">
+          <span className="text-slate-400 text-xs">Uptime</span>
+          <span className="text-slate-200 text-xs font-mono">
+            {formatUptime(metrics?.uptime_seconds ?? null)}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HistoryCharts({
+  history,
+  metrics,
+}: {
+  history: DeviceMetrics[]
+  metrics: DeviceMetrics | null
+}) {
+  const mergedHistory = mergeHistoryWithMetrics(history, metrics)
+  if (mergedHistory.length === 0) return null
+  return (
+    <div className="px-5 pt-5">
+      <p className="text-slate-500 text-xs font-medium mb-3 uppercase tracking-widest">History</p>
+      <div className="flex justify-around items-end">
+        <MetricsHistoryChart
+          label="CPU"
+          color="#10b981"
+          values={mergedHistory.map((s) => s.cpu_percent)}
+        />
+        <MetricsHistoryChart
+          label="Memory"
+          color="#f59e0b"
+          values={mergedHistory.map((s) => s.memory_percent)}
+        />
+        <MetricsHistoryChart
+          label="Disk"
+          color="#3b82f6"
+          values={mergedHistory.map((s) => s.disk_percent)}
+        />
+      </div>
+    </div>
+  )
+}
+
+function HeartbeatRow({ lastHeartbeatAt }: { lastHeartbeatAt: string | null }) {
+  return (
+    <div className="px-5 pt-4 pb-5">
+      <div className="w-full bg-slate-700 rounded-lg px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" aria-hidden="true" />
+          <span className="text-slate-400 text-xs font-medium">Heartbeat</span>
+        </div>
+        <span className="text-slate-200 text-xs font-mono">{formatHeartbeat(lastHeartbeatAt)}</span>
+      </div>
+    </div>
+  )
+}
+
 export default function HomeDashboard() {
   const [deviceName, setDeviceName] = useState('My Device')
   const [deviceId, setDeviceId] = useState<string | null>(null)
@@ -310,80 +577,24 @@ export default function HomeDashboard() {
   const androidNote = isAndroidNativeAgentAvailable()
     ? ANDROID_SHELL_NOTE
     : ANDROID_BROWSER_NO_AGENT_NOTE
-  // The agent heartbeats every 30s. If we cannot reach the backend and the
-  // last known heartbeat is older than this, the device really is offline —
-  // not merely reconnecting.
-  const heartbeatStale = (() => {
-    const lastHeartbeatAt = status?.last_heartbeat_at ?? null
-    if (!lastHeartbeatAt) return true
-    // eslint-disable-next-line react-hooks/purity
-    return Date.now() - new Date(lastHeartbeatAt).getTime() > 90_000
-  })()
-  const statusUnreachable = statusCheckFailedAt !== null || !browserOnline
-  const isOnline = connectivity === 'online' && !statusUnreachable
-  // During a restart (e.g. after an update) the agent shuts down gracefully
-  // and the backend reports 'offline' immediately, even though the device is
-  // coming back. Treat a recently-seen device as "connecting" rather than
-  // "offline" so the UI shows the reconnecting checklist instead of a red
-  // OFFLINE flash. A genuinely offline device has a stale last heartbeat.
-  const recentlyResumedOffline =
-    lifecycle === 'active' && connectivity === 'offline' && recentlyResumed
-  const recentlySeen = lifecycle === 'active' && !heartbeatStale
-  // When the browser itself is offline, or the status poll failed and the last
-  // heartbeat is stale, show OFFLINE. A failed poll with a fresh heartbeat is
-  // CONNECTING (a brief blip). With no status at all we stay CONNECTING —
-  // there is nothing trustworthy to report yet.
-  const isOffline =
-    !browserOnline ||
-    (statusCheckFailedAt !== null && status !== null && heartbeatStale) ||
-    (statusCheckFailedAt === null &&
-      connectivity === 'offline' &&
-      !recentlySeen &&
-      !recentlyResumedOffline)
-  // 'unknown' (no heartbeat yet — e.g. right after provisioning) renders as
-  // CONNECTING instead of alarming red OFFLINE.
-  const isConnecting = !isOnline && !isOffline
-
-  // Prompt the owner to grant access until both tiers are granted. Until then
-  // no telemetry flows, so the CPU/Memory/Disk gauges stay empty.
-  const monitorGranted =
-    !!devicePermissions && MONITOR_KEYS.every((k) => devicePermissions[k] === true)
-  const manageGranted =
-    !!devicePermissions && devicePermissions[resolveManageKey(deviceCapabilities)] === true
-  const showAccessPrompt = isOnline && devicePermissions !== null && !(monitorGranted && manageGranted)
-
-  const statusStyles = isOnline
-    ? {
-        card: 'bg-emerald-950 border border-emerald-800',
-        circle: 'border-emerald-400 bg-emerald-900',
-        text: 'text-emerald-400',
-        label: 'SECURE — ONLINE',
-        dot: 'bg-emerald-400 animate-pulse',
-      }
-    : isConnecting
-      ? {
-          card: 'bg-amber-950 border border-amber-800',
-          circle: 'border-amber-400 bg-amber-900',
-          text: 'text-amber-400',
-          label: 'CONNECTING…',
-          dot: 'bg-amber-400 animate-pulse',
-        }
-      : {
-          card: 'bg-red-950 border border-red-800',
-          circle: 'border-red-400 bg-red-900',
-          text: 'text-red-400',
-          label: 'OFFLINE',
-          dot: 'bg-red-500',
-        }
-  const cpu = metrics?.cpu_percent ?? 0
-  const mem = metrics?.memory_percent ?? 0
-  const disk = metrics?.disk_percent ?? 0
+  const { isOnline, isConnecting } = resolveDisplayState({
+    browserOnline,
+    connectivity,
+    lifecycle,
+    status,
+    statusCheckFailedAt,
+    recentlyResumed,
+  })
+  const showAccessPrompt = shouldShowAccessPrompt(isOnline, devicePermissions, deviceCapabilities)
+  const statusStyles = statusStylesFor(isOnline, isConnecting)
 
   if (lifecycle === 'unpaired') {
     return (
       <CenterScreen cardClassName="text-center">
         <p className="text-red-400 font-bold text-lg">Device unpaired</p>
-        <p className="text-slate-400 text-sm mt-2">This device is no longer active. Please re-enrol.</p>
+        <p className="text-slate-400 text-sm mt-2">
+          This device is no longer active. Please re-enrol.
+        </p>
       </CenterScreen>
     )
   }
@@ -401,130 +612,23 @@ export default function HomeDashboard() {
         </div>
       }
     >
-        <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
-        {/* Status Badge */}
-        <div className="px-5 pt-4">
-          <div className={`w-full rounded-xl p-4 flex items-center gap-3 ${statusStyles.card}`}>
-            <div className={`w-10 h-10 rounded-full flex items-center justify-center border-2 flex-shrink-0 ${statusStyles.circle}`}>
-              {isConnecting ? <RadarPing /> : <StatusDot className={statusStyles.dot} />}
-            </div>
-            <div>
-              <p className={`font-bold text-sm ${statusStyles.text}`}>
-                {statusStyles.label}
-              </p>
-              {showAccessPrompt && (
-                <p className="text-[11px] text-emerald-100/80 mt-0.5 leading-snug">
-                  Grant Monitor &amp; Manage access from the Perms page to enable telemetry.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
+      <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
+        <StatusSummary
+          statusStyles={statusStyles}
+          isConnecting={isConnecting}
+          showAccessPrompt={showAccessPrompt}
+        />
 
         {isConnecting && (
-          <ConnectionChecklist
-            deviceId={deviceId}
-            status={status}
-            connectivity={connectivity}
-          />
+          <ConnectionChecklist deviceId={deviceId} status={status} connectivity={connectivity} />
         )}
 
-        {androidShell && !isOnline && (
-          <div className="px-5 pt-2">
-            <p className="rounded-lg border border-amber-900/60 bg-amber-950/40 p-3 text-xs text-amber-200">
-              {androidNote}
-            </p>
-          </div>
-        )}
-
-        {/* Suspended banner */}
-        {lifecycle === 'suspended' && (
-          <div className="px-5 pt-3">
-            <div className="bg-orange-950 border border-orange-800 rounded-xl p-3 text-center">
-              <p className="text-orange-400 text-xs font-medium">DEVICE SUSPENDED</p>
-              <p className="text-orange-300 text-xs mt-1">Contact your administrator to resume service.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Gauge Rings */}
-        <div className="px-5 pt-5">
-          <p className="text-slate-500 text-xs font-medium mb-3 uppercase tracking-widest">Device Resource Usage</p>
-          <div className="flex justify-around">
-            <GaugeRing label="CPU" value={cpu} color="#10b981" />
-            <GaugeRing label="Memory" value={mem} color="#f59e0b" />
-            <GaugeRing label="Disk" value={disk} color="#3b82f6" />
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="bg-slate-700 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-400 text-xs">Network</span>
-              <span className="text-slate-200 text-xs font-mono">
-                {metrics?.network_latency_ms != null ? `${metrics.network_latency_ms.toFixed(1)}ms` : '—'}
-              </span>
-            </div>
-            <div className="bg-slate-700 rounded-lg px-3 py-2 flex items-center justify-between">
-              <span className="text-slate-400 text-xs">Uptime</span>
-              <span className="text-slate-200 text-xs font-mono">{formatUptime(metrics?.uptime_seconds ?? null)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* History charts */}
-        {(() => {
-          // Merge current metrics into history so the graph's last point
-          // matches the live reading.  Without this the graph lags behind
-          // the reading by up to one poll cycle and can look "empty" on first
-          // load because history arrives after metrics.
-          const mergedHistory = Array.isArray(history) ? [...history] : []
-          if (metrics && mergedHistory.length > 0) {
-            const last = mergedHistory[mergedHistory.length - 1]
-            // Only append if the current metric is newer than the last history sample
-            if (!last.timestamp || !metrics.timestamp || new Date(metrics.timestamp) > new Date(last.timestamp)) {
-              mergedHistory.push(metrics)
-            } else {
-              // Replace the last entry with the fresher metric
-              mergedHistory[mergedHistory.length - 1] = metrics
-            }
-          }
-          if (mergedHistory.length === 0) return null
-          return (
-            <div className="px-5 pt-5">
-              <p className="text-slate-500 text-xs font-medium mb-3 uppercase tracking-widest">History</p>
-              <div className="flex justify-around items-end">
-                <MetricsHistoryChart
-                  label="CPU"
-                  color="#10b981"
-                  values={mergedHistory.map((s) => s.cpu_percent)}
-                />
-                <MetricsHistoryChart
-                  label="Memory"
-                  color="#f59e0b"
-                  values={mergedHistory.map((s) => s.memory_percent)}
-                />
-                <MetricsHistoryChart
-                  label="Disk"
-                  color="#3b82f6"
-                  values={mergedHistory.map((s) => s.disk_percent)}
-                />
-              </div>
-            </div>
-          )
-        })()}
-
-        {/* Heartbeat */}
-        <div className="px-5 pt-4 pb-5">
-          <div className="w-full bg-slate-700 rounded-lg px-4 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-red-400 animate-pulse" aria-hidden="true" />
-              <span className="text-slate-400 text-xs font-medium">Heartbeat</span>
-            </div>
-            <span className="text-slate-200 text-xs font-mono">
-              {formatHeartbeat(status?.last_heartbeat_at ?? null)}
-            </span>
-          </div>
-        </div>
-
-        </div>
+        <AndroidGuidance androidShell={androidShell} isOnline={isOnline} androidNote={androidNote} />
+        <SuspendedBanner lifecycle={lifecycle} />
+        <ResourceUsage metrics={metrics} />
+        <HistoryCharts history={history} metrics={metrics} />
+        <HeartbeatRow lastHeartbeatAt={status?.last_heartbeat_at ?? null} />
+      </div>
     </AppFrame>
   )
 }

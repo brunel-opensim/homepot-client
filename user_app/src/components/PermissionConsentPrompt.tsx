@@ -29,6 +29,44 @@ function permissionLabel(permission: string): string {
   return PERMISSION_LABELS[permission] ?? permission
 }
 
+function buildDecisionPatch(
+  permission: string,
+  capabilities: Record<string, boolean>,
+  granted: boolean,
+): Record<string, boolean> {
+  // The owner-facing decision is per tier, so resolving a request updates the
+  // whole (supported) group — accepting "Monitor device" turns on every monitor
+  // key, keeping the Permissions page toggles consistent.
+  const groupKeys = MANAGE_KEYS.includes(permission) ? [permission] : MONITOR_KEYS
+  const patch: Record<string, boolean> = {}
+  for (const key of groupKeys) {
+    if (capabilities[key]) patch[key] = granted
+  }
+  if (Object.keys(patch).length === 0) patch[permission] = granted
+  return patch
+}
+
+function decisionResultMessage(permission: string, granted: boolean): string {
+  return granted
+    ? `Permission '${permission}' granted by device owner`
+    : `Permission '${permission}' denied by device owner`
+}
+
+async function deprovisionAfterRevoke(
+  isRootManage: boolean,
+  granted: boolean,
+  isRealDevice: boolean,
+): Promise<void> {
+  // Revoking Manage strips the OS elevation autonomously (no prompt). The
+  // backend revoke already blocked dispatch, so a failed strip is surfaced as
+  // a warning, never as a failed request.
+  if (!isRootManage || granted || !isRealDevice || !window.electronAPI?.elevation) return
+  const res = await window.electronAPI.elevation.deprovision()
+  if (res && res.deprovisioned === false) {
+    console.warn('Managed elevation deprovision on revoke failed:', res.reason)
+  }
+}
+
 export default function PermissionConsentPrompt() {
   const [request, setRequest] = useState<PendingCommand | null>(null)
   const [busy, setBusy] = useState(false)
@@ -164,20 +202,11 @@ export default function PermissionConsentPrompt() {
       // Manage tier: granting root_access must surface in the OS, not just the
       // backend. Android's manage_access is non-root and skips the elevation
       // layer.
-      const isManageTier = MANAGE_KEYS.includes(permission)
       const isRootManage = permission === MANAGE_KEY && capabilities[MANAGE_KEY]
       // Emulated devices simulate everything in-process; never surface the OS
       // admin prompt or sudo layer for them.
       const isRealDevice = enrollmentMethodRef.current !== 'emulated'
-      // The owner-facing decision is per tier, so resolving a request updates
-      // the whole (supported) group — accepting "Monitor device" turns on every
-      // monitor key, keeping the Permissions page toggles consistent.
-      const groupKeys = isManageTier ? [permission] : MONITOR_KEYS
-      const patch: Record<string, boolean> = {}
-      for (const key of groupKeys) {
-        if (capabilities[key]) patch[key] = granted
-      }
-      if (Object.keys(patch).length === 0) patch[permission] = granted
+      const patch = buildDecisionPatch(permission, capabilities, granted)
 
       await applyPermissionsWithElevation({
         deviceId: dId,
@@ -191,19 +220,9 @@ export default function PermissionConsentPrompt() {
         permission,
         action,
         granted,
-        message: granted
-          ? `Permission '${permission}' granted by device owner`
-          : `Permission '${permission}' denied by device owner`,
+        message: decisionResultMessage(permission, granted),
       })
-      // Revoking Manage strips the OS elevation autonomously (no prompt). The
-      // backend revoke already blocked dispatch, so a failed strip is surfaced
-      // as a warning, never as a failed request.
-      if (isRootManage && !granted && isRealDevice && window.electronAPI?.elevation) {
-        const res = await window.electronAPI.elevation.deprovision()
-        if (res && res.deprovisioned === false) {
-          console.warn('Managed elevation deprovision on revoke failed:', res.reason)
-        }
-      }
+      await deprovisionAfterRevoke(isRootManage, granted, isRealDevice)
       handledRef.current.add(cmd.command_id)
       setRequest(null)
       requestRef.current = null

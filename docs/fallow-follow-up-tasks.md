@@ -60,8 +60,7 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
   - `src/pages/Sites/SiteDetail.jsx` (`SiteDetail`)
   - `src/pages/Dashboard.jsx` (`Dashboard`)
   - `src/pages/Device/PushReview.jsx` (`PushReview`)
-- Open: F7 - refactor the highest-complexity functions:
-  - `DeviceWidgets.jsx`: `DeviceInfoWidget`
+- Partial: F7 - `DeviceWidgets.jsx` `DeviceInfoWidget` refactored into focused sections with status lookup tables and helpers; remaining functions Open:
   - `DeviceDetail.jsx`: `Device`, `handleTerminalSubmit`, `handleDirectConnect`
   - `DeviceHistory.jsx`: `DeviceHistory`
   - `AskAIWidget.jsx`: `AskAIWidget`
@@ -85,14 +84,12 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
   - `child.on("exit")`
   - `executeServiceCommand`
   - update-check and source-update flows
-- Open: U9 - refactor high-complexity views and helpers:
+- Partial: U9 - refactored and complexity findings cleared for:
   - `src/views/HomeDashboard.tsx`: `HomeDashboard`
-  - `src/views/DeviceInfo.tsx`: `DeviceInfo`, `build`
-  - `src/views/Permissions.tsx`: `Permissions`, `syncGroup`
-  - `src/views/SetupWizard.tsx`: `handleComplete`, `Step1`, `ReviewStep`
   - `src/components/PermissionConsentPrompt.tsx`: `respond`
-  - `src/utils/deviceIdentity.ts`: `nativeOSDetails`
+  - `src/utils/deviceIdentity.ts`: `nativeOSDetails` (also fixed `darwin` being classified as Windows)
   - `electron/serviceCommands.ts`: `planServiceCommand`
+  - Remaining Open: `src/views/DeviceInfo.tsx` (`DeviceInfo`, `build`), `src/views/Permissions.tsx` (`Permissions`, `syncGroup`), `src/views/SetupWizard.tsx` (`handleComplete`, `Step1`, `ReviewStep`)
 
 ## P4: Tests and coverage
 
@@ -131,3 +128,9 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 - Frontend: 0 duplication findings (0.0% duplicated); dead-code remains 0; 272 tests passed; lint, format check, and build passed.
 - User App: 0 duplication findings (0.0% duplicated); dead-code remains 0; 248 tests passed; lint and build passed.
 - Fallow dead-code and duplication gates pass in both projects after P2.
+
+## P3 Progress Snapshot
+
+- Frontend: complexity findings reduced from 148 to 144 (high cognitive 25 to 23, high cyclomatic 20 to 18); `DeviceInfoWidget` and the Agents sort comparator complexity findings cleared. Added `agentSort` unit tests.
+- User App: complexity findings reduced from 110 to 102 (high cognitive 25 to 21, high cyclomatic 10 to 6); `deviceIdentity` has 0 findings; `HomeDashboard`, `PermissionConsentPrompt`, and `planServiceCommand` complexity findings cleared. Added Windows/macOS identity tests and start/stop program tests.
+- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8, remaining U9).
