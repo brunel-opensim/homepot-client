@@ -18,11 +18,9 @@ import type {
 } from '../services/api'
 import { ApiError } from '../services/api'
 import {
-  getAndroidAgentStatus,
   getRecentAndroidLogs,
   isAndroidNativeAgentAvailable,
 } from '../services/androidAgent'
-import type { AndroidAgentStatus } from '../services/androidAgent'
 import { APP_EVENTS_POLL_MS, DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
 
 interface AppLogEntry {
@@ -117,33 +115,6 @@ function alertSeverityDot(severity: string): string {
   return ALERT_SEVERITY_DOT[severity.toLowerCase()] ?? 'bg-slate-400'
 }
 
-const LOCAL_HEALTH_META: Record<string, { label: string; dot: string }> = {
-  healthy: { label: 'Healthy', dot: 'bg-emerald-500' },
-  starting: { label: 'Starting', dot: 'bg-sky-500' },
-  restarting: { label: 'Restarting', dot: 'bg-amber-500' },
-  error: { label: 'Error', dot: 'bg-red-500' },
-  stopped: { label: 'Stopped', dot: 'bg-slate-500' },
-}
-
-function localHealthMeta(value: string | undefined): { label: string; dot: string } {
-  return LOCAL_HEALTH_META[(value || '').toLowerCase()] ?? { label: 'Unknown', dot: 'bg-slate-500' }
-}
-
-const BACKEND_STATE_META: Record<string, { label: string; dot: string }> = {
-  online: { label: 'Online', dot: 'bg-emerald-500' },
-  unreachable: { label: 'Unreachable', dot: 'bg-amber-500' },
-  unknown: { label: 'Unknown', dot: 'bg-slate-500' },
-}
-
-function backendStateMeta(value: string | undefined): { label: string; dot: string } {
-  return (
-    BACKEND_STATE_META[(value || '').toLowerCase()] ?? {
-      label: 'Unknown',
-      dot: 'bg-slate-500',
-    }
-  )
-}
-
 function Row({
   title,
   subtitle,
@@ -169,7 +140,6 @@ function Row({
 
 export default function Logs() {
   const [logs, setLogs] = useState<AppLogEntry[]>([])
-  const [agentStatus, setAgentStatus] = useState<AndroidAgentStatus | null>(null)
   const [deviceLogs, setDeviceLogs] = useState<DeviceLog[]>([])
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([])
   const [alerts, setAlerts] = useState<AlertEvent[]>([])
@@ -187,16 +157,10 @@ export default function Logs() {
     localPollInFlight.current = true
     try {
       if (isAndroidNativeAgentAvailable()) {
-        const [entries, status] = await Promise.all([
-          getRecentAndroidLogs(15),
-          getAndroidAgentStatus().catch(() => null),
-        ])
-        setLogs(entries)
-        setAgentStatus(status)
+        setLogs(await getRecentAndroidLogs(15))
         setError('')
         return
       }
-      setAgentStatus(null)
       const getRecentLogs = window.electronAPI?.app.getRecentLogs
       if (!getRecentLogs) {
         setError('Application logs are available in the desktop app.')
@@ -340,45 +304,6 @@ export default function Logs() {
 
         {/* Content — scrollable logs, header + tab bar stay fixed */}
         <div className="px-5 py-2 flex-1 overflow-y-auto min-h-0 logs-scroll">
-          {agentStatus && (
-            <div
-              className="mb-2 mt-2 rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2"
-              data-testid="android-local-health"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-500 text-[10px] font-medium uppercase tracking-widest">
-                  Local Agent
-                </span>
-                <span className="flex items-center gap-1.5 text-xs text-slate-200">
-                  <span
-                    className={`w-2 h-2 rounded-full ${localHealthMeta(agentStatus.localHealth).dot}`}
-                  />
-                  {localHealthMeta(agentStatus.localHealth).label}
-                </span>
-              </div>
-              <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
-                <span className="flex items-center gap-1.5 text-slate-400">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${backendStateMeta(agentStatus.backendReachability).dot}`}
-                  />
-                  Backend: {backendStateMeta(agentStatus.backendReachability).label}
-                </span>
-                {agentStatus.restartCount > 0 && (
-                  <span className="text-slate-500">Restarts: {agentStatus.restartCount}</span>
-                )}
-              </div>
-              {agentStatus.lastRuntimeError && (
-                <p className="mt-1 text-[11px] text-amber-300 break-words">
-                  Last restart: {agentStatus.lastRuntimeError}
-                </p>
-              )}
-              {agentStatus.backendReachability === 'unreachable' && agentStatus.lastBackendError && (
-                <p className="mt-1 text-[11px] text-slate-500 break-words">
-                  Backend detail: {agentStatus.lastBackendError}
-                </p>
-              )}
-            </div>
-          )}
           {(diagnosticsGated || jobHistoryGated) && (
             <p className="text-slate-500 text-xs italic pb-2 pt-2">
               Device diagnostics are hidden — grant Monitor access to this device to view

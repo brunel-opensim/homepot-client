@@ -359,10 +359,10 @@ files/
   local agent healthy`), crash/hang restart reasons from the supervisor, and
   `Previous agent runtime ended unexpectedly; recovered` after kill/power loss
   detected via the clean-shutdown marker. It rotates at 1 MiB with 2 backups.
-  The Android Logs page also renders a compact Local Agent status strip from
-  `AgentStatus` (`localHealth`, `backendReachability`, `restartCount`, and
-  `lastRuntimeError`) so local runtime health is distinguishable from backend
-  connectivity without restoring the removed Agent Runtime card.
+  The Android Logs page does not render a separate Local Agent status section;
+  all User App platforms share the same Logs layout. Local runtime health
+  remains available through `AgentStatus`, the foreground notification, and
+  the Application Events log.
 - On Android, the previous native restart reason is passed into the next
   Python startup config as `last_restart_reason`. Python includes restart
   context in its `lifecycle_changed` bridge event and backend `agent_started`
