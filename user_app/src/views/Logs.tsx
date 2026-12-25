@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import TabBar from '../components/TabBar'
-import Icon from '../components/Icon'
+import AppFrame from '../components/AppFrame'
 import { credentialStorage } from '../services/credentialStorage'
 import {
   fetchDeviceLogs,
@@ -280,19 +279,7 @@ export default function Logs() {
   }, [refresh, devicePoller])
 
   return (
-    <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
-      <div className="w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
-        {/* Header — stays fixed */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
-          <div>
-            <h1 className="text-slate-100 font-bold text-base tracking-wide">HOMEPOT Agent</h1>
-            <p className="text-slate-500 text-xs">Application Logs</p>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center">
-            <span className="text-base"><Icon name="logs" /></span>
-          </div>
-        </div>
-
+    <AppFrame subtitle="Application Logs" icon="logs">
         {/* Error banner */}
         {error && (
           <div className="px-5 pt-3 shrink-0">
@@ -445,10 +432,6 @@ export default function Logs() {
             ))
           )}
         </div>
-
-        {/* Tab Bar */}
-        <TabBar />
-      </div>
-    </div>
+    </AppFrame>
   )
 }

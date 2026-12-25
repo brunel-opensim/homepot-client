@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { credentialStorage } from '../services/credentialStorage';
-import { claimDevice, fetchDeviceCatalog, type DeviceCatalog } from '../services/api';
+import { claimDevice } from '../services/api';
+import useDeviceCatalog from '../hooks/useDeviceCatalog';
 import { backendBaseUrl } from '../config/api';
 import { browserOSDetails, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity';
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy';
@@ -12,7 +13,7 @@ export default function ClaimDevice() {
   const { setDeviceInfo, setIsProvisioned } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null);
+  const catalog = useDeviceCatalog();
   const [form, setForm] = useState({
     intentId: '',
     claimToken: '',
@@ -39,18 +40,6 @@ export default function ClaimDevice() {
       }
     }
     void detect()
-    return () => { cancelled = true }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false
-    fetchDeviceCatalog()
-      .then((data) => {
-        if (!cancelled) setCatalog(data)
-      })
-      .catch(() => {
-        // The role list falls back to a small legacy set on failure.
-      })
     return () => { cancelled = true }
   }, []);
 

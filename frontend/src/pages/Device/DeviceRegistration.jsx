@@ -1,31 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import api from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
-import useFormData from '@/hooks/useFormData';
-import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import useDeviceForm from '@/hooks/useDeviceForm';
 import { buildDevicePayload } from '@/utils/deviceTaxonomy';
 
 export default function DeviceRegistration() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const catalog = useDeviceCatalog();
+  const { navigate, location, catalog, formData, setFormData, handleChange, sites, setSites } =
+    useDeviceForm();
 
-  const [formData, setFormData, handleChange] = useFormData({
-    name: '',
-    device_id: '',
-    device_role: '',
-    os_details: '',
-    site_id: '',
-    ip_address: '',
-    mac_address: '',
-    firmware_version: '',
-  });
-
-  const [sites, setSites] = useState([]);
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -72,7 +57,7 @@ export default function DeviceRegistration() {
     };
 
     fetchSites();
-  }, [location, setFormData]);
+  }, [location, setFormData, setSites]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

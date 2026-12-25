@@ -1,33 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import api from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Toast } from '@/components/ui/Toast';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
-import useFormData from '@/hooks/useFormData';
-import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import useDeviceForm from '@/hooks/useDeviceForm';
 import { buildDevicePayload, resolveRoleKey } from '@/utils/deviceTaxonomy';
 
 export default function DeviceSettings() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const catalog = useDeviceCatalog();
+  const { navigate, location, catalog, formData, setFormData, handleChange, sites, setSites } =
+    useDeviceForm();
 
-  const [formData, setFormData, handleChange] = useFormData({
-    name: '',
-    device_id: '',
-    device_role: '',
-    os_details: '',
-    site_id: '',
-    ip_address: '',
-    mac_address: '',
-    firmware_version: '',
-  });
-
-  const [sites, setSites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);

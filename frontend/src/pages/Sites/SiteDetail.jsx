@@ -27,6 +27,7 @@ import { Card } from '@/components/ui/card';
 import DataTable from '@/components/ui/DataTable';
 import DeviceDeleteDialog from '@/components/Devices/DeviceDeleteDialog';
 import BootstrapKeyDialog from '@/components/Sites/BootstrapKeyDialog';
+import useCopySiteId from '@/hooks/useCopySiteId';
 
 // Health buckets mirror the backend HealthState enum (healthy/warning/error/
 // maintenance/unknown). Clickable dots filter the Associated Devices table.
@@ -61,21 +62,9 @@ export default function SiteDetail() {
   // Bootstrap key dialog state
   const [isBootstrapKeyOpen, setIsBootstrapKeyOpen] = useState(false);
 
-  const [copiedSiteId, setCopiedSiteId] = useState(null);
+  const { copiedSiteId, copySiteId } = useCopySiteId();
 
   const isArchived = site ? site.is_active === false : false;
-
-  const handleCopySiteId = async () => {
-    const siteId = site.site_id || site.id;
-    if (!siteId) return;
-    try {
-      await navigator.clipboard.writeText(siteId);
-      setCopiedSiteId(siteId);
-      setTimeout(() => setCopiedSiteId(null), 2000);
-    } catch {
-      console.error('Failed to copy site ID');
-    }
-  };
 
   const refreshStats = useCallback(async () => {
     try {
@@ -258,7 +247,7 @@ export default function SiteDetail() {
               <div className="flex items-center gap-1.5 text-teal-400/80 font-mono text-sm mb-2">
                 Site ID: {site.site_id || site.id}
                 <button
-                  onClick={handleCopySiteId}
+                  onClick={() => copySiteId(site)}
                   className="p-0.5 rounded text-gray-400 hover:text-teal-400 transition-colors shrink-0"
                   title="Copy Site ID"
                 >

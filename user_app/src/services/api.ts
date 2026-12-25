@@ -173,42 +173,73 @@ function asApiError(message: string, status: number): ApiError {
   return new ApiError(message, status)
 }
 
-export async function fetchDevice(deviceId: string, apiKey: string): Promise<DeviceRecord> {
-  const res = await fetchWithTimeout(`${apiBaseUrl}/devices/device/${deviceId}`, {
+async function fetchDeviceResource<T>(
+  deviceId: string,
+  apiKey: string,
+  path: string,
+  errorContext: string,
+  unwrapData = false,
+): Promise<T> {
+  const res = await fetchWithTimeout(`${apiBaseUrl}${path}`, {
     headers: deviceAuthHeaders(deviceId, apiKey),
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch device (${res.status})`, res.status)
+    throw asApiError(body.detail || `${errorContext} (${res.status})`, res.status)
   }
-  return res.json()
+  const json = await res.json()
+  return (unwrapData ? json.data : json) as T
+}
+
+async function postJsonResource<T>(
+  path: string,
+  body: unknown,
+  errorContext: string,
+  unwrapData = false,
+): Promise<T> {
+  const res = await fetch(`${apiBaseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw asApiError(err.detail || `${errorContext} (${res.status})`, res.status)
+  }
+  const json = await res.json()
+  return (unwrapData ? json.data : json) as T
+}
+
+export async function fetchDevice(deviceId: string, apiKey: string): Promise<DeviceRecord> {
+  return fetchDeviceResource<DeviceRecord>(
+    deviceId,
+    apiKey,
+    `/devices/device/${deviceId}`,
+    'Failed to fetch device',
+  )
 }
 
 export async function fetchDeviceStatus(deviceId: string, apiKey: string): Promise<DeviceStatus> {
-  const res = await fetchWithTimeout(`${apiBaseUrl}/agent/${deviceId}/status`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch status (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as DeviceStatus
+  return fetchDeviceResource<DeviceStatus>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/status`,
+    'Failed to fetch status',
+    true,
+  )
 }
 
 export async function fetchDeviceMetrics(
   deviceId: string,
   apiKey: string,
 ): Promise<DeviceMetrics> {
-  const res = await fetchWithTimeout(`${apiBaseUrl}/agent/${deviceId}/metrics`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch metrics (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as DeviceMetrics
+  return fetchDeviceResource<DeviceMetrics>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/metrics`,
+    'Failed to fetch metrics',
+    true,
+  )
 }
 
 export async function fetchDeviceMetricsHistory(
@@ -216,28 +247,23 @@ export async function fetchDeviceMetricsHistory(
   apiKey: string,
   limit = 100,
 ): Promise<DeviceMetrics[]> {
-  const res = await fetchWithTimeout(
-    `${apiBaseUrl}/agent/${deviceId}/metrics/history?limit=${limit}`,
-    { headers: deviceAuthHeaders(deviceId, apiKey) },
+  return fetchDeviceResource<DeviceMetrics[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/metrics/history?limit=${limit}`,
+    'Failed to fetch metrics history',
+    true,
   )
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch metrics history (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as DeviceMetrics[]
 }
 
 export async function fetchPermissions(deviceId: string, apiKey: string): Promise<PermissionsResponse> {
-  const res = await fetchWithTimeout(`${apiBaseUrl}/devices/device/${deviceId}/permissions`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch permissions (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as PermissionsResponse
+  return fetchDeviceResource<PermissionsResponse>(
+    deviceId,
+    apiKey,
+    `/devices/device/${deviceId}/permissions`,
+    'Failed to fetch permissions',
+    true,
+  )
 }
 
 export async function verifyDeviceCredentials(deviceId: string, apiKey: string): Promise<boolean> {
@@ -281,34 +307,24 @@ export async function bootstrapProvision(body: {
   os_details: string
   bootstrap_key: string
 }): Promise<{ device_id: string; api_key: string; site_id: string }> {
-  const res = await fetch(`${apiBaseUrl}/devices/bootstrap-provision`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw asApiError(err.detail || `Provision failed (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data
+  return postJsonResource<{ device_id: string; api_key: string; site_id: string }>(
+    '/devices/bootstrap-provision',
+    body,
+    'Provision failed',
+    true,
+  )
 }
 
 export async function verifyBootstrapCredentials(body: {
   site_id: string
   bootstrap_key: string
 }): Promise<{ verified: boolean }> {
-  const res = await fetch(`${apiBaseUrl}/devices/verify-bootstrap`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw asApiError(err.detail || `Site verification failed (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data
+  return postJsonResource<{ verified: boolean }>(
+    '/devices/verify-bootstrap',
+    body,
+    'Site verification failed',
+    true,
+  )
 }
 
 export async function checkDeviceName(body: {
@@ -316,17 +332,12 @@ export async function checkDeviceName(body: {
   bootstrap_key: string
   device_name: string
 }): Promise<{ available: boolean }> {
-  const res = await fetch(`${apiBaseUrl}/devices/check-name`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw asApiError(err.detail || `Name check failed (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data
+  return postJsonResource<{ available: boolean }>(
+    '/devices/check-name',
+    body,
+    'Name check failed',
+    true,
+  )
 }
 
 export async function claimDevice(body: {
@@ -337,16 +348,11 @@ export async function claimDevice(body: {
   device_role?: string
   os_details: string
 }): Promise<{ device_id: string; api_key: string; site_id: string }> {
-  const res = await fetch(`${apiBaseUrl}/enrolment-intents/${body.intent_id}/claim`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw asApiError(err.detail || `Claim failed (${res.status})`, res.status)
-  }
-  const json = await res.json()
+  const json = await postJsonResource<{
+    device_id: string
+    api_key: string
+    site_id: string
+  }>(`/enrolment-intents/${body.intent_id}/claim`, body, 'Claim failed')
   return {
     device_id: json.device_id,
     api_key: json.api_key,
@@ -417,14 +423,12 @@ export async function fetchPendingCommands(
   deviceId: string,
   apiKey: string,
 ): Promise<PendingCommand[]> {
-  const res = await fetch(`${apiBaseUrl}/devices/pending`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch pending commands (${res.status})`, res.status)
-  }
-  return res.json()
+  return fetchDeviceResource<PendingCommand[]>(
+    deviceId,
+    apiKey,
+    '/devices/pending',
+    'Failed to fetch pending commands',
+  )
 }
 
 export async function ackCommand(
@@ -492,15 +496,13 @@ export async function fetchDeviceLogs(
   apiKey: string,
   limit = 50,
 ): Promise<DeviceLog[]> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/logs?limit=${limit}`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch logs (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as DeviceLog[]
+  return fetchDeviceResource<DeviceLog[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/logs?limit=${limit}`,
+    'Failed to fetch logs',
+    true,
+  )
 }
 
 export async function fetchDeviceAuditEvents(
@@ -508,15 +510,13 @@ export async function fetchDeviceAuditEvents(
   apiKey: string,
   limit = 50,
 ): Promise<AuditEvent[]> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/audit?limit=${limit}`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch audit events (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as AuditEvent[]
+  return fetchDeviceResource<AuditEvent[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/audit?limit=${limit}`,
+    'Failed to fetch audit events',
+    true,
+  )
 }
 
 export async function fetchDeviceCommandHistory(
@@ -524,15 +524,13 @@ export async function fetchDeviceCommandHistory(
   apiKey: string,
   limit = 50,
 ): Promise<CommandHistoryEntry[]> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/commands?limit=${limit}`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch command history (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as CommandHistoryEntry[]
+  return fetchDeviceResource<CommandHistoryEntry[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/commands?limit=${limit}`,
+    'Failed to fetch command history',
+    true,
+  )
 }
 
 export async function fetchDeviceAlerts(
@@ -540,15 +538,13 @@ export async function fetchDeviceAlerts(
   apiKey: string,
   limit = 50,
 ): Promise<AlertEvent[]> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/alerts?limit=${limit}`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch alerts (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as AlertEvent[]
+  return fetchDeviceResource<AlertEvent[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/alerts?limit=${limit}`,
+    'Failed to fetch alerts',
+    true,
+  )
 }
 
 export async function fetchDeviceJobHistory(
@@ -556,13 +552,11 @@ export async function fetchDeviceJobHistory(
   apiKey: string,
   limit = 50,
 ): Promise<JobHistoryEntry[]> {
-  const res = await fetch(`${apiBaseUrl}/agent/${deviceId}/jobs?limit=${limit}`, {
-    headers: deviceAuthHeaders(deviceId, apiKey),
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw asApiError(body.detail || `Failed to fetch job history (${res.status})`, res.status)
-  }
-  const json = await res.json()
-  return json.data as JobHistoryEntry[]
+  return fetchDeviceResource<JobHistoryEntry[]>(
+    deviceId,
+    apiKey,
+    `/agent/${deviceId}/jobs?limit=${limit}`,
+    'Failed to fetch job history',
+    true,
+  )
 }

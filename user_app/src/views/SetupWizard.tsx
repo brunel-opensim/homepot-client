@@ -3,7 +3,8 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
-import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials, fetchDeviceCatalog, type DeviceCatalog } from '../services/api'
+import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials } from '../services/api'
+import useDeviceCatalog from '../hooks/useDeviceCatalog'
 import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
 import {
   getAndroidAgentStatus,
@@ -228,22 +229,10 @@ function Step1() {
   const [deviceType, setDeviceType] = useState(setupState.deviceType)
   const [deviceOs, setDeviceOs] = useState(setupState.deviceOs)
   const [detectedOs, setDetectedOs] = useState<string | null>(null)
-  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
+  const catalog = useDeviceCatalog()
   const [bootstrapKey, setBootstrapKey] = useState(setupState.bootstrapKey)
   const [credentialStatus, setCredentialStatus] = useState<'idle' | 'checking' | 'verified' | 'invalid' | 'unavailable'>('idle')
   const [nameStatus, setNameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle')
-
-  useEffect(() => {
-    let cancelled = false
-    fetchDeviceCatalog()
-      .then((data) => {
-        if (!cancelled) setCatalog(data)
-      })
-      .catch(() => {
-        // The role list falls back to the legacy options on failure.
-      })
-    return () => { cancelled = true }
-  }, [])
 
   // Keep Auto-detect selected by default while previewing what will be
   // resolved on Next. Users can still pick another OS from the themed list.
@@ -456,23 +445,11 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(false)
   const [provisionedLocally, setProvisionedLocally] = useState(Boolean(setupState.credentialsSaved))
   const [error, setError] = useState('')
-  const [catalog, setCatalog] = useState<DeviceCatalog | null>(null)
+  const catalog = useDeviceCatalog()
   const isDev = import.meta.env.DEV
   const selectedEmulator = EMULATOR_TYPES.find(t => t.value === emulatorType)
   const emulatorAvailable = Boolean(window.electronAPI?.emulator)
   const androidShell = isAndroidAppShell()
-
-  useEffect(() => {
-    let cancelled = false
-    fetchDeviceCatalog()
-      .then((data) => {
-        if (!cancelled) setCatalog(data)
-      })
-      .catch(() => {
-        // Fall back to the raw role key as the device_type.
-      })
-    return () => { cancelled = true }
-  }, [])
 
   const legacyType = roleToLegacyType(deviceType, catalog)
 

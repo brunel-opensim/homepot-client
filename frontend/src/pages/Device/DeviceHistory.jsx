@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Toast } from '@/components/ui/Toast';
 import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
+import useCommandCancel from '@/hooks/useCommandCancel';
 import { useAuth } from '@/hooks/useAuth';
 import {
   isOwnCommand,
@@ -365,14 +366,11 @@ export default function DeviceHistory() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [historyLimit, setHistoryLimit] = useState(Math.min(HISTORY_PAGE_SIZE, HISTORY_MAX_LIMIT));
   const [toast, setToast] = useState(null);
-  const [cancellingId, setCancellingId] = useState(null);
-  const [cancelTarget, setCancelTarget] = useState(null);
   const [colleagueAlert, setColleagueAlert] = useState(null);
 
   const { user } = useAuth();
   const currentUserEmail = user?.email || null;
   const seenCommandIds = useRef(new Set());
-  const [cancelError, setCancelError] = useState(null);
 
   const fetchData = useCallback(async () => {
     try {
@@ -412,6 +410,21 @@ export default function DeviceHistory() {
     const interval = setInterval(fetchData, DEVICE_POLL_MS);
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  const {
+    cancellingId,
+    cancelTarget,
+    cancelError,
+    openCancelDialog,
+    closeCancelDialog,
+    confirmCancel,
+  } = useCommandCancel({
+    cancelCommand: (commandId) => api.devices.cancelCommand(id, commandId),
+    onCancelled: () => {
+      setToast({ title: 'Cancelled', message: 'Command cancelled', type: 'success' });
+      fetchData();
+    },
+  });
 
   const openDetails = async (cmd) => {
     // The list only carries a compact result summary, so show it immediately
@@ -471,32 +484,6 @@ export default function DeviceHistory() {
         initialData: reuseData,
       },
     });
-  };
-
-  const openCancelDialog = (cmd) => {
-    setCancelError(null);
-    setCancelTarget(cmd);
-  };
-
-  const closeCancelDialog = () => {
-    if (cancellingId) return;
-    setCancelTarget(null);
-    setCancelError(null);
-  };
-
-  const confirmCancel = async () => {
-    if (!cancelTarget) return;
-    setCancellingId(cancelTarget.command_id);
-    try {
-      await api.devices.cancelCommand(id, cancelTarget.command_id);
-      setCancelTarget(null);
-      setToast({ title: 'Cancelled', message: 'Command cancelled', type: 'success' });
-      fetchData();
-    } catch (err) {
-      setCancelError(err?.message || 'Unknown error');
-    } finally {
-      setCancellingId(null);
-    }
   };
 
   const lastActor = useMemo(() => {

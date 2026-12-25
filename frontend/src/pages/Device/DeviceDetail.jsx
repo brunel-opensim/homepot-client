@@ -270,6 +270,16 @@ export default function Device() {
     setToast(null);
   }, []);
 
+  const navigateBackOrToSite = useCallback(() => {
+    if (location.state?.from === 'site' && location.state?.siteId) {
+      navigate(`/sites/${location.state.siteId}`);
+    } else if (device?.site_id) {
+      navigate(`/sites/${device.site_id}`);
+    } else {
+      navigate('/device');
+    }
+  }, [location.state, device?.site_id, navigate]);
+
   // Terminal State
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [terminalOutput, setTerminalOutput] = useState([]);
@@ -492,15 +502,7 @@ export default function Device() {
       });
       // The device is now inactive/unpaired, so it drops out of the active
       // list; leave the detail page once the toast has been seen.
-      setTimeout(() => {
-        if (location.state?.from === 'site' && location.state?.siteId) {
-          navigate(`/sites/${location.state.siteId}`);
-        } else if (device?.site_id) {
-          navigate(`/sites/${device.site_id}`);
-        } else {
-          navigate('/device');
-        }
-      }, 1200);
+      setTimeout(navigateBackOrToSite, 1200);
     } catch (err) {
       console.error('Failed to unpair device:', err);
       const msg =
@@ -1065,15 +1067,7 @@ export default function Device() {
           <div className="shrink-0 space-y-2 mb-4">
             <Button
               variant="ghost"
-              onClick={() => {
-                if (location.state?.from === 'site' && location.state?.siteId) {
-                  navigate(`/sites/${location.state.siteId}`);
-                } else if (device?.site_id) {
-                  navigate(`/sites/${device.site_id}`);
-                } else {
-                  navigate('/device');
-                }
-              }}
+              onClick={navigateBackOrToSite}
               className="pl-0 hover:pl-1 transition-all text-gray-400 hover:text-white hover:bg-transparent"
             >
               <ArrowLeft className="h-4 w-4 mr-2" />

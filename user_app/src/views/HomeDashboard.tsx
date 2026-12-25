@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import TabBar from '../components/TabBar'
+import AppFrame, { CenterScreen } from '../components/AppFrame'
 import Icon, { type IconName } from '../components/Icon'
 import GaugeRing from '../components/GaugeRing'
 import MetricsHistoryChart from '../components/MetricsHistoryChart'
@@ -381,34 +381,26 @@ export default function HomeDashboard() {
 
   if (lifecycle === 'unpaired') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
-        <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-8 text-center">
-          <p className="text-red-400 font-bold text-lg">Device unpaired</p>
-          <p className="text-slate-400 text-sm mt-2">This device is no longer active. Please re-enrol.</p>
-        </div>
-      </div>
+      <CenterScreen cardClassName="text-center">
+        <p className="text-red-400 font-bold text-lg">Device unpaired</p>
+        <p className="text-slate-400 text-sm mt-2">This device is no longer active. Please re-enrol.</p>
+      </CenterScreen>
     )
   }
 
   return (
-    <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
-      <div className="w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
-    
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
-          <div>
-            <h1 className="text-slate-100 font-bold text-base tracking-wide">HOMEPOT Agent</h1>
-            <p className="text-slate-500 text-xs">Digital Security Badge</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-300 text-sm font-medium">{deviceName}</span>
-            <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center text-base">
-              <Icon name={deviceIcon(deviceType)} />
-            </div>
+    <AppFrame
+      subtitle="Digital Security Badge"
+      icon="monitor"
+      headerRight={
+        <div className="flex items-center gap-2">
+          <span className="text-slate-300 text-sm font-medium">{deviceName}</span>
+          <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center text-base">
+            <Icon name={deviceIcon(deviceType)} />
           </div>
         </div>
-
-        {/* Scrollable content */}
+      }
+    >
         <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
         {/* Status Badge */}
         <div className="px-5 pt-4">
@@ -533,10 +525,6 @@ export default function HomeDashboard() {
         </div>
 
         </div>
-
-        {/* Tab Bar */}
-        <TabBar />
-      </div>
-    </div>
+    </AppFrame>
   )
 }

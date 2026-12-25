@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import TabBar from "../components/TabBar";
-import Icon from "../components/Icon";
+import AppFrame, { CenterScreen } from "../components/AppFrame";
 import { credentialStorage } from "../services/credentialStorage";
 import { PERMISSIONS_PAGE_POLL_MS } from "../config/polling";
 import {
@@ -13,9 +12,9 @@ import {
 import {
   fetchPermissions as fetchPermissionsApi,
   fetchDeviceStatus,
-  updatePermissions,
 } from "../services/api";
 import { recordAndroidAppEvent } from "../services/androidAgent";
+import { applyPermissionsWithElevation } from "../utils/elevation";
 
 interface PermissionEntry {
   key: string;
@@ -259,31 +258,14 @@ export default function Permissions() {
       const isRealDevice =
         (await credentialStorage.getMetadata("enrollment_method")) !== "emulated";
       try {
-        if (
-          isManage &&
-          enabled &&
-          keys.includes(MANAGE_KEY) &&
-          isRealDevice &&
-          window.electronAPI?.elevation
-        ) {
-          // Grant first, then install OS elevation. Installing before granting
-          // races with the agent's periodic elevation sync: the agent tears the
-          // helper down whenever it observes root_access=false, so a marker the
-          // installer creates moments before the grant lands can be removed
-          // again before we read it ("elevation marker was not created").
-          await updatePermissions(dId, aKey, patch);
-          const res = await window.electronAPI.elevation.install();
-          if (!res.installed) {
-            // Roll the grant back so consent never outlives a failed elevation
-            // install (e.g. a cancelled UAC prompt).
-            const revert: Record<string, boolean> = {};
-            for (const key of keys) revert[key] = false;
-            await updatePermissions(dId, aKey, revert);
-            throw new Error(res.reason || "Elevation setup failed — Manage access was not enabled");
-          }
-        } else {
-          await updatePermissions(dId, aKey, patch);
-        }
+        await applyPermissionsWithElevation({
+          deviceId: dId,
+          apiKey: aKey,
+          patch,
+          installElevation:
+            isManage && enabled && keys.includes(MANAGE_KEY) && isRealDevice,
+          failureMessage: "Elevation setup failed — Manage access was not enabled",
+        });
         if (clearsRootAccess && isRealDevice && window.electronAPI?.elevation) {
           // Autonomously strip the OS elevation after the backend revoke lands.
           const res = await window.electronAPI.elevation.deprovision();
@@ -348,34 +330,15 @@ export default function Permissions() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
-        <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-8 flex flex-col items-center gap-4">
-          <span className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-slate-400 text-sm">Loading permissions…</p>
-        </div>
-      </div>
+      <CenterScreen cardClassName="flex flex-col items-center gap-4">
+        <span className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-slate-400 text-sm">Loading permissions…</p>
+      </CenterScreen>
     );
   }
 
   return (
-    <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
-      <div className="w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
-          <div>
-            <h1 className="text-slate-100 font-bold text-base tracking-wide">
-              HOMEPOT Agent
-            </h1>
-            <p className="text-slate-500 text-xs">
-              Permissions & Access Control
-            </p>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center">
-            <span className="text-base"><Icon name="lock" /></span>
-          </div>
-        </div>
-
-        {/* Scrollable content */}
+    <AppFrame subtitle="Permissions & Access Control" icon="lock">
         <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
         {/* Description */}
         <div className="px-5 pt-4">
@@ -489,10 +452,6 @@ export default function Permissions() {
         </div>
 
         </div>
-
-        {/* Tab Bar */}
-        <TabBar />
-      </div>
-    </div>
+    </AppFrame>
   );
 }

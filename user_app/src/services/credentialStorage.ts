@@ -15,6 +15,7 @@
 
 import { Capacitor } from '@capacitor/core'
 import { HomepotAgent } from './homepotAgentPlugin'
+import type { UpdateCheckResult, UpdateStatePayload } from '../types/update'
 
 // ---------------------------------------------------------------------------
 // Electron API type declaration
@@ -98,50 +99,6 @@ declare global {
 // Types
 // ---------------------------------------------------------------------------
 
-type BuildMode = 'packaged' | 'source' | 'none'
-
-interface SourceUpdateInfo {
-  mode: 'source'
-  root: string
-  branch: string
-  headSha: string
-  behindCount: number
-  aheadCount: number
-  dirty: boolean
-  fetchSucceeded: boolean
-  latestTag: string | null
-  currentTag: string | null
-  error: string | null
-}
-
-export type UpdateState =
-  | { kind: 'idle'; channel?: BuildMode }
-  | { kind: 'checking'; channel?: BuildMode }
-  | { kind: 'available'; version: string; detail?: string; channel?: 'packaged' | 'source' }
-  | { kind: 'not-available'; detail?: string }
-  | { kind: 'downloading'; percent: number }
-  | { kind: 'updating'; detail?: string }
-  | { kind: 'downloaded'; version: string; detail?: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'disabled'; reason?: string }
-
-interface UpdateCheckResult {
-  mode: BuildMode
-  status: 'checking' | 'available' | 'not-available' | 'disabled' | 'error'
-  currentVersion?: string
-  version?: string
-  detail?: string
-  message?: string
-  info?: SourceUpdateInfo
-}
-
-export interface UpdateStatePayload {
-  state: UpdateState
-  currentVersion: string
-  mode: BuildMode
-  lastCheckedAt?: string | null
-}
-
 interface DeviceCredentials {
   deviceId: string
   apiKey: string
@@ -176,6 +133,20 @@ interface CredentialStorage {
 
   /** ``true`` if credentials are present (device is provisioned). */
   isProvisioned(): Promise<boolean>
+}
+
+function credentialsToRecord(creds: DeviceCredentials): Record<string, string> {
+  const data: Record<string, string> = {
+    device_id: creds.deviceId,
+    api_key: creds.apiKey,
+  }
+  if (creds.siteId) data.site_id = creds.siteId
+  if (creds.deviceName) data.device_name = creds.deviceName
+  if (creds.deviceType) data.device_type = creds.deviceType
+  if (creds.deviceOs) data.device_os = creds.deviceOs
+  if (creds.enrollmentMethod) data.enrollment_method = creds.enrollmentMethod
+  if (creds.backendUrl) data.backend_url = creds.backendUrl
+  return data
 }
 
 // ---------------------------------------------------------------------------
@@ -364,17 +335,7 @@ class LinuxFileStorage implements CredentialStorage {
 
   async save(creds: DeviceCredentials): Promise<void> {
     if (this.filePath) {
-      const data: Record<string, string> = {
-        device_id: creds.deviceId,
-        api_key: creds.apiKey,
-      }
-      if (creds.siteId) data.site_id = creds.siteId
-      if (creds.deviceName) data.device_name = creds.deviceName
-      if (creds.deviceType) data.device_type = creds.deviceType
-      if (creds.deviceOs) data.device_os = creds.deviceOs
-      if (creds.enrollmentMethod) data.enrollment_method = creds.enrollmentMethod
-      if (creds.backendUrl) data.backend_url = creds.backendUrl
-      await this.writeFile(data)
+      await this.writeFile(credentialsToRecord(creds))
     }
     // Also save to simulation storage for backward compat
     await this.fallback.save(creds)
@@ -440,17 +401,7 @@ class ElectronStorage implements CredentialStorage {
   }
 
   async save(creds: DeviceCredentials): Promise<void> {
-    const data: Record<string, string> = {
-      device_id: creds.deviceId,
-      api_key: creds.apiKey,
-    }
-    if (creds.siteId) data.site_id = creds.siteId
-    if (creds.deviceName) data.device_name = creds.deviceName
-    if (creds.deviceType) data.device_type = creds.deviceType
-    if (creds.deviceOs) data.device_os = creds.deviceOs
-    if (creds.enrollmentMethod) data.enrollment_method = creds.enrollmentMethod
-    if (creds.backendUrl) data.backend_url = creds.backendUrl
-    await this.api.save(data)
+    await this.api.save(credentialsToRecord(creds))
   }
 
   async getApiKey(): Promise<string | null> {
