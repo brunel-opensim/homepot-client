@@ -415,14 +415,35 @@ non-zero — it is `(0, 0)` on every build published to date.
 
 ### macOS signing and notarization
 
-macOS artifacts are not currently Developer ID signed or notarized. The
-packaging job logs `skipped macOS application code signing` because no
-`Developer ID Application` identity is configured. Downloaded DMG/ZIP builds
-trigger Gatekeeper warnings, and `electron-updater` / Squirrel.Mac self-updates
-require a validly signed app; notarization is also needed for clean first
-launch. Until Apple Developer ID signing and notarization secrets are wired
-into the packaging workflow, treat macOS updates as manual DMG/ZIP installs
-from the Downloads page and mark in-app auto-update on macOS as unverified.
+macOS artifacts are not currently Developer ID signed or notarized, because no
+Apple `Developer ID Application` identity is configured in CI. Earlier builds
+left the packaged app with Electron's original linker signature after the
+bundle was modified, so `codesign --verify --deep --strict` failed and
+Gatekeeper reported downloaded DMG copies as **damaged**.
+
+The packaging workflow now has two paths:
+
+- **No Developer ID credentials configured:** the macOS app is ad-hoc signed
+  (`--config.mac.identity=- --config.mac.hardenedRuntime=false`) after
+  packaging, and CI fails unless `codesign --verify --deep --strict` passes.
+  This prevents the "damaged" error. First launch is still not notarized, so
+  Gatekeeper may require **System Settings > Privacy & Security > Open
+  Anyway** (or right-click Open). Users upgrading from an older build that
+  already reports "damaged" can remove the stale quarantine flag once:
+  `xattr -dr com.apple.quarantine "/Applications/HOMEPOT Agent.app"`.
+- **Developer ID credentials configured:** add repository secrets
+  `MAC_CSC_LINK` (base64 `.p12` Developer ID Application certificate),
+  `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
+  `APPLE_TEAM_ID`. On non-PR builds the workflow passes them to
+  electron-builder for Developer ID signing and automatic notarization; CI
+  then requires `Authority=Developer ID Application` in the verified
+  signature. Pull-request builds never receive these secrets and use the
+  ad-hoc fallback.
+
+`electron-updater` / Squirrel.Mac self-updates require a validly signed app
+and a clean first launch requires notarization. Until the Apple secrets are
+configured and verified, treat macOS updates as manual DMG/ZIP installs from
+the Downloads page and mark in-app auto-update on macOS as unverified.
 
 ### Android APK signing
 

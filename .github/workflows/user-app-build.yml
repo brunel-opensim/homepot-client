@@ -1434,8 +1434,74 @@ jobs:
           fi
           grep -rhoE 'https?://[a-zA-Z0-9.:_-]+/api/v1' dist/assets/ | sort -u | head -3
 
+      - name: Check macOS signing credentials
+        id: macos_signing
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ github.event_name != 'pull_request' && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MAC_CSC_LINK" ] && [ -n "$MAC_CSC_KEY_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Package with electron-builder
-        run: npx electron-builder ${{ matrix.targets }} --publish never
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ github.event_name != 'pull_request' && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          MAC_APPLE_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_ID || '' }}
+          MAC_APPLE_APP_SPECIFIC_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          MAC_APPLE_TEAM_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
+          MACOS_SIGNING_AVAILABLE: ${{ steps.macos_signing.outputs.available }}
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.os }}" = "macos-latest" ] && [ "$MACOS_SIGNING_AVAILABLE" != "true" ]; then
+            # No Developer ID credentials: ad-hoc sign the packaged bundle so its
+            # resources are sealed. Without this the app keeps Electron's broken
+            # linker signature and Gatekeeper reports a quarantined copy as
+            # "damaged". Users may still need Open Anyway (not notarized yet).
+            echo "No Developer ID credentials configured; ad-hoc signing macOS app."
+            # electron-builder skips all signing on PR events by default. The
+            # ad-hoc fallback has no credentials to protect and still needs to
+            # seal the bundle, so allow it explicitly for this branch.
+            CSC_FOR_PULL_REQUEST=true npx electron-builder ${{ matrix.targets }} --publish never \
+              --config.mac.identity=- \
+              --config.mac.hardenedRuntime=false
+          else
+            if [ "${{ matrix.os }}" = "macos-latest" ]; then
+              # Export only non-empty credentials: electron-builder treats an
+              # empty CSC_LINK as a path and fails trying to open it.
+              export CSC_LINK="$MAC_CSC_LINK"
+              export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+              if [ -n "$MAC_APPLE_ID" ] && [ -n "$MAC_APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$MAC_APPLE_TEAM_ID" ]; then
+                export APPLE_ID="$MAC_APPLE_ID"
+                export APPLE_APP_SPECIFIC_PASSWORD="$MAC_APPLE_APP_SPECIFIC_PASSWORD"
+                export APPLE_TEAM_ID="$MAC_APPLE_TEAM_ID"
+              else
+                echo "Notarization secrets incomplete; building Developer ID-signed but unnotarized app."
+              fi
+            fi
+            npx electron-builder ${{ matrix.targets }} --publish never
+          fi
+
+      - name: Verify macOS app signature
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_dir="$(find release -maxdepth 3 -name 'HOMEPOT Agent.app' -type d | head -1)"
+          test -n "$app_dir"
+          codesign --verify --deep --strict --verbose=2 "$app_dir"
+          if [ "${{ steps.macos_signing.outputs.available }}" = "true" ]; then
+            codesign -dv --verbose=4 "$app_dir" 2>&1 | grep -q 'Authority=Developer ID Application'
+          else
+            codesign -dv --verbose=4 "$app_dir" 2>&1 | grep -q 'Signature=adhoc'
+          fi
 
       - name: Report Windows Authenticode status (informational)
         if: matrix.os == 'windows-latest'

@@ -167,15 +167,21 @@ See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 
 ### Code Signing and Auto-Update
 
-macOS release artifacts are currently **unsigned and unnotarized**: packaging
-logs report `skipped macOS application code signing` because no Apple
-Developer ID Application identity is configured in CI. Manual DMG/ZIP installs
-therefore trigger Gatekeeper warnings, and `electron-updater` / Squirrel.Mac
-self-updates require a validly signed app (notarization is also needed for a
-clean first launch). Until Apple Developer ID signing and notarization secrets
-are wired into the packaging workflow, macOS updates should be installed
-manually from the Downloads page and in-app auto-update should be treated as
-unverified.
+macOS release artifacts are **not Developer ID signed or notarized** because
+no Apple Developer ID Application identity is configured in CI. Packaging now
+ad-hoc signs the complete app bundle when those credentials are absent and
+verifies it with `codesign --verify --deep --strict`, so downloaded DMG/ZIP
+builds no longer fail Gatekeeper as "damaged". Without notarization the first
+launch can still require System Settings > Privacy & Security > Open Anyway;
+older builds that already show "damaged" need
+`xattr -dr com.apple.quarantine "/Applications/HOMEPOT Agent.app"` once.
+
+The packaging workflow accepts optional `MAC_CSC_LINK`,
+`MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
+`APPLE_TEAM_ID` repository secrets for Developer ID signing and automatic
+notarization. Until those are configured and verified,
+`electron-updater` / Squirrel.Mac self-updates remain unverified: install
+macOS updates manually from the Downloads page.
 
 ### Device Recovery (Start at Login)
 

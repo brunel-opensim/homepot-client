@@ -64,7 +64,7 @@ const PLATFORMS = [
     feeds: ['latest-mac.yml'],
     preferred: (file) => file.url.endsWith('.dmg'),
     extensions: ['.dmg', '.zip'],
-    note: '',
+    note: 'macOS builds are not notarized yet. If Gatekeeper blocks the first launch, use System Settings > Privacy & Security > Open Anyway. If an older build reports the app is damaged, remove its quarantine flag: xattr -dr com.apple.quarantine "/Applications/HOMEPOT Agent.app".',
   },
   {
     id: 'linux',
