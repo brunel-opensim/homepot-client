@@ -139,6 +139,12 @@ const DEVICE_ACTIONS = {
     { key: 'suspend', label: 'Suspend Device' },
     { key: 'resume', label: 'Resume Device' },
   ],
+  phone: [
+    { key: 'status_request', label: 'Request Status' },
+    { key: 'update_settings', label: 'Compose Command' },
+    { key: 'suspend', label: 'Suspend Device' },
+    { key: 'resume', label: 'Resume Device' },
+  ],
   mobile_scanner: [
     { key: 'status_request', label: 'Request Status' },
     { key: 'update_settings', label: 'Compose Command' },

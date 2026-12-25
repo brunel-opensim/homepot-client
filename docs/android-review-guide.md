@@ -36,8 +36,9 @@ real device using `docs/test-results/android-device-template.md`.
 ## 2. Current Android path in the repository
 
 - **Backend taxonomy:** Android is a first-class OS family (`android`). Roles
-  `pos`, `self_service_kiosk`, `kitchen_display`, `tablet`, `scanner`, and
-  `other` are supported in `agent` mode on Android (`docs/device-taxonomy.md`).
+  `pos`, `self_service_kiosk`, `kitchen_display`, `tablet`, `phone`, `scanner`,
+  and `other` are supported in `agent` mode on Android
+  (`docs/device-taxonomy.md`).
 - **Capabilities:** Android derives `root_access: false`, `manage_access: true`,
   and `command_execution`, `process_monitoring`, `filesystem_access`, and
   `network_monitoring: true` (`backend/src/homepot/app/schemas/os_capabilities.py`).

@@ -35,6 +35,7 @@ fixed-function assets that have no general-purpose OS.
 | `desktop` | Desktop | form factor |
 | `laptop` | Laptop | form factor |
 | `tablet` | Tablet | form factor |
+| `phone` | Phone | form factor |
 | `scanner` | Barcode Scanner | function |
 | `sensor` | IoT Sensor | function |
 | `controller` | Industrial Controller | function |
@@ -58,6 +59,7 @@ protocol-managed devices such as SNMP/IPP printers).
 | desktop | A | A | A | - | - |
 | laptop | A | A | A | - | - |
 | tablet | A | - | - | A | - |
+| phone | - | - | - | A | - |
 | scanner | A | - | A | A | - |
 | sensor | I | I | A | I | - |
 | controller | I | I | A | I | - |
@@ -97,7 +99,7 @@ capabilities the OS does not grant.
 | Role | telemetry | commands | peripherals | os_actions |
 |---|---|---|---|---|
 | pos, self_service_kiosk, kitchen_display | yes | yes | yes | yes |
-| desktop, laptop, tablet | yes | yes | yes | yes |
+| desktop, laptop, tablet, phone | yes | yes | yes | yes |
 | scanner | yes | yes | no | no |
 | sensor | yes | no | no | no |
 | controller, gateway | yes | yes | no | no |
@@ -129,6 +131,7 @@ anomaly rules.
 | `kiosk` | `self_service_kiosk` |
 | `signage` | `kitchen_display` |
 | `tablet` | `tablet` |
+| `phone` | `phone` |
 | `desktop` | `desktop` |
 | `laptop` | `laptop` |
 | `mobile_scanner` | `scanner` |
@@ -145,7 +148,7 @@ Served by the API from day one; no second copy in the clients.
 ```
 GET /api/v1/device-catalog
 {
-  "version": "2026-12-11.1",
+  "version": "2026-12-25.1",
   "os_families": ["windows", "macos", "linux", "android", "ios"],
   "roles": [
     {
@@ -193,6 +196,7 @@ GET /api/v1/device-catalog
 | SSK and KDS on macOS | supported, provisional | `A*`, promotion criterion above |
 | iOS | recognised, no roles | enum value only; the iOS emulator is a test harness outside the matrix |
 | scanner and tablet on Android | supported | cells added as `A` |
+| phone | supported on Android | form-factor role for Android handsets; iOS remains outside the matrix |
 | printers | `inventory` now, `network` reserved | role in scope, no runtime assumed |
 | catalog delivery | API from day one | single source of truth; clients cache by ETag |
 
