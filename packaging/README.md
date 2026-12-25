@@ -122,6 +122,23 @@ md5 user_app/resources/macos/icon.icns
 md5 "user_app/release/mac-arm64/HOMEPOT Agent.app/Contents/Resources/icon.icns"  # must match
 ```
 
+### macOS signing fallback
+
+The release workflow Developer ID signs and notarizes macOS builds when the
+`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` secrets are configured.
+Without them, CI ad-hoc signs the app bundle with
+`--config.mac.identity=- --config.mac.hardenedRuntime=false` and verifies
+`codesign --verify --deep --strict`, so Gatekeeper does not report downloaded
+DMGs as damaged. For a local ad-hoc build use the same flags:
+
+```bash
+cd user_app
+npx electron-builder --mac --publish never \
+  --config.mac.identity=- --config.mac.hardenedRuntime=false
+codesign --verify --deep --strict --verbose=2 "release/mac-arm64/HOMEPOT Agent.app"
+```
+
 ### Tray icon
 
 `user_app/electron/tray-icon.png` (16px) and `tray-icon@2x.png` (32px) are a

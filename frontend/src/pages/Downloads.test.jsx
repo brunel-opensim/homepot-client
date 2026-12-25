@@ -183,6 +183,23 @@ path: homepot-agent-0.3.0-macos-arm64.zip
     expect(screen.getByText('b'.repeat(64))).toBeInTheDocument();
   });
 
+  it('shows macOS Gatekeeper guidance for non-notarized builds', async () => {
+    const macFeed = `version: 0.3.0
+files:
+  - url: homepot-agent-0.3.0-macos-arm64.dmg
+    sha512: y9lKEnNbTV0cHOltIaqt93XG52VI98FPkfYvjodzVNKnF/W5WTBe7T3qKvRh0zDEmmB1PdYh/JXN0W2aai3+fQ==
+    size: 151666822
+path: homepot-agent-0.3.0-macos-arm64.dmg
+`;
+    vi.stubGlobal('fetch', stubFetch({ feeds: { 'latest-mac.yml': macFeed } }));
+    renderPage();
+
+    await screen.findByTestId('download-macos-primary');
+    expect(screen.getByText(/not notarized yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/Open Anyway/i)).toBeInTheDocument();
+    expect(screen.getByText(/xattr -dr com\.apple\.quarantine/i)).toBeInTheDocument();
+  });
+
   it('copies the SHA-256 to the clipboard from the copy button', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
