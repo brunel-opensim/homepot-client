@@ -366,3 +366,33 @@ async def test_bootstrap_agent_windows_credential_storage(
         assert win_storage.get_metadata("site_id") == "site-win-001"
         assert win_storage.get_metadata("device_name") == "Windows POS"
         assert storage_path.exists()
+
+
+def test_load_agent_config_defaults_non_windows_homepot_logs(monkeypatch) -> None:
+    """Linux/macOS default the agent log and submission log under ~/Homepot."""
+    import homepot.agent.real_device_agent as rda
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cfg_path = Path(tmpdir) / "agent-config.json"
+        cfg_path.write_text(
+            json.dumps(
+                {
+                    "backend_url": "http://localhost:8000",
+                    "device_id": "device-linux-001",
+                    "api_key": "test-key",
+                    "os_details": "Linux 6.8.0",
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("HOMEPOT_AGENT_CONFIG", str(cfg_path))
+        monkeypatch.delenv("HOMEPOT_BACKEND_URL", raising=False)
+        monkeypatch.setattr(rda.sys, "platform", "linux")
+        monkeypatch.setattr(
+            rda, "create_credential_storage", lambda: SimulationStorage()
+        )
+        config = rda.load_agent_config()
+
+    expected_dir = Path.home() / "Homepot"
+    assert config["log_file"] == str(expected_dir / "logs" / "agent.log")
+    assert config["submission_log_path"] == str(expected_dir / "submissions.jsonl")

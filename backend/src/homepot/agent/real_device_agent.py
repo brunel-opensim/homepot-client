@@ -619,18 +619,22 @@ def load_agent_config() -> Dict[str, Any]:
     # Agent timeouts (OS commands and HTTP), see utils/timeouts.py.
     configure_timeouts(data.get("timeouts"))
 
-    # On Windows, default the rotating log file and submission log to the
-    # centralized ProgramData\\Homepot directory so logs are not scattered
-    # across the app installation directory. Android paths take precedence.
-    if sys.platform == "win32" and not android:
-        _program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
-        _log_dir = Path(_program_data) / "Homepot" / "logs"
-        if not data.get("log_file"):
-            data["log_file"] = str(_log_dir / "agent.log")
-        if not data.get("submission_log_path"):
-            data["submission_log_path"] = str(
-                Path(_program_data) / "Homepot" / "submissions.jsonl"
+    # Default the rotating log file and submission log to the centralized
+    # Homepot data directory so logs are not scattered across the app
+    # installation directory and support bundles collect them on every desktop
+    # OS. Windows uses ProgramData; Linux/macOS use ~/Homepot. Android paths
+    # take precedence below.
+    if not android:
+        if sys.platform == "win32":
+            _data_dir = (
+                Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Homepot"
             )
+        else:
+            _data_dir = Path.home() / "Homepot"
+        if not data.get("log_file"):
+            data["log_file"] = str(_data_dir / "logs" / "agent.log")
+        if not data.get("submission_log_path"):
+            data["submission_log_path"] = str(_data_dir / "submissions.jsonl")
 
     # On Android all runtime state stays under the app-private files directory
     # supplied by the native host (never ~/.homepot or repo-relative paths).

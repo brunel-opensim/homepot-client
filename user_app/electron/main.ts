@@ -10,6 +10,17 @@ import { fileURLToPath } from 'node:url'
 import { AgentSupervisor, AGENT_SHUTDOWN_GRACE_MS } from './agentSupervisor'
 import { cleanShutdownMarkerPath, writeCleanShutdownMarker } from './agentLifecycle'
 import { NOTIFY_USER_MARKER, decodeNotifyMarker } from './notifyMarker'
+import { appLogFilePath, deviceLogsDir } from './runtimePaths'
+import {
+  isLinuxAutostartEnabled,
+  setLinuxAutostart,
+  syncLinuxAutostartExecutable,
+  type LinuxAutostartEnvironment,
+} from './launchAtLogin'
+import {
+  posixElevationState,
+  type PosixElevationState,
+} from './elevationState'
 import {
   extractPendingCommands,
   pendingCommandId,
@@ -787,16 +798,16 @@ interface AppLogEntry {
 }
 
 function getAppLogFile(): string {
-  // Store app-events.json in the centralized ProgramData\\Homepot directory on
-  // Windows so the on-device agent (and collect_support_bundle) can access it.
-  // Fall back to userData on other platforms (dev mode).
-  if (process.platform === 'win32') {
-    const programData = process.env.PROGRAMDATA || 'C:\\ProgramData'
-    const dir = path.join(programData, 'Homepot')
-    try { fs.mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
-    return path.join(dir, 'app-events.json')
-  }
-  return path.join(app.getPath('userData'), 'app-events.json')
+  // Windows: %PROGRAMDATA%\\Homepot. Packaged Linux/macOS: ~/Homepot, matching
+  // the agent data directory so collect_support_bundle includes it. Source/dev
+  // runs keep Electron's userData directory.
+  return appLogFilePath({
+    platform: process.platform,
+    programData: process.env.PROGRAMDATA,
+    home: os.homedir(),
+    userData: app.getPath('userData'),
+    packaged: app.isPackaged,
+  })
 }
 
 function readAppLog(): AppLogEntry[] {
@@ -830,17 +841,44 @@ function recordAppEvent(level: AppLogEntry['level'], category: string, message: 
 }
 
 /**
- * Enable/disable the login item so the OS launches the app after sign-in.
- * Packaged builds register the installed app bundle. A dev checkout would
- * otherwise register the raw electron binary with no project to open, so the
- * running executable is registered with the project as an arg (Windows only —
- * macOS login items always launch the app bundle and ignore path/args).
+ * Enable/disable launch-at-login so the OS starts the app after sign-in.
  *
- * macOS does NOT support the deprecated openAsHidden flag on macOS 13+ (and
- * Electron 44 removes it), so hiding the window at login is implemented by the
- * app itself — see createWindow() and wasOpenedAsHidden → wasOpenedAtLogin.
+ * - macOS/Windows: Electron login item.
+ * - Linux: XDG autostart desktop entry (`~/.config/autostart/`), using the
+ *   persistent AppImage path when running from an AppImage and `--hidden` so
+ *   the app starts in the tray.
+ *
+ * Packaged builds only. A dev checkout would otherwise register the raw
+ * electron binary with no project to open, so the running executable is
+ * registered with the project as an arg (Windows only — macOS login items
+ * always launch the app bundle and ignore path/args).
  */
+function linuxAutostartEnv(): LinuxAutostartEnvironment {
+  return {
+    home: os.homedir(),
+    configHome: process.env.XDG_CONFIG_HOME,
+    executablePath: process.execPath,
+    appImagePath: process.env.APPIMAGE,
+  }
+}
+
+function linuxAutostartSupported(): boolean {
+  return process.platform === 'linux' && app.isPackaged
+}
+
 function setLaunchAtLogin(openAtLogin: boolean): boolean {
+  if (process.platform === 'linux') {
+    if (!linuxAutostartSupported()) return false
+    const result = setLinuxAutostart(Boolean(openAtLogin), linuxAutostartEnv())
+    if (!result.ok) {
+      recordAppEvent(
+        'error',
+        'settings',
+        `Failed to update launch-at-login setting: ${result.error ?? 'unknown error'}`,
+      )
+    }
+    return result.ok
+  }
   try {
     const settings: Electron.Settings = { openAtLogin: Boolean(openAtLogin) }
     if (!app.isPackaged) {
@@ -1324,6 +1362,13 @@ function registerIpcHandlers() {
   // binary), so the toggle is only surfaced when `supported` is true.
 
   ipcMain.handle('app:getLoginItemSettings', () => {
+    if (process.platform === 'linux') {
+      const supported = linuxAutostartSupported()
+      return {
+        enabled: supported && isLinuxAutostartEnabled(linuxAutostartEnv()),
+        supported,
+      }
+    }
     try {
       const settings = app.getLoginItemSettings()
       return { enabled: Boolean(settings.openAtLogin), supported: app.isPackaged }
@@ -1335,8 +1380,12 @@ function registerIpcHandlers() {
 
   ipcMain.handle('app:setLoginItemSettings', (_event, openAtLogin: boolean) => {
     const ok = setLaunchAtLogin(Boolean(openAtLogin))
-    recordAppEvent('info', 'settings', `Launch at login ${openAtLogin ? 'enabled' : 'disabled'}`)
-    return { enabled: Boolean(openAtLogin), ok }
+    const enabled =
+      process.platform === 'linux'
+        ? linuxAutostartSupported() && isLinuxAutostartEnabled(linuxAutostartEnv())
+        : Boolean(openAtLogin)
+    recordAppEvent('info', 'settings', `Launch at login ${enabled ? 'enabled' : 'disabled'}`)
+    return { enabled, ok }
   })
 
   // --- Update checks ---------------------------------------------------------
@@ -2498,11 +2547,72 @@ function isWindowsTaskCurrent(): boolean {
   return status === 'current' || status === 'unknown'
 }
 
+function posixCtlStatusSync(ctl: string): string | null {
+  try {
+    return String(
+      execFileSync('sudo', ['-n', ctl, 'status'], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: 5000,
+      }) ?? '',
+    )
+  } catch {
+    return null
+  }
+}
+
+function posixCtlStatus(ctl: string): Promise<string | null> {
+  return execFileAsync('sudo', ['-n', ctl, 'status'], { timeout: 5000 })
+    .then(({ stdout }) => String(stdout ?? ''))
+    .catch(() => null)
+}
+
+function posixElevationProbeSync(): PosixElevationState {
+  const ctl = installedCtlPath()
+  const ctlExists = fs.existsSync(ctl)
+  return posixElevationState({
+    ctlExists,
+    statusOutput: ctlExists ? posixCtlStatusSync(ctl) : null,
+    dropinExists: fs.existsSync(elevationDropinPath()),
+  })
+}
+
+async function posixElevationProbe(): Promise<PosixElevationState> {
+  const ctl = installedCtlPath()
+  const ctlExists = fs.existsSync(ctl)
+  const statusOutput = ctlExists ? await posixCtlStatus(ctl) : null
+  return posixElevationState({
+    ctlExists,
+    statusOutput,
+    dropinExists: fs.existsSync(elevationDropinPath()),
+  })
+}
+
 function managedElevationStatus() {
+  const supported = elevationSupported()
+  if (!supported) {
+    return {
+      supported: false,
+      installed: false,
+      provisioned: false,
+      taskCurrent: isWindowsTaskCurrent(),
+      ops: [...ELEVATION_OPS],
+    }
+  }
+  if (process.platform === 'win32') {
+    return {
+      supported,
+      installed: fs.existsSync(installedCtlPath()),
+      provisioned: fs.existsSync(elevationDropinPath()),
+      taskCurrent: isWindowsTaskCurrent(),
+      ops: [...ELEVATION_OPS],
+    }
+  }
+  const state = posixElevationProbeSync()
   return {
-    supported: elevationSupported(),
-    installed: fs.existsSync(installedCtlPath()),
-    provisioned: fs.existsSync(elevationDropinPath()),
+    supported,
+    installed: state.installed,
+    provisioned: state.provisioned,
     taskCurrent: isWindowsTaskCurrent(),
     ops: [...ELEVATION_OPS],
   }
@@ -2587,6 +2697,46 @@ async function installManagedElevation(): Promise<{ installed: boolean; reason: 
       reason,
     }
   }
+  if (process.platform !== 'win32') {
+    // Confirm through the helper's own status (sudo -n is available once the
+    // drop-in is installed), so verification also works on distributions where
+    // /etc/sudoers.d is not readable by the desktop user.
+    let provisioned = false
+    const ctl = installedCtlPath()
+    for (let i = 0; i < 50; i++) {
+      const state = await posixElevationProbe()
+      if (state.provisioned) {
+        provisioned = true
+        break
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    if (provisioned) {
+      // Stage the root-owned allowlist immediately; the agent also reconciles
+      // it on its next poll.
+      try {
+        await execFileAsync('sudo', ['-n', ctl, 'ensure-allowlist'], { timeout: 10000 })
+      } catch (error) {
+        recordAppEvent(
+          'warning',
+          'elevation',
+          `Managed elevation installed but the allowlist could not be staged: ${String(error)}`,
+        )
+      }
+      recordAppEvent('info', 'elevation', 'Managed elevation installed')
+      return { installed: true, reason: null }
+    }
+    recordAppEvent(
+      'warning',
+      'elevation',
+      'Elevation install completed but the elevation layer could not be confirmed',
+    )
+    return {
+      installed: false,
+      reason: 'Elevation installer ran but the elevation layer could not be confirmed',
+    }
+  }
+
   // The installer runs via ShellExecute (UAC), which can return before the
   // marker file is fully flushed to disk.  Retry for up to 5 seconds.
   let provisioned = false
@@ -2681,10 +2831,19 @@ async function repairStaleElevationOnStartup(): Promise<void> {
 
 async function deprovisionManagedElevation(): Promise<{ deprovisioned: boolean; reason: string | null }> {
   if (elevationSupported() === false) return { deprovisioned: true, reason: null }
-  if (!fs.existsSync(elevationDropinPath())) return { deprovisioned: true, reason: null }
   const ctl = installedCtlPath()
-  if (!fs.existsSync(ctl)) {
-    return { deprovisioned: false, reason: 'homepot-ctl is not installed on this device' }
+  if (process.platform === 'win32') {
+    if (!fs.existsSync(elevationDropinPath())) return { deprovisioned: true, reason: null }
+    if (!fs.existsSync(ctl)) {
+      return { deprovisioned: false, reason: 'homepot-ctl is not installed on this device' }
+    }
+  } else {
+    if (!fs.existsSync(ctl)) return { deprovisioned: true, reason: null }
+    // On POSIX distributions where /etc/sudoers.d is not readable by the
+    // desktop user, the helper status probe is authoritative. Always attempt
+    // deprovision when a working NOPASSWD rule is detected.
+    const state = await posixElevationProbe()
+    if (!state.provisioned) return { deprovisioned: true, reason: null }
   }
   try {
     if (process.platform === 'win32') {
@@ -2786,25 +2945,37 @@ function killEmulator(): void {
 /**
  * Resolve the centralized logs directory.
  *
- * On Windows, logs go to %PROGRAMDATA%\Homepot\logs so they live alongside
- * the agent's runtime data (retry queue, submissions, elevation helper) instead
- * of being scattered under the app installation directory.  On other platforms
- * the repo's logs/ directory is used (dev-mode convenience).
+ * Windows uses %PROGRAMDATA%\Homepot\logs. Packaged Linux/macOS builds use
+ * ~/Homepot/logs because the app resources directory is read-only (AppImage)
+ * or root-owned (/opt), and ~/Homepot is where the agent and support bundle
+ * collect runtime data. Source/dev runs use the repo logs/ directory.
  */
 function getLogsDir(): string {
-  if (process.platform === 'win32') {
-    const programData = process.env.PROGRAMDATA || 'C:\\ProgramData'
-    return path.join(programData, 'Homepot', 'logs')
+  let projectRoot: string | undefined
+  if (!app.isPackaged) {
+    try {
+      projectRoot = getProjectRoot()
+    } catch {
+      projectRoot = undefined
+    }
   }
-  return path.join(getProjectRoot(), 'logs')
+  return deviceLogsDir({
+    platform: process.platform,
+    programData: process.env.PROGRAMDATA,
+    home: os.homedir(),
+    userData: app.getPath('userData'),
+    projectRoot,
+    packaged: app.isPackaged,
+  })
 }
 
-function deviceLogFile(slug: string, kind: 'emulator' | 'agent'): string {
+/** Best-effort log file path; returns null when logging cannot be initialized. */
+function deviceLogFile(slug: string, kind: 'emulator' | 'agent'): string | null {
   const safeSlug = slug.replace(/[\\/]/g, '_')
-  const logsDir = getLogsDir()
-  fs.mkdirSync(logsDir, { recursive: true })
-  const logFile = path.join(logsDir, `${kind}-${safeSlug}.log`)
   try {
+    const logsDir = getLogsDir()
+    fs.mkdirSync(logsDir, { recursive: true })
+    const logFile = path.join(logsDir, `${kind}-${safeSlug}.log`)
     // Seed the file eagerly so it exists the moment the process starts, even
     // before the first output line arrives.
     if (!fs.existsSync(logFile)) {
@@ -2813,10 +2984,11 @@ function deviceLogFile(slug: string, kind: 'emulator' | 'agent'): string {
         `[${new Date().toISOString()}] [${kind}] ${kind} log for '${safeSlug}' created\n`,
       )
     }
+    return logFile
   } catch {
-    // Log file is best-effort; never break the app because of it.
+    // Log file is best-effort; never block agent/emulator startup because of it.
+    return null
   }
-  return logFile
 }
 
 /**
@@ -2824,10 +2996,17 @@ function deviceLogFile(slug: string, kind: 'emulator' | 'agent'): string {
  * written by deviceLogFile. Best-effort; returns the number removed.
  */
 function removeDeviceLogs(kind: 'agent' | 'emulator'): number {
-  const logsDir = getLogsDir()
-  if (!fs.existsSync(logsDir)) return 0
+  let entries: string[]
+  let logsDir: string
+  try {
+    logsDir = getLogsDir()
+    if (!fs.existsSync(logsDir)) return 0
+    entries = fs.readdirSync(logsDir)
+  } catch {
+    return 0
+  }
   let removed = 0
-  for (const entry of fs.readdirSync(logsDir)) {
+  for (const entry of entries) {
     // Match both active logs (agent-foo.log) and rotated backups
     // (agent-foo.log.1, agent-foo.log.2, …).
     if (!entry.startsWith(`${kind}-`)) continue
@@ -2897,7 +3076,8 @@ function rotateDeviceLog(logFile: string): void {
  * where Electron's console goes.  Rotates the file when it exceeds 10 MiB
  * (5 backups).  Falls back silently when not writable.
  */
-function appendDeviceLog(logFile: string, tag: string, line: string): void {
+function appendDeviceLog(logFile: string | null, tag: string, line: string): void {
+  if (!logFile) return
   try {
     rotateDeviceLog(logFile)
     fs.appendFileSync(logFile, `[${new Date().toISOString()}] [${tag}] ${line}\n`)
@@ -3083,6 +3263,14 @@ app.whenReady().then(() => {
     app.setAppUserModelId('com.homepot.agent')
   }
   applySourceAppIcon()
+  if (linuxAutostartSupported()) {
+    const sync = syncLinuxAutostartExecutable(linuxAutostartEnv())
+    if (sync.error) {
+      recordAppEvent('warning', 'settings', `Failed to refresh Linux autostart entry: ${sync.error}`)
+    } else if (sync.updated) {
+      recordAppEvent('info', 'settings', 'Updated Linux autostart entry for the current executable')
+    }
+  }
   const isFirstLaunch = !fs.existsSync(getAppLogFile())
   if (isFirstLaunch) {
     recordAppEvent('info', 'installation', 'Installation completed; HOMEPOT Agent launched for the first time')
@@ -3097,9 +3285,12 @@ app.whenReady().then(() => {
   }
   recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
   // macOS launches the app already in its hidden state when it is a hidden
-  // login item — the window is created hidden and only revealed on a manual
-  // launch, keeping the agent in the tray until the operator opens it.
-  hiddenLoginLaunch = process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin
+  // login item. On Linux the XDG autostart entry passes --hidden so the same
+  // tray-first startup applies; the window is revealed from the tray.
+  hiddenLoginLaunch =
+    process.platform === 'darwin'
+      ? app.getLoginItemSettings().wasOpenedAtLogin
+      : process.platform === 'linux' && process.argv.includes('--hidden')
   registerIpcHandlers()
   adoptExistingEmulatorDevice()
   resumePersistedEmulator()

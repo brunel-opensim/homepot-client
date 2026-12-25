@@ -77,6 +77,17 @@ prompt. A per-machine install would re-run elevated and require a UAC click,
 which one-shot cannot provide — that mode is out of scope, but it is why the
 per-device model matters.
 
+On Linux the behavior depends on the package format:
+
+- **AppImage** — `electron-updater` replaces the AppImage in place (using the
+  persistent `$APPIMAGE` path) and restarts it; no admin prompt is required.
+- **`.deb` / `.rpm`** — `electron-updater` detects the installed package type
+  (`resources/package-type`) and installs the matching package with the
+  system package manager through `pkexec`/`sudo`. A desktop polkit prompt (or
+  an existing credential) may be required, so these formats are not guaranteed
+  to install unattended. Use the AppImage for one-shot `update_app` automation,
+  or ensure a working polkit agent on the device.
+
 ### 2. One-shot update flow
 
 The explicit update action chains check → download → restart automatically. The
@@ -86,7 +97,7 @@ available" but never auto-restarts without an explicit action.
 
 | Mode | Check | Download | Restart |
 |---|---|---|---|
-| Packaged (`generic`) | `latest.yml` on `/downloads` | `autoUpdater.downloadUpdate()` (blockmap diff) | `autoUpdater.quitAndInstall()` |
+| Packaged (`generic`) | `latest.yml` / `latest-linux.yml` on `/downloads` | `autoUpdater.downloadUpdate()` (blockmap diff where available) | `autoUpdater.quitAndInstall()` (Linux AppImage silent; deb/rpm may prompt via pkexec/sudo) |
 | Source (git) | `git fetch` behind-count | `applySourceUpdate()` (pull + npm + vite build) | `restartToApplySourceUpdate()` |
 
 ### 3. Electron changes (`user_app/electron/main.ts`)
@@ -212,7 +223,10 @@ remotely:
    Dashboard), not silently do nothing.
 4. **Restart kills the agent** — `quitAndInstall()` restarts the whole app
    (Electron + agent), so the device briefly drops its heartbeat; the version
-   bump on restart confirms success.
+   bump on restart confirms success. On Linux `.deb`/`.rpm` installs the
+   package-manager step runs synchronously during `quitAndInstall()` and can
+   fail or wait for admin authentication; validate unattended updates on the
+   AppImage package.
 5. **Rollback** — a `previous` channel must always point at the last-known-good
    version, and `allowDowngrade` must be set only for the rollback path (not for
    the normal `latest` update, which must never silently downgrade).

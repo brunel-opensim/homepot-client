@@ -296,10 +296,25 @@ Downloads page. This is the one-step-back path.
 - After a rollback, publish a fixed release (or re-mirror the last-good one);
   otherwise the `latest` feed still points at the broken release.
 
+### Linux runtime notes
+
+- Packaged Linux builds store `app-events.json` under `~/Homepot/` and
+  Electron-captured agent/emulator logs under `~/Homepot/logs/`, alongside the
+  Python agent's `agent.log` and `submissions.jsonl`, so support bundles include
+  them. Dev/source runs keep the repo `logs/` directory.
+- Packaged builds register an XDG autostart entry at
+  `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`)
+  that starts the app hidden in the tray (`--hidden`) at login and points at
+  the persistent AppImage path when applicable. AppImage self-update refreshes
+  the entry on the next startup if the image filename changes.
+- Manage elevation runs `homepot-ctl-install.sh` through `pkexec` and installs
+  the scoped helper/sudoers drop-in; verification uses `sudo -n homepot-ctl
+  status` so it works where `/etc/sudoers.d` is not user-readable.
+
 ### Update modes
 | Mode | Channel | Notes |
 |------|---------|-------|
-| Packaged app | Dashboard `/downloads` (`generic` provider) | Reads `latest.yml` / `latest-mac.yml` / `latest-linux.yml` |
+| Packaged app | Dashboard `/downloads` (`generic` provider) | Reads `latest.yml` / `latest-mac.yml` / `latest-linux.yml`; Linux AppImage updates silently, `.deb`/`.rpm` use the package manager via `pkexec`/`sudo` and may prompt |
 | Source checkout (dev) | Git (`git fetch` + `git rev-parse`) | Shows commits behind `origin/main` |
 | Neither | Disabled | Reports "Automatic updates are not enabled for this build" |
 
@@ -317,7 +332,8 @@ Downloads page. This is the one-step-back path.
   `/downloads`. A draft is never mirrored, so it never reaches a device.
 - The agent binary inside the app is updated as part of the app update — no separate agent update needed.
 - On Windows, the NSIS installer runs silently and replaces the app in `%LOCALAPPDATA%\Programs\homepot-agent\`.
-- Windows and macOS artifacts are **not code-signed**; see [§11](#11-code-signing).
+- On Linux, AppImage updates replace the image in place via `$APPIMAGE` and need no admin prompt. `.deb`/`.rpm` updates call `dpkg`/`apt` or `dnf`/`zypper`/`rpm` through `pkexec`/`sudo`, so unattended `update_app` should be validated on the AppImage package.
+- Windows artifacts are **not code-signed**; macOS builds are ad-hoc signed unless Developer ID/notarization secrets are configured; see [§11](#11-code-signing).
 
 ## 11. Code signing
 

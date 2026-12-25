@@ -162,22 +162,13 @@ export default function PermissionConsentPrompt() {
     try {
       const granted = decision === 'accept' ? !isRevoke : isRevoke
       // Manage tier: granting root_access must surface in the OS, not just the
-      // backend. Elevation is installed here (one admin prompt) *before* the
-      // backend grant so a cancelled/failed setup aborts the grant itself.
-      // Android's manage_access is non-root and skips the elevation layer.
+      // backend. Android's manage_access is non-root and skips the elevation
+      // layer.
       const isManageTier = MANAGE_KEYS.includes(permission)
       const isRootManage = permission === MANAGE_KEY && capabilities[MANAGE_KEY]
       // Emulated devices simulate everything in-process; never surface the OS
       // admin prompt or sudo layer for them.
       const isRealDevice = enrollmentMethodRef.current !== 'emulated'
-      if (isRootManage && granted && isRealDevice && window.electronAPI?.elevation) {
-        const res = await window.electronAPI.elevation.install()
-        if (!res.installed) {
-          throw new Error(
-            res.reason || 'Elevation setup failed — Manage access was not granted',
-          )
-        }
-      }
       // The owner-facing decision is per tier, so resolving a request updates
       // the whole (supported) group — accepting "Monitor device" turns on every
       // monitor key, keeping the Permissions page toggles consistent.
@@ -187,7 +178,40 @@ export default function PermissionConsentPrompt() {
         if (capabilities[key]) patch[key] = granted
       }
       if (Object.keys(patch).length === 0) patch[permission] = granted
-      await updatePermissions(dId, aKey, patch)
+
+      if (
+        isRootManage &&
+        granted &&
+        isRealDevice &&
+        window.electronAPI?.elevation
+      ) {
+        // Grant first, then install OS elevation. Installing while the backend
+        // still reports root_access=false races the agent's periodic elevation
+        // sync, which tears the helper down on the next poll.
+        await updatePermissions(dId, aKey, patch)
+        const res = await window.electronAPI.elevation.install()
+        if (!res.installed) {
+          const revert: Record<string, boolean> = {}
+          for (const key of Object.keys(patch)) revert[key] = false
+          let rollbackNote = ''
+          try {
+            await updatePermissions(dId, aKey, revert)
+          } catch (rollbackError) {
+            rollbackNote = `; grant rollback failed: ${
+              rollbackError instanceof Error
+                ? rollbackError.message
+                : String(rollbackError)
+            }`
+          }
+          throw new Error(
+            (res.reason ||
+              'Elevation setup failed — Manage access was not granted') +
+              rollbackNote,
+          )
+        }
+      } else {
+        await updatePermissions(dId, aKey, patch)
+      }
       await reportPermissionAudit(dId, aKey, { permission, granted, requestedBy, action })
       await updateCommandStatus(dId, aKey, cmd.command_id, 'completed', {
         permission,

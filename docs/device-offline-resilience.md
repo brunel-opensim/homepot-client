@@ -40,7 +40,7 @@ These protections are real and should be preserved and built on:
 | Fail-closed command permissions | `command_poller.py` `fetch_device_permissions` / `_check_permission` | Backend unreachable → `None` → privileged commands refused; cached grants only after a prior successful fetch |
 | Graceful offline signal + server-side sweep | `send_final_offline_heartbeat`; `main.py` `_run_stale_device_detection_loop`; `_compute_connectivity` | Immediate OFFLINE on clean stop; otherwise `device_offline_threshold` (default 300s) |
 | Backend command expiry | `main.py` `_run_command_expiry_loop`; `database.py` `expire_stale_commands` | Stale `PENDING`/`SENT` commands expire after TTL (default 300s), so queues for dead devices drain |
-| Launch-at-login (packaged builds) | `user_app/electron/main.ts` `whenReady` | A reboot re-launches the app, but only **after a user logs in** — it is a login item, not a boot-time service |
+| Launch-at-login (packaged builds) | `user_app/electron/main.ts` `whenReady` | A reboot re-launches the app, but only **after a user logs in** — macOS login item / Linux XDG autostart / Windows startup entry, not a boot-time service |
 | Renderer timeouts + cache | `api.ts` `fetchWithTimeout`; `telemetryCache.ts` | 15s abort; in-memory last-known snapshot for instant render |
 
 ## Stale devices (both directions)
@@ -100,8 +100,8 @@ This keeps intentional stops from being reported as unexpected exits on the
 next start; genuine crashes and hang kills still leave the marker absent.
 
 The remaining gap is boot-time start: the agent is a child of the User App and
-returns only when the app runs, which today means a login item (see the
-"Reboot / Shut Down resume" section below).
+returns only when the app runs, which today means a login item / XDG autostart
+entry (see the "Reboot / Shut Down resume" section below).
 
 ### 2. ACK-then-execute can strand a command in `SENT`
 
@@ -297,9 +297,10 @@ Dashboard, so re-adding is a fresh enrolment:
 
 `restart` and `shutdown` complete immediately (the agent reports
 `restart initiated` / `shutdown initiated`), but the agent only comes back once
-a user signs in — the app's Start-at-Login setting is a **login item**, so it
-fires *after* login, not at boot. On a PIN/password-protected device this leaves
-the device offline until a human logs in.
+a user signs in — the app's Start-at-Login setting is a **login item / XDG
+autostart entry**, so it fires *after* login, not at boot. On a
+PIN/password-protected device this leaves the device offline until a human logs
+in.
 
 The chosen fix (for the Food Tech fleet) is to run the agent as a **Windows
 service** so it starts at boot before any login, removing the login dependency

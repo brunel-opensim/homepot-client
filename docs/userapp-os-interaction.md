@@ -193,6 +193,48 @@ non-root native APIs and the app-sandbox `/system/bin/sh` for unprivileged Direc
 Connect. Linux emulator parity is covered by automated tests; Linux hardware
 validation remains pending until hardware is available.
 
+## Linux User App alignment
+
+The Linux desktop User App uses the shared Electron shell and React UI (the
+same setup wizard, Home, Permissions, Logs, and Device Info pages as the other
+desktop targets) with Linux-specific runtime behavior:
+
+- **Device identity and permissions.** Setup auto-detects `Linux <kernel>`;
+  the backend capability map grants `root_access` plus Monitor permissions and
+  no `manage_access`. Linux roles come from the shared device catalog.
+- **Runtime paths.** Credentials stay at `~/.homepot/credentials` (mode 0600),
+  the agent config at `~/.homepot/agent/agent-config.json`, and the clean
+  shutdown marker at `~/Homepot/clean-shutdown.marker`. Packaged builds put
+  Electron-captured agent/emulator logs under `~/Homepot/logs/` (writable on
+  AppImage mounts and `/opt` installs) and `app-events.json` under `~/Homepot/`,
+  matching the Python agent's `~/Homepot/logs/agent.log` and
+  `~/Homepot/submissions.jsonl`, so `collect_support_bundle` includes them.
+  Dev/source runs keep the repo `logs/` directory.
+- **Start at login.** Packaged builds write an XDG autostart entry at
+  `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`).
+  It launches the persistent AppImage path when running from an AppImage, or
+  the installed executable otherwise, with `--hidden` so the window starts in
+  the tray. The entry is refreshed on startup after an AppImage self-update
+  changes the filename. Source/dev runs are exempt.
+- **Manage elevation.** Granting Manage (`root_access`) grants the backend flag
+  first, then runs the bundled `homepot-ctl-install.sh` through `pkexec` to
+  install `/usr/local/homepot/homepot-ctl`, the scoped sudoers drop-in
+  `/etc/sudoers.d/homepot`, and (via the helper) the root-owned allowlist
+  `/etc/homepot/allowlist.json`; a failed install rolls the backend grant back.
+  Verification uses the helper's `sudo -n homepot-ctl status` response so it
+  works on distributions where `/etc/sudoers.d` is not readable by the desktop
+  user. Revoking Manage runs `sudo -n homepot-ctl deprovision` whenever a
+  provisioned helper is detected, removing the NOPASSWD rule and allowlist.
+- **Updates.** AppImage updates are silent in-place replacements handled by
+  `electron-updater`'s AppImage updater. `.deb` and `.rpm` builds use the
+  detected package manager through `pkexec`/`sudo` and may require an admin
+  authentication prompt, so unattended `update_app` is best validated on the
+  AppImage package. See `docs/update-user-app-command.md`.
+- **Validation status.** Linux User App behavior is covered by unit tests
+  (runtime paths, XDG autostart, elevation state parsing, consent ordering)
+  and the emulator parity suite; physical Linux hardware validation remains
+  deferred until Linux hardware is available.
+
 ## MDM decision
 
 Treat MDM as a **Phase 2 complement**, not a Phase 1 requirement:

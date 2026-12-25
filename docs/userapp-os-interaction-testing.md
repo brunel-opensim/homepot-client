@@ -2,7 +2,8 @@
 
 How to exercise the end-to-end command loop (Dashboard → backend queue →
 device → real execution → result) against the User App running on a real
-host (a Mac today). Two paths:
+desktop host (macOS, Linux, or Windows; Linux hardware validation is still
+pending). Two paths:
 
 1. **Emulator path** — quick UI sanity check; commands are *simulated* on the
    device and never touch the host OS.
@@ -111,26 +112,31 @@ gates before the emulator stops being the primary validation target:
    unsigned (ad-hoc) and **not notarized**, so Gatekeeper may require a manual
    "Right-click → Open" on first launch; CI also builds **only the runner arch**
    (`macos-latest` = arm64), not a universal binary.
-3. **Host setup on the target Mac.** Manage-tier execution needs **passwordless sudo**
-   for the agent user (`sudo -n`), and `brightness`/`volume` config needs its CLI
-   tools installed. These are ops notes, not code.
+3. **Host setup on the target desktop.** Manage-tier execution uses the scoped
+   `homepot-ctl` helper installed by the User App's one-time admin prompt
+   (`osascript` on macOS, `pkexec` on Linux, UAC on Windows). Linux/macOS
+   `brightness`/`volume` config needs the helper CLIs installed
+   (`brightnessctl`/`amixer` on Linux, `brightness`/`osascript` on macOS).
 4. **APNs push (Phase 2).** macOS delivery works by polling; near-instant wake-up
    needs an Apple Developer ID + push entitlement + certificate.
 
 Until gates 1–3 are green, treat the emulator as the reliable baseline and the
 real-agent path as the thing to validate each change against.
 
-### Granting Manage (root) — sudo caveat
+### Granting Manage (root) — scoped elevation
 
-Manage-tier execution runs through `sudo -n`:
+Granting Manage in the User App installs the scoped `homepot-ctl` helper and a
+NOPASSWD sudoers rule limited to that helper (not blanket sudo). The helper
+allows only `restart`, `shutdown`, and `exec` (the free-form `run_command` /
+`run_script` path); the agent invokes it via `sudo -n /usr/local/homepot/homepot-ctl`:
 
-- `run_command` / `run_script` → `sudo -n -- <argv>` (needs passwordless sudo)
-- `restart` / `shutdown` → `sudo -n shutdown -r/-h now` (needs passwordless sudo)
+- `run_command` / `run_script` → `sudo -n /usr/local/homepot/homepot-ctl run exec` (stdin script)
+- `restart` / `shutdown` → `sudo -n /usr/local/homepot/homepot-ctl run restart|shutdown`
 - `scan_filesystem` → pure `os.walk`, no sudo
-- `update_config` brightness → `brightness` CLI (`brew install brightness`), no sudo
+- `update_config` brightness/volume → `brightnessctl`/`amixer` on Linux, `brightness`/`osascript` on macOS, no sudo
 
-Without a NOPASSWD sudo rule for the agent user, `run_command`/`run_script`
-and `restart`/`shutdown` report `failed` — expected. The Monitor-tier and
+Without the scoped elevation layer, `run_command`/`run_script` and
+`restart`/`shutdown` report `failed` — expected. The Monitor-tier and
 `scan_filesystem`/`brightness` paths work without elevation.
 
 ## What to expect at each command
@@ -142,8 +148,8 @@ and `restart`/`shutdown` report `failed` — expected. The Monitor-tier and
 | List Network Connections | Monitor | connections filtered by state |
 | Run Command / Run Script | Manage | sudo execution, stdout/stderr/exit code |
 | Scan Filesystem | Manage | bounded `os.walk` entries with sizes |
-| Apply Configuration | Manage | brightness/volume OS action; unknown keys acknowledged |
-| Reboot System / Shut Down System | Manage | `sudo shutdown` (actually reboots/shuts down!) |
+| Apply Configuration | Manage | brightness/volume OS action; unknown keys reported per key as unsupported |
+| Reboot System / Shut Down System | Manage | scoped `homepot-ctl run restart\|shutdown` (actually reboots/shuts down!) |
 
 ## Modes: Simulation vs Emulation vs Real
 
@@ -162,15 +168,17 @@ devices and the device stays "online" even after you stop the User App.
 
 ## Troubleshooting
 
-- **Device output on the Mac** — the emulator/agent stdout+stderr is appended to
+- **Device output on the desktop** — the emulator/agent stdout+stderr is appended to
   per-device files **`logs/emulator-<device>.log`** / **`logs/agent-<device>.log`**
   (timestamps + source tag), matching the standalone launcher convention, so you can
   `tail -f logs/emulator-demo-mac-1.log` for live telemetry, commands, and wake-ups.
-  This is separate from `logs/userapp.log` (the app launcher log).
+  Packaged Linux/macOS builds write these under `~/Homepot/logs/` and the Python
+  agent's rotating log at `~/Homepot/logs/agent.log`. This is separate from
+  `logs/userapp.log` (the app launcher log).
 
 - **Agent exits immediately** — check the User App console / app log
-  (`~/Library/Application Support/.../app-events.json`) and run the spawn
-  manually:
+  (`~/Homepot/app-events.json` for packaged Linux/macOS, Electron userData in
+  dev) and run the spawn manually:
   ```bash
   HOMEPOT_AGENT_CONFIG=~/.homepot/agent/agent-config.json \
   PYTHONPATH=backend/src .venv/bin/python -m homepot.agent.real_device_agent
@@ -178,6 +186,7 @@ devices and the device stays "online" even after you stop the User App.
 - **Command stays queued** — confirm the device is online (heartbeat), the
   permission tier is granted, and the agent's poll interval elapsed.
 - **`Permission denied` on a Manage command** — the owner has not granted
-  Manage in the User App, or passwordless sudo is not configured.
+  Manage in the User App, or the scoped `homepot-ctl` elevation layer is not
+  installed on the device.
 - **Wake-up not firing** — macOS is polling-only; wake-ups only apply to
   push-capable OSes (FCM/WNS).

@@ -119,6 +119,23 @@ example `homepot-agent-0.3.59-windows-x64.exe` or
 legacy names (`homepot-agent-setup-<version>.exe` on Windows, no platform token
 on macOS/Linux); the convention applies from the next publish.
 
+### Linux desktop runtime
+
+- Packaged Linux builds keep device logs and app events alongside the agent
+  data directory: `~/Homepot/logs/` (`agent-*.log`, `emulator-*.log`,
+  `agent.log`) and `~/Homepot/app-events.json`. This directory is writable
+  under AppImage and `/opt` installs and is collected by `collect_support_bundle`.
+- Launch at login uses an XDG autostart entry at
+  `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`). It
+  uses the persistent AppImage path when running from an AppImage, passes
+  `--hidden` to start in the tray, and is refreshed on startup after an
+  AppImage self-update changes the filename.
+- Manage elevation installs the scoped `homepot-ctl` helper and sudoers drop-in
+  via `pkexec`, and verifies the layer through `sudo -n homepot-ctl status`.
+- Auto-update is silent in place for AppImage; `.deb`/`.rpm` installs use the
+  system package manager through `pkexec`/`sudo` and may prompt for admin
+  authentication.
+
 ### Android (Capacitor)
 
 The React renderer is wrapped with Capacitor 9 in `capacitor.config.ts` and
