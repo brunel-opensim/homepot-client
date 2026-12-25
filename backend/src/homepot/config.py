@@ -4,7 +4,7 @@ This module provides configuration loading from environment variables
 and settings files using Pydantic Settings.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, List, Optional, Union
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -389,14 +389,6 @@ class Settings(BaseSettings):
         default_factory=BackgroundJobsSettings
     )
 
-    # Mobivisor API settings
-    mobivisor_api_url: str = Field(
-        default="https://mydd.mobivisor.com/",
-        description="Mobivisor API endpoint URL",
-    )
-    mobivisor_api_token: Optional[str] = Field(
-        default=None, description="Mobivisor API Bearer token"
-    )
     analytics_snapshot_interval_seconds: int = Field(
         default=300,
         ge=1,
@@ -476,16 +468,3 @@ def is_debug() -> bool:
 def get_secret_key() -> str:
     """Get JWT secret key."""
     return get_settings().auth.secret_key
-
-
-def get_mobivisor_api_config() -> Dict[str, Optional[str]]:
-    """Get Mobivisor API URL and token.
-
-    Returns:
-        Dict containing mobivisor_api_url and mobivisor_api_token
-    """
-    settings = get_settings()
-    return {
-        "mobivisor_api_url": settings.mobivisor_api_url,
-        "mobivisor_api_token": settings.mobivisor_api_token,
-    }
