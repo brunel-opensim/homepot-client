@@ -58,6 +58,108 @@ const PERMISSION_DEFS: { key: string; label: string; description: string }[] = [
   },
 ];
 
+function buildPermissionEntries(data: {
+  permissions?: Record<string, boolean>;
+  capabilities?: Record<string, boolean>;
+}): PermissionEntry[] {
+  const perms = data.permissions || {};
+  const caps = data.capabilities || {};
+  return PERMISSION_DEFS.map((def) => ({
+    ...def,
+    enabled: perms[def.key] ?? false,
+    supported: caps[def.key] ?? false,
+  }));
+}
+
+function tierState(list: PermissionEntry[]) {
+  return {
+    monitor: MONITOR_KEYS.filter((key) => list.find((p) => p.key === key)?.supported).every(
+      (key) => list.find((p) => p.key === key)?.enabled,
+    ),
+    manage:
+      list.find(
+        (p) =>
+          p.key ===
+          resolveManageKey(
+            Object.fromEntries(list.map((entry) => [entry.key, entry.supported])),
+          ),
+      )?.enabled ?? false,
+  };
+}
+
+function detectOverrideChange(
+  current: PermissionEntry[],
+  next: PermissionEntry[],
+): { monitor: boolean; manage: boolean } | null {
+  if (current.length === 0) return null;
+  const prev = tierState(current);
+  const nextTier = tierState(next);
+  const changed = {
+    monitor: prev.monitor !== nextTier.monitor,
+    manage: prev.manage !== nextTier.manage,
+  };
+  return changed.monitor || changed.manage ? changed : null;
+}
+
+function overrideDescription(change: { monitor: boolean; manage: boolean }): string {
+  if (change.monitor && change.manage) return " (Monitor and Manage access)";
+  if (change.monitor) return " (Monitor access)";
+  if (change.manage) return " (Manage access)";
+  return "";
+}
+
+function manageDescription(manageSupported: boolean, manageKey: string): string {
+  if (!manageSupported) return "Not supported on this OS";
+  if (manageKey === MANAGE_ACCESS_KEY) {
+    return "Update/roll back the HOMEPOT app, apply configuration and screen-lock/app policies, start/stop apps, restart the agent, allow the app-sandbox shell, and reboot with device owner. Android does not grant root access.";
+  }
+  return "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system.";
+}
+
+async function applyGroupSync({
+  deviceId,
+  apiKey,
+  keys,
+  enabled,
+  group,
+}: {
+  deviceId: string;
+  apiKey: string;
+  keys: string[];
+  enabled: boolean;
+  group: string;
+}): Promise<void> {
+  const patch: Record<string, boolean> = {};
+  for (const key of keys) patch[key] = enabled;
+  const isManage =
+    group === "manage" || keys.some((key) => key === MANAGE_KEY || key === MANAGE_ACCESS_KEY);
+  const clearsRootAccess = !enabled && keys.includes(MANAGE_KEY);
+  const isRealDevice =
+    (await credentialStorage.getMetadata("enrollment_method")) !== "emulated";
+
+  await applyPermissionsWithElevation({
+    deviceId,
+    apiKey,
+    patch,
+    installElevation: isManage && enabled && keys.includes(MANAGE_KEY) && isRealDevice,
+    failureMessage: "Elevation setup failed — Manage access was not enabled",
+  });
+
+  if (clearsRootAccess && isRealDevice && window.electronAPI?.elevation) {
+    const res = await window.electronAPI.elevation.deprovision();
+    if (res && res.deprovisioned === false) {
+      console.warn("Managed elevation deprovision on toggle-off failed:", res.reason);
+    }
+  }
+
+  const groupLabel = group === "monitor" ? "Monitor" : "Manage";
+  void recordAndroidAppEvent(
+    "info",
+    "permissions",
+    `${groupLabel} access ${enabled ? "enabled" : "disabled"}`,
+  );
+}
+
 function Toggle({
   enabled,
   disabled,
@@ -132,44 +234,11 @@ export default function Permissions() {
     }
     try {
       const data = await fetchPermissionsApi(dId, aKey);
-      const perms: Record<string, boolean> = data.permissions || {};
-      const caps: Record<string, boolean> = data.capabilities || {};
-
-      const entries: PermissionEntry[] = PERMISSION_DEFS.map((def) => ({
-        ...def,
-        enabled: perms[def.key] ?? false,
-        supported: caps[def.key] ?? false,
-      }));
-
+      const entries = buildPermissionEntries(data);
       if (silent) {
-        const current = latestPermissionsRef.current;
-        if (current.length > 0) {
-          const tierState = (list: PermissionEntry[]) => ({
-            monitor:
-              MONITOR_KEYS.filter((k) => list.find((p) => p.key === k)?.supported).every(
-                (k) => list.find((p) => p.key === k)?.enabled,
-              ),
-            manage:
-              list.find(
-                (p) =>
-                  p.key ===
-                  resolveManageKey(
-                    Object.fromEntries(list.map((entry) => [entry.key, entry.supported])),
-                  ),
-              )?.enabled ?? false,
-          });
-          const prev = tierState(current);
-          const next = tierState(entries);
-          const changed = {
-            monitor: prev.monitor !== next.monitor,
-            manage: prev.manage !== next.manage,
-          };
-          if (changed.monitor || changed.manage) {
-            setOverrideChange(changed);
-          }
-        }
+        const changed = detectOverrideChange(latestPermissionsRef.current, entries);
+        if (changed) setOverrideChange(changed);
       }
-
       setPermissions(entries);
       latestPermissionsRef.current = entries;
     } catch (err) {
@@ -245,41 +314,8 @@ export default function Permissions() {
       if (!dId || !aKey || keys.length === 0) return;
 
       setSavingGroup(group);
-      const patch: Record<string, boolean> = {};
-      for (const key of keys) patch[key] = enabled;
-      const isManage =
-        group === "manage" ||
-        keys.some((k) => k === MANAGE_KEY || k === MANAGE_ACCESS_KEY);
-      // Only desktop root_access requires OS elevation. Android's manage_access
-      // is an app-level consent with no sudo/helper layer to install or remove.
-      const clearsRootAccess = !enabled && keys.includes(MANAGE_KEY);
-      // Emulated devices simulate everything in-process; never surface the OS
-      // admin prompt or sudo layer for them.
-      const isRealDevice =
-        (await credentialStorage.getMetadata("enrollment_method")) !== "emulated";
       try {
-        await applyPermissionsWithElevation({
-          deviceId: dId,
-          apiKey: aKey,
-          patch,
-          installElevation:
-            isManage && enabled && keys.includes(MANAGE_KEY) && isRealDevice,
-          failureMessage: "Elevation setup failed — Manage access was not enabled",
-        });
-        if (clearsRootAccess && isRealDevice && window.electronAPI?.elevation) {
-          // Autonomously strip the OS elevation after the backend revoke lands.
-          const res = await window.electronAPI.elevation.deprovision();
-          if (res && res.deprovisioned === false) {
-            console.warn("Managed elevation deprovision on toggle-off failed:", res.reason);
-          }
-        }
-        void recordAndroidAppEvent(
-          "info",
-          "permissions",
-          `${group === "monitor" ? "Monitor" : "Manage"} access ${
-            enabled ? "enabled" : "disabled"
-          }`,
-        );
+        await applyGroupSync({ deviceId: dId, apiKey: aKey, keys, enabled, group });
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Sync failed";
         setError(msg);
@@ -354,15 +390,7 @@ export default function Permissions() {
               <span className="text-amber-400 text-sm shrink-0">!</span>
               <p className="text-xs text-amber-300">
                 An operator or administrator has updated this device's
-                permissions
-                {overrideChange.monitor && overrideChange.manage
-                  ? " (Monitor and Manage access)"
-                  : overrideChange.monitor
-                    ? " (Monitor access)"
-                    : overrideChange.manage
-                      ? " (Manage access)"
-                      : ""}
-                . Review and adjust if needed.
+                permissions{overrideDescription(overrideChange)}. Review and adjust if needed.
               </p>
             </div>
           </div>
@@ -418,11 +446,7 @@ export default function Permissions() {
                 Allow Dashboard to manage this device
               </span>
               <span className="text-slate-500 text-xs">
-                {manageSupported
-                  ? manageKey === MANAGE_ACCESS_KEY
-                    ? "Update/roll back the HOMEPOT app, apply configuration and screen-lock/app policies, start/stop apps, restart the agent, allow the app-sandbox shell, and reboot with device owner. Android does not grant root access."
-                    : "Run commands & scripts with elevated privileges, scan the filesystem, update configuration & firmware, and reboot or shut down the system."
-                  : "Not supported on this OS"}
+                {manageDescription(manageSupported, manageKey)}
               </span>
             </div>
             <Toggle

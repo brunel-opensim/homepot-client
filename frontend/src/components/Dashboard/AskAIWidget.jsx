@@ -163,17 +163,310 @@ function ConversationMessage({ message }) {
   );
 }
 
+function providerStatusText(provider) {
+  if (provider.healthy === false) return 'Provider unavailable';
+  if (provider.healthy === true) return 'Connected';
+  return 'Status unknown';
+}
+
+function ProviderStatus({ provider }) {
+  if (!provider) return null;
+  return (
+    <span
+      className={`ai-provider-status ${provider.healthy === false ? 'is-unhealthy' : ''}`}
+      title={`${provider.current}${provider.model ? ` / ${provider.model}` : ''}`}
+    >
+      {providerStatusText(provider)}
+    </span>
+  );
+}
+
+function EmptyConversation({ prompts, onSelect }) {
+  return (
+    <div className="ai-empty-state">
+      <Sparkles aria-hidden="true" />
+      <p>Ask about system status, anomalies, or how to perform a task.</p>
+      <div className="ai-suggestions">
+        {prompts.map((prompt) => (
+          <button type="button" key={prompt} onClick={() => onSelect(prompt)}>
+            {prompt}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ActiveRun({ query, loadingMessage, activity, streamText, slowHint }) {
+  return (
+    <div className="ai-active-run">
+      <div className="ai-user-turn">
+        <div className="ai-speaker">You</div>
+        <p>{query}</p>
+      </div>
+      <div className="ai-progress" role="status">
+        <Loader2 className="animate-spin" aria-hidden="true" />
+        <span>{loadingMessage}</span>
+      </div>
+      {activity.length > 0 && (
+        <ul className="ai-activity" aria-label="AI activity">
+          {activity.map((step, index) => {
+            const isLast = index === activity.length - 1;
+            return (
+              <li key={step.key} className="ai-activity-step">
+                {isLast ? (
+                  <Loader2 className="ai-activity-spinner animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="ai-activity-check" aria-hidden="true" />
+                )}
+                <span>{step.label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {streamText && (
+        <div className="ai-markdown ai-streaming">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+            {streamText}
+          </ReactMarkdown>
+        </div>
+      )}
+      {slowHint && (
+        <p className="ai-inline-note">Still working. You can stop this response at any time.</p>
+      )}
+    </div>
+  );
+}
+
+function ErrorNotice({ error }) {
+  return (
+    <div className="ai-inline-error" role="alert">
+      <p>The assistant couldn&apos;t answer that</p>
+      <p>{error}</p>
+    </div>
+  );
+}
+
+function CancelledNotice({ cancelConfirmed }) {
+  return (
+    <div className="ai-inline-note" role="status">
+      <p>Query cancelled</p>
+      <p>
+        {cancelConfirmed
+          ? 'Nothing was saved. The abandoned answer is discarded rather than stored in memory.'
+          : 'Stopped on this page. The answer may have finished server-side before the cancel arrived.'}
+      </p>
+    </div>
+  );
+}
+
+function usePromptHistory(messages, query, setQuery, loading) {
+  const [historyCursor, setHistoryCursor] = useState(null);
+  const [historyDraft, setHistoryDraft] = useState('');
+  const promptHistory = messages
+    .filter((message) => message.role === 'user')
+    .map((message) => message.content);
+
+  useEffect(() => {
+    setHistoryCursor(null);
+    setHistoryDraft('');
+  }, [messages.length]);
+
+  const recallPreviousPrompt = () => {
+    if (loading || promptHistory.length === 0) return;
+    if (historyCursor === null) {
+      setHistoryDraft(query);
+      const next = promptHistory.length - 1;
+      setHistoryCursor(next);
+      setQuery(promptHistory[next]);
+      return;
+    }
+    if (historyCursor > 0) {
+      const next = historyCursor - 1;
+      setHistoryCursor(next);
+      setQuery(promptHistory[next]);
+    }
+  };
+
+  const recallNextPrompt = () => {
+    if (historyCursor === null) return;
+    if (historyCursor < promptHistory.length - 1) {
+      const next = historyCursor + 1;
+      setHistoryCursor(next);
+      setQuery(promptHistory[next]);
+      return;
+    }
+    setHistoryCursor(null);
+    setQuery(historyDraft);
+  };
+
+  const setQueryFromInput = (value) => {
+    if (historyCursor !== null) setHistoryCursor(null);
+    setQuery(value);
+  };
+
+  return {
+    promptHistory,
+    historyCursor,
+    recallPreviousPrompt,
+    recallNextPrompt,
+    setQueryFromInput,
+  };
+}
+
+function handlePromptHistoryKey(event, history, context) {
+  if (event.key === 'ArrowUp' && !context.loading && history.promptHistory.length > 0) {
+    const input = context.inputRef.current;
+    const atStart = !input || (input.selectionStart === 0 && input.selectionEnd === 0);
+    if (!context.query || atStart) {
+      event.preventDefault();
+      history.recallPreviousPrompt();
+      return true;
+    }
+  }
+  if (event.key === 'ArrowDown' && history.historyCursor !== null) {
+    event.preventDefault();
+    history.recallNextPrompt();
+    return true;
+  }
+  return false;
+}
+
+function isSubmitKey(event) {
+  return (
+    event.key === 'Enter' &&
+    !event.shiftKey &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229
+  );
+}
+
+function ProviderSelect({ c }) {
+  if (!c.llmProvider) return null;
+  if (!c.isAdmin) {
+    return (
+      <span className="ai-provider-readonly" title="LLM provider (read-only)">
+        {c.llmProvider.current || 'ollama'}
+      </span>
+    );
+  }
+  const hasKey = (name) => c.llmProvider.available?.find((p) => p.name === name)?.has_api_key;
+  return (
+    <select
+      aria-label="Switch LLM provider"
+      title="Switch LLM provider (admin only)"
+      value={c.llmProvider.current || 'ollama'}
+      onChange={(e) => c.handleSwitchProvider(e.target.value)}
+      disabled={c.loading || c.llmSwitching}
+    >
+      <option value="ollama">Ollama</option>
+      <option value="openai">OpenAI{hasKey('openai') ? '' : ' (no key)'}</option>
+      <option value="anthropic">Anthropic{hasKey('anthropic') ? '' : ' (no key)'}</option>
+    </select>
+  );
+}
+
+function Composer({ c, inputRef }) {
+  const history = usePromptHistory(c.messages, c.query, c.setQuery, c.loading);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(96, Math.max(42, input.scrollHeight))}px`;
+  }, [c.query, inputRef]);
+
+  const handleKeyDown = (event) => {
+    if (handlePromptHistoryKey(event, history, { loading: c.loading, query: c.query, inputRef })) {
+      return;
+    }
+    if (isSubmitKey(event)) {
+      event.preventDefault();
+      if (c.query.trim() && !c.loading) c.handleAsk(event);
+    }
+  };
+
+  return (
+    <form className="ai-composer" onSubmit={c.handleAsk}>
+      <textarea
+        ref={inputRef}
+        aria-label="Message HOMEPOT AI"
+        spellCheck="true"
+        lang="en"
+        value={c.query}
+        onChange={(e) => history.setQueryFromInput(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="Ask a question or continue…"
+        rows={2}
+        disabled={c.loading}
+      />
+      <div className="ai-composer-controls">
+        <select
+          aria-label="AI query mode"
+          value={c.mode}
+          onChange={(e) => c.setMode(e.target.value)}
+          disabled={c.loading}
+        >
+          {c.aiModes.map((mode) => (
+            <option key={mode.id} value={mode.id}>
+              {mode.label}
+            </option>
+          ))}
+        </select>
+        <ProviderSelect c={c} />
+        {c.llmSwitching && (
+          <Loader2 className="ai-switching animate-spin" aria-label="Switching provider" />
+        )}
+        <button
+          type="button"
+          onClick={history.recallPreviousPrompt}
+          disabled={
+            c.loading ||
+            history.promptHistory.length === 0 ||
+            (history.historyCursor !== null && history.historyCursor === 0)
+          }
+          className="ai-icon-action"
+          aria-label="Previous prompt"
+          title="Previous prompt (Up arrow)"
+        >
+          <ChevronUp aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={history.recallNextPrompt}
+          disabled={history.historyCursor === null}
+          className="ai-icon-action"
+          aria-label="Next prompt"
+          title="Next prompt (Down arrow)"
+        >
+          <ChevronDown aria-hidden="true" />
+        </button>
+        <button
+          type={c.loading ? 'button' : 'submit'}
+          onClick={c.loading ? c.handleCancel : undefined}
+          className="ai-send"
+          disabled={!c.loading && (!c.query.trim() || c.llmSwitching)}
+          aria-label={c.loading ? 'Stop' : 'Send'}
+          title={c.loading ? 'Stop (Esc)' : 'Send'}
+        >
+          {c.loading ? <Square aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+        </button>
+      </div>
+      <div className="ai-composer-note">
+        <span>Device actions require review.</span>
+        <span className="ai-keyboard-hint">Enter ↵ · Shift+Enter new line · ↑/↓ history</span>
+      </div>
+    </form>
+  );
+}
+
 export default function AskAIWidget({ variant = 'compact', className = '' }) {
   const c = useAIConversation(variant);
   const scrollRef = useRef(null);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const [stickToBottom, setStickToBottom] = useState(true);
-  // Prompt history navigation (Up/Down arrows in the composer).
-  const [historyCursor, setHistoryCursor] = useState(null);
-  const [historyDraft, setHistoryDraft] = useState('');
-  // Both variants render the same thread; sizing comes entirely from the parent.
-  // The response fallback also preserves pre-session browser storage on upgrade.
   const messages = c.messages.length
     ? c.messages
     : c.response
@@ -188,14 +481,17 @@ export default function AskAIWidget({ variant = 'compact', className = '' }) {
           },
         ]
       : [];
+
   const scrollToBottom = () => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
+
   const jumpToLatest = () => {
     scrollToBottom();
     setStickToBottom(true);
   };
+
   // Track whether the bottom sentinel is visible (i.e. the user is pinned to
   // the latest message). IntersectionObserver avoids the programmatic-scroll
   // race a plain onScroll handler suffers from. Falls back to a scroll listener
@@ -220,62 +516,31 @@ export default function AskAIWidget({ variant = 'compact', className = '' }) {
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, []);
+
   // During streaming, keep pinned to the bottom as each chunk arrives. Guarded
   // by `loading` so the delayed post-completion SSE events (memory_written,
   // completed) no longer yank the view back down while the user scrolls up.
   useLayoutEffect(() => {
     if (stickToBottom && c.loading) scrollToBottom();
   }, [c.loading, c.streamText, c.activity, c.loadingMessage, stickToBottom]);
+
   // Settle once when the run completes (release the view to the user after).
   useEffect(() => {
     if (!c.loading && stickToBottom) scrollToBottom();
   }, [c.loading, stickToBottom]);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.style.height = 'auto';
-    input.style.height = `${Math.min(96, Math.max(42, input.scrollHeight))}px`;
-  }, [c.query]);
-  // Reset prompt-history navigation whenever the thread changes size (new
-  // message sent or conversation cleared).
-  useEffect(() => {
-    setHistoryCursor(null);
-    setHistoryDraft('');
-  }, [c.messages.length]);
-
-  const promptHistory = c.messages
-    .filter((message) => message.role === 'user')
-    .map((message) => message.content);
-  const recallPreviousPrompt = () => {
-    if (c.loading || promptHistory.length === 0) return;
-    if (historyCursor === null) {
-      setHistoryDraft(c.query);
-      const next = promptHistory.length - 1;
-      setHistoryCursor(next);
-      c.setQuery(promptHistory[next]);
-    } else if (historyCursor > 0) {
-      const next = historyCursor - 1;
-      setHistoryCursor(next);
-      c.setQuery(promptHistory[next]);
-    }
-  };
-  const recallNextPrompt = () => {
-    if (historyCursor === null) return;
-    if (historyCursor < promptHistory.length - 1) {
-      const next = historyCursor + 1;
-      setHistoryCursor(next);
-      c.setQuery(promptHistory[next]);
-    } else {
-      setHistoryCursor(null);
-      c.setQuery(historyDraft);
-    }
-  };
 
   const newConversation = () => {
     c.clearHistory();
     setStickToBottom(true);
     inputRef.current?.focus();
   };
+
+  const choosePrompt = (prompt) => {
+    c.setQuery(prompt);
+    inputRef.current?.focus();
+  };
+
+  const showEmpty = messages.length === 0 && !c.loading && !c.error && !c.cancelled;
 
   return (
     <section
@@ -289,18 +554,7 @@ export default function AskAIWidget({ variant = 'compact', className = '' }) {
           HOMEPOT AI
         </h2>
         <div className="ai-header-actions">
-          {c.llmProvider && (
-            <span
-              className={`ai-provider-status ${c.llmProvider.healthy === false ? 'is-unhealthy' : ''}`}
-              title={`${c.llmProvider.current}${c.llmProvider.model ? ` / ${c.llmProvider.model}` : ''}`}
-            >
-              {c.llmProvider.healthy === false
-                ? 'Provider unavailable'
-                : c.llmProvider.healthy === true
-                  ? 'Connected'
-                  : 'Status unknown'}
-            </span>
-          )}
+          <ProviderStatus provider={c.llmProvider} />
           <button
             type="button"
             className="ai-icon-action"
@@ -315,89 +569,21 @@ export default function AskAIWidget({ variant = 'compact', className = '' }) {
       </header>
       <div className="ai-conversation-wrap">
         <div ref={scrollRef} className="ai-conversation" role="region" aria-label="Conversation">
-          {messages.length === 0 && !c.loading && !c.error && !c.cancelled && (
-            <div className="ai-empty-state">
-              <Sparkles aria-hidden="true" />
-              <p>Ask about system status, anomalies, or how to perform a task.</p>
-              <div className="ai-suggestions">
-                {c.suggestedPrompts.map((prompt) => (
-                  <button
-                    type="button"
-                    key={prompt}
-                    onClick={() => {
-                      c.setQuery(prompt);
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {showEmpty && <EmptyConversation prompts={c.suggestedPrompts} onSelect={choosePrompt} />}
           {messages.map((message, index) => (
             <ConversationMessage key={index} message={message} />
           ))}
           {c.loading && (
-            <div className="ai-active-run">
-              <div className="ai-user-turn">
-                <div className="ai-speaker">You</div>
-                <p>{c.query}</p>
-              </div>
-              <div className="ai-progress" role="status">
-                <Loader2 className="animate-spin" aria-hidden="true" />
-                <span>{c.loadingMessage}</span>
-              </div>
-              {c.activity.length > 0 && (
-                <ul className="ai-activity" aria-label="AI activity">
-                  {c.activity.map((step, i) => {
-                    const isLast = i === c.activity.length - 1;
-                    return (
-                      <li key={step.key} className="ai-activity-step">
-                        {isLast ? (
-                          <Loader2
-                            className="ai-activity-spinner animate-spin"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Check className="ai-activity-check" aria-hidden="true" />
-                        )}
-                        <span>{step.label}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {c.streamText && (
-                <div className="ai-markdown ai-streaming">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                    {c.streamText}
-                  </ReactMarkdown>
-                </div>
-              )}
-              {c.slowHint && (
-                <p className="ai-inline-note">
-                  Still working. You can stop this response at any time.
-                </p>
-              )}
-            </div>
+            <ActiveRun
+              query={c.query}
+              loadingMessage={c.loadingMessage}
+              activity={c.activity}
+              streamText={c.streamText}
+              slowHint={c.slowHint}
+            />
           )}
-          {c.error && (
-            <div className="ai-inline-error" role="alert">
-              <p>The assistant couldn&apos;t answer that</p>
-              <p>{c.error}</p>
-            </div>
-          )}
-          {c.cancelled && (
-            <div className="ai-inline-note" role="status">
-              <p>Query cancelled</p>
-              <p>
-                {c.cancelConfirmed
-                  ? 'Nothing was saved. The abandoned answer is discarded rather than stored in memory.'
-                  : 'Stopped on this page. The answer may have finished server-side before the cancel arrived.'}
-              </p>
-            </div>
-          )}
+          {c.error && <ErrorNotice error={c.error} />}
+          {c.cancelled && <CancelledNotice cancelConfirmed={c.cancelConfirmed} />}
           <div ref={bottomRef} className="ai-bottom-sentinel" aria-hidden="true" />
         </div>
         {!stickToBottom && (
@@ -407,152 +593,7 @@ export default function AskAIWidget({ variant = 'compact', className = '' }) {
           </button>
         )}
       </div>
-      <form className="ai-composer" onSubmit={c.handleAsk}>
-        <textarea
-          ref={inputRef}
-          aria-label="Message HOMEPOT AI"
-          spellCheck="true"
-          lang="en"
-          value={c.query}
-          onChange={(e) => {
-            if (historyCursor !== null) setHistoryCursor(null);
-            c.setQuery(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            const prompts = c.messages
-              .filter((message) => message.role === 'user')
-              .map((message) => message.content);
-            if (e.key === 'ArrowUp' && !c.loading && prompts.length > 0) {
-              const input = inputRef.current;
-              const atStart = !input || (input.selectionStart === 0 && input.selectionEnd === 0);
-              if (!c.query || atStart) {
-                e.preventDefault();
-                if (historyCursor === null) {
-                  setHistoryDraft(c.query);
-                  const next = prompts.length - 1;
-                  setHistoryCursor(next);
-                  c.setQuery(prompts[next]);
-                } else if (historyCursor > 0) {
-                  const next = historyCursor - 1;
-                  setHistoryCursor(next);
-                  c.setQuery(prompts[next]);
-                }
-                return;
-              }
-            }
-            if (e.key === 'ArrowDown' && historyCursor !== null) {
-              const promptsDown = c.messages
-                .filter((message) => message.role === 'user')
-                .map((message) => message.content);
-              e.preventDefault();
-              if (historyCursor < promptsDown.length - 1) {
-                const next = historyCursor + 1;
-                setHistoryCursor(next);
-                c.setQuery(promptsDown[next]);
-              } else {
-                setHistoryCursor(null);
-                c.setQuery(historyDraft);
-              }
-              return;
-            }
-            if (
-              e.key === 'Enter' &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              e.keyCode !== 229
-            ) {
-              e.preventDefault();
-              if (c.query.trim() && !c.loading) c.handleAsk(e);
-            }
-          }}
-          placeholder="Ask a question or continue…"
-          rows={2}
-          disabled={c.loading}
-        />
-        <div className="ai-composer-controls">
-          <select
-            aria-label="AI query mode"
-            value={c.mode}
-            onChange={(e) => c.setMode(e.target.value)}
-            disabled={c.loading}
-          >
-            {c.aiModes.map((mode) => (
-              <option key={mode.id} value={mode.id}>
-                {mode.label}
-              </option>
-            ))}
-          </select>
-          {c.llmProvider &&
-            (c.isAdmin ? (
-              <select
-                aria-label="Switch LLM provider"
-                title="Switch LLM provider (admin only)"
-                value={c.llmProvider.current || 'ollama'}
-                onChange={(e) => c.handleSwitchProvider(e.target.value)}
-                disabled={c.loading || c.llmSwitching}
-              >
-                <option value="ollama">Ollama</option>
-                <option value="openai">
-                  OpenAI
-                  {c.llmProvider.available?.find((p) => p.name === 'openai')?.has_api_key
-                    ? ''
-                    : ' (no key)'}
-                </option>
-                <option value="anthropic">
-                  Anthropic
-                  {c.llmProvider.available?.find((p) => p.name === 'anthropic')?.has_api_key
-                    ? ''
-                    : ' (no key)'}
-                </option>
-              </select>
-            ) : (
-              <span className="ai-provider-readonly" title="LLM provider (read-only)">
-                {c.llmProvider.current || 'ollama'}
-              </span>
-            ))}
-          {c.llmSwitching && (
-            <Loader2 className="ai-switching animate-spin" aria-label="Switching provider" />
-          )}
-          <button
-            type="button"
-            onClick={recallPreviousPrompt}
-            disabled={
-              c.loading ||
-              promptHistory.length === 0 ||
-              (historyCursor !== null && historyCursor === 0)
-            }
-            className="ai-icon-action"
-            aria-label="Previous prompt"
-            title="Previous prompt (Up arrow)"
-          >
-            <ChevronUp aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={recallNextPrompt}
-            disabled={historyCursor === null}
-            className="ai-icon-action"
-            aria-label="Next prompt"
-            title="Next prompt (Down arrow)"
-          >
-            <ChevronDown aria-hidden="true" />
-          </button>
-          <button
-            type={c.loading ? 'button' : 'submit'}
-            onClick={c.loading ? c.handleCancel : undefined}
-            className="ai-send"
-            disabled={!c.loading && (!c.query.trim() || c.llmSwitching)}
-            aria-label={c.loading ? 'Stop' : 'Send'}
-            title={c.loading ? 'Stop (Esc)' : 'Send'}
-          >
-            {c.loading ? <Square aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
-          </button>
-        </div>
-        <div className="ai-composer-note">
-          <span>Device actions require review.</span>
-          <span className="ai-keyboard-hint">Enter ↵ · Shift+Enter new line · ↑/↓ history</span>
-        </div>
-      </form>
+      <Composer c={c} inputRef={inputRef} />
     </section>
   );
 }
