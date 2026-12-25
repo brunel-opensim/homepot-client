@@ -70,6 +70,105 @@ function loadStored(key, fallback, parse = false) {
   }
 }
 
+async function ensureInvestigationContext(
+  investigations,
+  currentSessionId,
+  setSessionId,
+  setRunId
+) {
+  if (!investigations) return { sessionId: currentSessionId, runId: null };
+
+  let sessionId = currentSessionId;
+  if (!sessionId) {
+    try {
+      const created = await investigations.create(null, null, null);
+      sessionId = created?.data?.session_id || null;
+      if (sessionId) setSessionId(sessionId);
+    } catch (error) {
+      console.warn('Failed to create investigation session:', error);
+    }
+  }
+
+  let runId = null;
+  if (sessionId) {
+    try {
+      const runRes = await investigations.createRun(sessionId, null, 'running');
+      runId = runRes?.data?.run_id || null;
+      if (runId) setRunId(runId);
+    } catch (error) {
+      console.warn('Failed to create investigation run:', error);
+    }
+  }
+
+  return { sessionId, runId };
+}
+
+function buildHistoryPayload(messages) {
+  return messages.slice(-5).map((message) => ({
+    role: message.role,
+    content: message.content,
+  }));
+}
+
+function buildToolSteps(result) {
+  return (result.agentic?.tools_called || []).map((tool) => ({
+    key: `tool-${tool.tool}-${tool.iteration}`,
+    label: TOOL_LABELS[tool.tool] || tool.tool,
+  }));
+}
+
+function notifyProposalCreated(proposal) {
+  if (!proposal) return;
+  try {
+    window.dispatchEvent(new CustomEvent('ai:proposal-created', { detail: proposal }));
+  } catch {
+    // ignore — event dispatch is best-effort
+  }
+}
+
+function buildQueryOutcome(result, { query, startedAt, llmProvider }) {
+  const toolSteps = buildToolSteps(result);
+  return {
+    response: result.response,
+    trust: result.trust || null,
+    routing: result.routing || null,
+    sources: result.sources || [],
+    proposal: result.proposal || null,
+    toolSteps,
+    replaying: Boolean(result.trust?.gates?.length),
+    userMessage: { role: 'user', content: query },
+    assistantMessage: {
+      role: 'assistant',
+      content: result.response,
+      trust: result.trust || null,
+      routing: result.routing || null,
+      sources: result.sources || [],
+      proposal: result.proposal || null,
+      toolCalls: toolSteps,
+      provider: llmProvider?.current || null,
+      model: llmProvider?.model || null,
+      elapsedMs: Date.now() - startedAt,
+    },
+  };
+}
+
+function finishRun(investigations, sessionId, runId, status, extra = {}) {
+  if (!runId || !investigations) return;
+  investigations.updateRun(sessionId, runId, { status, ...extra }).catch(() => {});
+}
+
+function recordQueryFailure(err, { investigations, sessionId, runId, setCancelled, setError }) {
+  if (isCancel(err)) {
+    setCancelled(true);
+    finishRun(investigations, sessionId, runId, 'cancelled');
+    return;
+  }
+  console.error('AI Query failed:', err);
+  const message = aiErrorMessage(err);
+  setError(message);
+  finishRun(investigations, sessionId, runId, 'failed', { error: message });
+}
+
 /**
  * Shared conversation state + request handling for the Dashboard assistant and
  * the AI workspace. Both surfaces operate on the same active conversation:
@@ -299,35 +398,16 @@ export function useAIConversation(variant = 'compact') {
       const queryId = newQueryId();
       queryIdRef.current = queryId;
       const startedAt = Date.now();
-      let activeSessionId = sessionId;
-      let activeRunId = null;
       const investigations = api.investigations;
+      const { sessionId: activeSessionId, runId: activeRunId } = await ensureInvestigationContext(
+        investigations,
+        sessionId,
+        setSessionId,
+        setRunId
+      );
       try {
         const userRole = user?.role || (user?.isAdmin ? 'Admin' : 'Client');
         const modeArg = mode === 'auto' ? null : mode;
-        if (investigations) {
-          if (!activeSessionId) {
-            try {
-              const created = await investigations.create(null, null, null);
-              activeSessionId = created?.data?.session_id || null;
-              if (activeSessionId) setSessionId(activeSessionId);
-            } catch (e) {
-              console.warn('Failed to create investigation session:', e);
-            }
-          }
-          if (activeSessionId) {
-            try {
-              const runRes = await investigations.createRun(activeSessionId, null, 'running');
-              activeRunId = runRes?.data?.run_id || null;
-              if (activeRunId) setRunId(activeRunId);
-            } catch (e) {
-              console.warn('Failed to create investigation run:', e);
-            }
-          }
-        }
-        const historyPayload = messages
-          .slice(-5)
-          .map((m) => ({ role: m.role, content: m.content }));
         const result = await api.ai.query(
           query,
           null,
@@ -335,7 +415,7 @@ export function useAIConversation(variant = 'compact') {
           modeArg,
           controller.signal,
           queryId,
-          historyPayload,
+          buildHistoryPayload(messages),
           activeSessionId,
           activeRunId,
           // Ask AI must run the tool-calling loop so natural-language action
@@ -344,68 +424,26 @@ export function useAIConversation(variant = 'compact') {
           // questions down the documentation path regardless of this flag.
           true
         );
-        setResponse(result.response);
-        setTrust(result.trust || null);
-        setRouting(result.routing || null);
-        setSources(result.sources || []);
-        setProposal(result.proposal || null);
-        if (result.proposal) {
-          try {
-            window.dispatchEvent(
-              new CustomEvent('ai:proposal-created', { detail: result.proposal })
-            );
-          } catch {
-            // ignore — event dispatch is best-effort
-          }
-        }
-        const toolSteps = (result.agentic?.tools_called || []).map((t) => ({
-          key: `tool-${t.tool}-${t.iteration}`,
-          label: TOOL_LABELS[t.tool] || t.tool,
-        }));
-        setToolCalls(toolSteps);
-        if (result.trust?.gates?.length) setReplaying(true);
-        setMessages((prev) => [
-          ...prev,
-          { role: 'user', content: query },
-          {
-            role: 'assistant',
-            content: result.response,
-            trust: result.trust || null,
-            routing: result.routing || null,
-            sources: result.sources || [],
-            proposal: result.proposal || null,
-            toolCalls: toolSteps,
-            provider: llmProvider?.current || null,
-            model: llmProvider?.model || null,
-            elapsedMs: Date.now() - startedAt,
-          },
-        ]);
+        const outcome = buildQueryOutcome(result, { query, startedAt, llmProvider });
+        setResponse(outcome.response);
+        setTrust(outcome.trust);
+        setRouting(outcome.routing);
+        setSources(outcome.sources);
+        setProposal(outcome.proposal);
+        notifyProposalCreated(outcome.proposal);
+        setToolCalls(outcome.toolSteps);
+        setReplaying((prev) => outcome.replaying || prev);
+        setMessages((prev) => [...prev, outcome.userMessage, outcome.assistantMessage]);
         setQuery('');
-        if (activeRunId && investigations) {
-          investigations
-            .updateRun(activeSessionId, activeRunId, { status: 'completed' })
-            .catch(() => {});
-        }
+        finishRun(investigations, activeSessionId, activeRunId, 'completed');
       } catch (err) {
-        if (isCancel(err)) {
-          setCancelled(true);
-          if (activeRunId && investigations) {
-            investigations
-              .updateRun(activeSessionId, activeRunId, { status: 'cancelled' })
-              .catch(() => {});
-          }
-        } else {
-          console.error('AI Query failed:', err);
-          setError(aiErrorMessage(err));
-          if (activeRunId && investigations) {
-            investigations
-              .updateRun(activeSessionId, activeRunId, {
-                status: 'failed',
-                error: aiErrorMessage(err),
-              })
-              .catch(() => {});
-          }
-        }
+        recordQueryFailure(err, {
+          investigations,
+          sessionId: activeSessionId,
+          runId: activeRunId,
+          setCancelled,
+          setError,
+        });
       } finally {
         abortRef.current = null;
         queryIdRef.current = null;
