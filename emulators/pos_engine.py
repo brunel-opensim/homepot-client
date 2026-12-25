@@ -57,7 +57,7 @@ import shlex
 import signal
 import sys
 import time
-from typing import cast
+from typing import Any, cast
 
 import httpx
 
@@ -420,11 +420,11 @@ class POSEmulator:
         permission overrides (Android Manage-tier commands) stay in sync.
         """
         family = _os_capabilities.os_family(self.config.os_details)
-        os_error = command_os_support_error(command_type, family)
+        os_error: str | None = command_os_support_error(command_type, family)
         if os_error:
             return os_error
         data = self._payload_data(payload)
-        required = required_permissions_for_command(
+        required: list[str] = required_permissions_for_command(
             command_type,
             data,
             os_family=family,
@@ -439,7 +439,7 @@ class POSEmulator:
         return None
 
     @staticmethod
-    def _payload_data(payload: object) -> dict[str, object]:
+    def _payload_data(payload: object) -> dict[str, Any]:
         """Extract command data like the real agent's ``_command_data``."""
         if not isinstance(payload, dict):
             return {}
@@ -1791,7 +1791,7 @@ class POSEmulator:
             return f"systemctl restart '{service_name}'"
         return f"systemctl {action or 'start'} '{service_name}'"
 
-    def _describe_config_update(self, data: dict[str, object]) -> str:
+    def _describe_config_update(self, data: dict[str, Any]) -> str:
         """Mirror the agent's ``_describe_config_update`` audit string."""
         family = self._family or "linux"
         android = family == "android"
@@ -1822,7 +1822,7 @@ class POSEmulator:
         return "update_config: " + "; ".join(parts) if parts else "update_config"
 
     def _describe_executed_command(
-        self, command_type: str, data: dict[str, object]
+        self, command_type: str, data: dict[str, Any]
     ) -> str:
         """Mirror the agent's ``_describe_executed_command`` audit string."""
         family = self._family or "linux"
@@ -2143,7 +2143,7 @@ class POSEmulator:
             source = "unified-log"
         else:
             source = "journalctl"
-        events = [
+        events: list[dict[str, object]] = [
             {
                 "time": now,
                 "level": "warning",
@@ -2186,8 +2186,8 @@ class POSEmulator:
     def _simulate_command_result(
         self,
         command_type: str,
-        status_report: dict[str, object] | None = None,
-        payload: dict[str, object] | None = None,
+        status_report: dict[str, Any] | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> dict:
         result = self._simulate_command_result_impl(
             command_type, status_report, payload
@@ -2205,8 +2205,8 @@ class POSEmulator:
     def _simulate_command_result_impl(
         self,
         command_type: str,
-        status_report: dict[str, object] | None = None,
-        payload: dict[str, object] | None = None,
+        status_report: dict[str, Any] | None = None,
+        payload: dict[str, Any] | None = None,
     ) -> dict:
         if command_type == "status_request":
             return {
@@ -2510,7 +2510,7 @@ class POSEmulator:
                 "timeout_seconds" in data
             ):
                 try:
-                    int(data.get("timeout_seconds"))
+                    int(cast(Any, data.get("timeout_seconds")))
                 except (TypeError, ValueError):
                     return self._fail_result(
                         f"{command_type} failed",
@@ -2643,7 +2643,7 @@ class POSEmulator:
             include_memory = bool(data.get("include_memory", True))
             processes = self._mock_processes()
             processes.sort(
-                key=lambda p: float(p.get(sort_by) or 0.0),
+                key=lambda p: float(cast(float, p.get(sort_by) or 0.0)),
                 reverse=True,
             )
             for proc in processes:
@@ -2928,7 +2928,7 @@ class POSEmulator:
                 )
 
             battery = self._mock_battery()
-            percent = float(battery.get("percent") or 0.0)
+            percent = float(cast(float, battery.get("percent") or 0.0))
             return {
                 "status": "completed",
                 "result": {
@@ -2970,7 +2970,7 @@ class POSEmulator:
                         }
                     )
             if family == "android":
-                requested: list[str] = []
+                requested_packages: list[str] = []
                 unresolved: list[str] = []
                 for app in normalized:
                     raw_pkg = app.get("package")
@@ -2990,8 +2990,8 @@ class POSEmulator:
                     resolved = self._resolve_android_app(candidate)
                     if resolved is None:
                         unresolved.append(candidate)
-                    elif resolved not in requested:
-                        requested.append(resolved)
+                    elif resolved not in requested_packages:
+                        requested_packages.append(resolved)
                 if unresolved:
                     return self._fail_result(
                         "App policy failed",
@@ -3001,16 +3001,16 @@ class POSEmulator:
                     )
                 protected = {"com.homepot.agent", "com.android.systemui"}
                 if mode == "blocklist":
-                    refused = [pkg for pkg in requested if pkg in protected]
+                    refused = [pkg for pkg in requested_packages if pkg in protected]
                     if refused:
                         return self._fail_result(
                             "App policy failed",
                             "Refusing to hide protected package(s): "
                             + ", ".join(refused),
                         )
-                    hidden = list(requested)
+                    hidden = list(requested_packages)
                 else:
-                    allowed = set(requested)
+                    allowed = set(requested_packages)
                     hidden = [
                         str(app["package"])
                         for app in self._mock_installed_programs()
@@ -3202,8 +3202,8 @@ class POSEmulator:
             }
 
         if command_type == "notify_user":
-            message = data.get("message")
-            if not isinstance(message, str) or not message.strip():
+            notify_message = data.get("message")
+            if not isinstance(notify_message, str) or not notify_message.strip():
                 return self._fail_result(
                     "Notification failed", "A 'message' value is required"
                 )
@@ -3224,7 +3224,7 @@ class POSEmulator:
                     "Network test failed", "A 'host' value is required"
                 )
             host = host.strip()
-            results: dict[str, object] = {
+            probe_results: dict[str, object] = {
                 "dns": {"status": "pass", "address": "93.184.216.34"},
                 "ping": {"status": "pass"},
             }
@@ -3233,21 +3233,21 @@ class POSEmulator:
                 try:
                     port = int(port)
                 except (TypeError, ValueError):
-                    results["tcp"] = {
+                    probe_results["tcp"] = {
                         "status": "fail",
                         "error": "port must be an integer",
                     }
                 else:
-                    results["tcp"] = {"status": "pass", "port": port}
+                    probe_results["tcp"] = {"status": "pass", "port": port}
             all_pass = all(
                 isinstance(r, dict) and r.get("status") == "pass"
-                for r in results.values()
+                for r in probe_results.values()
             )
             return {
                 "status": "completed" if all_pass else "failed",
                 "result": {
                     "message": f"network test for {host}",
-                    "results": results,
+                    "results": probe_results,
                     "command_executed": "test network connectivity to a host",
                 },
             }
@@ -3361,17 +3361,17 @@ class POSEmulator:
 
         if command_type == "start_program":
             if family == "android":
-                target = None
+                android_target: str | None = None
                 for key_name in ("package", "path", "program", "name", "executable"):
-                    candidate = data.get(key_name)
-                    if isinstance(candidate, str) and candidate.strip():
-                        target = candidate.strip()
+                    raw_target = data.get(key_name)
+                    if isinstance(raw_target, str) and raw_target.strip():
+                        android_target = raw_target.strip()
                         break
-                if target is None:
+                if android_target is None:
                     return self._fail_result(
                         "Start program failed", "'package' is required on Android"
                     )
-                if "\x00" in target:
+                if "\x00" in android_target:
                     return self._fail_result(
                         "Start program failed", "invalid Android package name"
                     )
@@ -3381,10 +3381,11 @@ class POSEmulator:
                         "Start program failed",
                         "launch arguments are not supported for Android apps",
                     )
-                resolved = self._resolve_android_app(target)
+                resolved = self._resolve_android_app(android_target)
                 if resolved is None:
                     return self._fail_result(
-                        "Start program failed", f"Android app not found: {target}"
+                        "Start program failed",
+                        f"Android app not found: {android_target}",
                     )
                 return {
                     "status": "completed",
@@ -3394,21 +3395,21 @@ class POSEmulator:
                         "method": "PackageManager launch intent",
                         "command_executed": (
                             "PackageManager launch intent "
-                            f"(Android package '{target}')"
+                            f"(Android package '{android_target}')"
                         ),
                     },
                 }
 
-            path = data.get("path")
-            if not isinstance(path, str) or not path.strip():
+            path_value = data.get("path")
+            if not isinstance(path_value, str) or not path_value.strip():
                 for key_name in ("program", "name", "executable"):
-                    candidate = data.get(key_name)
-                    if isinstance(candidate, str) and candidate.strip():
-                        path = candidate
+                    candidate_path = data.get(key_name)
+                    if isinstance(candidate_path, str) and candidate_path.strip():
+                        path_value = candidate_path
                         break
-            if not isinstance(path, str) or not path.strip():
+            if not isinstance(path_value, str) or not path_value.strip():
                 return self._fail_result("Start program failed", "'path' is required")
-            path = path.strip()
+            path = path_value.strip()
             if "\x00" in path:
                 return self._fail_result("Start program failed", "invalid 'path'")
             args = self._parse_program_args(data.get("args", data.get("arguments")))
@@ -3462,24 +3463,25 @@ class POSEmulator:
                 data.get("package") or data.get("name") or data.get("pid") or ""
             )
             if family == "android":
-                target = None
+                android_stop_target: str | None = None
                 for key_name in ("package", "name", "process", "program"):
-                    candidate = data.get(key_name)
-                    if isinstance(candidate, str) and candidate.strip():
-                        target = candidate.strip()
+                    raw_stop_target = data.get(key_name)
+                    if isinstance(raw_stop_target, str) and raw_stop_target.strip():
+                        android_stop_target = raw_stop_target.strip()
                         break
-                if target is None:
+                if android_stop_target is None:
                     return self._fail_result(
                         "Stop program failed", "'package' is required on Android"
                     )
-                if "\x00" in target:
+                if "\x00" in android_stop_target:
                     return self._fail_result(
                         "Stop program failed", "invalid Android package name"
                     )
-                resolved = self._resolve_android_app(target)
+                resolved = self._resolve_android_app(android_stop_target)
                 if resolved is None:
                     return self._fail_result(
-                        "Stop program failed", f"Android app not found: {target}"
+                        "Stop program failed",
+                        f"Android app not found: {android_stop_target}",
                     )
                 if resolved == "com.homepot.agent":
                     return self._fail_result(
@@ -3555,22 +3557,22 @@ class POSEmulator:
                     },
                 }
 
-            name = data.get("name", data.get("process", data.get("program")))
-            if not isinstance(name, str) or not name.strip():
+            stop_name_value = data.get("name", data.get("process", data.get("program")))
+            if not isinstance(stop_name_value, str) or not stop_name_value.strip():
                 return self._fail_result(
                     "Stop program failed", "'name' or 'pid' is required"
                 )
-            name = name.strip()
-            if any(ch in name for ch in ("/", "\\", "\x00")):
+            stop_name = stop_name_value.strip()
+            if any(ch in stop_name for ch in ("/", "\\", "\x00")):
                 return self._fail_result("Stop program failed", "invalid process name")
-            target_name = name.lower().removesuffix(".exe")
+            target_name = stop_name.lower().removesuffix(".exe")
             if target_name in denylist:
                 return self._fail_result(
                     "Stop program failed",
-                    "refusing to stop critical system process: " + name,
+                    "refusing to stop critical system process: " + stop_name,
                 )
             pids = [
-                int(proc["pid"])
+                int(cast(Any, proc["pid"]))
                 for proc in self._mock_processes()
                 if str(proc.get("name", "")).lower().removesuffix(".exe") == target_name
             ]
@@ -3579,7 +3581,7 @@ class POSEmulator:
                     "status": "completed",
                     "result": {
                         "message": "no matching process",
-                        "name": name,
+                        "name": stop_name,
                         "killed": 0,
                         "command_executed": command_text,
                     },
@@ -3588,7 +3590,7 @@ class POSEmulator:
                 "status": "completed",
                 "result": {
                     "message": "process stopped",
-                    "name": name,
+                    "name": stop_name,
                     "killed": len(pids),
                     "pids": pids,
                     "command_executed": command_text,
