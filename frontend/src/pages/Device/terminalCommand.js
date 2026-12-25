@@ -12,7 +12,7 @@
  */
 
 // Built-in terminal commands handled in the browser, never sent to a device.
-export const LOCAL_TERMINAL_COMMANDS = ['exit', 'clear', 'help', 'status'];
+const LOCAL_TERMINAL_COMMANDS = ['exit', 'clear', 'help', 'status'];
 
 /**
  * Return the local terminal command for an input, or null when it must run on

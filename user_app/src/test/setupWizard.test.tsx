@@ -15,7 +15,6 @@ const mockAndroidAgent = vi.hoisted(() => ({
   stop: vi.fn(),
   cleanup: vi.fn(),
   startAppUpdate: vi.fn(),
-  openBattery: vi.fn(),
   addListener: vi.fn(),
 }))
 
@@ -28,8 +27,6 @@ vi.mock('../services/androidAgent', () => ({
   startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
   getRecentAndroidLogs: vi.fn().mockResolvedValue([]),
   recordAndroidAppEvent: vi.fn().mockResolvedValue(undefined),
-  openAndroidBatteryOptimizationSettings: (...args: unknown[]) =>
-    mockAndroidAgent.openBattery(...args),
   addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
 }))
 
@@ -108,7 +105,6 @@ beforeEach(() => {
   mockAndroidAgent.stop.mockReset()
   mockAndroidAgent.cleanup.mockReset()
   mockAndroidAgent.startAppUpdate.mockReset()
-  mockAndroidAgent.openBattery.mockReset()
   mockAndroidAgent.addListener.mockReset()
   mockAndroidAgent.addListener.mockResolvedValue(null)
 })

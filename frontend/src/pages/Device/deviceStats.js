@@ -1,4 +1,4 @@
-export function formatUptime(seconds) {
+function formatUptime(seconds) {
   if (!seconds) return '0s';
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);

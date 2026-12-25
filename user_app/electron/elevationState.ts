@@ -6,7 +6,7 @@
  * own status response and only falls back to the visible drop-in marker.
  */
 
-export interface PosixCtlStatus {
+interface PosixCtlStatus {
   installed: boolean
   provisioned: boolean
   allowlist: boolean

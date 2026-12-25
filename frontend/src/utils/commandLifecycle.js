@@ -1,4 +1,4 @@
-export const COMMAND_STATUS_META = {
+const COMMAND_STATUS_META = {
   pending: {
     label: 'Queued',
     description: 'Queued for the device',

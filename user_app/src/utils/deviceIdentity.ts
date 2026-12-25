@@ -6,7 +6,7 @@ export function formatDeviceType(v: string) {
   return v.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
 }
 
-export function normalizeOS(platform: string): string | null {
+function normalizeOS(platform: string): string | null {
   const value = platform.toLowerCase()
   if (value.includes('android')) return 'Android'
   if (value.includes('iphone') || value.includes('ipad') || value.includes('ios')) return 'iOS'

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '@/services/api';
 import { AuthContext } from './AuthContextDef';
 
-export function AuthProvider({ children }) {
+function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);

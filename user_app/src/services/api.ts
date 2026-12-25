@@ -38,7 +38,7 @@ export interface DeviceRecord {
   capabilities: Record<string, boolean>
 }
 
-export interface PermissionsResponse {
+interface PermissionsResponse {
   permissions: Record<string, boolean>
   capabilities: Record<string, boolean>
 }
@@ -67,7 +67,7 @@ export interface PendingCommand {
   created_at: string
 }
 
-export interface PermissionRequestResult {
+interface PermissionRequestResult {
   permission: string
   action: string
   granted: boolean
@@ -134,12 +134,12 @@ interface Headers {
   [key: string]: string
 }
 
-export interface UnpairOptions {
+interface UnpairOptions {
   reason?: string
   idempotencyKey?: string
 }
 
-export interface UnpairAck {
+interface UnpairAck {
   status: string
   message: string
   device_id: string

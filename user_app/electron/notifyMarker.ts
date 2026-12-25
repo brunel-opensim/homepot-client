@@ -9,7 +9,7 @@
  */
 export const NOTIFY_USER_MARKER = '__HOMEPOT_NOTIFY_USER__'
 
-export interface NotifyPayload {
+interface NotifyPayload {
   title: string
   message: string
 }

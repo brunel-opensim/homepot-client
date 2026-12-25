@@ -20,5 +20,3 @@ export function newQueryId() {
   const random = Math.random().toString(36).slice(2, 10) || 'x';
   return `q-${Date.now().toString(36)}-${random}`;
 }
-
-export default newQueryId;

@@ -1,7 +1,7 @@
 // frontend/src/pages/Login.jsx
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import useAuth from '@/hooks/useAuth';
+import { useAuth } from '@/hooks/useAuth';
 import useSessionMessage from '@/hooks/useSessionMessage';
 import LoginForm from '@/components/Auth/LoginForm';
 import AuthPageLayout from '@/components/Auth/AuthPageLayout';

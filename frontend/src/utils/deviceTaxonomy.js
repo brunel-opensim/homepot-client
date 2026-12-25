@@ -1,7 +1,7 @@
 // Pure helpers for rendering the device taxonomy catalog.
 // The catalog comes from GET /api/v1/device-catalog (see useDeviceCatalog).
 
-export function prettifyDeviceType(value) {
+function prettifyDeviceType(value) {
   if (!value) return '';
   return value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -14,7 +14,7 @@ export function resolveRoleKey(device, catalog) {
   return device?.device_type || 'other';
 }
 
-export function roleLabel(roleKey, catalog) {
+function roleLabel(roleKey, catalog) {
   const role = catalog?.roles?.find((r) => r.key === roleKey);
   if (role?.label) return role.label;
   return prettifyDeviceType(roleKey);

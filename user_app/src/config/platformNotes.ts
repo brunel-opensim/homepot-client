@@ -7,5 +7,3 @@ export const ANDROID_SHELL_NOTE =
 // Browser sessions on Android cannot start the embedded native runtime.
 export const ANDROID_BROWSER_NO_AGENT_NOTE =
   'Android browser: device enrolment works, but this browser session does not include the embedded agent runtime. Install the Android APK to run the agent and send heartbeats or telemetry.'
-
-export const ANDROID_SHELL_NO_AGENT_NOTE = ANDROID_BROWSER_NO_AGENT_NOTE
