@@ -9,6 +9,7 @@ import {
   Router,
   ScanLine,
   ShoppingCart,
+  Smartphone,
   Tablet,
   Tv,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ const ROLE_ICONS = {
   desktop: Monitor,
   laptop: Laptop,
   tablet: Tablet,
+  phone: Smartphone,
   scanner: ScanLine,
   sensor: Activity,
   controller: Cpu,

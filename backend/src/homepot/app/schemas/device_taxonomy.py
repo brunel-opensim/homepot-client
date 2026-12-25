@@ -30,7 +30,7 @@ from homepot.app.schemas.os_capabilities import (
 )
 
 # Bump when the taxonomy changes so clients can cache by ETag.
-CATALOG_VERSION = "2026-12-11.1"
+CATALOG_VERSION = "2026-12-25.1"
 
 OS_FAMILIES: List[str] = ["windows", "macos", "linux", "android", "ios"]
 
@@ -50,6 +50,7 @@ ROLE_LABELS: Dict[str, str] = {
     "desktop": "Desktop",
     "laptop": "Laptop",
     "tablet": "Tablet",
+    "phone": "Phone",
     "scanner": "Barcode Scanner",
     "sensor": "IoT Sensor",
     "controller": "Industrial Controller",
@@ -65,6 +66,7 @@ ROLE_KIND: Dict[str, str] = {
     "desktop": ROLE_KIND_FORM_FACTOR,
     "laptop": ROLE_KIND_FORM_FACTOR,
     "tablet": ROLE_KIND_FORM_FACTOR,
+    "phone": ROLE_KIND_FORM_FACTOR,
     "scanner": ROLE_KIND_FUNCTION,
     "sensor": ROLE_KIND_FUNCTION,
     "controller": ROLE_KIND_FUNCTION,
@@ -118,6 +120,13 @@ SUPPORT_MATRIX: Dict[str, Dict[str, Optional[str]]] = {
     },
     "tablet": {
         "windows": MANAGEMENT_MODE_AGENT,
+        "macos": None,
+        "linux": None,
+        "android": MANAGEMENT_MODE_AGENT,
+        "ios": None,
+    },
+    "phone": {
+        "windows": None,
         "macos": None,
         "linux": None,
         "android": MANAGEMENT_MODE_AGENT,
@@ -204,6 +213,12 @@ ROLE_CAPABILITIES: Dict[str, Dict[str, bool]] = {
         "peripherals": True,
         "os_actions": True,
     },
+    "phone": {
+        "telemetry": True,
+        "commands": True,
+        "peripherals": True,
+        "os_actions": True,
+    },
     "scanner": {
         "telemetry": True,
         "commands": True,
@@ -249,6 +264,7 @@ LEGACY_DEVICE_TYPE_MAP: Dict[str, str] = {
     "kiosk": "self_service_kiosk",
     "signage": "kitchen_display",
     "tablet": "tablet",
+    "phone": "phone",
     "desktop": "desktop",
     "laptop": "laptop",
     "mobile_scanner": "scanner",

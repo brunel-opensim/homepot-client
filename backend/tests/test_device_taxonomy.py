@@ -45,6 +45,7 @@ def test_legacy_map_targets_known_roles() -> None:
         "kiosk",
         "signage",
         "tablet",
+        "phone",
         "desktop",
         "laptop",
         "mobile_scanner",
@@ -174,3 +175,27 @@ def test_resolve_device_taxonomy_prefers_explicit_role() -> None:
         "windows",
         "agent",
     )
+
+
+def test_phone_role_is_android_form_factor() -> None:
+    """Phone is an Android agent-managed form factor only."""
+    assert ROLE_LABELS["phone"] == "Phone"
+    assert role_kind("phone") == "form_factor"
+    validate_role_os("phone", "android")
+    assert resolve_device_taxonomy("phone", "Android 17") == (
+        "phone",
+        "android",
+        "agent",
+    )
+    for family in ("windows", "macos", "linux", "ios"):
+        with pytest.raises(ValueError, match="^role_not_supported_on_os$"):
+            validate_role_os("phone", family)
+    payload = catalog_payload()
+    phone = next(r for r in payload["roles"] if r["key"] == "phone")
+    assert phone["platforms"] == {"android": {"mode": "agent"}}
+    assert phone["capabilities"] == {
+        "telemetry": True,
+        "commands": True,
+        "peripherals": True,
+        "os_actions": True,
+    }

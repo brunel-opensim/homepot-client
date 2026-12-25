@@ -45,6 +45,7 @@ const FALLBACK_ROLES = [
   { key: 'desktop', label: 'Desktop', kind: 'form_factor', platforms: {}, capabilities: {} },
   { key: 'laptop', label: 'Laptop', kind: 'form_factor', platforms: {}, capabilities: {} },
   { key: 'tablet', label: 'Tablet', kind: 'form_factor', platforms: {}, capabilities: {} },
+  { key: 'phone', label: 'Phone', kind: 'form_factor', platforms: {}, capabilities: {} },
   { key: 'scanner', label: 'Barcode Scanner', kind: 'function', platforms: {}, capabilities: {} },
   { key: 'sensor', label: 'IoT Sensor', kind: 'function', platforms: {}, capabilities: {} },
   {
@@ -78,6 +79,7 @@ const FALLBACK_LEGACY_TYPES = {
   desktop: 'desktop',
   laptop: 'laptop',
   tablet: 'tablet',
+  phone: 'phone',
   scanner: 'barcode_scanner',
   sensor: 'iot_sensor',
   controller: 'industrial_controller',

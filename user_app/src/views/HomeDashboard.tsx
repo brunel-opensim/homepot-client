@@ -110,6 +110,7 @@ function ConnectionChecklist({
 function deviceIcon(deviceType: string | null): IconName {
   const t = (deviceType || '').toLowerCase()
   if (t.includes('tablet')) return 'tablet'
+  if (t.includes('phone')) return 'smartphone'
   if (t.includes('scanner') || t.includes('mobile')) return 'smartphone'
   if (t.includes('kiosk')) return 'monitor'
   if (t.includes('virtual')) return 'laptop'

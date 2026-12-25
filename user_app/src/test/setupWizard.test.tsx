@@ -129,6 +129,13 @@ describe('SetupWizard Step 1', () => {
     expect(screen.getAllByRole('option')[0]).toHaveTextContent('-')
   })
 
+  it('offers Phone as an Android device type', () => {
+    renderSetup()
+    selectThemeOption(/Operating System/, 'Android')
+    fireEvent.click(screen.getByRole('button', { name: /Device Type/ }))
+    expect(screen.getByRole('option', { name: 'Phone' })).toBeInTheDocument()
+  })
+
   it('defaults Operating System to Auto-detect', () => {
     renderSetup()
     const deviceOs = screen.getByRole('button', { name: /Operating System/ })
