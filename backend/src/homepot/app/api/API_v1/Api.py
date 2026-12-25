@@ -44,11 +44,6 @@ from .Endpoints import (
     UIEndpoint,
     UserRegisterEndpoint,
 )
-from .Endpoints.Mobivisor import LogsEndpoint as MobivisorLogs
-from .Endpoints.Mobivisor import MobivisorDeviceEndpoints as MobivisorDevice
-from .Endpoints.Mobivisor import MobivisorGroupsEndpoints as MobivisorGroupsEndpoints
-from .Endpoints.Mobivisor import MobivisorMobileApps as MobivisorMobileApps
-from .Endpoints.Mobivisor import MobivisorUserEndpoints as MobivisorUserEndpoints
 
 api_v1_router = APIRouter()
 
@@ -78,31 +73,6 @@ api_v1_router.include_router(SupportBundleEndpoint.router, tags=["Support Bundle
 api_v1_router.include_router(AgentsEndpoints.router, tags=["Agents"])
 api_v1_router.include_router(
     UserRegisterEndpoint.router, prefix="/auth", tags=["Authentication"]
-)
-api_v1_router.include_router(
-    MobivisorDevice.router,
-    prefix="/mobivisor",
-    tags=["Mobivisor Devices"],
-)
-api_v1_router.include_router(
-    MobivisorUserEndpoints.router,
-    prefix="/mobivisor",
-    tags=["Mobivisor Users"],
-)
-api_v1_router.include_router(
-    MobivisorGroupsEndpoints.router,
-    prefix="/mobivisor",
-    tags=["Mobivisor Groups"],
-)
-api_v1_router.include_router(
-    MobivisorMobileApps.router,
-    prefix="/mobivisor",
-    tags=["Mobivisor Mobile Apps"],
-)
-api_v1_router.include_router(
-    MobivisorLogs.router,
-    prefix="/mobivisor",
-    tags=["Mobivisor Logs"],
 )
 api_v1_router.include_router(
     PushNotificationEndpoint.router, prefix="/push", tags=["Push Notifications"]
