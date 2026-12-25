@@ -381,11 +381,11 @@ reboot, Doze, FCM, and update phases.
 
 1. On a test/staging backend only, make the API unreachable while the device
    stays networked. Capture `--phase resilience`, open the User App Logs page
-   and confirm the compact Local Agent strip shows local health Healthy while
-   Backend is Unreachable, with a last restart reason when applicable. Confirm
-   Application Events shows `Backend unreachable; local agent healthy` and the
-   foreground notification distinguishes running from backend
-   unreachable. Confirm the retry queue persists. Restore the backend, confirm
+   and confirm it shows the shared cross-platform layout without a Local Agent
+   section. Confirm Application Events shows
+   `Backend unreachable; local agent healthy` and the foreground notification
+   distinguishes running from backend unreachable. Confirm the retry queue
+   persists. Restore the backend, confirm
    `Backend reachable; local agent healthy` appears, and confirm queued
    payloads flush.
 2. Queue a harmless command while toggling network or rebooting the device.

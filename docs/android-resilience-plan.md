@@ -453,7 +453,8 @@ backend-unreachable validation pending the next installable APK)
 
 **Evidence:** `AgentSupervisorTest` separates runtime and backend errors;
 `AgentStatusTest` covers local/backend state serialization and credential
-redaction; `logs.test.tsx` covers the compact Android status strip;
+redaction; `logs.test.tsx` covers Android Application Events rendering without
+the removed Local Agent section;
 `test_android_bridge.py` covers restart context in lifecycle, audit, and log
 events. `docs/test-results/android-brunel-2026-12-24.md` records emulator
 process-kill/force-stop/reboot recovery and server audit evidence on `0.3.64`.
@@ -487,16 +488,17 @@ Android has richer local status primitives but hides the runtime card.
 `starting`, `restarting`, `error`, `stopped`) and `backendReachability`
 (`online`, `unreachable`, `unknown`) plus `lastRuntimeError`, with bounded
 redaction of common secret/token patterns. The foreground notification shows
-local health and backend unreachable separately; the Android Logs page renders
-a compact Local Agent strip with health, backend state, restart count, and last
-restart reason without restoring the removed Agent Runtime card.
+local health and backend unreachable separately. The Android Logs page renders
+the same layout as every other User App platform; the previous Local Agent
+status strip was removed, while local health and backend reachability remain in
+`AgentStatus`, the notification, and Application Events.
 `AppEventLog` records backend/local-health transitions, supervisor crash/hang
 reasons, and unclean-shutdown recovery after process kill. Native restart
 reasons are passed to Python startup config and emitted in lifecycle bridge
 events, `agent_started` audit metadata, and a backend `lifecycle` log event when
-reachable. Remaining evidence: on-device backend-unreachable run showing the
-Logs strip/events and physical device evidence for kill/restart/hang event-log
-entries.
+reachable. Remaining evidence: on-device backend-unreachable run showing
+Application Events/notification evidence and physical device evidence for
+kill/restart/hang event-log entries.
 
 ## 5. Android resilience test matrix
 

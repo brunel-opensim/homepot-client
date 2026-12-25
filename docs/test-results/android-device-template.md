@@ -169,7 +169,7 @@ and record the evidence directory and command in the Notes column. See
 | 8.10 | Hung runtime | Watchdog force-stops and restarts; Application Events records restart reason; or record JVM test coverage if not device-testable | | |
 | 8.11 | Reboot/unlock without opening app | Service and agent return online after first unlock; locked interval not counted; record OEM restriction and confirm direct boot is not claimed | | |
 | 8.12 | App update/package replacement | Enabled agent restarts via `MY_PACKAGE_REPLACED` without opening app; credentials persist; disabled agent stays stopped | | |
-| 8.13 | Server unavailable, device network up | Logs Local Agent strip shows Healthy while Backend Unreachable; Application Events/notification distinguish local health from backend; queue flushes on recovery | | |
+| 8.13 | Server unavailable, device network up | Application Events/notification distinguish local health from backend; queue flushes on recovery | | |
 | 8.14 | Interrupted command or device reboot | Terminal state or documented fire-and-forget; no duplicate execution | | |
 | 8.15 | Intentional stop/cleanup while connected | Final OFFLINE heartbeat sent; Dashboard flips offline immediately; cleanup completes within bounded timeout | | |
 
