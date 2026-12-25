@@ -82,13 +82,14 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
   - `child.on("exit")`
   - `executeServiceCommand`
   - update-check and source-update flows
-- Partial: U9 - refactored and complexity findings cleared for:
+- Done: U9 - refactored and complexity findings cleared for:
   - `src/views/HomeDashboard.tsx`: `HomeDashboard`
+  - `src/views/DeviceInfo.tsx`: `DeviceInfo`, `build`, `handleUnpair`
   - `src/views/Permissions.tsx`: `Permissions`, `syncGroup`, `fetchPermissions`
+  - `src/views/SetupWizard.tsx`: `handleComplete`, `Step1`, `ReviewStep`
   - `src/components/PermissionConsentPrompt.tsx`: `respond`
   - `src/utils/deviceIdentity.ts`: `nativeOSDetails` (also fixed `darwin` being classified as Windows)
   - `electron/serviceCommands.ts`: `planServiceCommand`
-  - Remaining Open: `src/views/DeviceInfo.tsx` (`DeviceInfo`, `build`), `src/views/SetupWizard.tsx` (`handleComplete`, `Step1`, `ReviewStep`)
 
 ## P4: Tests and coverage
 
@@ -131,5 +132,5 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 ## P3 Progress Snapshot
 
 - Frontend: complexity findings reduced from 148 to 142 (high cognitive 25 to 20, high cyclomatic 20 to 16); complexity findings cleared for `DeviceInfoWidget`, Agents sort, `AskAIWidget`, and `useAIConversation` `handleAsk`. Added `agentSort` unit tests.
-- User App: complexity findings reduced from 110 to 98 (high cognitive 25 to 18, high cyclomatic 10 to 5); `deviceIdentity` has 0 findings; complexity findings cleared for `HomeDashboard`, `Permissions`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
-- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8, remaining U9).
+- User App: complexity findings reduced from 110 to 85 (high cognitive 25 to 11, high cyclomatic 10 to 1); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
+- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8).
