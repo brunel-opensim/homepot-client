@@ -25,6 +25,7 @@ ICNS_REQUIRED = {
     "ic07",
     "ic08",
     "ic09",
+    "ic10",
     "ic11",
     "ic12",
     "ic13",
@@ -181,6 +182,34 @@ def test_macos_icns_contains_retina_representations() -> None:
     assert pos == len(data)
     assert ICNS_REQUIRED <= set(chunks)
     assert chunks["info"] > 0
+
+
+def test_macos_master_representation_matches_shared_icon(tmp_path: Path) -> None:
+    """The macOS icon carries the same master artwork as Windows and Android."""
+    data = (RES / "macos" / "icon.icns").read_bytes()
+    pos = 8
+    master_png: bytes | None = None
+    while pos < len(data):
+        chunk_type = data[pos : pos + 4]
+        length = struct.unpack(">I", data[pos + 4 : pos + 8])[0]
+        if chunk_type == b"ic09":
+            master_png = data[pos + 8 : pos + length]
+            break
+        pos += length
+    assert master_png is not None
+    extracted = tmp_path / "macos-master.png"
+    extracted.write_bytes(master_png)
+    assert _png_pixels(extracted) == _png_pixels(RES / "icon.png")
+
+
+def test_source_desktop_app_uses_platform_master_icon() -> None:
+    """Source Electron runs apply the HOMEPOT icon instead of Electron default."""
+    main = (USER_APP / "electron" / "main.ts").read_text(encoding="utf-8")
+    assert "app.dock.setIcon(icon)" in main
+    assert "getSourceResourcePath('resources', 'icon.png')" in main
+    assert "applySourceAppIcon()" in main
+    assert "icon: sourceIcon" in main
+    assert "app.setAppUserModelId('com.homepot.agent')" in main
 
 
 def test_tray_icon_pngs_have_expected_sizes() -> None:
