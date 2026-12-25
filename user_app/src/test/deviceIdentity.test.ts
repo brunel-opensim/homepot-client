@@ -63,4 +63,16 @@ describe('Android browser detection', () => {
     expect(nativeOSDetails('linux', '6.8.0')).toBe('Linux 6.8.0')
     expect(nativeOSDetails('android', '14')).toBe('Android 14')
   })
+
+  it('maps Windows kernel releases and macOS Darwin versions', () => {
+    expect(nativeOSDetails('win32', '10.0.22631')).toBe('Windows 11')
+    expect(nativeOSDetails('win32', '10.0.19045')).toBe('Windows 10')
+    expect(nativeOSDetails('win32', '6.3.9600')).toBe('Windows 8.1')
+    expect(nativeOSDetails('win32', '6.1.7601')).toBe('Windows 7')
+    expect(nativeOSDetails('win32', '5.1.2600')).toBe('Windows XP')
+    expect(nativeOSDetails('win32', '')).toBe('Windows')
+    expect(nativeOSDetails('darwin', '24.0.0')).toBe('macOS 15')
+    expect(nativeOSDetails('darwin', '19.6.0')).toBe('macOS 10.15')
+    expect(nativeOSDetails('darwin', '')).toBe('macOS')
+  })
 })

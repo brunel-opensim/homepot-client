@@ -6,6 +6,7 @@ import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import PageShell from '@/components/common/PageShell';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
+import { sortAgents } from '@/utils/agentSort';
 import { roleLabelFor } from '@/utils/deviceTaxonomy';
 
 export default function AgentList() {
@@ -41,58 +42,7 @@ export default function AgentList() {
     setSortConfig({ key, direction });
   };
 
-  const sortedAgents = useMemo(() => {
-    let sortableItems = [...agents];
-    if (sortConfig.key !== null) {
-      sortableItems.sort((a, b) => {
-        let aValue, bValue;
-
-        switch (sortConfig.key) {
-          case 'status':
-            // 1 for Online, 0 for Offline
-            aValue = a.connectivity_state === 'online' ? 1 : 0;
-            bValue = b.connectivity_state === 'online' ? 1 : 0;
-            break;
-          case 'lifecycle':
-            aValue = a.lifecycle_state === 'active' ? 2 : a.lifecycle_state === 'suspended' ? 1 : 0;
-            bValue = b.lifecycle_state === 'active' ? 2 : b.lifecycle_state === 'suspended' ? 1 : 0;
-            break;
-          case 'health':
-            // 1 for Healthy (has check), 0 for Unknown
-            aValue = a.health_state === 'healthy' ? 1 : 0;
-            bValue = b.health_state === 'healthy' ? 1 : 0;
-            break;
-          case 'last_seen':
-            aValue = a.last_seen || a.last_health_check?.timestamp || '';
-            bValue = b.last_seen || b.last_health_check?.timestamp || '';
-            break;
-          case 'name':
-            aValue = (a.name || a.device_id || '').toLowerCase();
-            bValue = (b.name || b.device_id || '').toLowerCase();
-            break;
-          case 'site':
-            aValue = (a.site_name || a.site_id || '').toLowerCase();
-            bValue = (b.site_name || b.site_id || '').toLowerCase();
-            break;
-          case 'device_id':
-            aValue = a.device_id;
-            bValue = b.device_id;
-            break;
-          default:
-            return 0;
-        }
-
-        if (aValue < bValue) {
-          return sortConfig.direction === 'asc' ? -1 : 1;
-        }
-        if (aValue > bValue) {
-          return sortConfig.direction === 'asc' ? 1 : -1;
-        }
-        return 0;
-      });
-    }
-    return sortableItems;
-  }, [agents, sortConfig]);
+  const sortedAgents = useMemo(() => sortAgents(agents, sortConfig), [agents, sortConfig]);
 
   const getLifecycleBadge = (state) => {
     const s = state || 'unknown';

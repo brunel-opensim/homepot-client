@@ -394,14 +394,281 @@ export const LogsWidget = ({ logs, taskHealth }) => (
   </Card>
 );
 
+const PUSH_CHANNEL_LABELS = {
+  fcm: ['FCM ready', 'FCM token pending'],
+  wns: ['WNS ready', 'WNS token pending'],
+  apns: ['APNs ready', 'APNs token pending'],
+};
+
 function pushStatusLabel(device) {
   const channel = String(device?.push_channel || '').toLowerCase();
   const tokenPresent = Boolean(device?.push_token);
-  if (channel === 'fcm') return tokenPresent ? 'FCM ready' : 'FCM token pending';
-  if (channel === 'wns') return tokenPresent ? 'WNS ready' : 'WNS token pending';
-  if (channel === 'apns') return tokenPresent ? 'APNs ready' : 'APNs token pending';
+  const labels = PUSH_CHANNEL_LABELS[channel];
+  if (labels) return tokenPresent ? labels[0] : labels[1];
   if (channel) return channel.toUpperCase();
   return device?.os_family === 'android' ? 'Unavailable - polling fallback' : 'Polling';
+}
+
+function formatAgentUptime(seconds) {
+  if (seconds == null) return 'N/A';
+  if (seconds >= 3600) {
+    return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  }
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${seconds}s`;
+}
+
+function formatHardware(hardware) {
+  return [
+    hardware.cpu_count && `${hardware.cpu_count} cores`,
+    hardware.total_memory_gb && `${hardware.total_memory_gb} GB RAM`,
+    hardware.processor,
+    hardware.arch,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const INFO_BADGE_BASE = 'px-2 py-0.5 rounded text-xs font-medium uppercase';
+const BADGE_STYLES = {
+  connectivity: {
+    online: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    connecting: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
+    offline: 'bg-red-500/10 text-red-400 border border-red-500/20',
+    unknown: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20',
+  },
+  lifecycle: {
+    active: 'bg-green-500/10 text-green-500 border border-green-500/20',
+    suspended: 'bg-orange-500/10 text-orange-500 border border-orange-500/20',
+    unpaired: 'bg-gray-500/10 text-gray-500 border border-gray-500/20',
+    unknown: 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20',
+  },
+  health: {
+    healthy: 'bg-green-500/10 text-green-400 border border-green-500/20',
+    warning: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20',
+    error: 'bg-red-500/10 text-red-400 border border-red-500/20',
+    maintenance: 'bg-blue-500/10 text-blue-400 border border-blue-500/20',
+    unknown: 'bg-gray-500/10 text-gray-400 border border-gray-500/20',
+  },
+  peripheral: {
+    healthy: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    other: 'bg-red-500/10 text-red-400 border border-red-500/20',
+  },
+  osSupport: {
+    supported: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    other: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
+  },
+  credential: {
+    active: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    other: 'bg-red-500/10 text-red-400 border border-red-500/20',
+  },
+};
+
+function InfoRow({ label, children, valueClassName = '', align = 'justify-between' }) {
+  return (
+    <div className={`flex ${align}`}>
+      <span className="text-slate-400">{label}</span>
+      <span className={valueClassName}>{children}</span>
+    </div>
+  );
+}
+
+function InfoBadge({ value, className }) {
+  return <span className={`${INFO_BADGE_BASE} ${className}`}>{value}</span>;
+}
+
+function SourceBadge({ device }) {
+  const isEmulated =
+    device?.enrollment_method === 'emulated' || device?.device_source === 'emulator';
+  if (isEmulated) {
+    return (
+      <span className="px-2 py-0.5 rounded text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+        EMU
+      </span>
+    );
+  }
+  if (device?.is_simulated) {
+    return (
+      <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
+        SIM
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
+      REAL{device?.agent_version ? ` v${device.agent_version}` : ''}
+    </span>
+  );
+}
+
+function badgeStatus(state, styles, fallbackLabel, fallbackKey = 'unknown') {
+  return {
+    label: state || fallbackLabel,
+    className: styles[state || fallbackKey] || styles.unknown || styles.other,
+  };
+}
+
+function DeviceStatusBadges({ device }) {
+  const connectivity = badgeStatus(
+    device?.connectivity_state,
+    BADGE_STYLES.connectivity,
+    'UNKNOWN'
+  );
+  const lifecycle = badgeStatus(device?.lifecycle_state, BADGE_STYLES.lifecycle, 'N/A');
+  const health = badgeStatus(device?.health_state, BADGE_STYLES.health, 'UNKNOWN');
+  return (
+    <>
+      <InfoRow label="Connectivity" align="justify-between items-center">
+        <InfoBadge value={connectivity.label} className={connectivity.className} />
+      </InfoRow>
+      <InfoRow label="Status">
+        <InfoBadge value={lifecycle.label} className={lifecycle.className} />
+      </InfoRow>
+      <InfoRow label="Health">
+        <InfoBadge value={health.label} className={health.className} />
+      </InfoRow>
+    </>
+  );
+}
+
+function DeviceStateFlags({ device }) {
+  const peripheralStatus = device?.peripheral_health_status;
+  const osStatus = device?.os_eol_status;
+  const credential = badgeStatus(
+    device?.credential_status,
+    BADGE_STYLES.credential,
+    'N/A',
+    'other'
+  );
+  return (
+    <>
+      {peripheralStatus && peripheralStatus !== 'unknown' && (
+        <InfoRow label="Peripherals">
+          <InfoBadge
+            value={`${peripheralStatus}${device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}`}
+            className={
+              peripheralStatus === 'healthy'
+                ? BADGE_STYLES.peripheral.healthy
+                : BADGE_STYLES.peripheral.other
+            }
+          />
+        </InfoRow>
+      )}
+      {osStatus && osStatus !== 'unknown' && (
+        <InfoRow label="OS support">
+          <InfoBadge
+            value={`${osStatus}${device.os_eol_date ? ` (${device.os_eol_date})` : ''}`}
+            className={
+              osStatus === 'supported'
+                ? BADGE_STYLES.osSupport.supported
+                : BADGE_STYLES.osSupport.other
+            }
+          />
+        </InfoRow>
+      )}
+      <InfoRow label="Source">
+        <SourceBadge device={device} />
+      </InfoRow>
+      <InfoRow label="Credential">
+        <InfoBadge value={credential.label} className={credential.className} />
+      </InfoRow>
+      {device?.credential_expires_at && (
+        <InfoRow label="Credential expires" valueClassName="text-slate-200 text-xs mt-0.5">
+          {new Date(device.credential_expires_at).toLocaleDateString()}
+        </InfoRow>
+      )}
+    </>
+  );
+}
+
+function DeviceNetworkSection({ device }) {
+  return (
+    <>
+      <InfoRow label="IP Address" valueClassName="text-slate-200 font-mono">
+        {device?.local_ip || device?.ip_address || 'N/A'}
+      </InfoRow>
+      {device?.wifi_band && (
+        <InfoRow label="Wi-Fi band" valueClassName="text-slate-200 text-xs mt-0.5">
+          {device.wifi_band}
+          {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
+        </InfoRow>
+      )}
+      {typeof device?.network_interface_errors === 'number' && (
+        <InfoRow label="Interface errors" valueClassName="text-slate-200 text-xs mt-0.5">
+          {device.network_interface_errors}
+        </InfoRow>
+      )}
+      <InfoRow label="Hostname" valueClassName="text-slate-200 font-mono">
+        {device?.hostname || 'N/A'}
+      </InfoRow>
+      <InfoRow label="MAC Address" valueClassName="text-slate-200 font-mono">
+        {device?.mac_address || 'N/A'}
+      </InfoRow>
+      <InfoRow label="Firmware" valueClassName="text-slate-200">
+        {device?.firmware_version || 'N/A'}
+      </InfoRow>
+    </>
+  );
+}
+
+function DevicePlatformSection({ device, catalog }) {
+  const osDetails = (device?.os_details || device?.os_family || 'N/A').replace(/\b\w/g, (c) =>
+    c.toUpperCase()
+  );
+  return (
+    <>
+      <div className="flex justify-between">
+        <span className="text-slate-400">Role</span>
+        <span className="flex items-center gap-1.5 text-slate-200">
+          <RoleIcon
+            role={resolveRoleKey(device, catalog)}
+            size="w-3.5 h-3.5"
+            className="text-slate-400"
+          />
+          <span>{roleLabelFor(device, catalog) || 'N/A'}</span>
+        </span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-slate-400">Operating System</span>
+        <span className="flex items-center gap-1.5 text-slate-200">
+          {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
+          <span>{osDetails}</span>
+        </span>
+      </div>
+      {device?.hardware && (
+        <InfoRow label="Hardware" valueClassName="text-slate-200 text-xs text-right">
+          {formatHardware(device.hardware)}
+        </InfoRow>
+      )}
+      <InfoRow label="Site" valueClassName="text-teal-400">
+        {device?.site_name || device?.site_id || 'N/A'}
+      </InfoRow>
+    </>
+  );
+}
+
+function DeviceRuntimeSection({ device }) {
+  return (
+    <>
+      <InfoRow label="Push" valueClassName="text-slate-200 text-xs mt-0.5">
+        {pushStatusLabel(device)}
+      </InfoRow>
+      <InfoRow label="Heartbeat" valueClassName="text-slate-200 text-xs mt-0.5">
+        {device?.last_heartbeat_at ? new Date(device.last_heartbeat_at).toLocaleString() : 'N/A'}
+      </InfoRow>
+      <InfoRow label="Agent Uptime" valueClassName="text-slate-200 text-xs mt-0.5">
+        {formatAgentUptime(device?.agent_uptime_seconds)}
+      </InfoRow>
+      <InfoRow label="Agent Restarts" valueClassName="text-slate-200 text-xs mt-0.5">
+        {device?.agent_restart_count != null ? device.agent_restart_count : 'N/A'}
+      </InfoRow>
+      {device?.last_offline_reason && (
+        <InfoRow label="Last Offline Reason" valueClassName="text-slate-200 text-xs mt-0.5">
+          {device.last_offline_reason.replace(/_/g, ' ')}
+        </InfoRow>
+      )}
+    </>
+  );
 }
 
 export const DeviceInfoWidget = ({ device }) => {
@@ -411,234 +678,11 @@ export const DeviceInfoWidget = ({ device }) => {
       <h3 className="text-sm text-slate-300 font-medium mb-3">DEVICE INFO</h3>
       <div className="border-t border-[#1f2735] mb-3"></div>
       <div className="space-y-3 text-sm">
-        <div className="flex justify-between items-center">
-          <span className="text-slate-400">Connectivity</span>
-          <span
-            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-              device?.connectivity_state === 'online'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                : device?.connectivity_state === 'connecting'
-                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                  : device?.connectivity_state === 'offline'
-                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                    : 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
-            }`}
-          >
-            {device?.connectivity_state || 'UNKNOWN'}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Status</span>
-          <span
-            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-              device?.lifecycle_state === 'active'
-                ? 'bg-green-500/10 text-green-500 border border-green-500/20'
-                : device?.lifecycle_state === 'suspended'
-                  ? 'bg-orange-500/10 text-orange-500 border border-orange-500/20'
-                  : device?.lifecycle_state === 'unpaired'
-                    ? 'bg-gray-500/10 text-gray-500 border border-gray-500/20'
-                    : 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20'
-            }`}
-          >
-            {device?.lifecycle_state || 'N/A'}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Health</span>
-          <span
-            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-              device?.health_state === 'healthy'
-                ? 'bg-green-500/10 text-green-400 border border-green-500/20'
-                : device?.health_state === 'warning'
-                  ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
-                  : device?.health_state === 'error'
-                    ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                    : device?.health_state === 'maintenance'
-                      ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
-                      : 'bg-gray-500/10 text-gray-400 border border-gray-500/20'
-            }`}
-          >
-            {device?.health_state || 'UNKNOWN'}
-          </span>
-        </div>
-        {device?.peripheral_health_status && device.peripheral_health_status !== 'unknown' && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Peripherals</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                device.peripheral_health_status === 'healthy'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-red-500/10 text-red-400 border border-red-500/20'
-              }`}
-            >
-              {device.peripheral_health_status}
-              {device.peripheral_error_count ? ` (${device.peripheral_error_count})` : ''}
-            </span>
-          </div>
-        )}
-        {device?.os_eol_status && device.os_eol_status !== 'unknown' && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">OS support</span>
-            <span
-              className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-                device.os_eol_status === 'supported'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-              }`}
-            >
-              {device.os_eol_status}
-              {device.os_eol_date ? ` (${device.os_eol_date})` : ''}
-            </span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Source</span>
-          {device?.enrollment_method === 'emulated' || device?.device_source === 'emulator' ? (
-            <span className="px-2 py-0.5 rounded text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-              EMU
-            </span>
-          ) : device?.is_simulated ? (
-            <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
-              SIM
-            </span>
-          ) : (
-            <span className="px-2 py-0.5 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
-              REAL{device?.agent_version ? ` v${device.agent_version}` : ''}
-            </span>
-          )}
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Credential</span>
-          <span
-            className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${
-              device?.credential_status === 'active'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                : 'bg-red-500/10 text-red-400 border border-red-500/20'
-            }`}
-          >
-            {device?.credential_status || 'N/A'}
-          </span>
-        </div>
-        {device?.credential_expires_at && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Credential expires</span>
-            <span className="text-slate-200 text-xs mt-0.5">
-              {new Date(device.credential_expires_at).toLocaleDateString()}
-            </span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">IP Address</span>
-          <span className="text-slate-200 font-mono">
-            {device?.local_ip || device?.ip_address || 'N/A'}
-          </span>
-        </div>
-        {device?.wifi_band && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Wi-Fi band</span>
-            <span className="text-slate-200 text-xs mt-0.5">
-              {device.wifi_band}
-              {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
-            </span>
-          </div>
-        )}
-        {typeof device?.network_interface_errors === 'number' && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Interface errors</span>
-            <span className="text-slate-200 text-xs mt-0.5">{device.network_interface_errors}</span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Hostname</span>
-          <span className="text-slate-200 font-mono">{device?.hostname || 'N/A'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">MAC Address</span>
-          <span className="text-slate-200 font-mono">{device?.mac_address || 'N/A'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Firmware</span>
-          <span className="text-slate-200">{device?.firmware_version || 'N/A'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Role</span>
-          <span className="flex items-center gap-1.5 text-slate-200">
-            <RoleIcon
-              role={resolveRoleKey(device, catalog)}
-              size="w-3.5 h-3.5"
-              className="text-slate-400"
-            />
-            <span>{roleLabelFor(device, catalog) || 'N/A'}</span>
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Operating System</span>
-          <span className="flex items-center gap-1.5 text-slate-200">
-            {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
-            <span>
-              {(device?.os_details || device?.os_family || 'N/A').replace(/\b\w/g, (c) =>
-                c.toUpperCase()
-              )}
-            </span>
-          </span>
-        </div>
-        {device?.hardware && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Hardware</span>
-            <span className="text-slate-200 text-xs text-right">
-              {[
-                device.hardware.cpu_count && `${device.hardware.cpu_count} cores`,
-                device.hardware.total_memory_gb && `${device.hardware.total_memory_gb} GB RAM`,
-                device.hardware.processor,
-                device.hardware.arch,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-          </div>
-        )}
-        <div className="flex justify-between">
-          <span className="text-slate-400">Site</span>
-          <span className="text-teal-400">{device?.site_name || device?.site_id || 'N/A'}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Push</span>
-          <span className="text-slate-200 text-xs mt-0.5">{pushStatusLabel(device)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Heartbeat</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {device?.last_heartbeat_at
-              ? new Date(device.last_heartbeat_at).toLocaleString()
-              : 'N/A'}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Agent Uptime</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {device?.agent_uptime_seconds != null
-              ? device.agent_uptime_seconds >= 3600
-                ? `${Math.floor(device.agent_uptime_seconds / 3600)}h ${Math.floor((device.agent_uptime_seconds % 3600) / 60)}m`
-                : device.agent_uptime_seconds >= 60
-                  ? `${Math.floor(device.agent_uptime_seconds / 60)}m ${device.agent_uptime_seconds % 60}s`
-                  : `${device.agent_uptime_seconds}s`
-              : 'N/A'}
-          </span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400">Agent Restarts</span>
-          <span className="text-slate-200 text-xs mt-0.5">
-            {device?.agent_restart_count != null ? device.agent_restart_count : 'N/A'}
-          </span>
-        </div>
-        {device?.last_offline_reason && (
-          <div className="flex justify-between">
-            <span className="text-slate-400">Last Offline Reason</span>
-            <span className="text-slate-200 text-xs mt-0.5">
-              {device.last_offline_reason.replace(/_/g, ' ')}
-            </span>
-          </div>
-        )}
+        <DeviceStatusBadges device={device} />
+        <DeviceStateFlags device={device} />
+        <DeviceNetworkSection device={device} />
+        <DevicePlatformSection device={device} catalog={catalog} />
+        <DeviceRuntimeSection device={device} />
       </div>
     </Card>
   );
