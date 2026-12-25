@@ -15,6 +15,7 @@ import OsIcon from '@/components/common/OsIcon';
 import { Toast } from '@/components/ui/Toast';
 import api from '@/services/api';
 import SiteDeleteDialog from '@/components/Sites/SiteDeleteDialog';
+import useCopySiteId from '@/hooks/useCopySiteId';
 import { trackActivity, trackSearch } from '@/utils/analytics';
 
 export default function SitesList() {
@@ -27,7 +28,7 @@ export default function SitesList() {
   const [siteToDelete, setSiteToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
-  const [copiedSiteId, setCopiedSiteId] = useState(null);
+  const { copiedSiteId, copySiteId } = useCopySiteId();
   const [activeTab, setActiveTab] = useState('active');
   const [toast, setToast] = useState(null);
 
@@ -107,19 +108,6 @@ export default function SitesList() {
   const handleEditClick = (e, site) => {
     e.stopPropagation();
     navigate(`/sites/${site.id}/edit`);
-  };
-
-  const handleCopySiteId = async (e, site) => {
-    e.stopPropagation();
-    const siteId = site.site_id || site.id;
-    if (!siteId) return;
-    try {
-      await navigator.clipboard.writeText(siteId);
-      setCopiedSiteId(siteId);
-      setTimeout(() => setCopiedSiteId(null), 2000);
-    } catch {
-      console.error('Failed to copy site ID');
-    }
   };
 
   const handleViewDetails = (e, site) => {
@@ -350,7 +338,7 @@ export default function SitesList() {
                           Site ID: {site.site_id || site.id}
                         </p>
                         <button
-                          onClick={(e) => handleCopySiteId(e, site)}
+                          onClick={(e) => copySiteId(site, e)}
                           className="p-0.5 rounded text-gray-400 hover:text-teal-400 transition-colors shrink-0"
                           title="Copy Site ID"
                         >

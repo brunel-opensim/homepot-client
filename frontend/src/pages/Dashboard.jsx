@@ -175,34 +175,6 @@ export default function Dashboard() {
       if (img) img.removeEventListener('load', update);
     };
   }, []);
-
-  useEffect(() => {
-    const el = mapContainerRef.current;
-    if (!el) return;
-    const update = () => {
-      const img = el.querySelector('img');
-      const next = {
-        cw: el.clientWidth,
-        ch: el.clientHeight,
-        iw: img?.naturalWidth || 0,
-        ih: img?.naturalHeight || 0,
-      };
-      setMapMetrics((prev) =>
-        prev.cw === next.cw && prev.ch === next.ch && prev.iw === next.iw && prev.ih === next.ih
-          ? prev
-          : next
-      );
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    const img = el.querySelector('img');
-    if (img) img.addEventListener('load', update);
-    return () => {
-      ro.disconnect();
-      if (img) img.removeEventListener('load', update);
-    };
-  }, []);
   const clearMonitoredBoard = () => {
     setMonitoredItems([]);
     setExtraMonitored(0);

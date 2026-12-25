@@ -3,10 +3,10 @@ import { credentialStorage } from '../services/credentialStorage'
 import {
   fetchPendingCommands,
   fetchPermissions,
-  updatePermissions,
   updateCommandStatus,
   reportPermissionAudit,
 } from '../services/api'
+import { applyPermissionsWithElevation } from '../utils/elevation'
 import type { PendingCommand } from '../services/api'
 import {
   emitPermissionsChanged,
@@ -179,39 +179,13 @@ export default function PermissionConsentPrompt() {
       }
       if (Object.keys(patch).length === 0) patch[permission] = granted
 
-      if (
-        isRootManage &&
-        granted &&
-        isRealDevice &&
-        window.electronAPI?.elevation
-      ) {
-        // Grant first, then install OS elevation. Installing while the backend
-        // still reports root_access=false races the agent's periodic elevation
-        // sync, which tears the helper down on the next poll.
-        await updatePermissions(dId, aKey, patch)
-        const res = await window.electronAPI.elevation.install()
-        if (!res.installed) {
-          const revert: Record<string, boolean> = {}
-          for (const key of Object.keys(patch)) revert[key] = false
-          let rollbackNote = ''
-          try {
-            await updatePermissions(dId, aKey, revert)
-          } catch (rollbackError) {
-            rollbackNote = `; grant rollback failed: ${
-              rollbackError instanceof Error
-                ? rollbackError.message
-                : String(rollbackError)
-            }`
-          }
-          throw new Error(
-            (res.reason ||
-              'Elevation setup failed — Manage access was not granted') +
-              rollbackNote,
-          )
-        }
-      } else {
-        await updatePermissions(dId, aKey, patch)
-      }
+      await applyPermissionsWithElevation({
+        deviceId: dId,
+        apiKey: aKey,
+        patch,
+        installElevation: isRootManage && granted && isRealDevice,
+        failureMessage: 'Elevation setup failed — Manage access was not granted',
+      })
       await reportPermissionAudit(dId, aKey, { permission, granted, requestedBy, action })
       await updateCommandStatus(dId, aKey, cmd.command_id, 'completed', {
         permission,

@@ -1,17 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import {
-  Loader2,
-  CheckCircle,
-  AlertTriangle,
-  ArrowLeft,
-  RefreshCw,
-  Server,
-  Activity,
-} from 'lucide-react';
+import { CheckCircle, AlertTriangle, RefreshCw, Server, Activity } from 'lucide-react';
 import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
+import PageShell from '@/components/common/PageShell';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
 import { roleLabelFor } from '@/utils/deviceTaxonomy';
 
@@ -195,32 +188,12 @@ export default function AgentList() {
   const onlineAgents = agents.filter((a) => a.connectivity_state === 'online').length;
   const offlineAgents = totalAgents - onlineAgents;
 
-  if (loading) {
-    return (
-      <div className="h-full bg-slate-950 flex justify-center items-center">
-        <Loader2 className="h-8 w-8 text-teal-400 animate-spin" />
-      </div>
-    );
-  }
-
   return (
-    <div className="h-full bg-slate-950 p-2 text-slate-200 flex flex-col overflow-hidden">
-      {/* Header Section */}
-      <div className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-        <div>
-          <Button
-            variant="ghost"
-            onClick={() => navigate('/dashboard')}
-            className="pl-0 hover:pl-1 transition-all text-slate-400 hover:text-white hover:bg-transparent mb-2"
-          >
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Dashboard
-          </Button>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Device Agents</h1>
-          <p className="text-slate-400 text-sm mt-1">
-            Monitor real-time status and health of connected agents.
-          </p>
-        </div>
+    <PageShell
+      loading={loading}
+      title="Device Agents"
+      description="Monitor real-time status and health of connected agents."
+      actions={
         <Button
           onClick={fetchAgents}
           disabled={refreshing}
@@ -229,8 +202,8 @@ export default function AgentList() {
           <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
           Refresh List
         </Button>
-      </div>
-
+      }
+    >
       <div className="flex-1 min-h-0 flex flex-col gap-4 overflow-hidden">
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 shrink-0">
@@ -373,6 +346,6 @@ export default function AgentList() {
           </div>
         </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

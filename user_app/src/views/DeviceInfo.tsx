@@ -1,13 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import TabBar from '../components/TabBar'
-import Icon from '../components/Icon'
+import AppFrame from '../components/AppFrame'
 import { useApp } from '../context/AppContext'
 import { credentialStorage } from '../services/credentialStorage'
 import { fetchDevice, unpairDevice, ApiError } from '../services/api'
 import { clearCachedTelemetry, getCachedDevice, setCachedDevice } from '../services/telemetryCache'
 import type { DeviceRecord } from '../services/api'
-import type { UpdateState, UpdateStatePayload } from '../services/credentialStorage'
+import type { UpdateState, UpdateStatePayload } from '../types/update'
 import { formatDeviceType } from '../utils/deviceIdentity'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
 import {
@@ -531,21 +530,7 @@ export default function DeviceInfo() {
   }
 
   return (
-    <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
-      <div className="w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
-          <div>
-            <h1 className="text-slate-100 font-bold text-base tracking-wide">HOMEPOT Agent</h1>
-            <p className="text-slate-500 text-xs">Device Info & Settings</p>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center">
-            <span className="text-base"><Icon name="settings" /></span>
-          </div>
-        </div>
-
-        {/* Scrollable content */}
+    <AppFrame subtitle="Device Info & Settings" icon="settings">
         <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
         {/* Device DNA */}
         <div className="px-5 pt-4">
@@ -811,10 +796,6 @@ export default function DeviceInfo() {
         </div>
 
         </div>
-
-        {/* Tab Bar */}
-        <TabBar />
-      </div>
-    </div>
+    </AppFrame>
   )
 }

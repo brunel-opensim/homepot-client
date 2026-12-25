@@ -33,21 +33,22 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ### Frontend
 
-- Open: F5 - extract shared logic from repeated blocks in:
-  - `src/pages/Dashboard.jsx`
-  - `src/pages/Agents.jsx` and `src/pages/Downloads.jsx`
-  - `src/pages/Device/DeviceRegistration.jsx` and `src/pages/Device/DeviceSettings.jsx`
-  - `src/pages/Sites/SiteDetail.jsx` and `src/pages/Sites/SitesList.jsx`
-  - `src/pages/Device/DeviceDetail.jsx`
+- Done: F5 - extracted shared logic from repeated blocks:
+  - removed redundant map-metrics observer in `src/pages/Dashboard.jsx`
+  - shared `PageShell` for `src/pages/Agents.jsx` and `src/pages/Downloads.jsx`
+  - shared `useDeviceForm` for `src/pages/Device/DeviceRegistration.jsx` and `src/pages/Device/DeviceSettings.jsx`
+  - shared `useCopySiteId` for `src/pages/Sites/SiteDetail.jsx` and `src/pages/Sites/SitesList.jsx`
+  - shared navigation helper in `src/pages/Device/DeviceDetail.jsx`
+  - shared `useCommandCancel` for `src/pages/Device/DeviceHistory.jsx` and `src/pages/Device/DeviceWidgets.jsx`
 
 ### User App
 
-- Open: U5 - consolidate repeated request/helper blocks in `src/services/api.ts`.
-- Open: U6 - consolidate duplicated credential storage logic in `src/services/credentialStorage.ts` and `electron/main.ts`.
-- Open: U7 - extract shared UI/setup helpers from:
-  - `src/views/DeviceInfo.tsx`, `src/views/Logs.tsx`, and `src/views/Permissions.tsx`
-  - `src/components/PermissionConsentPrompt.tsx` and `src/views/Permissions.tsx`
-  - `src/views/ClaimDevice.tsx` and `src/views/SetupWizard.tsx`
+- Done: U5 - consolidated repeated request/helper blocks in `src/services/api.ts`.
+- Done: U6 - consolidated duplicated credential storage and update types in `src/services/credentialStorage.ts`, `electron/main.ts`, and `src/types/update.ts`.
+- Done: U7 - extracted shared UI/setup helpers:
+  - `AppFrame` and `CenterScreen` for `src/views/DeviceInfo.tsx`, `src/views/Logs.tsx`, `src/views/Permissions.tsx`, and `src/views/HomeDashboard.tsx`
+  - shared elevation grant/install/rollback helper for `src/components/PermissionConsentPrompt.tsx` and `src/views/Permissions.tsx`
+  - shared `useDeviceCatalog` hook for `src/views/ClaimDevice.tsx` and `src/views/SetupWizard.tsx`
 
 ## P3: High-impact and complexity refactors
 
@@ -124,3 +125,9 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 - Frontend: 0 dead-code findings; 272 tests passed; lint, format check, and build passed.
 - User App: 0 dead-code findings; 248 tests passed; lint and build passed.
 - Fallow dead-code gate passes in both projects after P1.
+
+## P2 Verification Snapshot
+
+- Frontend: 0 duplication findings (0.0% duplicated); dead-code remains 0; 272 tests passed; lint, format check, and build passed.
+- User App: 0 duplication findings (0.0% duplicated); dead-code remains 0; 248 tests passed; lint and build passed.
+- Fallow dead-code and duplication gates pass in both projects after P2.

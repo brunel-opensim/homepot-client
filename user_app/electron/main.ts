@@ -27,6 +27,7 @@ import {
   planServiceCommand,
   type PendingServiceCommand,
 } from './serviceCommands'
+import type { BuildMode, SourceUpdateInfo, UpdateState } from '../src/types/update'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -114,33 +115,6 @@ const agentSupervisor = new AgentSupervisor()
 let emulatorStderr: string[] = []
 
 // --- Auto-update state (electron-updater packaged / git source) -------------
-type BuildMode = 'packaged' | 'source' | 'none'
-
-type UpdateState =
-  | { kind: 'idle'; channel?: BuildMode }
-  | { kind: 'checking'; channel?: BuildMode }
-  | { kind: 'available'; version: string; detail?: string; channel: 'packaged' | 'source' }
-  | { kind: 'not-available'; detail?: string }
-  | { kind: 'downloading'; percent: number }
-  | { kind: 'updating'; detail?: string }
-  | { kind: 'downloaded'; version: string; detail?: string }
-  | { kind: 'error'; message: string }
-  | { kind: 'disabled'; reason?: string }
-
-type SourceUpdateInfo = {
-  mode: 'source'
-  root: string
-  branch: string
-  headSha: string
-  behindCount: number
-  aheadCount: number
-  dirty: boolean
-  fetchSucceeded: boolean
-  latestTag: string | null
-  currentTag: string | null
-  error: string | null
-}
-
 let updateState: UpdateState = { kind: 'idle' }
 let lastCheckedAt: string | null = null
 

@@ -2,9 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
-  ArrowLeft,
   Download,
-  Loader2,
   AlertTriangle,
   CheckCircle2,
   Check,
@@ -16,7 +14,7 @@ import {
   Package,
   Info,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import PageShell from '@/components/common/PageShell';
 import { formatBytes, parseChecksums, parseUpdateFeed, verifyCommand } from '@/lib/updateFeed';
 import { apiSiteOrigin } from '@/config/api';
 
@@ -150,7 +148,6 @@ function ChecksumLine({ platformId, filename, checksum }) {
 }
 
 export default function Downloads() {
-  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [platforms, setPlatforms] = useState([]);
   const [feedError, setFeedError] = useState(false);
@@ -212,43 +209,21 @@ export default function Downloads() {
 
   const latestVersion = platforms.find((p) => p.version)?.version || null;
 
-  if (loading) {
-    return (
-      <div className="h-full bg-slate-950 flex justify-center items-center">
-        <Loader2 className="h-8 w-8 text-teal-400 animate-spin" />
-      </div>
-    );
-  }
-
   return (
-    <div className="h-full bg-slate-950 p-2 text-slate-200 flex flex-col overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-        <div>
-          <Button
-            variant="ghost"
-            onClick={() => navigate('/dashboard')}
-            className="pl-0 hover:pl-1 transition-all text-slate-400 hover:text-white hover:bg-transparent mb-2"
-          >
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Dashboard
-          </Button>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Downloads</h1>
-          <p className="text-slate-400 text-sm mt-1">
-            Install the HOMEPOT Agent on a device. Installers are published straight from the
-            release build, so this page always reflects the current version. Each file lists its
-            SHA-256 so you can verify the download before running it.
-          </p>
-        </div>
-        {latestVersion && (
+    <PageShell
+      loading={loading}
+      title="Downloads"
+      description="Install the HOMEPOT Agent on a device. Installers are published straight from the release build, so this page always reflects the current version. Each file lists its SHA-256 so you can verify the download before running it."
+      actions={
+        latestVersion && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-slate-900 border border-slate-800">
             <Package className="h-4 w-4 text-indigo-400" />
             <span className="text-sm text-slate-400">Latest release</span>
             <span className="text-sm font-semibold text-white">v{latestVersion}</span>
           </div>
-        )}
-      </div>
-
+        )
+      }
+    >
       {feedError && (
         <Card className="bg-amber-950/30 border-amber-900/50 mb-4">
           <CardContent className="p-4 flex items-start gap-3">
@@ -382,6 +357,6 @@ export default function Downloads() {
           </p>
         </CardContent>
       </Card>
-    </div>
+    </PageShell>
   );
 }
