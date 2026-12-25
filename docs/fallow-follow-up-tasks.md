@@ -60,12 +60,10 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
   - `src/pages/Sites/SiteDetail.jsx` (`SiteDetail`)
   - `src/pages/Dashboard.jsx` (`Dashboard`)
   - `src/pages/Device/PushReview.jsx` (`PushReview`)
-- Partial: F7 - refactored and complexity findings cleared for `DeviceWidgets.jsx` `DeviceInfoWidget`, `AskAIWidget.jsx` `AskAIWidget` (split into header/conversation/active-run/composer helpers), and `useAIConversation.js` `handleAsk` (extracted investigation, outcome, and failure helpers); remaining functions Open:
+- Partial: F7 - refactored and complexity findings cleared for `DeviceWidgets.jsx` `DeviceInfoWidget`, `AskAIWidget.jsx` `AskAIWidget`, `useAIConversation.js` `handleAsk`, `AIProposalsList.jsx` `PlanCard`, and `AIReliabilityPanel.jsx` `AIReliabilityPanel`/`fetchAll`; remaining functions Open:
   - `DeviceDetail.jsx`: `Device`, `handleTerminalSubmit`, `handleDirectConnect`
   - `DeviceHistory.jsx`: `DeviceHistory`
   - `SiteDetail.jsx`: `SiteDetail`
-  - `AIProposalsList.jsx`: `PlanCard`
-  - `AIReliabilityPanel.jsx`: `AIReliabilityPanel`
   - `ActiveAlertsTicker.jsx`: `ActiveAlertsTicker`
 - Open: F8 - review hotspot/change-coupling candidates before large refactors, especially:
   - `src/pages/Device/DeviceWidgets.jsx`
@@ -131,6 +129,6 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P3 Progress Snapshot
 
-- Frontend: complexity findings reduced from 148 to 142 (high cognitive 25 to 20, high cyclomatic 20 to 16); complexity findings cleared for `DeviceInfoWidget`, Agents sort, `AskAIWidget`, and `useAIConversation` `handleAsk`. Added `agentSort` unit tests.
+- Frontend: complexity findings reduced from 148 to 131 (high cognitive 25 to 16, high cyclomatic 20 to 12); complexity findings cleared for `DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation` `handleAsk`, `PlanCard`, and `AIReliabilityPanel`. Added `agentSort` unit tests.
 - User App: complexity findings reduced from 110 to 85 (high cognitive 25 to 11, high cyclomatic 10 to 1); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
 - Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8).
