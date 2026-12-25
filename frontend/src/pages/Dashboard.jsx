@@ -64,6 +64,219 @@ function markerPosition(lat, lng, metrics, index) {
   };
 }
 
+const MAP_METRIC_KEYS = ['cw', 'ch', 'iw', 'ih', 'cx', 'cy', 'cw2', 'ch2'];
+
+function mapMetricsEqual(prev, next) {
+  return MAP_METRIC_KEYS.every((key) => prev[key] === next[key]);
+}
+
+function detectMapRowRegion(data, iw, ih) {
+  let firstRow = -1;
+  let lastRow = -1;
+  const rowStep = Math.max(1, Math.floor(ih / 200));
+  for (let y = 0; y < ih; y += rowStep) {
+    let sum = 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let x = 0; x < iw; x += 4) {
+      const index = (y * iw + x) * 4;
+      const value = (data[index] + data[index + 1] + data[index + 2]) / 3;
+      sum += value;
+      sumSq += value * value;
+      count++;
+    }
+    const mean = sum / count;
+    const variance = sumSq / count - mean * mean;
+    const std = Math.sqrt(Math.max(0, variance));
+    if (std > 12) {
+      if (firstRow === -1) firstRow = y;
+      lastRow = y;
+    }
+  }
+  if (firstRow === -1 || lastRow < firstRow) return null;
+  let ch2 = lastRow - firstRow + rowStep;
+  if (firstRow + ch2 > ih) ch2 = ih - firstRow;
+  return { cx: 0, cy: firstRow, cw2: iw, ch2 };
+}
+
+function detectMapContentRegion(img, iw, ih) {
+  const fallback = { cx: 0, cy: 0, cw2: iw, ch2: ih };
+  if (!(iw > 0 && ih > 0 && img?.complete)) return fallback;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = iw;
+    canvas.height = ih;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, iw, ih).data;
+    return detectMapRowRegion(data, iw, ih) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function computeMapMetrics(el) {
+  const img = el.querySelector('img');
+  const iw = img?.naturalWidth || 0;
+  const ih = img?.naturalHeight || 0;
+  const { cx, cy, cw2, ch2 } = detectMapContentRegion(img, iw, ih);
+  return { cw: el.clientWidth, ch: el.clientHeight, iw, ih, cx, cy, cw2, ch2 };
+}
+
+function hasSiteCoordinates(site) {
+  return typeof site.latitude === 'number' && typeof site.longitude === 'number';
+}
+
+function formatTimeAgo(isoString) {
+  if (!isoString) return '—';
+  try {
+    const diffMins = Math.floor((new Date() - new Date(isoString)) / 60000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    return `${Math.floor(diffHours / 24)}d ago`;
+  } catch {
+    return '—';
+  }
+}
+
+function dedupeLatestAnomalies(anomalies) {
+  const latestByKind = new Map();
+  for (const anomaly of anomalies) {
+    const kind = normalizeAlertKind(anomaly.reasons?.[0] || anomaly.severity || 'alert');
+    const key = `${anomaly.device_id}::${kind}`;
+    const existing = latestByKind.get(key);
+    if (!existing || new Date(anomaly.timestamp) > new Date(existing.timestamp)) {
+      latestByKind.set(key, anomaly);
+    }
+  }
+  return Array.from(latestByKind.values());
+}
+
+function anomalyMessage(anomaly) {
+  if (anomaly.reasons && anomaly.reasons.length > 0) {
+    return `${anomaly.device_name}: ${anomaly.reasons[0]}`;
+  }
+  const level = anomaly.severity === 'critical' ? 'CRITICAL' : 'WARNING';
+  return `${anomaly.device_name}: ${level} - Score ${anomaly.score}`;
+}
+
+function formatAnomalyAlerts(anomalies) {
+  return dedupeLatestAnomalies(anomalies).map((anomaly) => ({
+    id: anomaly.id,
+    message: anomalyMessage(anomaly),
+    timestamp: anomaly.timestamp,
+    severity: anomaly.severity,
+    device_id: anomaly.device_id,
+  }));
+}
+
+function isMonitorDismissed(device) {
+  return !!device.monitor_dismissed_until && new Date(device.monitor_dismissed_until) > new Date();
+}
+
+function monitoredDevicesWithSites(fetchedDevices, fetchedSites, anomalies) {
+  const alertedDeviceIds = new Set(anomalies.map((anomaly) => anomaly.device_id));
+  return fetchedDevices
+    .filter(
+      (device) =>
+        device.is_monitored ||
+        (alertedDeviceIds.has(device.device_id) && !isMonitorDismissed(device))
+    )
+    .map((device) => {
+      const site = fetchedSites.find((entry) => entry.site_id === device.site_id);
+      return site ? { ...device, latitude: site.latitude, longitude: site.longitude } : device;
+    });
+}
+
+function osListForDevice(item) {
+  const normalizedName = (item.os_details || item.name || item.description || '').toLowerCase();
+  if (normalizedName.includes('windows') || normalizedName.includes('win')) return ['windows'];
+  if (['linux', 'ubuntu', 'debian'].some((token) => normalizedName.includes(token))) {
+    return ['linux'];
+  }
+  if (['mac', 'apple', 'ios', 'osx'].some((token) => normalizedName.includes(token))) {
+    return ['apple'];
+  }
+  if (normalizedName.includes('android')) return ['android'];
+  if (normalizedName.includes('web')) return ['web'];
+  return ['iot'];
+}
+
+function onlineCountFor(item, fetchedDevices) {
+  if (item._type === 'site') {
+    return fetchedDevices.filter(
+      (device) =>
+        device.site_id === item.site_id &&
+        device.connectivity_state &&
+        device.connectivity_state.toLowerCase() === 'online'
+    ).length;
+  }
+  return item.connectivity_state && item.connectivity_state.toLowerCase() === 'online' ? 1 : 0;
+}
+
+function alertsForItem(item, fetchedDevices, anomalies) {
+  if (item._type !== 'site') {
+    return anomalies.filter((anomaly) => anomaly.device_id === item.device_id);
+  }
+  const siteDeviceIds = new Set(
+    fetchedDevices
+      .filter((device) => device.site_id === item.site_id)
+      .map((device) => device.device_id)
+  );
+  return anomalies.filter((anomaly) => siteDeviceIds.has(anomaly.device_id));
+}
+
+function dashboardCardFor(item, index, fetchedDevices, anomalies) {
+  const itemAlerts = alertsForItem(item, fetchedDevices, anomalies);
+  const latestAlert =
+    itemAlerts.length > 0
+      ? itemAlerts.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
+      : null;
+  const osList =
+    item._type === 'site'
+      ? item.os_types || ['windows', 'linux', 'apple', 'android', 'web', 'iot']
+      : osListForDevice(item);
+  return {
+    site: item.name || `Item ${index + 1}`,
+    online: onlineCountFor(item, fetchedDevices),
+    alert: latestAlert ? formatTimeAgo(latestAlert.timestamp) : '—',
+    osList,
+    id: item._type === 'device' ? item.device_id : item.site_id,
+    type: item._type,
+  };
+}
+
+async function fetchDashboardSummarySafe() {
+  try {
+    return await api.dashboard.summary();
+  } catch (e) {
+    console.error('Failed to fetch dashboard summary', e);
+    return null;
+  }
+}
+
+async function fetchDashboardDevicesSafe() {
+  try {
+    const devicesData = await api.devices.list();
+    return devicesData?.devices || [];
+  } catch (e) {
+    console.error('Failed to fetch devices for dashboard', e);
+    return [];
+  }
+}
+
+async function fetchDashboardAnomaliesSafe() {
+  try {
+    const anomalyData = await api.ai.getAnomalies();
+    return anomalyData?.anomalies || [];
+  } catch (e) {
+    console.error('Failed to fetch anomalies:', e);
+    return [];
+  }
+}
+
 export default function Dashboard() {
   const [alerts, setAlerts] = useState([]);
   const [systemPulse, setSystemPulse] = useState({ status: 'idle', load_score: 0 });
@@ -87,83 +300,8 @@ export default function Dashboard() {
     const el = mapContainerRef.current;
     if (!el) return;
     const update = () => {
-      const img = el.querySelector('img');
-      const iw = img?.naturalWidth || 0;
-      const ih = img?.naturalHeight || 0;
-      // Detect the map content region (non-background pixels) so markers
-      // align to the actual map even if the image has padding/background
-      // bars around it.
-      let cx = 0,
-        cy = 0,
-        cw2 = iw,
-        ch2 = ih;
-      if (iw > 0 && ih > 0 && img?.complete) {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = iw;
-          canvas.height = ih;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-          const data = ctx.getImageData(0, 0, iw, ih).data;
-          // Detect the map content region by row variance: padding rows are
-          // near-uniform (low std dev), map rows have texture (landmasses,
-          // ocean, grid lines -> higher std dev). This handles images where
-          // the map is centered with dark padding top/bottom.
-          let firstRow = -1;
-          let lastRow = -1;
-          const ROW_STEP = Math.max(1, Math.floor(ih / 200));
-          for (let y = 0; y < ih; y += ROW_STEP) {
-            let sum = 0,
-              sumsq = 0,
-              n = 0;
-            for (let x = 0; x < iw; x += 4) {
-              const i = (y * iw + x) * 4;
-              const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
-              sum += v;
-              sumsq += v * v;
-              n++;
-            }
-            const mean = sum / n;
-            const variance = sumsq / n - mean * mean;
-            const std = Math.sqrt(Math.max(0, variance));
-            if (std > 12) {
-              if (firstRow === -1) firstRow = y;
-              lastRow = y;
-            }
-          }
-          if (firstRow !== -1 && lastRow >= firstRow) {
-            cy = firstRow;
-            ch2 = lastRow - firstRow + ROW_STEP;
-            if (cy + ch2 > ih) ch2 = ih - cy;
-            cx = 0;
-            cw2 = iw;
-          }
-        } catch {
-          // CORS or other issue; fall back to full image
-        }
-      }
-      const next = {
-        cw: el.clientWidth,
-        ch: el.clientHeight,
-        iw,
-        ih,
-        cx,
-        cy,
-        cw2,
-        ch2,
-      };
-      setMapMetrics((prev) =>
-        prev.cw === next.cw &&
-        prev.ch === next.ch &&
-        prev.iw === next.iw &&
-        prev.ih === next.ih &&
-        prev.cx === next.cx &&
-        prev.cy === next.cy &&
-        prev.cw2 === next.cw2 &&
-        prev.ch2 === next.ch2
-          ? prev
-          : next
-      );
+      const next = computeMapMetrics(el);
+      setMapMetrics((prev) => (mapMetricsEqual(prev, next) ? prev : next));
     };
     update();
     const ro = new ResizeObserver(update);
@@ -212,208 +350,44 @@ export default function Dashboard() {
 
   useEffect(() => {
     const fetchData = async () => {
-      // 1. Fetch Dashboard Summary
-      try {
-        const summaryData = await api.dashboard.summary();
-        setSummary(summaryData);
-      } catch (e) {
-        console.error('Failed to fetch dashboard summary', e);
-      }
+      const summaryData = await fetchDashboardSummarySafe();
+      if (summaryData) setSummary(summaryData);
 
       try {
-        // 2. Fetch Sites
         const sitesData = await api.sites.list();
         const fetchedSites = sitesData?.sites || [];
+        const fetchedDevices = await fetchDashboardDevicesSafe();
+        const anomalies = await fetchDashboardAnomaliesSafe();
+        const finalAlerts = formatAnomalyAlerts(anomalies);
 
-        // 2. Fetch Devices
-        let fetchedDevices = [];
-        try {
-          const devicesData = await api.devices.list();
-          fetchedDevices = devicesData?.devices || [];
-        } catch (e) {
-          console.error('Failed to fetch devices for dashboard', e);
-        }
+        setSiteMarkers(fetchedSites.filter(hasSiteCoordinates));
 
-        // 3. Fetch AI Anomalies (Moved up to support auto-monitoring)
-        let anomalies = [];
-        let finalAlerts = [];
-        try {
-          const anomalyData = await api.ai.getAnomalies();
-          if (anomalyData && anomalyData.anomalies) {
-            anomalies = anomalyData.anomalies;
-            // Keep only the LATEST anomaly per (device, alert kind) so
-            // repeated periodic alerts (e.g. 'High Latency' at different
-            // values) collapse to the most recent one instead of accumulating.
-            const latestByKind = new Map();
-            for (const a of anomalies) {
-              const kind = normalizeAlertKind(a.reasons?.[0] || a.severity || 'alert');
-              const key = `${a.device_id}::${kind}`;
-              const existing = latestByKind.get(key);
-              if (!existing || new Date(a.timestamp) > new Date(existing.timestamp)) {
-                latestByKind.set(key, a);
-              }
-            }
-            finalAlerts = Array.from(latestByKind.values()).map((a) => ({
-              id: a.id,
-              message:
-                a.reasons && a.reasons.length > 0
-                  ? `${a.device_name}: ${a.reasons[0]}`
-                  : `${a.device_name}: ${a.severity === 'critical' ? 'CRITICAL' : 'WARNING'} - Score ${a.score}`,
-              timestamp: a.timestamp,
-              severity: a.severity,
-              device_id: a.device_id,
-            }));
-          }
-        } catch (e) {
-          console.error('Failed to fetch anomalies:', e);
-        }
+        const monitoredSites = fetchedSites.filter((site) => site.is_monitored);
+        const monitoredDevices = monitoredDevicesWithSites(fetchedDevices, fetchedSites, anomalies);
+        const itemsToDisplay = [
+          ...(monitoredSites.length > 0 || monitoredDevices.length > 0
+            ? [
+                ...monitoredSites.map((site) => ({ ...site, _type: 'site' })),
+                ...monitoredDevices.map((device) => ({ ...device, _type: 'device' })),
+              ]
+            : []),
+        ];
 
-        // Filter monitored items
-        const monitoredSites = fetchedSites.filter((s) => s.is_monitored);
-
-        // All sites with coordinates become map markers (one per site),
-        // regardless of monitored status, so the map reflects every site.
-        setSiteMarkers(
-          fetchedSites.filter(
-            (s) => typeof s.latitude === 'number' && typeof s.longitude === 'number'
-          )
-        );
-
-        // Auto-monitor devices with active alerts, unless the operator has
-        // dismissed them (monitor_dismissed_until is still in the future).
-        const alertedDeviceIds = new Set(anomalies.map((a) => a.device_id));
-        const isDismissed = (device) =>
-          !!device.monitor_dismissed_until && new Date(device.monitor_dismissed_until) > new Date();
-        const monitoredDevices = fetchedDevices
-          .filter((d) => d.is_monitored || (alertedDeviceIds.has(d.device_id) && !isDismissed(d)))
-          .map((d) => {
-            const site = fetchedSites.find((s) => s.site_id === d.site_id);
-            return site ? { ...d, latitude: site.latitude, longitude: site.longitude } : d;
-          });
-
-        let itemsToDisplay = [];
-
-        if (monitoredSites.length > 0 || monitoredDevices.length > 0) {
-          itemsToDisplay = [
-            ...monitoredSites.map((s) => ({ ...s, _type: 'site' })),
-            ...monitoredDevices.map((d) => ({ ...d, _type: 'device' })),
-          ];
-        }
-
-        // Bound the auto-monitored board: sort by urgency (critical first,
-        // then most recent) and cap the card count so a fleet-wide alert
-        // storm cannot flood the technician's view.
         const board = buildMonitoredBoard({
           items: itemsToDisplay,
           anomalies,
           sites: fetchedSites,
           devices: fetchedDevices,
         });
-        itemsToDisplay = board.items;
         setExtraMonitored(board.hidden);
-
-        // Helper to format time ago
-        const formatTimeAgo = (isoString) => {
-          if (!isoString) return '—';
-          try {
-            const date = new Date(isoString);
-            const now = new Date();
-            const diffMs = now - date;
-            const diffMins = Math.floor(diffMs / 60000); // minutes
-            if (diffMins < 1) return 'Just now';
-            if (diffMins < 60) return `${diffMins}m ago`;
-            const diffHours = Math.floor(diffMins / 60);
-            if (diffHours < 24) return `${diffHours}h ago`;
-            const diffDays = Math.floor(diffHours / 24);
-            return `${diffDays}d ago`;
-          } catch {
-            return '—';
-          }
-        };
-
-        const sitesWithDefaults = itemsToDisplay.map((item, index) => {
-          let osList = [];
-
-          // Calculate Online Count
-          let onlineCount = 0;
-
-          // Find latest alert for Sync
-          let itemAlerts = [];
-
-          if (item._type === 'site') {
-            // Count devices for this site that are online
-            // Note: cached 'fetchedDevices' has all devices with site_id
-            const siteDevices = fetchedDevices.filter((d) => d.site_id === item.site_id);
-            onlineCount = siteDevices.filter(
-              (d) => d.connectivity_state && d.connectivity_state.toLowerCase() === 'online'
-            ).length;
-
-            // Sites contain multiple OS types. Let's use the ones provided by the backend!
-            osList = item.os_types || ['windows', 'linux', 'apple', 'android', 'web', 'iot'];
-
-            // Alerts for site: Filter anomalies for devices in this site
-            const siteDeviceIds = new Set(siteDevices.map((d) => d.device_id));
-            itemAlerts = anomalies.filter((a) => siteDeviceIds.has(a.device_id));
-          } else {
-            // Single Device
-            onlineCount =
-              item.connectivity_state && item.connectivity_state.toLowerCase() === 'online' ? 1 : 0;
-
-            // Identify OS by name/description for single device
-            const normalizedName = (
-              item.os_details ||
-              item.name ||
-              item.description ||
-              ''
-            ).toLowerCase();
-            if (normalizedName.includes('windows') || normalizedName.includes('win')) {
-              osList = ['windows'];
-            } else if (
-              normalizedName.includes('linux') ||
-              normalizedName.includes('ubuntu') ||
-              normalizedName.includes('debian')
-            ) {
-              osList = ['linux'];
-            } else if (
-              normalizedName.includes('mac') ||
-              normalizedName.includes('apple') ||
-              normalizedName.includes('ios') ||
-              normalizedName.includes('osx')
-            ) {
-              osList = ['apple'];
-            } else if (normalizedName.includes('android')) {
-              osList = ['android'];
-            } else if (normalizedName.includes('web')) {
-              osList = ['web'];
-            } else {
-              osList = ['iot']; // Default
-            }
-
-            // Alerts for device
-            itemAlerts = anomalies.filter((a) => a.device_id === item.device_id);
-          }
-
-          // Sort alerts to find the latest one
-          const latestAlert =
-            itemAlerts.length > 0
-              ? itemAlerts.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
-              : null;
-
-          return {
-            site: item.name || `Item ${index + 1}`,
-            online: onlineCount,
-            alert: latestAlert ? formatTimeAgo(latestAlert.timestamp) : '—',
-            osList, // Send list of OS strings for MetricCard to render
-            id: item._type === 'device' ? item.device_id : item.site_id,
-            type: item._type,
-          };
-        });
-
-        setMonitoredItems(sitesWithDefaults);
+        setMonitoredItems(
+          board.items.map((item, index) => dashboardCardFor(item, index, fetchedDevices, anomalies))
+        );
         setAlerts(finalAlerts);
       } catch (err) {
         console.error('Failed to fetch monitored dashboard data:', err);
-        clearMonitoredBoard();
+        setMonitoredItems([]);
+        setExtraMonitored(0);
       }
 
       setLoading(false);
