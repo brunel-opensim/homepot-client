@@ -69,11 +69,11 @@ telemetry / command protocol; only the **identity**, **capabilities** and
 
 | OS | Emulator file | Device type | OS identity (`os_details`) | Permission capabilities | Command transport |
 |----|---------------|-------------|----------------------------|-------------------------|-------------------|
-| Linux POS | `linux_pos_emulator.py` | `pos_terminal` | `Linux 6.8.0 (Debian 12)` | all (root + process/filesystem/network) | HTTP polling |
-| Android POS | `android_pos_emulator.py` | `pos_terminal` | `Android 14` | process/filesystem/network (no root) | FCM push channel |
-| Windows POS | `windows_pos_emulator.py` | `pos_terminal` | `Windows 11` | process/filesystem/network (no root) | WNS push channel |
-| macOS POS | `macos_pos_emulator.py` | `pos_terminal` | `macOS 14` | all (root + process/filesystem/network) | HTTP polling |
-| iOS | `ios_pos_emulator.py` | `tablet` | `iOS 17` | network monitoring only | APNs push channel |
+| Linux POS | `linux_pos_emulator.py` | `pos_terminal` | `Linux 6.8.0 (Debian 12)` | `root_access` + monitoring (no `manage_access`) | HTTP polling |
+| Android POS | `android_pos_emulator.py` | `pos_terminal` | `Android 14` | `manage_access` + monitoring (no `root_access`) | FCM push channel |
+| Windows POS | `windows_pos_emulator.py` | `pos_terminal` | `Windows 11` | `root_access` + monitoring (no `manage_access`) | WNS push channel |
+| macOS POS | `macos_pos_emulator.py` | `pos_terminal` | `macOS 14` | `root_access` + monitoring (no `manage_access`) | HTTP polling |
+| iOS | `ios_pos_emulator.py` | `tablet` | `iOS 17` | `network_monitoring` only | APNs push channel |
 
 The **mock MAC / hostname** each wrapper reports are
 `02:42:ac:11:00:02`…`02:42:ac:11:00:06` and `<os>-pos-001`, so you can tell
@@ -111,11 +111,26 @@ On startup the engine, in order:
 Capabilities (`root_access`, `manage_access`, `command_execution`,
 `process_monitoring`, `filesystem_access`, `network_monitoring`) and the
 **push channel** (FCM/WNS/APNs or `None` for polling) are derived from
-`os_details` by
-`derive_os_capabilities()` / `derive_push_channel()` — which now import the
-backend's canonical mapping from `homepot/app/schemas/os_capabilities.py`
-(single source of truth, also bundled into the frozen emulator), so selecting
-an OS identity automatically selects the right profile.
+`os_details` by `derive_os_capabilities()` / `derive_push_channel()` — which
+import the backend's canonical mapping from
+`homepot/app/schemas/os_capabilities.py` (single source of truth, also bundled
+into the frozen emulator), so selecting an OS identity automatically selects
+the right profile. The emulator also imports the canonical command-support
+matrix from `homepot/agent/utils/command_support.py` (bundled the same way), so
+command/OS support and Android `manage_access` overrides match the backend,
+templates, AI policy, and real agent.
+
+Command results mirror the real agent's `{status, result}` shapes, including
+`command_executed`, OS-specific structured list fields, shell `exit_code` /
+`stdout` / `stderr` / `truncated` semantics (64 KiB cap), and Deferred Android
+`update_app`/`rollback_app` handling (`sent` followed by the terminal
+`ApkInstallReceiver` result). See
+[Command response simulation](device-emulators.md#command-response-simulation)
+for the per-command table.
+
+**Linux validation status:** the Linux emulator behavior is aligned with the
+real Linux agent and verified by automated emulator tests. Real Linux hardware
+validation is deferred until Linux hardware is available.
 
 See [Device emulators](device-emulators.md) for the full config reference
 (config fields, CLI flags, failure-rate / consent-mode simulation, push
@@ -447,14 +462,15 @@ Back in **Terminal 1** / the Dashboard browser:
    the action (config update, app restart, or health check) and completes it.
    A `Command received: <name> (action) | ...` line appears in the **Live
    Logs** tab, and the command is recorded in **Push History** (`/device/{id}/history`,
-   backed by device `ConfigurationHistory` entries) with the applied settings /
-   test outcomes shown in its details.
+   backed by device `ConfigurationHistory` entries) with the structured result
+   (`command_executed`, per-key `results` / verification, or test outcomes)
+   shown in its details.
 
    To see a **failed** push end-to-end, restart the emulator with
    `--command-failure-rate 1.0` (so every pushed config/restart/custom command
    fails) and push again: the command is reported as `failed` on the device, an
-   **error-level** line appears in **Live Logs**, and Push History shows a red-X
-   entry whose title/details carry the failure reason (e.g. *Configuration
+   **error-level** line appears in **Live Logs**, and Push History shows a
+   failed entry whose title/details carry the failure reason (e.g. *Configuration
    download failed: Connection timeout*). Restart without the flag to return to
    the default ~10% failure rate. Restart via
    `./scripts/stop-emulator.sh && ./scripts/start-emulator.sh --command-failure-rate 1.0`.
@@ -602,7 +618,7 @@ For **push notification** testing (Compose Push → the emulator polling
 | `health_state` shows `error` on a healthy device | The legacy simulator was enabled (`ENABLE_AGENT_SIMULATION=true`). Restart the backend with it disabled (Step 0). |
 | Two emulators clash on one machine | Use different `--device-name` values (each gets its own credentials file). |
 | Emulator on the Mac never connects / no device appears | `--backend-url` must be the host's **LAN IP** (not `localhost`) and reachable from the Mac: `curl http://<host-lan-ip>:8000/api/v1/health`. Check the host firewall / WSL2 `netsh portproxy` mapping (see [macOS section](#how-it-is-set-up)). |
-| Command rejected with `403 Device owner has not granted the required permissions` | The emulator's `auto` consent loop revoked the permission (default mode toggles grants over time). Restart with `--permission-consent-mode fixed` for a stable demo. |
+| Command rejected with `403 Device owner has not granted the required permissions` or device-side `Permission denied: ... not granted for '<command>'` | The emulator's `auto` consent loop revoked the permission (default mode toggles grants over time); shell commands also fail closed with `Permission revalidation failed` if the backend cannot confirm the current Manage grant. Restart with `--permission-consent-mode fixed` for a stable demo. |
 | Emulator ignores recent code changes | The wrapper/engine loads at process start. `./scripts/stop-emulator.sh <name>` then `./scripts/start-emulator.sh ...` to pick up the new code. |
 | Dashboard frontend can't reach the backend | Confirm the backend is up and CORS is configured; `curl http://localhost:8000/` should return `{"message":"I Am Alive"}`. |
 

@@ -53,6 +53,7 @@ import json
 import os
 from pathlib import Path
 import random
+import shlex
 import signal
 import sys
 import time
@@ -68,6 +69,36 @@ DEFAULT_BACKEND_URL = "http://localhost:8000"
 CREDENTIALS_DIR = Path.home() / ".homepot" / "emulators"
 
 API_BASE_PATH = "/api/v1"
+MAX_COMMAND_OUTPUT = 64 * 1024
+MOCK_APP_VERSION = "0.3.66"
+
+# Friendly descriptions for command types that do not map to a single OS argv.
+# Mirrors ``_DESCRIPTIVE_COMMANDS`` in the backend command poller so emulated
+# push history and command results show the same audit text.
+_DESCRIPTIVE_COMMANDS = {
+    "ping": "ping (connectivity check)",
+    "health_check": "health check",
+    "list_processes": "list running processes",
+    "list_connections": "list network connections",
+    "scan_filesystem": "scan filesystem",
+    "list_drives": "list mounted drives and free space",
+    "list_sessions": "list users logged into the device",
+    "get_system_info": "collect a hardware/OS inventory snapshot",
+    "get_battery_status": "read battery charge and charging state",
+    "set_battery_alert": "configure battery low-charge alert threshold",
+    "set_app_policy": "configure application allow/block list",
+    "set_wifi_policy": "configure Wi-Fi allow/block list",
+    "set_screen_lock_policy": "configure screen lock timeout and requirements",
+    "tail_system_log": "read recent OS error/warning events",
+    "network_test": "test network connectivity to a host",
+    "restart_agent": "restart the agent process",
+    "update_app": "update the User App to the latest release",
+    "rollback_app": "roll back the User App to the previous release",
+    "status_request": "collect a device status snapshot",
+    "bootstrap_winget": "bootstrap winget (install App Installer if missing)",
+    "collect_support_bundle": "collect a zip support bundle",
+    "disk_cleanup": "clear old temp files and caches",
+}
 
 # ---------------------------------------------------------------------------
 # Device permissions
@@ -82,25 +113,18 @@ try:
 except ModuleNotFoundError:  # frozen emulator: canonical module bundled via spec
     _os_capabilities = importlib.import_module("os_capabilities")
 
+try:
+    _command_support = importlib.import_module("homepot.agent.utils.command_support")
+except ModuleNotFoundError:  # frozen emulator: canonical module bundled via spec
+    _command_support = importlib.import_module("command_support")
+
 ALL_PERMISSION_KEYS = _os_capabilities.ALL_PERMISSION_KEYS
 derive_os_capabilities = _os_capabilities.derive_capabilities
 derive_push_channel = _os_capabilities.derive_push_channel
+command_os_support_error = _command_support.command_os_support_error
+required_permissions_for_command = _command_support.required_permissions_for_command
 
 PERMISSION_CONSENT_MODES = ("auto", "fixed", "deny", "external")
-
-COMMAND_PERMISSIONS = {
-    "health_check": "command_execution",
-    "restart": "root_access",
-    "run_command": "root_access",
-    "run_script": "root_access",
-    "shutdown": "root_access",
-    "update_config": "root_access",
-    "list_processes": "process_monitoring",
-    "list_connections": "network_monitoring",
-    "scan_filesystem": "root_access",
-    "update_app": "root_access",
-    "rollback_app": "root_access",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -264,10 +288,12 @@ class POSEmulator:
         self._command_wake_event = asyncio.Event()
         self._metrics = SimulatedMetrics()
         self._started = time.monotonic()
+        self._boot_time = datetime.now(timezone.utc).isoformat()
         self._config_version: str = "1.0.1"
         self._applied_config: dict[str, object] = {}
         self._capabilities: dict[str, bool] = derive_os_capabilities(config.os_details)
         self._push_channel: str | None = derive_push_channel(config.os_details)
+        self._family: str | None = _os_capabilities.os_family(config.os_details)
         self._push_token: str | None = (
             self._new_push_token() if self._push_channel else None
         )
@@ -387,19 +413,38 @@ class POSEmulator:
             return False
 
     def _permission_denial(self, command_type: str, payload: object) -> str | None:
-        required: list[str] = []
-        if _os_capabilities.os_family(
-            self.config.os_details
-        ) == "android" and command_type in {"update_app", "rollback_app"}:
-            required.append("manage_access")
-        else:
-            base_permission = COMMAND_PERMISSIONS.get(command_type)
-            if base_permission:
-                required.append(base_permission)
+        """Enforce canonical OS support and permission requirements.
+
+        Uses the same ``command_support`` matrix as the backend and real agent:
+        unsupported command/OS pairs fail closed with an explicit error, and
+        permission overrides (Android Manage-tier commands) stay in sync.
+        """
+        family = _os_capabilities.os_family(self.config.os_details)
+        os_error = command_os_support_error(command_type, family)
+        if os_error:
+            return os_error
+        data = self._payload_data(payload)
+        required = required_permissions_for_command(
+            command_type,
+            data,
+            os_family=family,
+            is_android_device=family == "android",
+        )
         missing = [key for key in required if not self._granted.get(key, False)]
         if missing:
-            return f"Permission denied: {', '.join(missing)} not granted"
+            return (
+                f"Permission denied: {', '.join(missing)} "
+                f"not granted for '{command_type}'"
+            )
         return None
+
+    @staticmethod
+    def _payload_data(payload: object) -> dict[str, object]:
+        """Extract command data like the real agent's ``_command_data``."""
+        if not isinstance(payload, dict):
+            return {}
+        data = payload.get("data")
+        return data if isinstance(data, dict) else payload
 
     def _consent_for_request(self) -> bool:
         """Whether the simulated owner consents to an operator permission request."""
@@ -1095,7 +1140,17 @@ class POSEmulator:
             payload = cmd.get("payload")
             denial: str | None
             if not await self._refresh_device_permissions():
-                denial = "Permission state unavailable"
+                if ctype in (
+                    "run_command",
+                    "run_script",
+                    "run_command_unprivileged",
+                ):
+                    denial = (
+                        f"Permission revalidation failed for '{ctype}': "
+                        "current Manage grant could not be confirmed"
+                    )
+                else:
+                    denial = "Permission state unavailable"
             else:
                 denial = self._permission_denial(ctype, payload)
             if denial:
@@ -1126,6 +1181,56 @@ class POSEmulator:
             simulated_result = self._simulate_command_result(
                 ctype, status_report, payload
             )
+            deferred = (
+                simulated_result.get("status") == "sent"
+                and bool(simulated_result.get("deferred"))
+                and ctype in ("update_app", "rollback_app")
+            )
+            if deferred:
+                payload_dict = payload if isinstance(payload, dict) else {}
+                await self._report_command_log(ctype, payload_dict, simulated_result)
+                await asyncio.sleep(2)
+                sent_result = {
+                    "status": "sent",
+                    "result": simulated_result.get("result"),
+                }
+                status_resp = await self._http.put(
+                    f"{self._backend}/devices/{cid}/status",
+                    json=sent_result,
+                    headers=self._headers(),
+                )
+                if status_resp.status_code >= 400:
+                    print(
+                        "  [commands] deferred status update failed"
+                        f" for {cid}: {status_resp.status_code} "
+                        f"{status_resp.text[:120]}"
+                    )
+                    return
+                print(f"  [commands] {ctype} -> sent (deferred; {cid})")
+
+                # The Android installer receiver reports the terminal result
+                # after the native install completes; mimic that follow-up.
+                await asyncio.sleep(2)
+                terminal_result = self._deferred_update_terminal_result(ctype)
+                if payload:
+                    await self._report_command_log(ctype, payload, terminal_result)
+                    await self._record_push_history(ctype, payload, terminal_result)
+                status_resp = await self._http.put(
+                    f"{self._backend}/devices/{cid}/status",
+                    json=terminal_result,
+                    headers=self._headers(),
+                )
+                if status_resp.status_code >= 400:
+                    print(
+                        "  [commands] terminal status update failed"
+                        f" for {cid}: {status_resp.status_code} "
+                        f"{status_resp.text[:120]}"
+                    )
+                else:
+                    status = terminal_result.get("status", "completed")
+                    print(f"  [commands] {ctype} -> {status} ({cid})")
+                return
+
             if ctype == "status_request":
                 await self._report_status_log(
                     status_report if status_report is not None else {}
@@ -1231,7 +1336,7 @@ class POSEmulator:
             if isinstance(res, dict) and res.get("message")
             else result.get("status", "completed")
         )
-        failed = result.get("status") != "completed"
+        failed = result.get("status") not in ("completed", "sent")
         message = f"Command received: {label} ({command_type})"
         if params:
             message += " | " + " ".join(params)
@@ -1294,7 +1399,810 @@ class POSEmulator:
         else:
             print("  [commands] push history recorded")
 
+    def _mock_processes(self) -> list[dict[str, object]]:
+        """Return OS-appropriate mock process rows for list_processes."""
+        family = self._family or "linux"
+        if family == "windows":
+            return [
+                {"pid": 4, "name": "System", "cpu": 0.1, "memory": 0.2},
+                {"pid": 812, "name": "svchost.exe", "cpu": 1.1, "memory": 4.2},
+                {"pid": 2410, "name": "pos-svc.exe", "cpu": 2.8, "memory": 14.5},
+            ]
+        if family == "android":
+            return [
+                {"pid": 512, "name": "system_server", "cpu": 2.1, "memory": 18.4},
+                {"pid": 4180, "name": "com.homepot.agent", "cpu": 1.2, "memory": 8.7},
+                {
+                    "pid": 4260,
+                    "name": "com.homepot.agent:agent",
+                    "cpu": 0.8,
+                    "memory": 9.4,
+                },
+            ]
+        if family == "macos":
+            return [
+                {"pid": 1, "name": "launchd", "cpu": 0.2, "memory": 1.1},
+                {"pid": 118, "name": "pos-svc", "cpu": 2.4, "memory": 12.8},
+                {"pid": 320, "name": "WindowServer", "cpu": 1.8, "memory": 9.3},
+            ]
+        return [
+            {"pid": 1, "name": "systemd", "cpu": 0.2, "memory": 1.4},
+            {"pid": 412, "name": "systemd-journald", "cpu": 0.4, "memory": 2.2},
+            {"pid": 736, "name": "cron", "cpu": 0.1, "memory": 0.5},
+            {"pid": 1180, "name": "pos-svc", "cpu": 2.4, "memory": 12.8},
+            {"pid": 1422, "name": "sshd", "cpu": 0.3, "memory": 1.9},
+        ]
+
+    def _mock_drives(self) -> list[dict[str, object]]:
+        """Return OS-appropriate mock mounted volumes for list_drives."""
+        family = self._family or "linux"
+        if family == "windows":
+            specs = [
+                ("C:", "C:\\", "NTFS", 256, 143, 113),
+                ("D:", "D:\\", "NTFS", 512, 128, 384),
+            ]
+        elif family == "macos":
+            specs = [
+                ("/dev/disk3s1s1", "/", "apfs", 512, 182, 330),
+                ("/dev/disk3s5", "/System/Volumes/Data", "apfs", 512, 182, 330),
+            ]
+        elif family == "android":
+            specs = [
+                ("/dev/block/dm-0", "/data", "ext4", 128, 74, 54),
+                ("/dev/block/dm-12", "/storage/emulated", "fuse", 128, 74, 54),
+            ]
+        else:
+            specs = [
+                ("/dev/sda1", "/", "ext4", 64, 31, 33),
+                ("/dev/sda2", "/var", "ext4", 128, 42, 86),
+            ]
+        drives: list[dict[str, object]] = []
+        for device, mountpoint, fstype, total_gb, used_gb, free_gb in specs:
+            total = total_gb * 1024**3
+            used = used_gb * 1024**3
+            free = free_gb * 1024**3
+            drives.append(
+                {
+                    "device": device,
+                    "mountpoint": mountpoint,
+                    "fstype": fstype,
+                    "total": total,
+                    "used": used,
+                    "free": free,
+                    "percent": round(used / total * 100, 1),
+                }
+            )
+        return drives
+
+    def _mock_sessions(self) -> list[dict[str, object]]:
+        """Return mock logged-in sessions for list_sessions."""
+        family = self._family or "linux"
+        now = datetime.now(timezone.utc).isoformat()
+        if family == "windows":
+            return [{"user": "pos", "terminal": "Console", "host": "", "started": now}]
+        if family == "macos":
+            return [{"user": "pos", "terminal": "console", "host": "", "started": now}]
+        return [
+            {
+                "user": "pos",
+                "terminal": "pts/0",
+                "host": "192.168.1.50",
+                "started": now,
+            }
+        ]
+
+    def _mock_battery(self) -> dict[str, object]:
+        """Return a mock battery snapshot for battery commands."""
+        if self._family == "android":
+            # Android's native BatteryManager snapshot includes the source key.
+            return {
+                "has_battery": True,
+                "percent": 87.5,
+                "charging": True,
+                "seconds_left": None,
+                "source": "android",
+            }
+        snapshot: dict[str, object] = {
+            "has_battery": True,
+            "percent": 87.5,
+            "charging": True,
+            "seconds_left": None,
+        }
+        if self._family == "windows":
+            snapshot["windows_charge_percent"] = 88
+        return snapshot
+
+    def _mock_installed_programs(self) -> list[dict[str, object]]:
+        """Return mock installed programs in the native per-OS result shape."""
+        if self._family == "android":
+            return [
+                {
+                    "name": "HOMEPOT Agent",
+                    "package": "com.homepot.agent",
+                    "version": MOCK_APP_VERSION,
+                    "location": "/data/app/com.homepot.agent/base.apk",
+                },
+                {
+                    "name": "HOMEPOT Phone",
+                    "package": "com.homepot.phone",
+                    "version": MOCK_APP_VERSION,
+                    "location": "/data/app/com.homepot.phone/base.apk",
+                },
+            ]
+        return [
+            {
+                "name": "HOMEPOT Agent",
+                "version": MOCK_APP_VERSION,
+                "location": "C:\\Program Files\\Homepot",
+                "publisher": "HOMEPOT",
+            },
+            {
+                "name": "HOMEPOT POS",
+                "version": MOCK_APP_VERSION,
+                "location": "C:\\Program Files\\Homepot POS",
+                "publisher": "HOMEPOT",
+            },
+        ]
+
+    @staticmethod
+    def _looks_like_android_package(value: str) -> bool:
+        """Return whether *value* has the shape of an Android package name."""
+        parts = value.split(".")
+        return len(parts) >= 2 and all(
+            part and all(ch.isalnum() or ch == "_" for ch in part) for part in parts
+        )
+
+    def _resolve_android_app(self, value: str) -> str | None:
+        """Resolve a package name or launcher label to a mock Android package."""
+        candidate = value.strip()
+        if not candidate:
+            return None
+        lower = candidate.lower()
+        programs = self._mock_installed_programs()
+        for app in programs:
+            if str(app.get("package", "")).lower() == lower:
+                return str(app["package"])
+        if self._looks_like_android_package(candidate):
+            return candidate
+        for app in programs:
+            if str(app.get("name", "")).lower() == lower:
+                return str(app["package"])
+        return None
+
+    @staticmethod
+    def _parse_program_args(value: object) -> list[str]:
+        """Coerce a launch ``args`` value into an argv list like the agent."""
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [str(item) for item in value]
+        if isinstance(value, str):
+            try:
+                return shlex.split(value)
+            except ValueError:
+                return [value]
+        return [str(value)]
+
+    @staticmethod
+    def _split_shell_statements(source: str) -> list[tuple[str, str]]:
+        """Split shell source into ``(operator, statement)`` pairs.
+
+        Handles ``;``, newlines, ``&&``, ``||``, quotes, backslash escapes, and
+        ``#`` comments that begin a word. Pipes are approximated as sequential
+        statements because the simulated commands do not produce streams.
+        """
+        statements: list[tuple[str, str]] = []
+        buffer: list[str] = []
+        pending_op = ";"
+        quote: str | None = None
+        at_word_start = True
+        index = 0
+
+        def flush() -> None:
+            nonlocal pending_op
+            text = "".join(buffer).strip()
+            buffer.clear()
+            if text:
+                statements.append((pending_op, text))
+            pending_op = ";"
+
+        while index < len(source):
+            ch = source[index]
+            if quote is not None:
+                buffer.append(ch)
+                if quote == '"' and ch == "\\" and index + 1 < len(source):
+                    buffer.append(source[index + 1])
+                    index += 2
+                    continue
+                if ch == quote:
+                    quote = None
+                index += 1
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                buffer.append(ch)
+                at_word_start = False
+                index += 1
+                continue
+            if ch == "\\" and index + 1 < len(source):
+                buffer.append(ch)
+                buffer.append(source[index + 1])
+                at_word_start = False
+                index += 2
+                continue
+            if ch == "#" and at_word_start:
+                while index < len(source) and source[index] != "\n":
+                    index += 1
+                continue
+            if ch in (";", "\n"):
+                flush()
+                at_word_start = True
+                index += 1
+                continue
+            if ch in ("&", "|") and index + 1 < len(source) and source[index + 1] == ch:
+                flush()
+                pending_op = ch + ch
+                at_word_start = True
+                index += 2
+                continue
+            if ch in ("&", "|"):
+                flush()
+                at_word_start = True
+                index += 1
+                continue
+            buffer.append(ch)
+            at_word_start = ch.isspace()
+            index += 1
+
+        flush()
+        return statements
+
+    def _system_info_result(self) -> dict[str, object]:
+        """Return a hardware/OS inventory snapshot matching get_system_info."""
+        family = self._family or "linux"
+        if family == "windows":
+            info: dict[str, object] = {
+                "os": "Windows",
+                "os_release": "11",
+                "os_version": "10.0.22631",
+                "arch": "AMD64",
+                "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+                "cpu_count": 8,
+                "cpu_physical": 4,
+                "cpu_freq_mhz": 2800.0,
+                "total_memory_gb": 16.0,
+                "serial": "HMPT-EMU-0004",
+                "manufacturer": "HOMEPOT",
+                "model": "POS Terminal",
+                "gpu": "Intel(R) Iris(R) Xe Graphics",
+            }
+        elif family == "macos":
+            info = {
+                "os": "Darwin",
+                "os_release": "24.0.0",
+                "os_version": "Darwin Kernel Version 24.0.0",
+                "arch": "arm64",
+                "processor": "arm",
+                "cpu_count": 8,
+                "cpu_physical": 4,
+                "cpu_freq_mhz": 3200.0,
+                "total_memory_gb": 16.0,
+            }
+        elif family == "android":
+            release = self.config.os_details.split()[-1]
+            info = {
+                "os": "Android",
+                "os_release": release,
+                "os_version": f"Android {release}",
+                "arch": "aarch64",
+                "processor": "aarch64",
+                "cpu_count": 8,
+                "cpu_physical": 8,
+                "cpu_freq_mhz": 2400.0,
+                "total_memory_gb": 8.0,
+            }
+        else:
+            info = {
+                "os": "Linux",
+                "os_release": "6.8.0-45-generic",
+                "os_version": "#45-Ubuntu SMP PREEMPT_DYNAMIC",
+                "arch": "x86_64",
+                "processor": "x86_64",
+                "cpu_count": 4,
+                "cpu_physical": 2,
+                "cpu_freq_mhz": 2600.0,
+                "total_memory_gb": 8.0,
+            }
+        info["hostname"] = self.config.mock_hostname
+        info["boot_time"] = self._boot_time
+        return info
+
+    def _platform_label(self) -> str:
+        """Return the platform label the real agent reports via platform.system."""
+        family = self._family or "linux"
+        if family == "windows":
+            return "Windows"
+        if family == "macos":
+            return "Darwin"
+        if family == "android":
+            return "Android"
+        return "Linux"
+
+    def _mock_policy_path(self, filename: str) -> str:
+        """Return the per-OS Homepot data path for a persisted policy file."""
+        family = self._family or "linux"
+        if family == "windows":
+            return f"C:\\ProgramData\\Homepot\\{filename}"
+        if family == "android":
+            return f"/data/user/0/com.homepot.agent/files/{filename}"
+        if family == "macos":
+            return f"/Users/pos/Homepot/{filename}"
+        return f"/home/pos/Homepot/{filename}"
+
+    def _mock_temp_dir(self) -> str:
+        """Return the per-OS temp directory used by cleanup/support bundles."""
+        family = self._family or "linux"
+        if family == "windows":
+            return "C:\\Users\\pos\\AppData\\Local\\Temp"
+        if family == "android":
+            return "/data/user/0/com.homepot.agent/cache"
+        if family == "macos":
+            return "/var/folders/zz/emulator/T"
+        return "/tmp"  # noqa: S108 - simulated Linux temp dir
+
+    def _winget_command_text(self, command_type: str, package: object = None) -> str:
+        """Return the winget command description used by the real agent."""
+        flags = "--silent --accept-package-agreements " "--accept-source-agreements"
+        name = str(package or "")
+        if command_type == "install_program":
+            return f"winget install -e --id '{name}' {flags} --scope machine"
+        if command_type == "uninstall_program":
+            return f"winget uninstall -e --id '{name}' --silent --scope machine"
+        if command_type == "update_program":
+            return f"winget upgrade -e --id '{name}' {flags} --scope machine"
+        return f"winget upgrade --all {flags} --scope machine"
+
+    def _service_command_text(
+        self, command_type: str, service_name: str, action: str = ""
+    ) -> str:
+        family = self._family or "linux"
+        if family == "windows":
+            if command_type == "restart_service":
+                return f"Restart-Service -Name '{service_name}'"
+            mapping = {
+                "start": f"Start-Service -Name '{service_name}'",
+                "stop": f"Stop-Service -Name '{service_name}'",
+                "enable": f"Set-Service -Name '{service_name}' -StartupType Automatic",
+                "disable": f"Set-Service -Name '{service_name}' -StartupType Disabled",
+            }
+            return mapping.get(action, f"Set-Service -Name '{service_name}'")
+        if family == "macos":
+            target = f"system/{service_name}"
+            if command_type == "restart_service":
+                return f"launchctl kickstart -k '{target}'"
+            mapping = {
+                "start": f"launchctl kickstart '{target}'",
+                "stop": f"launchctl kill SIGTERM '{target}'",
+                "enable": f"launchctl enable '{target}'",
+                "disable": f"launchctl disable '{target}'",
+            }
+            return mapping.get(action, f"launchctl enable '{target}'")
+        if command_type == "restart_service":
+            return f"systemctl restart '{service_name}'"
+        return f"systemctl {action or 'start'} '{service_name}'"
+
+    def _describe_config_update(self, data: dict[str, object]) -> str:
+        """Mirror the agent's ``_describe_config_update`` audit string."""
+        family = self._family or "linux"
+        android = family == "android"
+        windows = family == "windows"
+        parts: list[str] = []
+        if "url" in data:
+            version = str(data.get("version") or "")
+            parts.append(("download+verify firmware " + version).strip())
+        for key, value in data.items():
+            if key in ("url", "checksum", "version"):
+                continue
+            if key == "brightness":
+                if android:
+                    mechanism = "DevicePolicyManager.setSystemSetting / Settings.System"
+                else:
+                    mechanism = (
+                        "Monitor Configuration API" if windows else "brightness helper"
+                    )
+                parts.append(f"set brightness to {value}% ({mechanism})")
+            elif key == "volume":
+                if android:
+                    mechanism = "AudioManager.setStreamVolume"
+                else:
+                    mechanism = "Core Audio" if windows else "osascript"
+                parts.append(f"set volume to {value}% ({mechanism})")
+            else:
+                parts.append(f"set {key} to {value}")
+        return "update_config: " + "; ".join(parts) if parts else "update_config"
+
+    def _describe_executed_command(
+        self, command_type: str, data: dict[str, object]
+    ) -> str:
+        """Mirror the agent's ``_describe_executed_command`` audit string."""
+        family = self._family or "linux"
+        windows = family == "windows"
+        macos = family == "macos"
+        android = family == "android"
+
+        if command_type in ("run_command", "run_script", "run_command_unprivileged"):
+            return str(data.get("command") or data.get("script") or command_type)
+        if command_type == "restart":
+            if android:
+                return "DevicePolicyManager.reboot() (Android device owner)"
+            return "shutdown /r /t 0" if windows else "shutdown -r now"
+        if command_type == "shutdown":
+            return "shutdown /s /t 0" if windows else "shutdown -h now"
+        if command_type == "lock_screen":
+            if android:
+                return "DevicePolicyManager.lockNow() (Android device admin)"
+            return (
+                "rundll32.exe user32.dll,LockWorkStation"
+                if windows
+                else "loginctl lock-session"
+            )
+        if command_type == "notify_user":
+            message = str(data.get("message", ""))
+            return f"show notification '{message}'"
+        if command_type == "restart_service":
+            name = data.get("service_name", "")
+            if windows:
+                return "Restart-Service -Name '%s'" % name
+            if macos:
+                return "launchctl kickstart -k 'system/%s'" % name
+            return "systemctl restart '%s'" % name
+        if command_type == "set_service_state":
+            name = data.get("service_name", "")
+            action = str(data.get("action") or "").strip().lower()
+            return self._service_command_text("set_service_state", str(name), action)
+        if command_type == "update_config":
+            return self._describe_config_update(data)
+        if command_type == "set_app_policy" and android:
+            return "DevicePolicyManager.setApplicationHidden (Android device owner)"
+        if command_type == "set_screen_lock_policy" and android:
+            return (
+                "DevicePolicyManager.setMaximumTimeToLock / "
+                "setRequiredPasswordComplexity (Android)"
+            )
+        if command_type == "restart_agent" and android:
+            return (
+                "AgentLifecycleResult.RESTART_REQUESTED (Android embedded supervisor)"
+            )
+        if command_type in ("install_program", "uninstall_program", "update_program"):
+            package = data.get("package") or data.get("program_name") or ""
+            return self._winget_command_text(command_type, package)
+        if command_type == "upgrade_all_programs":
+            return self._winget_command_text("upgrade_all_programs")
+        if command_type == "start_program":
+            path = (
+                data.get("package")
+                or data.get("path")
+                or data.get("program")
+                or data.get("name")
+                or data.get("executable")
+                or ""
+            )
+            if android:
+                return f"PackageManager launch intent (Android package '{path}')"
+            args = data.get("args", data.get("arguments")) or []
+            if isinstance(args, str):
+                args = [args]
+            return " ".join([str(path), *[str(a) for a in args]]).strip() or (
+                "start_program"
+            )
+        if command_type == "stop_program":
+            target = data.get("package") or data.get("name") or data.get("pid") or ""
+            if android:
+                return (
+                    "DevicePolicyManager.setPackagesSuspended "
+                    f"(Android package '{target}')"
+                )
+            force = bool(data.get("force"))
+            return f"{'kill' if force else 'terminate'} process '{target}'"
+        if command_type == "list_installed_programs":
+            if android:
+                return "PackageManager launcher apps (Android)"
+            if windows:
+                return "Get-ItemProperty (Add/Remove Programs registry keys)"
+            return "list installed programs"
+        if command_type == "health_check":
+            tests = data.get("tests") or ["network", "storage", "memory"]
+            if isinstance(tests, str):
+                tests = [tests]
+            return "health check (" + ", ".join(str(t) for t in tests) + ")"
+        return _DESCRIPTIVE_COMMANDS.get(command_type, command_type)
+
+    def _simulate_shell_line(self, line: str, elevated: bool) -> tuple[str, str, int]:
+        """Return ``(stdout, stderr, exit_code)`` for one simulated shell line.
+
+        Covers the common diagnostic/inspection commands used in Direct
+        Connect so a Linux (or other OS) emulator reports plausible output in
+        the same stdout/stderr/exit_code shape as the real agent.
+        """
+        family = self._family or "linux"
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            return "", "", 0
+        try:
+            parts = shlex.split(stripped)
+        except ValueError as exc:
+            return "", f"sh: syntax error: {exc}\n", 2
+        if not parts:
+            return "", "", 0
+        cmd = parts[0]
+        if cmd == "true" or cmd == ":":
+            return "", "", 0
+        if cmd == "false":
+            return "", "", 1
+        if cmd == "echo":
+            args = parts[1:]
+            newline = True
+            while args and args[0] in ("-n", "-e", "-E"):
+                if args[0] == "-n":
+                    newline = False
+                args = args[1:]
+            text = " ".join(args)
+            return text + ("\n" if newline else ""), "", 0
+        if cmd == "cd":
+            return "", "", 0
+        if cmd == "pwd":
+            if family == "linux":
+                return ("/root\n" if elevated else "/home/pos\n"), "", 0
+            if family == "macos":
+                return ("/var/root\n" if elevated else "/Users/pos\n"), "", 0
+            if family == "android":
+                return "/data/user/0/com.homepot.agent\n", "", 0
+            return "C:\\Users\\pos\n", "", 0
+        if cmd == "whoami":
+            if family == "windows":
+                return ("nt authority\\system\n" if elevated else "pos\n"), "", 0
+            if family == "android":
+                return "u0_a235\n", "", 0
+            return ("root\n" if elevated else "pos\n"), "", 0
+        if cmd == "hostname":
+            return f"{self.config.mock_hostname}\n", "", 0
+        if cmd == "id":
+            if family == "windows":
+                user = "nt authority\\system" if elevated else "pos\\user"
+                return f"{user}\n", "", 0
+            if family == "android":
+                return (
+                    "uid=10235(u0_a235) gid=10235(u0_a235) "
+                    "groups=10235(u0_a235) context=u:r:untrusted_app:s0:"
+                    "c235,c256,c512,c768\n",
+                    "",
+                    0,
+                )
+            if family == "macos":
+                return (
+                    (
+                        "uid=0(root) gid=0(wheel) groups=0(wheel)\n"
+                        if elevated
+                        else "uid=501(pos) gid=20(staff) groups=20(staff)\n"
+                    ),
+                    "",
+                    0,
+                )
+            return (
+                (
+                    "uid=0(root) gid=0(root) groups=0(root)\n"
+                    if elevated
+                    else "uid=1000(pos) gid=1000(pos) groups=1000(pos)\n"
+                ),
+                "",
+                0,
+            )
+        if cmd == "uname":
+            if family == "linux":
+                kernel = "Linux"
+                release = "6.8.0-45-generic"
+                detail = (
+                    f"Linux {self.config.mock_hostname} {release} "
+                    "#45-Ubuntu SMP PREEMPT_DYNAMIC x86_64 GNU/Linux\n"
+                )
+            elif family == "macos":
+                kernel = "Darwin"
+                release = "24.0.0"
+                detail = (
+                    f"Darwin {self.config.mock_hostname} {release} "
+                    "Darwin Kernel Version 24.0.0: arm64\n"
+                )
+            elif family == "android":
+                kernel = "Linux"
+                release = "5.15.0-android"
+                detail = (
+                    f"Linux localhost {release} "
+                    f"{self.config.mock_hostname} aarch64 Android\n"
+                )
+            else:
+                kernel = release = "Windows"
+                detail = "Microsoft Windows NT 10.0.22631.0\n"
+            if len(parts) == 1:
+                return f"{kernel}\n", "", 0
+            if "-r" in parts:
+                return f"{release}\n", "", 0
+            return detail, "", 0
+        if cmd == "cat" and len(parts) > 1 and parts[1] == "/etc/os-release":
+            if family != "linux":
+                return "", "cat: /etc/os-release: No such file or directory\n", 1
+            return (
+                'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\n'
+                'NAME="Debian GNU/Linux"\nVERSION_ID="12"\n',
+                "",
+                0,
+            )
+        if cmd == "cat" and len(parts) > 1 and parts[1] == "/etc/hostname":
+            if family == "linux":
+                return f"{self.config.mock_hostname}\n", "", 0
+            return "", f"cat: {parts[1]}: No such file or directory\n", 1
+        if cmd == "ls" or cmd == "dir":
+            return "config.json  logs  pos-service\n", "", 0
+        if cmd == "df":
+            return (
+                "Filesystem      Size  Used Avail Use% Mounted on\n"
+                "/dev/sda1        64G  31G   33G  49% /\n"
+                "/dev/sda2       128G  42G   86G  33% /var\n",
+                "",
+                0,
+            )
+        if cmd in ("ps", "tasklist"):
+            lines = ["PID   COMMAND           CPU   MEM"]
+            for proc in self._mock_processes():
+                lines.append(
+                    f"{proc['pid']:<5} {str(proc['name']):<17} "
+                    f"{proc['cpu']:>4}  {proc['memory']:>4}"
+                )
+            return "\n".join(lines) + "\n", "", 0
+        if cmd == "free" and family == "linux":
+            return (
+                "              total        used        free  available\n"
+                "Mem:           7822        3104        1220        3950\n"
+                "Swap:          2048           0        2048\n",
+                "",
+                0,
+            )
+        if cmd == "uptime":
+            return (
+                f" {datetime.now(timezone.utc).strftime('%H:%M:%S')} up 2:14,"
+                "  1 user,  load average: 0.18, 0.22, 0.19\n",
+                "",
+                0,
+            )
+        if cmd == "ipconfig" and family == "windows":
+            return (
+                "\nWindows IP Configuration\n\n"
+                "Ethernet adapter Ethernet:\n"
+                f"   IPv4 Address. . . . . . . . . . . : {self.config.mock_ip}\n",
+                "",
+                0,
+            )
+        if cmd == "systemctl":
+            if family != "linux":
+                return "", "systemctl: command not found\n", 127
+            if len(parts) >= 2 and parts[1] == "status":
+                service = parts[2] if len(parts) > 2 else "homepot"
+                return (
+                    f"* {service}.service - {service}\n"
+                    "   Loaded: loaded (/lib/systemd/system/"
+                    f"{service}.service; enabled)\n"
+                    "   Active: active (running)\n",
+                    "",
+                    0,
+                )
+            if len(parts) >= 2 and parts[1] in (
+                "restart",
+                "start",
+                "stop",
+                "enable",
+                "disable",
+            ):
+                return "", "", 0
+            return (
+                "",
+                f"systemctl: unknown operation '{parts[1] if len(parts) > 1 else ''}'\n",
+                1,
+            )
+        if cmd == "journalctl" and family == "linux":
+            event = self._mock_system_log_events(10)[0]
+            return (
+                f"{event['time']} {event['source']}: {event['message']}\n",
+                "",
+                0,
+            )
+        if cmd == "loginctl" and family == "linux":
+            if len(parts) > 1 and parts[1] == "lock-session":
+                return "", "", 0
+            return "SESSION UID USER SEAT TTY\n  2   1000 pos  seat0 pts/0\n", "", 0
+        if cmd == "date":
+            return (
+                datetime.now(timezone.utc).strftime("%a %b %d %H:%M:%S UTC %Y") + "\n",
+                "",
+                0,
+            )
+        if cmd == "getprop" and family == "android":
+            prop = parts[1] if len(parts) > 1 else "ro.build.version.release"
+            values = {
+                "ro.build.version.release": "14",
+                "ro.product.model": "HOMEPOT Phone",
+                "ro.product.manufacturer": "HOMEPOT",
+            }
+            return values.get(prop, "") + "\n", "", 0
+        return "", f"sh: 1: {cmd}: not found\n", 127
+
+    def _mock_system_log_events(self, count: int) -> list[dict[str, object]]:
+        """Return simulated OS error/warning events for tail_system_log."""
+        now = datetime.now(timezone.utc).isoformat()
+        if self._family == "windows":
+            source = "EventLog"
+        elif self._family == "macos":
+            source = "unified-log"
+        else:
+            source = "journalctl"
+        events = [
+            {
+                "time": now,
+                "level": "warning",
+                "source": source,
+                "message": "Simulated warning event from emulator",
+            }
+        ]
+        return events[: max(1, count)]
+
+    def _simulate_shell_result(self, source: str, *, elevated: bool) -> dict:
+        """Return a shell command result matching the agent's stdout/stderr shape."""
+        statements = self._split_shell_statements(source)
+        stdout_parts: list[str] = []
+        stderr_parts: list[str] = []
+        exit_code = 0
+        for index, (operator, statement) in enumerate(statements):
+            if index > 0:
+                if operator == "&&" and exit_code != 0:
+                    continue
+                if operator == "||" and exit_code == 0:
+                    continue
+            out, err, code = self._simulate_shell_line(statement, elevated)
+            stdout_parts.append(out)
+            stderr_parts.append(err)
+            exit_code = code
+        stdout = "".join(stdout_parts)
+        stderr = "".join(stderr_parts)
+        truncated = len(stdout) > MAX_COMMAND_OUTPUT or len(stderr) > MAX_COMMAND_OUTPUT
+        return {
+            "status": "completed" if exit_code == 0 else "failed",
+            "result": {
+                "exit_code": exit_code,
+                "stdout": stdout[-MAX_COMMAND_OUTPUT:],
+                "stderr": stderr[-MAX_COMMAND_OUTPUT:],
+                "truncated": truncated,
+                "command_executed": source,
+            },
+        }
+
     def _simulate_command_result(
+        self,
+        command_type: str,
+        status_report: dict[str, object] | None = None,
+        payload: dict[str, object] | None = None,
+    ) -> dict:
+        result = self._simulate_command_result_impl(
+            command_type, status_report, payload
+        )
+        if command_type in ("status_request", "request_permission"):
+            return result
+        body = result.get("result")
+        if isinstance(body, dict) and "command_executed" not in body:
+            data = self._payload_data(payload)
+            body["command_executed"] = self._describe_executed_command(
+                command_type, data
+            )
+        return result
+
+    def _simulate_command_result_impl(
         self,
         command_type: str,
         status_report: dict[str, object] | None = None,
@@ -1310,8 +2218,8 @@ class POSEmulator:
                 ),
             }
 
-        data = payload.get("data") if payload else None
-        data = data if isinstance(data, dict) else {}
+        data = self._payload_data(payload)
+        family = self._family or "linux"
 
         if command_type == "request_permission":
             permission = data.get("permission")
@@ -1363,51 +2271,362 @@ class POSEmulator:
                         ]
                     ),
                 )
+            self._config_version = str(
+                data.get("config_version") or self._config_version
+            )
             params = {
                 k: v
                 for k, v in data.items()
                 if k not in ("command", "timestamp", "config_url", "config_version")
             }
-            self._config_version = str(
-                data.get("config_version") or self._config_version
-            )
             self._applied_config = dict(params)
+
+            applied_keys: list[str] = []
+            results: dict[str, object] = {}
+            remaining = dict(data)
+            if "url" in remaining:
+                applied_keys.append("firmware")
+                url = remaining.get("url")
+                if not isinstance(url, str) or not url.strip():
+                    results["firmware"] = {
+                        "status": "failed",
+                        "message": "firmware 'url' is required",
+                    }
+                elif ":" not in url or url.split(":", 1)[0].lower() not in (
+                    "http",
+                    "https",
+                ):
+                    scheme = url.split(":", 1)[0].lower() if ":" in url else ""
+                    results["firmware"] = {
+                        "status": "failed",
+                        "message": f"unsupported firmware URL scheme: {scheme}",
+                    }
+                else:
+                    checksum = remaining.get("checksum")
+                    expected = None
+                    if isinstance(checksum, str):
+                        candidate = checksum.strip()
+                        if candidate.lower().startswith("sha256:"):
+                            candidate = candidate[7:]
+                        if len(candidate) == 64 and all(
+                            ch in "0123456789abcdefABCDEF" for ch in candidate
+                        ):
+                            expected = candidate.lower()
+                    results["firmware"] = {
+                        "status": "downloaded",
+                        "version": remaining.get("version"),
+                        "size": 1048576,
+                        "sha256": expected or ("0" * 64),
+                        "checksum_verified": expected is not None,
+                        "message": (
+                            "firmware downloaded and checksum verified "
+                            "(staged for review; applying the firmware is "
+                            "device-specific and not performed here)"
+                            if expected is not None
+                            else "firmware downloaded (staged for review; "
+                            "applying the firmware is device-specific and "
+                            "not performed here)"
+                        ),
+                    }
+                remaining = {
+                    k: v
+                    for k, v in remaining.items()
+                    if k not in ("url", "checksum", "version")
+                }
+
+            for key, value in remaining.items():
+                applied_keys.append(key)
+                if family == "android":
+                    if key in ("volume", "brightness"):
+                        valid = (
+                            not isinstance(value, bool)
+                            and isinstance(value, (int, float))
+                            and 0 <= int(value) <= 100
+                        )
+                        if not valid:
+                            results[key] = {
+                                "status": "failed",
+                                "error": "'percent' must be an integer between 0 and 100",
+                            }
+                            continue
+                        pct = int(value)
+                        if key == "volume":
+                            results[key] = {
+                                "status": "applied",
+                                "message": f"volume set to {pct}%",
+                                "method": "AudioManager.setStreamVolume",
+                                "verification": {
+                                    "before": 50,
+                                    "after": pct,
+                                    "target": pct,
+                                    "verified": True,
+                                },
+                            }
+                        else:
+                            results[key] = {
+                                "status": "applied",
+                                "message": f"brightness set to {pct}%",
+                                "method": "DevicePolicyManager.setSystemSetting",
+                                "verification": {
+                                    "before": 50,
+                                    "after": pct,
+                                    "target": pct,
+                                    "verified": True,
+                                },
+                            }
+                    else:
+                        results[key] = {
+                            "status": "unsupported",
+                            "message": (
+                                f"no Android action is defined for '{key}' "
+                                "(platform: Android)"
+                            ),
+                        }
+                    continue
+
+                if key not in ("volume", "brightness"):
+                    results[key] = {
+                        "status": "unsupported",
+                        "message": "no OS action is defined for this key on this device",
+                    }
+                    continue
+
+                try:
+                    pct = max(0, min(100, int(value)))
+                except (TypeError, ValueError) as exc:
+                    results[key] = {"status": "error", "message": str(exc)}
+                    continue
+
+                if family == "windows":
+                    if key == "volume":
+                        results[key] = {
+                            "status": "applied",
+                            "message": f"volume set to {pct}%",
+                            "verification": {
+                                "before": 50,
+                                "after": pct,
+                                "target": pct,
+                                "verified": True,
+                                "was_muted": False,
+                                "is_muted_after": False,
+                            },
+                        }
+                    else:
+                        results[key] = {
+                            "status": "applied",
+                            "message": f"brightness set to {pct}% (via dxva2)",
+                            "exit_code": 0,
+                            "stdout": "",
+                            "stderr": "",
+                            "verification": {
+                                "before": pct,
+                                "after": pct,
+                                "target": pct,
+                                "verified": True,
+                            },
+                        }
+                else:
+                    # Linux/macOS apply volume/brightness through helper argv.
+                    results[key] = {"status": "applied"}
+
+            status = "completed"
+            if any(
+                isinstance(result, dict) and result.get("status") in ("failed", "error")
+                for result in results.values()
+            ):
+                status = "failed"
             return {
-                "status": "completed",
+                "status": status,
                 "result": {
-                    "message": "Configuration applied successfully",
-                    "config_url": data.get("config_url", ""),
-                    "config_version": self._config_version,
-                    "applied_settings": self._applied_config,
+                    "message": (
+                        "config update applied"
+                        if status == "completed"
+                        else "config update failed"
+                    ),
+                    "applied_keys": applied_keys,
+                    "results": results,
+                    "command_executed": self._describe_config_update(data),
                 },
             }
 
         if command_type == "health_check":
-            tests = data.get("tests") or ["network", "storage", "memory"]
+            requested = data.get("tests") or ["network", "storage", "memory"]
+            if isinstance(requested, str):
+                requested = [requested]
+            if not isinstance(requested, (list, tuple)):
+                requested = [requested]
+            names = [str(test) for test in requested]
+            simulate_failure = self._command_should_fail()
             test_results: dict[str, object] = {}
-            for test in tests if isinstance(tests, list) else [tests]:
-                name = str(test)
-                passed = random.random() < 0.9
-                test_results[name] = (
-                    "pass"
-                    if passed
-                    else f"fail: {random.choice(['timeout', 'resource exhausted', 'io error'])}"
-                )
-            healthy = all(v == "pass" for v in test_results.values())
-            if not healthy:
-                return self._fail_result(
-                    "Diagnostics failed",
-                    "; ".join(
-                        f"{k}={v}" for k, v in test_results.items() if v != "pass"
+            all_pass = True
+            for index, name in enumerate(names):
+                failed = simulate_failure and index == 0
+                if name in ("cpu", "memory", "storage"):
+                    value = round(random.uniform(5.0, 65.0), 1)
+                    test_results[name] = {
+                        "status": "fail" if failed else "pass",
+                        "value": value,
+                    }
+                elif name == "network":
+                    test_results[name] = {
+                        "status": "fail" if failed else "pass",
+                        "value": "unreachable" if failed else "ok",
+                    }
+                else:
+                    test_results[name] = {
+                        "status": "fail",
+                        "error": f"unknown test: {name}",
+                    }
+                if test_results[name]["status"] != "pass":  # type: ignore[index]
+                    all_pass = False
+            return {
+                "status": "completed" if all_pass else "failed",
+                "result": {
+                    "message": (
+                        "health check completed"
+                        if all_pass
+                        else "one or more diagnostics failed"
                     ),
-                    details={"tests": test_results, "healthy": False},
+                    "results": test_results,
+                    "command_executed": "health check (" + ", ".join(names) + ")",
+                },
+            }
+
+        if command_type in ("run_command", "run_script", "run_command_unprivileged"):
+            if family == "android" and command_type != "run_command_unprivileged":
+                return self._fail_result(
+                    f"{command_type} failed",
+                    "Elevated command/script execution is not supported on "
+                    "Android; the managed agent runs unprivileged.",
                 )
+            key = "script" if command_type == "run_script" else "command"
+            source = data.get(key)
+            if not isinstance(source, str) or not source.strip():
+                return self._fail_result(
+                    f"{command_type} failed",
+                    f"A non-empty '{key}' value is required",
+                )
+            if command_type != "run_command_unprivileged" and (
+                "timeout_seconds" in data
+            ):
+                try:
+                    int(data.get("timeout_seconds"))
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        f"{command_type} failed",
+                        "timeout_seconds must be an integer",
+                    )
+            return self._simulate_shell_result(
+                source, elevated=command_type != "run_command_unprivileged"
+            )
+
+        if command_type == "restart_service":
+            if family == "android":
+                return self._fail_result(
+                    "Service restart failed",
+                    "restart_service is not supported on Android",
+                )
+            service_name = data.get("service_name")
+            if not isinstance(service_name, str) or not service_name.strip():
+                return self._fail_result(
+                    "Service restart failed", "'service_name' is required"
+                )
+            service_name = service_name.strip()
+            if self._command_should_fail():
+                return self._fail_result(
+                    "Service restart failed",
+                    f"Failed to restart service '{service_name}'",
+                )
+            command_text = self._service_command_text(command_type, service_name)
             return {
                 "status": "completed",
                 "result": {
-                    "message": "Diagnostics completed",
-                    "tests": test_results,
-                    "healthy": healthy,
+                    "exit_code": 0,
+                    "stdout": "",
+                    "stderr": "",
+                    "truncated": False,
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "set_service_state":
+            if family == "android":
+                return self._fail_result(
+                    "Service state change failed",
+                    "set_service_state is not supported on Android",
+                )
+            service_name = data.get("service_name")
+            action = str(data.get("action") or "").strip().lower()
+            if not isinstance(service_name, str) or not service_name.strip():
+                return self._fail_result(
+                    "Service state change failed", "'service_name' is required"
+                )
+            if action not in ("start", "stop", "enable", "disable"):
+                return self._fail_result(
+                    "Service state change failed",
+                    "'action' must be one of: start, stop, enable, disable",
+                )
+            service_name = service_name.strip()
+            if self._command_should_fail():
+                return self._fail_result(
+                    "Service state change failed",
+                    f"Failed to {action} service '{service_name}'",
+                )
+            command_text = self._service_command_text(
+                command_type, service_name, action
+            )
+            return {
+                "status": "completed",
+                "result": {
+                    "exit_code": 0,
+                    "stdout": "",
+                    "stderr": "",
+                    "truncated": False,
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "lock_screen":
+            if self._command_should_fail():
+                return self._fail_result(
+                    "Screen lock failed", "lock screen failed: session lock rejected"
+                )
+            result: dict[str, object] = {"message": "screen locked"}
+            if family == "windows":
+                command_text = "rundll32.exe user32.dll,LockWorkStation"
+            elif family == "android":
+                command_text = "DevicePolicyManager.lockNow() (Android device admin)"
+                result["method"] = "DevicePolicyManager.lockNow"
+            else:
+                # Matches _describe_executed_command, which describes macOS
+                # lock_screen through the same loginctl audit string.
+                command_text = "loginctl lock-session"
+            result["command_executed"] = command_text
+            return {"status": "completed", "result": result}
+
+        if command_type == "get_system_info":
+            result = self._system_info_result()
+            result["command_executed"] = "collect a hardware/OS inventory snapshot"
+            return {"status": "completed", "result": result}
+
+        if command_type == "tail_system_log":
+            if family == "android":
+                return self._fail_result(
+                    "System log read failed",
+                    "tail_system_log is not supported on Android; system log "
+                    "access is not available through the Android agent",
+                )
+            try:
+                lines = max(1, min(int(data.get("lines", 50)), 500))
+            except (TypeError, ValueError):
+                lines = 50
+            events = self._mock_system_log_events(lines)
+            return {
+                "status": "completed",
+                "result": {
+                    "count": len(events),
+                    "events": events,
+                    "command_executed": "read recent OS error/warning events",
                 },
             }
 
@@ -1416,18 +2635,27 @@ class POSEmulator:
                 return self._fail_result(
                     "Process listing failed", "Unable to read process table"
                 )
-            processes = [
-                {"pid": 1, "name": "launchd", "cpu": 0.2, "mem": 1.1},
-                {"pid": 118, "name": "pos-svc", "cpu": 2.4, "mem": 12.8},
-                {"pid": 320, "name": "WindowServer", "cpu": 1.8, "mem": 9.3},
-            ]
-            max_results = int(data.get("max_results") or 50)
-            processes = processes[: max(1, min(max_results, len(processes)))]
+            try:
+                max_results = max(1, min(int(data.get("max_results", 50)), 500))
+            except (TypeError, ValueError):
+                max_results = 50
+            sort_by = str(data.get("sort_by") or "cpu")
+            include_memory = bool(data.get("include_memory", True))
+            processes = self._mock_processes()
+            processes.sort(
+                key=lambda p: float(p.get(sort_by) or 0.0),
+                reverse=True,
+            )
+            for proc in processes:
+                if not include_memory:
+                    proc["memory"] = None
+            processes = processes[:max_results]
             return {
                 "status": "completed",
                 "result": {
-                    "message": f"Listed {len(processes)} processes",
+                    "count": len(processes),
                     "processes": processes,
+                    "command_executed": "list running processes",
                 },
             }
 
@@ -1438,46 +2666,941 @@ class POSEmulator:
                 )
             connections = [
                 {
-                    "proto": "tcp",
-                    "local": "192.168.1.100:8000",
-                    "peer": "192.168.1.176:51123",
-                    "state": "ESTABLISHED",
+                    "pid": 1180,
+                    "status": "ESTABLISHED",
+                    "laddr": "192.168.1.100:51234",
+                    "raddr": "192.168.1.176:8000",
                 },
                 {
-                    "proto": "tcp",
-                    "local": "192.168.1.100:53",
-                    "peer": "8.8.8.8:53",
-                    "state": "ESTABLISHED",
+                    "pid": 412,
+                    "status": "LISTEN",
+                    "laddr": "0.0.0.0:22",
+                    "raddr": None,
+                },
+                {
+                    "pid": 736,
+                    "status": "ESTABLISHED",
+                    "laddr": "192.168.1.100:53",
+                    "raddr": "8.8.8.8:53",
                 },
             ]
             state_filter = data.get("filter_state")
-            if state_filter:
-                connections = [c for c in connections if c["state"] == state_filter]
-            limit = int(data.get("limit") or 100)
-            connections = connections[: max(0, limit)]
+            if state_filter and state_filter != "ALL":
+                connections = [c for c in connections if c["status"] == state_filter]
+            try:
+                limit = max(1, min(int(data.get("limit", 100)), 1000))
+            except (TypeError, ValueError):
+                limit = 100
             return {
                 "status": "completed",
                 "result": {
-                    "message": f"Listed {len(connections)} network connections",
-                    "connections": connections,
+                    "count": len(connections),
+                    "connections": connections[:limit],
+                    "command_executed": "list network connections",
+                },
+            }
+
+        if command_type == "list_drives":
+            drives = self._mock_drives()
+            return {
+                "status": "completed",
+                "result": {
+                    "count": len(drives),
+                    "drives": drives,
+                    "command_executed": "list mounted drives and free space",
+                },
+            }
+
+        if command_type == "list_sessions":
+            if family == "android":
+                return self._fail_result(
+                    "Session listing failed",
+                    "list_sessions is not supported on Android; Android apps "
+                    "cannot enumerate interactive OS sessions",
+                )
+            sessions = self._mock_sessions()
+            return {
+                "status": "completed",
+                "result": {
+                    "count": len(sessions),
+                    "sessions": sessions,
+                    "command_executed": "list users logged into the device",
                 },
             }
 
         if command_type == "scan_filesystem":
             if self._command_should_fail():
                 return self._fail_result(
-                    "Filesystem scan failed", "Permission denied on /var"
+                    "Filesystem scan failed", "Permission denied on scan root"
                 )
-            scan_path = data.get("path") or "/var/homepot"
-            files = [
-                {"path": f"{scan_path}/config.json", "size": 2048},
-                {"path": f"{scan_path}/logs/app.log", "size": 65536},
-            ]
+            scan_path = str(data.get("path") or "/")
+            try:
+                max_depth = max(1, min(int(data.get("max_depth", 2)), 10))
+            except (TypeError, ValueError):
+                max_depth = 2
+            include_sizes = bool(data.get("include_sizes", True))
+            sep = "\\" if family == "windows" else "/"
+
+            def _join(base: str, name: str) -> str:
+                return f"{base}{name}" if base.endswith(sep) else f"{base}{sep}{name}"
+
+            entries: list[dict[str, object]] = []
+
+            def _entry(path: str, kind: str, size: int | None) -> dict[str, object]:
+                entry: dict[str, object] = {"path": path, "type": kind}
+                if include_sizes:
+                    entry["size"] = size
+                return entry
+
+            logs_dir = _join(scan_path, "logs")
+            entries.append(_entry(logs_dir, "directory", None))
+            entries.append(
+                _entry(
+                    _join(scan_path, "config.json"),
+                    "file",
+                    2048 if include_sizes else None,
+                )
+            )
+            if max_depth > 1:
+                entries.append(
+                    _entry(
+                        _join(logs_dir, "app.log"),
+                        "file",
+                        65536 if include_sizes else None,
+                    )
+                )
             return {
                 "status": "completed",
                 "result": {
-                    "message": f"Scanned {len(files)} files",
-                    "files": files,
+                    "count": len(entries),
+                    "root": scan_path,
+                    "truncated": len(entries) >= 200,
+                    "entries": entries,
+                    "command_executed": "scan filesystem",
+                },
+            }
+
+        if command_type == "restart":
+            if self._command_should_fail():
+                return self._fail_result(
+                    "Device restart failed", "restart failed: restart request rejected"
+                )
+            if family == "android":
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "reboot scheduled",
+                        "delay_seconds": 5,
+                        "method": "DevicePolicyManager.reboot",
+                        "command_executed": (
+                            "DevicePolicyManager.reboot() (Android device owner)"
+                        ),
+                    },
+                }
+            command_text = (
+                "shutdown /r /t 0" if family == "windows" else "shutdown -r now"
+            )
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "restart initiated",
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "shutdown":
+            if family == "android":
+                return self._fail_result(
+                    "Device shutdown failed",
+                    "shutdown is not supported on Android; the managed agent "
+                    "cannot control device power.",
+                )
+            if self._command_should_fail():
+                return self._fail_result(
+                    "Device shutdown failed",
+                    "shutdown failed: shutdown request rejected",
+                )
+            command_text = (
+                "shutdown /s /t 0" if family == "windows" else "shutdown -h now"
+            )
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "shutdown initiated",
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "restart_agent":
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "restart initiated",
+                    "command_executed": (
+                        "AgentLifecycleResult.RESTART_REQUESTED "
+                        "(Android embedded supervisor)"
+                        if family == "android"
+                        else "restart the agent process"
+                    ),
+                },
+            }
+
+        if command_type == "update_app":
+            message = "update initiated"
+            if family == "android":
+                return {
+                    "status": "sent",
+                    "deferred": True,
+                    "result": {"message": message},
+                }
+            return {
+                "status": "completed",
+                "result": {
+                    "message": message,
+                    "command_executed": "update the User App to the latest release",
+                },
+            }
+
+        if command_type == "rollback_app":
+            message = "rollback initiated"
+            if family == "android":
+                return {
+                    "status": "sent",
+                    "deferred": True,
+                    "result": {"message": message},
+                }
+            return {
+                "status": "completed",
+                "result": {
+                    "message": message,
+                    "command_executed": "roll back the User App to the previous release",
+                },
+            }
+
+        if command_type == "get_battery_status":
+            battery = self._mock_battery()
+            battery["command_executed"] = "read battery charge and charging state"
+            return {"status": "completed", "result": battery}
+
+        if command_type == "set_battery_alert":
+            threshold_raw = data.get("threshold_percent")
+            threshold: int | None = None
+            if threshold_raw is not None:
+                try:
+                    threshold = int(threshold_raw)
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        "Battery alert failed",
+                        "threshold_percent must be an integer",
+                    )
+                if threshold < 1 or threshold > 100:
+                    return self._fail_result(
+                        "Battery alert failed",
+                        "threshold_percent must be between 1 and 100",
+                    )
+
+            action = str(data.get("action", "notify")).lower()
+            if action not in ("notify", "shutdown", "log"):
+                return self._fail_result(
+                    "Battery alert failed",
+                    "action must be 'notify', 'shutdown', or 'log', " f"got '{action}'",
+                )
+
+            interval = 5
+            interval_raw = data.get("check_interval_minutes")
+            if interval_raw is not None:
+                try:
+                    interval = int(interval_raw)
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        "Battery alert failed",
+                        "check_interval_minutes must be an integer",
+                    )
+                if interval < 1 or interval > 1440:
+                    return self._fail_result(
+                        "Battery alert failed",
+                        "check_interval_minutes must be between 1 and 1440",
+                    )
+
+            if threshold is None:
+                return self._fail_result(
+                    "Battery alert failed", "threshold_percent is required"
+                )
+
+            battery = self._mock_battery()
+            percent = float(battery.get("percent") or 0.0)
+            return {
+                "status": "completed",
+                "result": {
+                    "threshold_percent": threshold,
+                    "action": action,
+                    "check_interval_minutes": interval or 5,
+                    "current_battery_percent": percent,
+                    "alert_triggered": percent <= threshold,
+                    "policy_applied": True,
+                    "policy_path": self._mock_policy_path("battery_alert_policy.json"),
+                    "platform": self._platform_label(),
+                    "command_executed": "configure battery low-charge alert threshold",
+                },
+            }
+
+        if command_type == "set_app_policy":
+            mode = str(data.get("mode", "blocklist")).lower()
+            if mode not in ("blocklist", "allowlist"):
+                return self._fail_result(
+                    "App policy failed",
+                    f"mode must be 'blocklist' or 'allowlist', got '{mode}'",
+                )
+            apps = data.get("apps", [])
+            if not isinstance(apps, list) or not apps:
+                return self._fail_result(
+                    "App policy failed", "apps must be a non-empty list"
+                )
+            normalized: list[dict[str, object]] = []
+            for app in apps:
+                if isinstance(app, str):
+                    normalized.append({"name": app, "process": app})
+                elif isinstance(app, dict):
+                    normalized.append(
+                        {
+                            "name": str(app.get("name", app.get("process", "unknown"))),
+                            "process": str(app.get("process", app.get("name", ""))),
+                            "package": app.get("package"),
+                            "executable": app.get("executable"),
+                        }
+                    )
+            if family == "android":
+                requested: list[str] = []
+                unresolved: list[str] = []
+                for app in normalized:
+                    raw_pkg = app.get("package")
+                    raw_name = app.get("name") or app.get("process")
+                    candidate = (
+                        str(raw_pkg).strip()
+                        if isinstance(raw_pkg, str) and raw_pkg.strip()
+                        else (
+                            str(raw_name).strip()
+                            if isinstance(raw_name, str) and raw_name.strip()
+                            else ""
+                        )
+                    )
+                    if not candidate:
+                        unresolved.append("(empty app entry)")
+                        continue
+                    resolved = self._resolve_android_app(candidate)
+                    if resolved is None:
+                        unresolved.append(candidate)
+                    elif resolved not in requested:
+                        requested.append(resolved)
+                if unresolved:
+                    return self._fail_result(
+                        "App policy failed",
+                        "Unknown Android app(s): "
+                        + ", ".join(unresolved)
+                        + ". Use package names from List Installed Programs.",
+                    )
+                protected = {"com.homepot.agent", "com.android.systemui"}
+                if mode == "blocklist":
+                    refused = [pkg for pkg in requested if pkg in protected]
+                    if refused:
+                        return self._fail_result(
+                            "App policy failed",
+                            "Refusing to hide protected package(s): "
+                            + ", ".join(refused),
+                        )
+                    hidden = list(requested)
+                else:
+                    allowed = set(requested)
+                    hidden = [
+                        str(app["package"])
+                        for app in self._mock_installed_programs()
+                        if app.get("package")
+                        and str(app["package"]) not in allowed
+                        and str(app["package"]) != "com.homepot.agent"
+                        and str(app["package"]) not in protected
+                    ]
+                native_result: dict[str, object] = {
+                    "mode": mode,
+                    "hidden": hidden,
+                    "unhidden": [],
+                    "failed": [],
+                    "hidden_count": len(hidden),
+                    "managed_count": len(hidden),
+                    "scope": (
+                        "non_system_user_apps"
+                        if mode == "allowlist"
+                        else "requested_packages"
+                    ),
+                    "method": "DevicePolicyManager.setApplicationHidden",
+                    "apps_configured": len(normalized),
+                    "policy_applied": True,
+                    "policy_path": self._mock_policy_path("app_policy.json"),
+                    "platform": "Android",
+                    "command_executed": (
+                        "DevicePolicyManager.setApplicationHidden "
+                        "(Android device owner)"
+                    ),
+                }
+                return {"status": "completed", "result": native_result}
+
+            result_dict: dict[str, object] = {
+                "mode": mode,
+                "apps_configured": len(normalized),
+                "apps_blocked_running": 0,
+                "killed_processes": [],
+                "policy_applied": True,
+                "policy_path": self._mock_policy_path("app_policy.json"),
+                "platform": self._platform_label(),
+                "command_executed": "configure application allow/block list",
+            }
+            if family == "windows" and mode == "blocklist":
+                result_dict["method"] = "process_block"
+            return {"status": "completed", "result": result_dict}
+
+        if command_type == "set_screen_lock_policy":
+            timeout_minutes = data.get("timeout_minutes")
+            if timeout_minutes is not None:
+                try:
+                    timeout_minutes = int(timeout_minutes)
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        "Screen lock policy failed",
+                        "timeout_minutes must be an integer",
+                    )
+                if timeout_minutes < 0 or timeout_minutes > 1440:
+                    return self._fail_result(
+                        "Screen lock policy failed",
+                        "timeout_minutes must be between 0 and 1440",
+                    )
+            require_password = data.get("require_password")
+            if require_password is not None:
+                require_password = bool(require_password)
+            if timeout_minutes is None and require_password is None:
+                return self._fail_result(
+                    "Screen lock policy failed",
+                    "at least one of timeout_minutes or require_password "
+                    "must be provided",
+                )
+            if family not in ("windows", "android"):
+                host_label = "macOS" if family == "macos" else "Linux"
+                return self._fail_result(
+                    "Screen lock policy failed",
+                    f"set_screen_lock_policy is not supported on {host_label}; "
+                    "enforced screen-lock policy is supported on Windows and "
+                    "Android only",
+                )
+            applied: dict[str, object] = {}
+            if timeout_minutes is not None:
+                applied["timeout_minutes"] = timeout_minutes
+            if require_password is not None:
+                applied["require_password"] = require_password
+            if family == "android":
+                native_lock: dict[str, object] = {}
+                if timeout_minutes is not None:
+                    native_lock["timeout_minutes"] = timeout_minutes
+                    native_lock["maximum_time_to_lock_ms"] = timeout_minutes * 60000
+                    native_lock["timeout_method"] = (
+                        "DevicePolicyManager.setMaximumTimeToLock"
+                    )
+                if require_password is not None:
+                    native_lock["password_complexity"] = (
+                        65536 if require_password else 0
+                    )
+                    native_lock["password_method"] = (
+                        "DevicePolicyManager.setRequiredPasswordComplexity"
+                    )
+                    native_lock["require_password"] = require_password
+                native_lock["method"] = "DevicePolicyManager screen lock policy"
+                native_lock.update(
+                    {
+                        "applied": applied,
+                        "policy_applied": True,
+                        "policy_path": self._mock_policy_path(
+                            "screen_lock_policy.json"
+                        ),
+                        "platform": "Android",
+                        "command_executed": (
+                            "DevicePolicyManager.setMaximumTimeToLock / "
+                            "setRequiredPasswordComplexity (Android)"
+                        ),
+                    }
+                )
+                return {"status": "completed", "result": native_lock}
+            return {
+                "status": "completed",
+                "result": {
+                    "applied": applied,
+                    "policy_applied": True,
+                    "policy_path": self._mock_policy_path("screen_lock_policy.json"),
+                    "platform": self._platform_label(),
+                    "command_executed": (
+                        "configure screen lock timeout and requirements"
+                    ),
+                },
+            }
+
+        if command_type == "set_wifi_policy":
+            if family == "android":
+                return self._fail_result(
+                    "Wi-Fi policy failed",
+                    "set_wifi_policy is not supported on Android; use your "
+                    "Android EMM/MDM to manage Wi-Fi networks.",
+                )
+            if family != "windows":
+                host_label = "macOS" if family == "macos" else "Linux"
+                return self._fail_result(
+                    "Wi-Fi policy failed",
+                    f"set_wifi_policy is not supported on {host_label}; "
+                    "enforced Wi-Fi allow/block policy is Windows-only",
+                )
+            mode = str(data.get("mode", "allowlist")).lower()
+            if mode not in ("allowlist", "blocklist"):
+                return self._fail_result(
+                    "Wi-Fi policy failed",
+                    f"mode must be 'allowlist' or 'blocklist', got '{mode}'",
+                )
+            networks = data.get("networks", [])
+            if not isinstance(networks, list) or not networks:
+                return self._fail_result(
+                    "Wi-Fi policy failed", "networks must be a non-empty list"
+                )
+            normalized_networks: list[dict[str, object]] = []
+            for net in networks:
+                if isinstance(net, str):
+                    normalized_networks.append(
+                        {"ssid": net, "security": None, "password": None}
+                    )
+                elif isinstance(net, dict):
+                    normalized_networks.append(
+                        {
+                            "ssid": str(net.get("ssid", "")),
+                            "security": net.get("security"),
+                            "password": net.get("password"),
+                        }
+                    )
+            if not all(net["ssid"] for net in normalized_networks):
+                return self._fail_result(
+                    "Wi-Fi policy failed",
+                    "each network must have a non-empty ssid",
+                )
+            return {
+                "status": "completed",
+                "result": {
+                    "mode": mode,
+                    "networks_configured": len(normalized_networks),
+                    "profiles_removed": 0,
+                    "profiles_added": sum(
+                        1 for net in normalized_networks if net.get("password")
+                    ),
+                    "disconnected_from": None,
+                    "policy_applied": True,
+                    "policy_path": self._mock_policy_path("wifi_policy.json"),
+                    "platform": self._platform_label(),
+                    "method": "netsh",
+                    "command_executed": "configure Wi-Fi allow/block list",
+                },
+            }
+
+        if command_type == "notify_user":
+            message = data.get("message")
+            if not isinstance(message, str) or not message.strip():
+                return self._fail_result(
+                    "Notification failed", "A 'message' value is required"
+                )
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "notification sent",
+                    "command_executed": (
+                        f"show notification '{str(data.get('message', ''))}'"
+                    ),
+                },
+            }
+
+        if command_type == "network_test":
+            host = data.get("host")
+            if not isinstance(host, str) or not host.strip():
+                return self._fail_result(
+                    "Network test failed", "A 'host' value is required"
+                )
+            host = host.strip()
+            results: dict[str, object] = {
+                "dns": {"status": "pass", "address": "93.184.216.34"},
+                "ping": {"status": "pass"},
+            }
+            port = data.get("port")
+            if port is not None:
+                try:
+                    port = int(port)
+                except (TypeError, ValueError):
+                    results["tcp"] = {
+                        "status": "fail",
+                        "error": "port must be an integer",
+                    }
+                else:
+                    results["tcp"] = {"status": "pass", "port": port}
+            all_pass = all(
+                isinstance(r, dict) and r.get("status") == "pass"
+                for r in results.values()
+            )
+            return {
+                "status": "completed" if all_pass else "failed",
+                "result": {
+                    "message": f"network test for {host}",
+                    "results": results,
+                    "command_executed": "test network connectivity to a host",
+                },
+            }
+
+        if command_type == "collect_support_bundle":
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            sep = "\\" if family == "windows" else "/"
+            bundle_path = f"{self._mock_temp_dir()}{sep}homepot-support-{stamp}.zip"
+            return {
+                "status": "completed",
+                "result": {
+                    "path": bundle_path,
+                    "size_bytes": 184320,
+                    "file_count": 8,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "command_executed": "collect a zip support bundle",
+                },
+            }
+
+        if command_type == "disk_cleanup":
+            target_value = data.get("target")
+            target = str(target_value or self._mock_temp_dir())
+            if (
+                target_value is not None
+                and target != self._mock_temp_dir()
+                and not os.path.isdir(target)
+            ):
+                return self._fail_result(
+                    "Disk cleanup failed", f"cleanup target not found: {target}"
+                )
+            return {
+                "status": "completed",
+                "result": {
+                    "removed_files": 0,
+                    "bytes_freed": 0,
+                    "target": target,
+                    "command_executed": "clear old temp files and caches",
+                },
+            }
+
+        if command_type == "list_installed_programs":
+            if family not in ("windows", "android"):
+                return self._fail_result(
+                    "Program listing failed",
+                    "program listing is only available on Windows",
+                )
+            programs = self._mock_installed_programs()
+            result_programs: dict[str, object] = {
+                "count": len(programs),
+                "programs": programs,
+            }
+            if family == "android":
+                result_programs["scope"] = "launcher_apps"
+            result_programs["command_executed"] = (
+                "PackageManager launcher apps (Android)"
+                if family == "android"
+                else "Get-ItemProperty (Add/Remove Programs registry keys)"
+            )
+            return {"status": "completed", "result": result_programs}
+
+        if command_type in (
+            "install_program",
+            "uninstall_program",
+            "update_program",
+            "upgrade_all_programs",
+        ):
+            if family != "windows":
+                return self._fail_result(
+                    "Program command failed", "winget is only available on Windows"
+                )
+            package = data.get("package")
+            if command_type != "upgrade_all_programs":
+                if not isinstance(package, str) or not package.strip():
+                    return self._fail_result(
+                        "Program command failed", "A 'package' value is required"
+                    )
+                if not all(c.isalnum() or c in "._-+" for c in package):
+                    return self._fail_result(
+                        "Program command failed", "Invalid package id"
+                    )
+            return {
+                "status": "completed",
+                "result": {
+                    "exit_code": 0,
+                    "stdout": "",
+                    "stderr": "",
+                    "truncated": False,
+                    "command_executed": self._winget_command_text(
+                        command_type, package
+                    ),
+                },
+            }
+
+        if command_type == "bootstrap_winget":
+            if family != "windows":
+                return self._fail_result(
+                    "winget bootstrap failed", "bootstrap_winget is Windows-only"
+                )
+            return {
+                "status": "completed",
+                "result": {
+                    "exit_code": 0,
+                    "stdout": "winget ready: "
+                    "C:\\Program Files\\WindowsApps\\winget.exe\n",
+                    "stderr": "",
+                    "message": "winget (App Installer) is now available",
+                    "truncated": False,
+                    "command_executed": "bootstrap winget (install App Installer if missing)",
+                },
+            }
+
+        if command_type == "start_program":
+            if family == "android":
+                target = None
+                for key_name in ("package", "path", "program", "name", "executable"):
+                    candidate = data.get(key_name)
+                    if isinstance(candidate, str) and candidate.strip():
+                        target = candidate.strip()
+                        break
+                if target is None:
+                    return self._fail_result(
+                        "Start program failed", "'package' is required on Android"
+                    )
+                if "\x00" in target:
+                    return self._fail_result(
+                        "Start program failed", "invalid Android package name"
+                    )
+                args = self._parse_program_args(data.get("args", data.get("arguments")))
+                if args:
+                    return self._fail_result(
+                        "Start program failed",
+                        "launch arguments are not supported for Android apps",
+                    )
+                resolved = self._resolve_android_app(target)
+                if resolved is None:
+                    return self._fail_result(
+                        "Start program failed", f"Android app not found: {target}"
+                    )
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "application launched",
+                        "package": resolved,
+                        "method": "PackageManager launch intent",
+                        "command_executed": (
+                            "PackageManager launch intent "
+                            f"(Android package '{target}')"
+                        ),
+                    },
+                }
+
+            path = data.get("path")
+            if not isinstance(path, str) or not path.strip():
+                for key_name in ("program", "name", "executable"):
+                    candidate = data.get(key_name)
+                    if isinstance(candidate, str) and candidate.strip():
+                        path = candidate
+                        break
+            if not isinstance(path, str) or not path.strip():
+                return self._fail_result("Start program failed", "'path' is required")
+            path = path.strip()
+            if "\x00" in path:
+                return self._fail_result("Start program failed", "invalid 'path'")
+            args = self._parse_program_args(data.get("args", data.get("arguments")))
+            working_dir = data.get("working_dir", data.get("cwd"))
+            if working_dir is not None:
+                if not isinstance(working_dir, str):
+                    return self._fail_result(
+                        "Start program failed",
+                        "'working_dir' must be a string",
+                    )
+                working_dir = working_dir.strip() or None
+                if working_dir is not None and not os.path.isdir(working_dir):
+                    return self._fail_result(
+                        "Start program failed",
+                        "working directory does not exist: " + working_dir,
+                    )
+            wait = bool(data.get("wait", False))
+            timeout_value = data.get("timeout_seconds", data.get("timeout"))
+            if timeout_value is not None:
+                try:
+                    int(timeout_value)
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        "Start program failed",
+                        "timeout_seconds must be an integer",
+                    )
+            command_text = " ".join([path, *args]).strip() or "start_program"
+            if wait:
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "program finished",
+                        "pid": 4242,
+                        "path": path,
+                        "returncode": 0,
+                        "command_executed": command_text,
+                    },
+                }
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "program started",
+                    "pid": 4242,
+                    "path": path,
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "stop_program":
+            raw_target = (
+                data.get("package") or data.get("name") or data.get("pid") or ""
+            )
+            if family == "android":
+                target = None
+                for key_name in ("package", "name", "process", "program"):
+                    candidate = data.get(key_name)
+                    if isinstance(candidate, str) and candidate.strip():
+                        target = candidate.strip()
+                        break
+                if target is None:
+                    return self._fail_result(
+                        "Stop program failed", "'package' is required on Android"
+                    )
+                if "\x00" in target:
+                    return self._fail_result(
+                        "Stop program failed", "invalid Android package name"
+                    )
+                resolved = self._resolve_android_app(target)
+                if resolved is None:
+                    return self._fail_result(
+                        "Stop program failed", f"Android app not found: {target}"
+                    )
+                if resolved == "com.homepot.agent":
+                    return self._fail_result(
+                        "Stop program failed",
+                        "Refusing to stop HOMEPOT Agent itself; use Restart Agent.",
+                    )
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "application suspended",
+                        "package": resolved,
+                        "method": "DevicePolicyManager.setPackagesSuspended",
+                        "suspended": True,
+                        "command_executed": (
+                            "DevicePolicyManager.setPackagesSuspended "
+                            f"(Android package '{raw_target}')"
+                        ),
+                    },
+                }
+
+            force = bool(data.get("force", False))
+            command_text = f"{'kill' if force else 'terminate'} process '{raw_target}'"
+            denylist = {
+                "csrss",
+                "lsass",
+                "services",
+                "smss",
+                "svchost",
+                "wininit",
+                "winlogon",
+                "system",
+                "registry",
+                "explorer",
+            }
+            if data.get("pid") is not None:
+                try:
+                    pid = int(data["pid"])
+                except (TypeError, ValueError):
+                    return self._fail_result(
+                        "Stop program failed", "'pid' must be an integer"
+                    )
+                if pid <= 0:
+                    return self._fail_result(
+                        "Stop program failed", "'pid' must be positive"
+                    )
+                mock_proc = next(
+                    (p for p in self._mock_processes() if p.get("pid") == pid),
+                    None,
+                )
+                if mock_proc is None:
+                    return {
+                        "status": "completed",
+                        "result": {
+                            "message": "process not running",
+                            "pid": pid,
+                            "killed": 0,
+                            "command_executed": command_text,
+                        },
+                    }
+                proc_name = str(mock_proc.get("name", ""))
+                if proc_name.lower().removesuffix(".exe") in denylist:
+                    return self._fail_result(
+                        "Stop program failed",
+                        "refusing to stop critical system process: " + proc_name,
+                    )
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "process stopped",
+                        "pid": pid,
+                        "killed": 1,
+                        "command_executed": command_text,
+                    },
+                }
+
+            name = data.get("name", data.get("process", data.get("program")))
+            if not isinstance(name, str) or not name.strip():
+                return self._fail_result(
+                    "Stop program failed", "'name' or 'pid' is required"
+                )
+            name = name.strip()
+            if any(ch in name for ch in ("/", "\\", "\x00")):
+                return self._fail_result("Stop program failed", "invalid process name")
+            target_name = name.lower().removesuffix(".exe")
+            if target_name in denylist:
+                return self._fail_result(
+                    "Stop program failed",
+                    "refusing to stop critical system process: " + name,
+                )
+            pids = [
+                int(proc["pid"])
+                for proc in self._mock_processes()
+                if str(proc.get("name", "")).lower().removesuffix(".exe") == target_name
+            ]
+            if not pids:
+                return {
+                    "status": "completed",
+                    "result": {
+                        "message": "no matching process",
+                        "name": name,
+                        "killed": 0,
+                        "command_executed": command_text,
+                    },
+                }
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "process stopped",
+                    "name": name,
+                    "killed": len(pids),
+                    "pids": pids,
+                    "command_executed": command_text,
+                },
+            }
+
+        if command_type == "ping":
+            return {
+                "status": "completed",
+                "result": {
+                    "message": "pong",
+                    "command_executed": "ping (connectivity check)",
                 },
             }
 
@@ -1494,35 +3617,12 @@ class POSEmulator:
                 },
             }
 
-        outcomes = {
-            "restart": {
-                "status": "completed",
-                "result": {
-                    "message": "Device restart initiated",
-                    "reboot_time_seconds": 45,
-                },
-            },
-            "shutdown": {
-                "status": "completed",
-                "result": {"message": "Device shutdown initiated"},
-            },
-            "ping": {
-                "status": "completed",
-                "result": {
-                    "message": "pong",
-                    "latency_ms": round(random.uniform(5, 50), 1),
-                },
+        return {
+            "status": "completed",
+            "result": {
+                "message": f"Unknown command '{command_type}' executed as no-op"
             },
         }
-        return outcomes.get(
-            command_type,
-            {
-                "status": "completed",
-                "result": {
-                    "message": f"Unknown command '{command_type}' executed as no-op"
-                },
-            },
-        )
 
     def _command_should_fail(self) -> bool:
         return random.random() < self.config.command_failure_rate
@@ -1530,10 +3630,29 @@ class POSEmulator:
     def _fail_result(
         self, summary: str, reason: str, details: dict[str, object] | None = None
     ) -> dict:
-        result: dict[str, object] = {"message": reason}
+        result: dict[str, object] = {"error": reason, "message": reason}
         if details:
             result.update(details)
         return {"status": "failed", "result": {"summary": summary, **result}}
+
+    def _deferred_update_terminal_result(self, command_type: str) -> dict:
+        """Simulate Android's later ApkInstallReceiver terminal result."""
+        version = MOCK_APP_VERSION
+        if self._command_should_fail():
+            detail = "Install failed (status 1: INSTALL_FAILED_INVALID_APK)"
+            return {
+                "status": "failed",
+                "result": {"message": detail, "version": version},
+            }
+        label = (
+            "Rollback installed"
+            if command_type == "rollback_app"
+            else "Update installed"
+        )
+        return {
+            "status": "completed",
+            "result": {"message": f"{label} {version}", "version": version},
+        }
 
     async def _wait_or_shutdown(self, seconds: float) -> None:
         try:

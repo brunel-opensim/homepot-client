@@ -1,8 +1,8 @@
 # Device Command Results: Feedback & Validation
 
-Commands run on the device (Windows/macOS/Linux), but they only add value when
-the raw output — stdout, stderr, exit code and the error message — comes back to
-the people and systems that need it. This document is the reference for **how
+Commands run on the device (Windows/macOS/Linux/Android), but they only add
+value when the raw output — stdout, stderr, exit code and the error message —
+comes back to the people and systems that need it. This document is the reference for **how
 command results flow back to the Dashboard and the AI**, and the checks to run
 when re-validating that feedback path against later changes.
 
@@ -23,13 +23,28 @@ returns `{status, result}`. The result dict is stored whole in
 
 | Field | Meaning |
 |-------|---------|
-| `error` | Human-readable failure reason (failure results). |
+| `error` | Human-readable failure reason (failure results). Permission/OS-support denials also carry the canonical error text. |
+| `summary` | Emulator compatibility field on failures; the real agent's `error` remains authoritative. |
 | `exit_code` | Process exit code (`0` = success), when applicable. |
 | `stdout` / `stderr` | Captured output, clipped to the last 64 KB (`MAX_COMMAND_OUTPUT`). |
-| `truncated` | True when stdout/stderr exceeded 64 KB. winget, bootstrap and program listing set this consistently. |
-| `message` | Short human summary for some successes (e.g. winget bootstrap). |
-| `results` | Per-key outcome for `update_config` / `health_check` (status/value/error per key). |
-| `command_executed` | The literal OS command that ran, added by `process_command` via `_describe_executed_command` (e.g. `winget install -e --id 'Notepad++.Notepad++' --silent --accept-package-agreements --accept-source-agreements --scope machine`). |
+| `truncated` | True when stdout/stderr exceeded 64 KB. Shell commands, winget, bootstrap and program listing set this consistently. |
+| `message` | Short human summary for successes/failures (e.g. winget bootstrap, `config update applied`, `Update installed <version>`). |
+| `results` | Per-key outcome for `update_config` / `health_check` (`status`, `value` or `error`, plus `message` / `method` / `verification` where applicable). |
+| `applied_keys` | Keys present in an `update_config` request (including `firmware` for `url`/`checksum`/`version`). |
+| `command_executed` | The literal OS command or audit description that ran, added by `process_command` via `_describe_executed_command` (e.g. `winget install -e --id 'Notepad++.Notepad++' --silent --accept-package-agreements --accept-source-agreements --scope machine`, `DevicePolicyManager.reboot() (Android device owner)`, `scan filesystem`). |
+| Structured list/fields | `processes`, `connections`, `drives`, `sessions`, `events`, `programs` (with `scope: "launcher_apps"` on Android), `source: "android"` on Android battery snapshots, `windows_charge_percent` on Windows, `method`/`verification` on config/policy results. |
+
+The emulator (`emulators/pos_engine.py`) mirrors these conventions exactly:
+`{status, result}` envelopes, `command_executed`, failure `error` (plus legacy
+`message`/`summary`), structured list fields, shell `exit_code`/`stdout`/
+`stderr`/`truncated` with the 64 KiB cap, and per-OS Linux outputs
+(`systemctl`, `journalctl`, `loginctl`, `brightnessctl`/`amixer` appliers).
+There is no extra emulator redaction gate. When the emulator simulates Android's
+deferred `update_app`/`rollback_app`, the first PUT uses `status: "sent"` with
+`deferred: true` and `{message: ...}`; the later terminal result (`completed`
+with `Update installed <version>` / `Rollback installed <version>`, or `failed`
+with the install detail) is PUT via `/devices/{command_id}/status` with
+`result: {message, version}`.
 
 Winget failure results also append an actionable hint ("winget is not installed
 … run the `bootstrap_winget` command") when the cause is a missing App Installer.
@@ -100,6 +115,12 @@ For each command type exercised on a real device, confirm:
    (e.g. `bootstrap_winget`), via the summary and/or `get_command`.
 6. A failed action plan's step error is the device-reported reason (or exit
    code), not `"step failed"`.
+7. On an Android device, deferred `update_app`/`rollback_app` show `sent` first
+   and then a terminal `completed`/`failed` result with `version` and message.
+8. On the emulator, the same result fields/structured rows render in Device
+   History and Push History; the Linux emulator is covered by parity tests, while
+   real Linux device validation remains deferred until Linux hardware is
+   available.
 
 ## Related
 
