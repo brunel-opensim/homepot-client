@@ -185,12 +185,16 @@ macOS updates manually from the Downloads page.
 
 ### Device Recovery (Start at Login)
 
-Packaged builds of the User App register a **macOS login item** (`real-device-transition.md:95-113`):
+Packaged builds of the User App register a **macOS login item**
+(`real-device-transition.md`):
 
 - Auto-enabled on first launch
 - Starts hidden in the tray
 - Source/dev checkouts are exempt (only when `app.isPackaged` is true)
 - Operator control via Device Info → Launch Settings → Start at login
+- Packaged app events live under `~/Homepot/app-events.json` alongside the
+  agent data and are included in `collect_support_bundle`; dev runs keep
+  Electron's userData directory
 
 ---
 

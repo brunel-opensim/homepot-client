@@ -92,31 +92,38 @@ boot — the agent is launched and supervised by the HOMEPOT User App. If the ap
 is not running, the device stays `OFFLINE` on the Dashboard until an operator
 opens it.
 
-To close that gap, packaged builds of the User App register a **macOS login item**
-(`app.setLoginItemSettings` in `user_app/electron/main.ts`):
+To close that gap, packaged builds of the User App register an OS launch-at-login
+entry (`user_app/electron/main.ts`):
 
-*   **Auto-enabled on first launch.** A new packaged install calls it once during
-    `app.whenReady` (`main.ts`), so the agent resumes after every reboot without
+*   **macOS login item.** Packaged macOS builds use
+    `app.setLoginItemSettings`. macOS ignores the deprecated `openAsHidden`
+    flag on macOS 13+ (removed entirely in Electron 44), so the app owns the
+    hidden behavior: the window is created hidden (`show: false`) and a login
+    launch (`wasOpenedAtLogin`) stays in the tray until the operator opens it.
+*   **Linux XDG autostart.** Packaged Linux builds write
+    `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`)
+    with `Exec="<AppImage or installed executable>" --hidden`. AppImage runs
+    use `process.env.APPIMAGE` so the entry points at the persistent image;
+    the entry is refreshed on startup after an AppImage self-update changes
+    the filename. The `--hidden` flag keeps the window in the tray on login.
+*   **Auto-enabled on first launch.** A new packaged install enables the entry
+    during `app.whenReady`, so the agent resumes after every reboot without
     operator action.
-*   **Starts hidden in the tray.** macOS ignores the deprecated `openAsHidden`
-    login-item flag on macOS 13+ (removed entirely in Electron 44), so the app
-    owns the behaviour: the window is created hidden (`show: false`) and only
-    revealed on a manual launch. When launched by the login item
-    (`wasOpenedAtLogin`), the agent runs headless in the tray and the window is
-    opened from the tray menu when needed.
-*   **Source/dev checkouts are exempt.** Login items are only registered when
-    `app.isPackaged` is true, so a development run never binds the raw `electron`
-    binary as a login item.
-*   **Operator control.** Device Info → **Launch Settings → Start at login** shows
-    a toggle backed by the real OS login-item state (`app.getLoginItemSettings`)
-    rather than a locally-cached flag. Turning it off removes the item and the
-    device returns to requiring a manual app launch after reboot.
+*   **Source/dev checkouts are exempt.** Launch-at-login is only registered
+    when `app.isPackaged` is true, so a development run never binds the raw
+    `electron` binary as a startup entry.
+*   **Operator control.** Device Info → **Launch Settings → Start at login**
+    shows a toggle backed by the real OS state (macOS/Windows login item or the
+    Linux autostart entry), not a locally cached flag. Turning it off removes
+    the entry and the device returns to requiring a manual app launch after
+    reboot.
 
 **Recovery sequence after a reboot:**
 
-1. macOS runs the login item → the User App starts hidden in the tray.
+1. macOS runs the login item, or Linux starts the XDG autostart entry with
+   `--hidden` → the User App starts hidden in the tray.
 2. `startDeviceAgentIfProvisioned` (`main.ts`) finds the stored device credentials
-   under the user home directory and starts the agent.
+   under the user home directory (`~/.homepot/credentials`) and starts the agent.
 3. The agent re-registers / authenticates with the stored API key and resumes its
    heartbeat loop.
 4. Within one heartbeat interval (≤30 s) the Dashboard flips the device back to

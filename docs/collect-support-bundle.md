@@ -22,10 +22,10 @@ technician can then download the bundle from the device's push history.
 | `processes.json` | `_run_list_processes` | Running processes (top 50 by CPU) |
 | `metrics.json` | `_metrics_snapshot` | CPU, memory, disk utilization (native Android metrics on Android) |
 | `battery.json` | `get_battery_snapshot` | Android battery status snapshot |
-| `homepot_data/logs/agent.log` | `C:\ProgramData\Homepot\logs\` | Agent structured log (rotating, 10 MB max) |
-| `homepot_data/logs/agent-*.log` | `C:\ProgramData\Homepot\logs\` | Electron supervisor stdout/stderr capture |
-| `homepot_data/app-events.json` | `C:\ProgramData\Homepot\` | User App application events (Electron) |
-| `homepot_data/submissions.jsonl` | `C:\ProgramData\Homepot\` | Submission log |
+| `homepot_data/logs/agent.log` | Windows `C:\ProgramData\Homepot\logs\`; Linux/macOS `~/Homepot/logs/` | Agent structured log (rotating, 10 MB max) |
+| `homepot_data/logs/agent-*.log` | Same per-OS logs directory | Electron supervisor stdout/stderr capture |
+| `homepot_data/app-events.json` | Windows `C:\ProgramData\Homepot\`; packaged Linux/macOS `~/Homepot/` | User App application events (Electron) |
+| `homepot_data/submissions.jsonl` | Windows `C:\ProgramData\Homepot\`; Linux/macOS `~/Homepot/` | Submission log |
 | `homepot_data/identity/*` | `C:\ProgramData\Homepot\identity\` | Device identity files |
 | Other config files | `C:\ProgramData\Homepot\` | Any other non-credential files |
 
@@ -113,9 +113,11 @@ also displayed for reference.
 
 ## User App (Electron)
 
-The User App records application events in `app-events.json`. On Windows, this
-file is stored in `C:\ProgramData\Homepot\app-events.json` (moved from the
-Electron `userData` directory) so the agent and support bundle can access it.
+The User App records application events in `app-events.json`. On Windows it
+lives in `C:\ProgramData\Homepot\app-events.json`. Packaged Linux and macOS
+builds store it at `~/Homepot/app-events.json` (matching the agent data
+directory) so the agent and support bundle can access it. Source/dev runs keep
+Electron's `userData` directory, which is not part of the bundle.
 
 ## Security
 
@@ -137,7 +139,8 @@ Electron `userData` directory) so the agent and support bundle can access it.
 | `backend/src/homepot/app/api/API_v1/Endpoints/SupportBundleEndpoint.py` | Upload + download endpoints |
 | `backend/src/homepot/app/api/API_v1/Api.py` | Router registration |
 | `frontend/src/pages/Device/DeviceHistory.jsx` | Download button in push history |
-| `user_app/electron/main.ts` | `app-events.json` in ProgramData |
+| `user_app/electron/main.ts` | `app-events.json` in ProgramData (Windows) or `~/Homepot` (packaged Linux/macOS) |
+| `user_app/electron/runtimePaths.ts` | Shared packaged runtime/log path resolution |
 
 ## Related
 

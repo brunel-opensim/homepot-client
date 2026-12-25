@@ -18,8 +18,9 @@ Complements [Offline Resilience](device-offline-resilience.md) and the
 
 ## Non-goals (for now)
 
-- Linux (already systemd) and macOS (future LaunchDaemon) — this doc is
-  Windows-first.
+- Linux (the packaged User App uses an XDG autostart login entry; a systemd
+  user/system service remains future work) and macOS (login item today; future
+  LaunchDaemon) — this doc is Windows-first.
 - Retiring the Electron child-process model entirely: it remains the fallback
   for source/dev checkouts and for devices without the service.
 

@@ -273,7 +273,7 @@ describe('PermissionConsentPrompt', () => {
       globalThis.fetch = mockFetch
     })
 
-    it('installs OS elevation before committing a Manage grant', async () => {
+    it('commits the Manage grant before installing OS elevation', async () => {
       const elevation = mockElevationBridge()
       mockFetch
         .mockResolvedValueOnce(permissionsOk()) // GET /permissions
@@ -286,14 +286,16 @@ describe('PermissionConsentPrompt', () => {
 
       await waitFor(() => expect(elevation.install).toHaveBeenCalled())
       await waitFor(() => expect(events).toContain('fetch:PATCH'))
-      expect(events.indexOf('elevation:install')).toBeLessThan(events.indexOf('fetch:PATCH'))
+      expect(events.indexOf('fetch:PATCH')).toBeLessThan(events.indexOf('elevation:install'))
     })
 
-    it('fails the Manage grant when OS elevation cannot be installed', async () => {
+    it('rolls back the Manage grant when OS elevation cannot be installed', async () => {
       const elevation = mockElevationBridge({ install: { installed: false, reason: 'Elevation setup cancelled' } })
       mockFetch
         .mockResolvedValueOnce(permissionsOk()) // GET /permissions
         .mockResolvedValueOnce(ok([pendingCommand])) // GET /pending
+        .mockResolvedValueOnce(ok({})) // PATCH permissions (grant)
+        .mockResolvedValueOnce(ok({})) // PATCH permissions (rollback)
         .mockResolvedValueOnce(ok({})) // PUT status (failed -> resolves request)
       render(<PermissionConsentPrompt />)
       fireEvent.click(await screen.findByText('Allow'))
@@ -306,7 +308,11 @@ describe('PermissionConsentPrompt', () => {
         expect(body.status).toBe('failed')
         expect(String(body.result.message)).toContain('Elevation setup cancelled')
       })
-      expect(events).not.toContain('fetch:PATCH')
+      const patches = mockFetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+      expect(patches).toHaveLength(2)
+      expect(JSON.parse(String(patches[0][1]?.body))).toEqual({ permissions: { root_access: true } })
+      expect(JSON.parse(String(patches[1][1]?.body))).toEqual({ permissions: { root_access: false } })
+      expect(events.indexOf('fetch:PATCH')).toBeLessThan(events.indexOf('elevation:install'))
     })
 
     it('strips OS elevation only after the Manage revoke is committed', async () => {
