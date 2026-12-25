@@ -27,6 +27,14 @@ BACKEND_CANONICAL = (
     / "schemas"
     / "os_capabilities.py"
 )
+COMMAND_SUPPORT_CANONICAL = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "homepot"
+    / "agent"
+    / "utils"
+    / "command_support.py"
+)
 
 EMULATORS_DIR = Path(__file__).resolve().parents[2] / "emulators"
 
@@ -34,12 +42,13 @@ EMULATORS_DIR = Path(__file__).resolve().parents[2] / "emulators"
 # checked-out ``emulators/`` dir (mirrors emulator_entry's sys.path setup).
 sys.path.insert(0, str(EMULATORS_DIR))
 
-from pos_engine import (  # noqa: E402,F401  (needs emulators dir on sys.path)
-    derive_os_capabilities,
-)
-from pos_engine import (  # noqa: E402,F401  (needs emulators dir on sys.path)
-    derive_push_channel as emu_push_channel,
-)
+import pos_engine as emu  # noqa: E402  (needs emulators dir on sys.path)
+
+derive_os_capabilities = emu.derive_os_capabilities
+derive_push_channel = emu.derive_push_channel
+emu_push_channel = emu.derive_push_channel
+emu_command_os_support_error = emu.command_os_support_error
+emu_required_permissions_for_command = emu.required_permissions_for_command
 
 CORPUS = [
     "",
@@ -74,6 +83,10 @@ CORPUS = [
 
 def test_emulator_matches_backend_in_dev():
     """In the dev layout the emulator must use the backend's own functions."""
+    from homepot.agent.utils.command_support import (
+        command_os_support_error,
+        required_permissions_for_command,
+    )
     from homepot.app.schemas.os_capabilities import (
         derive_capabilities,
         derive_push_channel,
@@ -81,6 +94,8 @@ def test_emulator_matches_backend_in_dev():
 
     assert derive_os_capabilities is derive_capabilities
     assert emu_push_channel is derive_push_channel
+    assert emu_command_os_support_error is command_os_support_error
+    assert emu_required_permissions_for_command is required_permissions_for_command
     for os_details in CORPUS:
         assert derive_os_capabilities(os_details) == derive_capabilities(os_details)
         assert emu_push_channel(os_details) == derive_push_channel(os_details)
@@ -106,9 +121,11 @@ from pathlib import Path
 
 emulators_dir = {str(EMULATORS_DIR)!r}
 canonical = Path({str(BACKEND_CANONICAL)!r})
+command_support = Path({str(COMMAND_SUPPORT_CANONICAL)!r})
 
 tmp = Path(tempfile.mkdtemp(prefix="emu-bundle-"))
 (tmp / "os_capabilities.py").write_bytes(canonical.read_bytes())
+(tmp / "command_support.py").write_bytes(command_support.read_bytes())
 
 # Build an importable spec for the canonical file under its real location so we
 # can compare against it without going through the (blocked) homepot package.
@@ -138,6 +155,23 @@ for d in corpus:
     if derive_push_channel(d) != canonical_mod.derive_push_channel(d):
         mismatches.append(("push_channel", d))
 
+command_canonical = importlib.util.spec_from_file_location(
+    "_command_support_canonical", command_support
+)
+command_mod = importlib.util.module_from_spec(command_canonical)
+command_canonical.loader.exec_module(command_mod)
+from pos_engine import command_os_support_error, required_permissions_for_command
+
+for os_details in corpus:
+    family = canonical_mod.os_family(os_details) if hasattr(canonical_mod, "os_family") else None
+    if family is None:
+        from os_capabilities import os_family
+        family = os_family(os_details)
+    if command_os_support_error("run_command", family) != command_mod.command_os_support_error("run_command", family):
+        mismatches.append(("command_os_support", os_details))
+    if required_permissions_for_command("run_command", os_family=family) != command_mod.required_permissions_for_command("run_command", os_family=family):
+        mismatches.append(("command_permission", os_details))
+
 if mismatches:
     print("MISMATCHES", mismatches)
     raise SystemExit(1)
@@ -154,11 +188,13 @@ print("OK")
 
 
 def test_bundled_os_capabilities_is_the_canonical_file():
-    """The exact file bundled by the emulator spec is the backend's module."""
+    """The exact files bundled by the emulator spec are the backend's modules."""
     spec = (
         Path(__file__).resolve().parents[2] / "packaging" / "emulator.spec"
     ).resolve()
     text = spec.read_text(encoding="utf-8")
     assert "os_capabilities.py" in text
+    assert "command_support.py" in text
     assert '"emulators"' in text
     assert BACKEND_CANONICAL.exists()
+    assert COMMAND_SUPPORT_CANONICAL.exists()

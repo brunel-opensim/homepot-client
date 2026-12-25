@@ -24,12 +24,16 @@ block_cipher = None
 SPEC_DIR = Path(SPECPATH).resolve()
 REPO_ROOT = SPEC_DIR.parent
 EMULATORS_DIR = REPO_ROOT / "emulators"
-# Canonical OS capability/push-channel logic lives in the backend package but
-# must stay importable from the frozen emulator, which only bundles the
-# ``emulators/`` tree. We add the backend's stdlib-only ``os_capabilities.py``
-# module alongside it; ``pos_engine.py`` falls back to ``import os_capabilities``
-# when the backend is not importable.
+# Canonical OS capability/push-channel and command-support logic lives in the
+# backend package but must stay importable from the frozen emulator, which only
+# bundles the ``emulators/`` tree. We add the backend's stdlib-only
+# ``os_capabilities.py`` and ``command_support.py`` modules alongside it;
+# ``pos_engine.py`` falls back to the top-level imports when the backend is not
+# importable.
 PACKAGED_SCHEMAS = REPO_ROOT / "backend" / "src" / "homepot" / "app" / "schemas"
+PACKAGED_COMMAND_SUPPORT = (
+    REPO_ROOT / "backend" / "src" / "homepot" / "agent" / "utils" / "command_support.py"
+)
 
 a = Analysis(
     [str(SPEC_DIR / "emulator_entry.py")],
@@ -38,6 +42,7 @@ a = Analysis(
     datas=[
         (str(EMULATORS_DIR), "emulators"),
         (str(PACKAGED_SCHEMAS / "os_capabilities.py"), "emulators"),
+        (str(PACKAGED_COMMAND_SUPPORT), "emulators"),
     ],
     hiddenimports=[
         "pos_engine",
@@ -47,6 +52,7 @@ a = Analysis(
         "macos_pos_emulator",
         "ios_pos_emulator",
         "os_capabilities",
+        "command_support",
     ],
     hookspath=[],
     hooksconfig={},

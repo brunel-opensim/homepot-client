@@ -13,7 +13,17 @@ changes are made.
 `docs/adding-a-device-command.md`, `docs/ai-delegatable-commands.md`,
 `docs/android-manage-capabilities.md`,
 `docs/ai-command-payload-transparency.md`,
-`docs/device-command-results.md`.
+`docs/device-command-results.md`, `docs/device-emulators.md`.
+
+**Emulator alignment status:** the POS emulators reuse this same canonical
+`command_support.py` matrix (and `os_capabilities.py`) from the backend package,
+with both stdlib-only modules bundled into the frozen emulator. Emulated
+results mirror the real agent's `{status, result}` shapes, `command_executed`
+audit text, structured list fields, OS-specific Linux outputs, shell statement
+and exit semantics, 64 KiB output cap, and deferred Android
+`update_app`/`rollback_app` terminal status flow. Linux emulator alignment is
+covered by automated tests; real Linux device validation is deferred until
+Linux hardware is available.
 
 ## 1. Problem statement
 
@@ -392,6 +402,24 @@ after device execution.
 **Status:** Implemented. macOS service control now uses launchd; Android
 support bundles include app-private files/native metrics/battery; remaining
 unsupported pairs fail closed explicitly in their handlers.
+
+### Emulator parity — Linux alignment and canonical matrix reuse
+
+**Status:** Implemented (emulator-only Linux validation).
+
+The shared emulator engine (`emulators/pos_engine.py`) now imports the canonical
+`command_support.py` and `os_capabilities.py` modules (bundled by
+`packaging/emulator.spec`) instead of keeping a local permission map. It
+enforces the same OS-support-then-permission order, revalidates Manage before
+shell execution and fails closed when revoked/unconfirmed, uses the agent's
+`command_executed` descriptions, returns aligned OS-specific result shapes
+(including structured lists and Android native fields), simulates `/bin/sh`
+statement semantics and the 64 KiB output cap, and models Android's deferred
+`sent` → terminal `ApkInstallReceiver` result flow. Parity tests live in
+`backend/tests/test_pos_emulator_os_capabilities.py`,
+`backend/tests/test_os_capabilities_parity.py`, and
+`backend/tests/test_packaging_specs.py`. Real Linux device validation remains
+open until Linux hardware is available.
 
 The follow-up decisions and fixes cover the `Partial` and mismatch items
 exposed by the matrix:

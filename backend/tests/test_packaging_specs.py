@@ -38,8 +38,9 @@ def test_agent_config_is_bundled_at_agent_bundle_root():
     )
 
 
-def test_emulator_spec_still_bundles_os_capabilities_as_datas():
-    """Regression guard: the emulator bundle still carries the canonical module."""
+def test_emulator_spec_still_bundles_canonical_modules_as_datas():
+    """Regression guard: the emulator bundle carries the canonical modules."""
     text = EMULATOR_SPEC.read_text(encoding="utf-8")
     assert "os_capabilities.py" in text
+    assert "command_support.py" in text
     assert '"emulators"' in text

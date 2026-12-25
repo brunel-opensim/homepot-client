@@ -4,6 +4,8 @@ Standalone Python scripts that simulate real hardware devices for end-to-end tes
 
 Each emulator runs as an independent process that provisions itself with the backend, then sends heartbeats, telemetry, and responds to commands — just like a real device would.
 
+The Linux emulator is aligned with the real Linux agent's canonical command-support rules, OS-specific command outputs, shell semantics, and result shapes. That alignment is verified by automated emulator tests; **real Linux device validation remains deferred until Linux hardware is available**.
+
 !!! warning "Disable the in-process agent simulator before emulating"
     The backend's in-process agent simulator (`ENABLE_AGENT_SIMULATION=true`, the
     default in `backend/.env`) starts a simulated agent for **every** active
@@ -74,7 +76,14 @@ The Dashboard immediately shows the emulated device with its mock DNA, online st
 | Web Browser | — | Web | `virtual_terminal` |
 | MQTT Sensor | — | Linux | `mobile_scanner` |
 
-**Linux POS**, **Android POS**, **Windows POS**, **macOS POS** and **iOS** are implemented. They are thin wrappers around the shared engine in `emulators/pos_engine.py`. Each OS only overrides identity defaults (e.g. Android: `Android 16`, mock MAC `02:42:ac:11:00:03`; Windows: `Windows 11`; iOS uses device type `tablet`); each one's OS capability map is derived from the OS string (Linux/macOS/Windows expose root access; Android and iOS do not; Android exposes the non-root Manage-tier `manage_access` key instead; iOS is further restricted to network monitoring only). Each future emulator targets a specific OS and may include OS-specific behaviours (e.g. WNS push on Windows, FCM on Android).
+**Linux POS**, **Android POS**, **Windows POS**, **macOS POS** and **iOS** are implemented. They are thin wrappers around the shared engine in `emulators/pos_engine.py`. Each OS only overrides identity defaults (e.g. Android: `Android 14`, mock MAC `02:42:ac:11:00:03`; Windows: `Windows 11`; iOS uses device type `tablet`).
+
+Each emulator derives its capabilities and push channel from the canonical backend modules:
+
+- `homepot.app.schemas.os_capabilities` (`derive_capabilities` / `derive_push_channel`), and
+- `homepot.agent.utils.command_support` (`command_os_support_error` / `required_permissions_for_command`).
+
+The frozen emulator bundles both stdlib-only modules alongside `emulators/`, so a packaged build applies the same OS-support and permission matrix as the backend and real agent. Linux, macOS, and Windows expose `root_access` plus monitoring permissions; Android exposes `manage_access` (never `root_access`) plus monitoring permissions; iOS is limited to `network_monitoring`. Commands unsupported on the emulated OS fail closed with the canonical OS-support error, and Android Manage-tier commands use `manage_access` rather than `root_access`.
 
 ## How an emulator works
 
@@ -101,11 +110,13 @@ The Dashboard immediately shows the emulated device with its mock DNA, online st
 1. **Config** — The emulator reads a JSON config file or CLI arguments specifying backend URL, site ID, bootstrap key, mock DNA values, and interval timings.
 2. **Provision** — On first run, calls `POST /devices/bootstrap-provision` to register the device. Credentials (`device_id`, `api_key`) are saved to `~/.homepot/emulators/<device_name>.json`.
 3. **DNA registration** — Calls `POST /agent/device-dna` with the mock MAC address, local IP, and OS details so the backend has realistic device identity data.
-4. **Loops** — Three concurrent async loops run until shutdown:
+4. **Concurrent loops** run until shutdown:
    - **Heartbeat** — `POST /agent/heartbeat` at a configurable interval
    - **Telemetry** — `POST /agent/telemetry` with simulated CPU/memory/disk metrics, network latency, and runtime uptime (`uptime_seconds`)
-   - **Command polling** — `GET /devices/pending`, ACK each command, simulate execution, then report result via `PUT /devices/{command_id}/status`; `status_request` posts a compact Live Logs line (uptime, firmware, IP) and leaves CPU, memory, disk, and latency to the dashboard graphs, and composed push commands (`update_config`, `restart`, `health_check`, custom) are applied/acknowledged and summarised to Live Logs. Successful pushes are recorded in Push History (`POST /agent/config-history`); a push that fails on the device is recorded there too with `success=false` and the failure reason, and posts an error-level line to Live Logs.
-   - **Alert injection** — `POST /agent/alert` with occasional network-latency spikes, so the Dashboard's Alerts tab is populated
+   - **Command polling** — `GET /devices/pending`, refresh device permissions, revalidate Manage immediately before shell commands (failing closed if revoked or unconfirmed), ACK each command, simulate execution, then report the result via `PUT /devices/{command_id}/status`. Results use the same `{status, result}` shapes as the real agent, including `command_executed`, structured list fields, and `error` on failures. `status_request` posts a compact Live Logs line (uptime, firmware, IP) and leaves CPU, memory, disk, and latency to the dashboard graphs. Android `update_app` / `rollback_app` report `status: "sent"` with `deferred: true`, then PUT the later simulated `ApkInstallReceiver` terminal result. Composed push commands (`update_config`, `restart`, `health_check`, custom) are acknowledged and summarised to Live Logs; Push History (`POST /agent/config-history`) records both successes and failures.
+   - **Push polling** — `GET /push/pending` to ACK non-executable push notifications and advance delivery state (for push-capable OS identities)
+   - **Live Logs / Audit / Jobs / Alerts** — `POST /agent/logs`, `/agent/audit`, `/agent/jobs`, and `/agent/alert` populate their Dashboard tabs
+   - **Permission consent** — models owner consent changes and operator `request_permission` decisions (see [Permission simulation](#permission-simulation))
 
 ### Persistence
 
@@ -166,7 +177,7 @@ refused while it is running; different instances run side by side.
 | `telemetry_interval_seconds` | `15` | Seconds between telemetry samples |
 | `command_poll_interval_seconds` | `15` | Seconds between pending-command polls |
 | `command_failure_rate` | `0.1` | Probability (0..1) a pushed command fails on the device (config update, app restart, custom). Set to `1.0` to force failures for testing. |
-| `permission_consent_mode` | `auto` | How the device owner consents to permissions. `auto` grants supported permissions at boot then toggles them over time (and mostly consents to operator requests); `fixed` grants all supported at boot and keeps them; `deny` refuses everything. |
+| `permission_consent_mode` | `auto` | How the device owner consents to permissions. `auto` grants supported permissions at boot then toggles them over time (and mostly consents to operator requests); `fixed` grants all supported at boot and keeps them; `deny` refuses everything; `external` reads grants from the backend/User App instead of the emulator syncing its own consent. |
 | `permission_sync_interval_seconds` | `20` | Seconds between device-initiated permission-consent syncs. |
 
 ### CLI flags
@@ -209,34 +220,67 @@ Queuing a command via the Dashboard (e.g. `restart`, `ping`, `update_config`) se
 
 ## Command response simulation
 
+Emulated command results mirror the real agent's `process_command` output:
+
+- success/failure envelope: `{status, result}` where status is `completed`, `failed`, or (for deferred Android app updates) `sent`;
+- `command_executed` is present on command results and matches the agent's audit text (e.g. `systemctl restart 'cron'`, `DevicePolicyManager.reboot() (Android device owner)`, `shutdown /r /t 0`);
+- failures carry `result.error` (plus `message` and `summary` compatibility fields) so the Dashboard and AI can render the reason;
+- structured data commands return OS-appropriate lists/fields (`processes`, `connections`, `drives`, `sessions`, `events`, `programs`), not only a message;
+- shell output is clipped to the last 64 KiB with `truncated: true` when exceeded, matching the real agent's `MAX_COMMAND_OUTPUT`, with no extra emulator-side redaction gate.
+
+### Supported command behaviour
+
 | Command type | Simulated result |
 |-------------|------------------|
-| `restart` | `reboot_time_seconds: 45` |
-| `shutdown` | Immediate completion |
-| `update_config` | `applied_settings: { log_level: "INFO" }` |
-| `ping` | Random latency 5–50 ms |
-| *(unknown)* | No-op with warning |
+| `ping` | `{message: "pong"}`, `command_executed: "ping (connectivity check)"` |
+| `health_check` | Runs requested/default tests (`network`, `storage`, `memory`) with per-test `status`/`value`; overall `completed` only when all pass, otherwise `failed` with `one or more diagnostics failed` |
+| `update_config` | Returns `{message, applied_keys, results, command_executed}`. Linux/macOS `volume`/`brightness` success results are exactly `{status: "applied"}` (they model `amixer`/`brightnessctl` and `osascript`/`brightness` helper appliers). Windows applies volume via Core Audio and brightness via Monitor Configuration API/dxva2, returning detailed `message`/`verification` (and brightness `exit_code`/`stdout`/`stderr`). Android applies volume via `AudioManager.setStreamVolume` and brightness via `DevicePolicyManager.setSystemSetting`, returning `status`/`message`/`method`/`verification`; invalid percentages fail with `'percent' must be an integer between 0 and 100`. Unsupported keys return `{status: "unsupported", message: ...}` (desktop: `no OS action is defined for this key on this device`; Android: `no Android action is defined for '<key>' (platform: Android)`). Invalid numeric values return per-key `{status: "error", message: ...}` and mark the command `failed`. `url`/`checksum`/`version` firmware payloads return a `firmware` result with `status: "downloaded"` or `"failed"`, `checksum_verified`, `sha256`, `size`, and `version`; malformed/missing URLs or checksums fail or report unverified consistently with the agent. |
+| `restart` | Desktop: `{message: "restart initiated"}` with `command_executed` of `shutdown /r /t 0` on Windows or `shutdown -r now` elsewhere. Android: `{message: "reboot scheduled", delay_seconds: 5, method: "DevicePolicyManager.reboot", command_executed: "DevicePolicyManager.reboot() (Android device owner)"}` |
+| `shutdown` | Desktop: `{message: "shutdown initiated"}` with `command_executed` of `shutdown /s /t 0` on Windows or `shutdown -h now` elsewhere. Android fails closed with `shutdown is not supported on Android; the managed agent cannot control device power.` |
+| `run_command` / `run_script` / `run_command_unprivileged` | Returns `{exit_code, stdout, stderr, truncated, command_executed}`. The simulated shell handles `;`, newlines, `&&`, `||`, comments, quotes, and backslash escapes; the final exit code determines `completed` vs `failed`; output is clipped to the last 64 KiB. `run_command`/`run_script` model elevated desktop execution and fail on Android; `run_command_unprivileged` models the desktop user shell or Android `/system/bin/sh` app UID (`u0_a235`). Commands are stateless (no persistent `cd`/environment). Invalid/blank source and non-integer timeouts are rejected where the agent validates them; the 300-second timeout cap is enforced by the real agent, and the emulator models the same request contract. |
+| `restart_service` / `set_service_state` | OS-specific commands: Windows PowerShell, macOS `launchctl`, Linux `systemctl`; Android fails closed; missing service/action input fails validation. |
+| `lock_screen` | `{message: "screen locked"}` with OS-specific `command_executed`; Android adds `method: "DevicePolicyManager.lockNow"` |
+| `list_processes` / `list_connections` / `list_drives` / `list_sessions` / `tail_system_log` / `get_system_info` | OS-appropriate mock rows/fields (`processes` with `memory`, `connections` with `{pid, status, laddr, raddr}`, drives, sessions, log events, inventory snapshot). Android fails closed for sessions and system logs; `tail_system_log` uses Event Log/unified log/journalctl sources on desktop. |
+| `scan_filesystem` | Defaults `root` to `/`, caps at 200 entries with `truncated`, and returns mock entries from the requested root (`/logs` directory, `/config.json`, `/logs/app.log`); `max_depth: 1` omits nested log files. |
+| `get_battery_status` | Desktop snapshot `{has_battery, percent, charging, seconds_left}` with `windows_charge_percent` on Windows; Android adds `source: "android"`; `command_executed` is `read battery charge and charging state` |
+| `set_battery_alert` | Validates in agent order (threshold integer/range, action, interval integer/range, threshold required) and returns `{threshold_percent, action, check_interval_minutes, current_battery_percent, alert_triggered, policy_applied, policy_path, platform}`; Android uses its app-private policy path |
+| `set_app_policy` | Desktop returns `{mode, apps_configured, apps_blocked_running, killed_processes, policy_applied, policy_path, platform}` (Windows blocklist adds `method: "process_block"`). Android returns DevicePolicyManager fields (`hidden`, `unhidden`, `failed`, `hidden_count`, `managed_count`, `scope`, `method`) plus persisted policy fields; protected self-blocking and unknown apps fail explicitly. |
+| `set_screen_lock_policy` | Linux/macOS fail closed. Windows returns `applied`, `policy_applied`, `policy_path`, `platform`. Android mirrors native DPM fields (`timeout_minutes`, `maximum_time_to_lock_ms`, `timeout_method`; when password requested: `password_complexity` 65536 for required or 0 for off, `password_method`, `require_password`; `method`) plus persisted policy fields. |
+| `set_wifi_policy` | Windows returns `{mode, networks_configured, profiles_removed, profiles_added, disconnected_from, policy_applied, policy_path, platform, method: "netsh"}`; Android/Linux/macOS fail closed with explicit messages. |
+| `list_installed_programs` | Windows returns lowercase registry-shaped entries `{name, version, location, publisher}`; Android returns `{count, programs, scope: "launcher_apps"}` with `{name, package, version, location}` entries; Linux/macOS fail with `program listing is only available on Windows`. |
+| `install_program` / `uninstall_program` / `update_program` / `upgrade_all_programs` / `bootstrap_winget` | Windows returns winget/PowerShell result shapes with the exact `command_executed` text; non-Windows fails closed (`winget is only available on Windows` / `bootstrap_winget is Windows-only`). |
+| `start_program` / `stop_program` | Desktop returns process start/stop results (`program started`/`program finished`, `process stopped`/`no matching process`, critical-process denylist). Android resolves known packages/labels first, then any well-formed package name (`[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+`), rejects launch arguments, suspends via `DevicePolicyManager.setPackagesSuspended`, and refuses to stop `com.homepot.agent` itself. |
+| `notify_user` / `network_test` / `collect_support_bundle` / `disk_cleanup` | Agent-compatible fields: `notification sent`, per-probe `results` (DNS/ping/optional TCP), support bundle `{path, size_bytes, file_count, created_at}`, cleanup `{removed_files, bytes_freed, target}` |
+| `update_app` / `rollback_app` | Desktop reports `completed` with `update initiated` / `rollback initiated`. Android reports `status: "sent"` with `deferred: true` and `{message: ...}`, then PUTs the later terminal result `Update installed <version>` / `Rollback installed <version>` (or a failed install detail) via `PUT /devices/{command_id}/status`, matching `ApkInstallReceiver` / `ApkResultOutbox`. |
+| *(unknown)* | No-op with warning text when no payload is present |
 
 ### Push-command failure simulation
 
-Composed push commands (`update_config`, `restart`, `health_check`, custom) have a configurable failure probability controlled by `--command-failure-rate` (default `0.1`). When a push fails the emulator:
+Composed push commands (`update_config`, `restart`, `health_check`, custom) and deferred Android update/rollback terminal results have a configurable failure probability controlled by `--command-failure-rate` (default `0.1`). When a push fails the emulator:
 
 - reports `status: "failed"` to `PUT /devices/{command_id}/status`, so the device command is marked `failed` with the reason in its `result`;
 - posts an **error-level** line to Live Logs (e.g. `Command received: Apply Config (update_config) | Configuration download failed: Connection timeout`);
-- records a **failed** entry in Push History with the reason in the card title and `result` details (rendered with a red X on the Push History page).
+- records a **failed** entry in Push History with the reason in the card title and `result` details.
 
-`health_check` fails when any of its tests fails (e.g. `network=fail: timeout`). Set `--command-failure-rate 1.0` to make every pushed config/restart/custom command fail, which makes the failure path easy to demo end-to-end.
+`health_check` fails when any of its tests fails (e.g. `network=fail: timeout`). Set `--command-failure-rate 1.0` to make every pushed config/restart/custom command fail, which makes the failure path easy to demo end-to-end; deferred Android app updates then report the terminal `failed` result instead of installed.
 
 ### Permission simulation
 
 The emulator models the **device-side consent** half of the platform permission
-model (see `backend/src/homepot/app/schemas/os_capabilities.py` — the single
-source of truth that the backend and `emulators/pos_engine.py` share). The
-six permission keys are `root_access`, `manage_access`, `command_execution`,
-`process_monitoring`, `filesystem_access`, `network_monitoring`; which keys a
-device can support are derived from its `os_details`, so changing the emulated
-OS changes the capabilities the Dashboard shows. On Android, `manage_access`
-is supported and `root_access` is not; desktop OSes mirror that in reverse.
+model using the canonical modules shared with the backend and agent
+(`homepot.app.schemas.os_capabilities` and
+`homepot.agent.utils.command_support`; both are bundled into the frozen
+emulator). The six permission keys are `root_access`, `manage_access`,
+`command_execution`, `process_monitoring`, `filesystem_access`,
+`network_monitoring`; which keys a device can support are derived from its
+`os_details`, so changing the emulated OS changes the capabilities the Dashboard
+shows. On Android, `manage_access` is supported and `root_access` is not;
+desktop OSes mirror that in reverse. When a command is denied, the emulator
+returns the same canonical OS-support error or
+`Permission denied: <key> not granted for '<command_type>'` message as the
+real agent, and shell commands fail closed if the immediate Manage revalidation
+cannot confirm the current grant. That rejection is reported with
+`Permission revalidation failed for '<command_type>': current Manage grant could not be confirmed`.
 
 On the emulator:
 
@@ -261,6 +305,7 @@ On the emulator:
 | `auto` | grant all supported | toggles grants over time | mostly consents (~80%), occasionally denies |
 | `fixed` | grant all supported | none (static) | always consents |
 | `deny` | grant nothing | none | always denies |
+| `external` | read grants from backend | none (User App manages grants) | follows backend grants |
 
 Example:
 ```bash
@@ -530,6 +575,17 @@ interface EmulatorStartConfig {
 3. `SetupWizard.tsx` includes mode selection and Linux/Android emulator type selection.
 4. `AppContext.tsx` tracks emulator mode, type, and runtime state.
 5. Review completion calls `window.electronAPI.emulator.start()` in Electron emulator mode.
+
+## Linux validation status
+
+The Linux emulator now mirrors the real Linux agent's canonical command-support
+rules, Linux-specific command outputs (`systemctl`, `journalctl`, `loginctl`,
+`brightnessctl`/`amixer` appliers), `/bin/sh` statement semantics, 64 KiB output
+cap, structured result shapes, and Android Manage-tier gates for the other OS
+identities. Automated tests cover the capability and command parity. **Real
+Linux hardware validation is not yet possible** in this environment and remains
+deferred until Linux hardware is available; until then, treat Linux emulator
+checks as emulator/parity coverage rather than physical-device validation.
 
 ## Related documentation
 

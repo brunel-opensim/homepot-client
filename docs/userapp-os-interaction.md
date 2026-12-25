@@ -140,21 +140,20 @@ key, traced end-to-end against what is built today:
 | 2. Backend queue + gate | `DeviceCommandsEndpoint` computes `required_permissions_for_command` → `["root_access"]`, checks the owner grant, creates `DeviceCommand` (`queued`) + audit | Yes built |
 | 3. Delivery | The **emulator** polls `GET /devices/pending` (15s). The **User App itself has no pending-command loop** and no real APNs token/wake-up yet | ~ polling only |
 | 4. On-device permission re-check | `command_poller._check_permission` re-verifies `root_access` — exists in the Python agent, not in the Electron app | ~ agent only |
-| 5. Execute brightness on macOS | `process_command("update_config")` currently only records `applied_keys` ("config update acknowledged") — **no real brightness call** | No gap |
+| 5. Execute brightness on macOS | `process_command("update_config")` runs the OS settings adapter (`_config_appliers`): macOS brightness helper with 0..1 level, or `osascript` for volume; Linux uses `brightnessctl`/`amixer`; Windows uses Core Audio/Monitor Configuration API; Android uses `AudioManager`/`DevicePolicyManager`. Invalid/unsupported keys are reported per key. | Yes built |
 | 6. Report result | `PUT /devices/{id}/status` with `{status, executed_at, result}` — done by the agent/emulator, not the User App | ~ agent only |
 | 7. Dashboard reflects result | Command History / Push History renders the terminal status | Yes built |
 
-### Gaps for this example
+### Remaining gaps for this example
 
-1. **The User App must run the on-device command loop** — poll pending →
-   re-check permission → execute → report. Today only the emulator / separate
-   Python agent does this.
-2. **`update_config` execution is a stub** — it needs a real **OS settings
-   adapter** that maps keys (e.g. `brightness`) to actual OS calls
-   (`brightness <level>`, `osascript`/IOKit on macOS), run with the appropriate
-   privilege (sudo for system prefs).
-3. **Real push delivery** (optional Phase 1) — APNs token registration +
-   wake-up listener in Electron; otherwise rely on polling.
+1. **Real push delivery** (optional Phase 1) — APNs token registration +
+   wake-up listener in Electron; otherwise rely on polling. The User App does
+   run the bundled Python agent (poll pending → permission re-check →
+   `process_command` → report).
+2. **Linux real-device validation** — the Linux command appliers and emulator
+   behavior are aligned with the real Linux agent and covered by emulator
+   tests; physical Linux hardware validation is deferred until Linux hardware
+   is available.
 
 ## Execution maturity
 
@@ -167,8 +166,8 @@ for every command type. Status as of writing:
 | `run_script` | Manage | Yes real (free-form, via scoped `homepot-ctl run exec` on POSIX / PowerShell on Windows) |
 | `run_command_unprivileged` | Manage | Yes real (free-form, Manage-gated on desktop and Android; Android runs `/system/bin/sh` in the app sandbox) |
 | `ping` / `status_request` | — | Yes real |
-| `update_config` | Manage | Yes real — volume/brightness OS actions; unbound keys acknowledged |
-| `restart` / `shutdown` | Manage | Yes real — via scoped `homepot-ctl run restart\|shutdown` |
+| `update_config` | Manage | Yes real — volume/brightness OS actions (Linux `brightnessctl`/`amixer`, macOS `brightness` helper/`osascript`, Windows Core Audio/Monitor Configuration API, Android `AudioManager`/`DevicePolicyManager`); unsupported keys reported per key; firmware URLs verified; failures mark the command failed |
+| `restart` / `shutdown` | Manage | Yes real — desktop via scoped `homepot-ctl run restart/shutdown`; Android reboot via `DevicePolicyManager.reboot` (device owner); Android shutdown fails closed |
 | `health_check` | Monitor | Yes real |
 | `list_processes` | Monitor | Yes real |
 | `list_connections` | Monitor | Yes real (incl. `lsof` fallback for macOS socket reads) |
@@ -177,14 +176,22 @@ for every command type. Status as of writing:
 | `uninstall_program` | Manage | Yes real — uninstall via winget (Windows) |
 | `update_program` | Manage | Yes real — update via winget (Windows) |
 | `upgrade_all_programs` | Manage | Yes real — upgrade all via winget (Windows) |
-| `list_installed_programs` | Monitor | Yes real — list installed via winget (Windows) |
-| `start_program` | Manage | Yes real — launch a process (Windows/macOS/Linux) |
-| `stop_program` | Manage | Yes real — stop a process by name or PID (Windows/macOS/Linux) |
+| `list_installed_programs` | Monitor | Yes real — Windows registry entries; Android launcher apps via `PackageManager` (`scope: "launcher_apps"`); Linux/macOS fail closed |
+| `start_program` | Manage | Yes real — launch a process (Windows/macOS/Linux); Android launches a package/label through `PackageManager` with device owner |
+| `stop_program` | Manage | Yes real — stop a process by name or PID (Windows/macOS/Linux); Android suspends a package through DevicePolicyManager and refuses to stop HOMEPOT Agent itself |
+| `set_screen_lock_policy` | Manage | Yes real — Windows registry/powercfg; Android `DevicePolicyManager.setMaximumTimeToLock` / `setRequiredPasswordComplexity`; Linux/macOS fail closed |
+| `set_wifi_policy` | Manage | Yes real — Windows `netsh`; Android/Linux/macOS fail closed |
+| `update_app` / `rollback_app` | Manage | Yes real — desktop supervisor via reserved markers; native Android APK updater (`sent` with `deferred: true`, then terminal `ApkInstallReceiver` status) |
 
-The emulator (`pos_engine.py`) simulates the same set; the real agent executes
-all of them against the host (`command_poller.process_command`), with free-form
-`run_command`/`run_script` and power ops elevated through the scoped
-`homepot-ctl` helper.
+The emulator (`pos_engine.py`) uses the same canonical `command_support` matrix
+and simulates the same result shapes as the real agent
+(`command_poller.process_command`), including OS-specific Linux outputs,
+`command_executed`, structured list fields, shell statement/exit semantics, and
+the 64 KiB output cap. Free-form `run_command`/`run_script` and power ops are
+elevated through the scoped `homepot-ctl` helper on desktop; Android uses
+non-root native APIs and the app-sandbox `/system/bin/sh` for unprivileged Direct
+Connect. Linux emulator parity is covered by automated tests; Linux hardware
+validation remains pending until hardware is available.
 
 ## MDM decision
 
@@ -236,8 +243,10 @@ User App (Electron main):
 - [x] **Packaging**: the Electron app bundles frozen `homepot-agent` /
       `homepot-emulator` binaries (PyInstaller -> `resources/bin` via
       `extraResources`), so the real device works from an installed app, not just
-      a dev checkout. macOS binaries are unsigned + un-notarized and arm64-only for
-      now (runner arch). (Gates in the [Testing Runbook](userapp-os-interaction-testing.md).)
+      a dev checkout. macOS binaries are ad-hoc signed by default (optional
+      Developer ID signing/notarization secrets are wired but not configured) and
+      arm64-only for now (runner arch). (Gates in the
+      [Testing Runbook](userapp-os-interaction-testing.md).)
 
 Docs:
 

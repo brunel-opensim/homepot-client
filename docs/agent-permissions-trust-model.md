@@ -1,8 +1,13 @@
 # Agent Permissions & Trust Model
 
 HOMEPOT manages heterogeneous devices across multiple OS platforms (Linux,
-Windows, iOS, Android, etc.) under a single platform. The architecture
-uses two complementary channels:
+Windows, iOS, Android, etc.) under a single platform. The canonical command/OS
+support and permission mapping lives in
+`backend/src/homepot/agent/utils/command_support.py` (stdlib-only, so it is
+also staged into the embedded Android runtime and bundled into the frozen
+emulator). The backend, Compose templates, AI policy, real agent, and POS
+emulators all consume that matrix; the emulator also imports the canonical
+`os_capabilities` module. The architecture uses two complementary channels:
 
 | Channel | Role | Auth | Scope |
 |---|---|---|---|
@@ -107,16 +112,16 @@ denied on Android rather than silently downgraded.
 | `set_service_state` | `root_access` | Manage | enable/disable/start/stop a named OS service; not supported on Android |
 | `update_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | update the User App to latest release |
 | `rollback_app` | `root_access` (desktop) / `manage_access` (Android) | Manage | roll back the User App to previous release |
-| `bootstrap_winget` | `root_access` | Manage | ensure winget is installed (Windows); not supported on Android |
-| `update_config` | `root_access` (desktop) / `manage_access` (Android) | Manage | config / firmware / settings; Android applies volume/brightness and reports unsupported keys |
+| `bootstrap_winget` | `root_access` | Manage | ensure winget is installed (Windows-only; Linux/macOS/Android fail closed) |
+| `update_config` | `root_access` (desktop) / `manage_access` (Android) | Manage | config / firmware / settings; desktop uses OS settings appliers, Android applies volume/brightness and reports unsupported keys; firmware URLs are downloaded and verified |
 | `restart` | `root_access` (desktop) / `manage_access` (Android) | Manage | reboot the host system; Android uses DevicePolicyManager.reboot (device owner) |
-| `shutdown` | `root_access` | Manage | power off the host system; not supported on Android |
-| `install_program` | `root_access` | Manage | install a program via winget (Windows); not supported on Android |
-| `uninstall_program` | `root_access` | Manage | uninstall a program via winget (Windows); not supported on Android |
-| `update_program` | `root_access` | Manage | update a program via winget (Windows); not supported on Android |
-| `upgrade_all_programs` | `root_access` | Manage | upgrade all programs via winget (Windows); not supported on Android |
-| `start_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | launch a program on the host; Android device owner launches an app package |
-| `stop_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | stop a process by name or PID (critical system processes protected); Android device owner suspends an app package |
+| `shutdown` | `root_access` | Manage | power off the host system (desktop only; Android fails closed) |
+| `install_program` | `root_access` | Manage | install a program via winget (Windows-only; Linux/macOS/Android fail closed) |
+| `uninstall_program` | `root_access` | Manage | uninstall a program via winget (Windows-only; Linux/macOS/Android fail closed) |
+| `update_program` | `root_access` | Manage | update a program via winget (Windows-only; Linux/macOS/Android fail closed) |
+| `upgrade_all_programs` | `root_access` | Manage | upgrade all programs via winget (Windows-only; Linux/macOS/Android fail closed) |
+| `start_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | launch a program on the host; Android device owner launches an app package or launcher label |
+| `stop_program` | `root_access` (desktop) / `manage_access` (Android) | Manage | stop a process by name or PID (critical system processes protected); Android device owner suspends an app package (refuses to stop HOMEPOT Agent itself) |
 | `health_check` | `command_execution` | Monitor | self-tests / diagnostics |
 | `list_processes` | `process_monitoring` | Monitor | view running processes |
 | `list_connections` | `network_monitoring` | Monitor | view network connections |
@@ -124,8 +129,8 @@ denied on Android rather than silently downgraded.
 | `get_system_info` | `command_execution` | Monitor | hardware/OS inventory snapshot |
 | `get_battery_status` | `command_execution` | Monitor | battery charge, charging state, time remaining (POS devices) |
 | `list_drives` | `command_execution` | Monitor | list mounted drives and free space |
-| `list_sessions` | `command_execution` | Monitor | list users logged into the device |
-| `tail_system_log` | `command_execution` | Monitor | recent OS errors (Event Log / journalctl) |
+| `list_sessions` | `command_execution` | Monitor | list users logged into the device; not supported on Android |
+| `tail_system_log` | `command_execution` | Monitor | recent OS errors (Event Log / unified log / journalctl); not supported on Android |
 | `collect_support_bundle` | `command_execution` | Monitor | zip hardware/OS, disk, process, metrics, logs into support artifact |
 | `notify_user` | `command_execution` | Monitor | show a message to the person at the device |
 | `disk_cleanup` | `command_execution` | Monitor | clear old temp files and caches |
@@ -170,7 +175,11 @@ User App always enables something.
 
 The Dashboard's "Direct Connect" widget opens a remote terminal to the device.
 It is not an interactive shell: each line typed is queued as a command, executed
-in a fresh process on the device, and the result is streamed back over SSE.
+in a fresh process on the device, and the result is streamed back over SSE. Each
+command is stateless (`cd` and environment changes do not persist), capped at a
+300-second timeout, and its output is limited to the last 64 KiB with an explicit
+`truncated` flag and no additional redaction gate. Dashboard Push History keeps
+the full command entry/result while User App Logs shows the limited history view.
 
 | Tier | Permission | Command type | Capabilities |
 |---|---|---|---|
@@ -196,7 +205,11 @@ Characteristics and limits:
 - **Audit and history**: Dashboard Push History records all command entries and
   results for technicians and AI trust; User App Logs shows the limited history
   view. The agent revalidates current Manage permission immediately before
-  executing a shell command and fails closed if it cannot confirm the grant.
+  executing a shell command and fails closed if it cannot confirm the grant,
+  reporting `Permission revalidation failed for '<command_type>': current
+  Manage grant could not be confirmed` (or a permission-denial message with the
+  multi-key list plus `for '<command_type>'`). The emulator applies the same
+  gate and result shape.
 
 See `docs/android-direct-connect.md` for the Android Direct Connect design and
 security impact assessment.
@@ -239,6 +252,29 @@ acknowledging or executing. Shell commands also revalidate the current Manage
 grant immediately before execution and fail closed if it cannot be confirmed.
 Operators may revoke permissions, but grants must come from the device owner
 through the User App.
+
+### Deferred app update/rollback
+
+On Android, `update_app` and `rollback_app` acknowledge with `status: "sent"`
+and `deferred: true` while the native updater starts. The poller does not
+overwrite that with a terminal status; the `ApkInstallReceiver` / result outbox
+later reports the terminal `completed` or `failed` result (for example
+`Update installed <version>`, `Rollback installed <version>`, or an install
+failure detail) via `PUT /devices/{command_id}/status` (with optional `version`).
+The backend accepts `sent` as an intermediate status. Desktop platforms report
+`completed` with `update initiated` / `rollback initiated` and let the Electron
+supervisor perform the update.
+
+### Emulator and Linux validation
+
+The POS emulators reuse the canonical `command_support` and `os_capabilities`
+modules and emit the same `{status, result}` shapes, `command_executed` audit
+text, structured fields, shell exit/stdout/stderr/truncated semantics, and
+per-command error messages as the real agent. Linux emulator behavior is aligned
+with the real Linux agent (including `systemctl`, `journalctl`, `loginctl`,
+`brightnessctl`/`amixer` appliers, and `/bin/sh` statement semantics) and covered
+by automated emulator tests; **real Linux hardware validation is deferred until
+Linux hardware is available**.
 
 ## Benefits of the split-plane design
 
