@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "ignoreDependencies": [
+    "@capacitor/android",
+    "@capacitor/preferences"
+  ],
+  "ignoreBinaries": [
+    "schtasks"
+  ]
+}

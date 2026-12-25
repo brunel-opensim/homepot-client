@@ -9,10 +9,10 @@ export interface LinuxAutostartEnvironment {
   appImagePath?: string
 }
 
-export const LINUX_AUTOSTART_FILENAME = 'homepot-agent.desktop'
+const LINUX_AUTOSTART_FILENAME = 'homepot-agent.desktop'
 
 /** Directory holding XDG `~/.config/autostart` entries. */
-export function linuxAutostartDir(env: LinuxAutostartEnvironment = {}): string {
+function linuxAutostartDir(env: LinuxAutostartEnvironment = {}): string {
   const home = env.home || os.homedir()
   const configHome = env.configHome ?? process.env.XDG_CONFIG_HOME ?? path.join(home, '.config')
   return path.join(configHome, 'autostart')

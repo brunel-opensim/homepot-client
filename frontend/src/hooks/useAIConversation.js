@@ -7,7 +7,7 @@ import { useRunEvents } from '@/hooks/useRunEvents';
 import { AI_CONVERSATION_POLL_MS } from '@/config/polling';
 
 // Intent modes the technician can pick (docs/ai-query-routing.md §6.1).
-export const AI_MODES = [
+const AI_MODES = [
   { id: 'auto', label: 'Auto', title: 'Let the assistant decide (recommended)' },
   {
     id: 'knowledge',

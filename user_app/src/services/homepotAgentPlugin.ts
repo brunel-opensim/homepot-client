@@ -1,6 +1,6 @@
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
-export type AndroidAgentState =
+type AndroidAgentState =
   | 'stopped'
   | 'starting'
   | 'running'
@@ -46,7 +46,7 @@ export interface AndroidAppEventEntry {
   message: string
 }
 
-export interface AndroidAgentPlugin {
+interface AndroidAgentPlugin {
   start(): Promise<AndroidAgentStatus>
   stop(): Promise<AndroidAgentStatus>
   status(): Promise<AndroidAgentStatus>

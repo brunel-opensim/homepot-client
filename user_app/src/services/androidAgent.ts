@@ -6,13 +6,6 @@ import {
   type AndroidAppUpdateCheck,
 } from './homepotAgentPlugin'
 
-export type {
-  AndroidAgentStatus,
-  AndroidAgentState,
-  AndroidAppEventEntry,
-  AndroidAppUpdateCheck,
-} from './homepotAgentPlugin'
-
 /** True only inside the native Capacitor Android shell. */
 export function isAndroidNativeAgentAvailable(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
@@ -68,12 +61,6 @@ export async function recordAndroidAppEvent(
   } catch {
     // Native event logging is best-effort and must never break the UI flow.
   }
-}
-
-export async function openAndroidBatteryOptimizationSettings(): Promise<boolean> {
-  if (!isAndroidNativeAgentAvailable()) return false
-  const result = await HomepotAgent.openBatteryOptimizationSettings()
-  return Boolean(result?.opened)
 }
 
 export async function addAndroidAgentListener(

@@ -21,7 +21,7 @@
  * `backend/src/homepot/agent/utils/command_poller.py`. */
 export const SERVICE_APP_COMMAND_TYPES = ['update_app', 'rollback_app', 'notify_user', 'lock_screen', 'start_program', 'stop_program'] as const
 
-export type ServiceAppCommandType = (typeof SERVICE_APP_COMMAND_TYPES)[number]
+type ServiceAppCommandType = (typeof SERVICE_APP_COMMAND_TYPES)[number]
 
 /** Fallback toast title. Keep in sync with `DEFAULT_NOTIFY_TITLE` in
  * `backend/src/homepot/agent/utils/command_poller.py`. */
@@ -33,7 +33,7 @@ export interface PendingServiceCommand {
   payload?: unknown
 }
 
-export type ServiceCommandPlan =
+type ServiceCommandPlan =
   | { kind: 'update' }
   | { kind: 'rollback' }
   | { kind: 'notify'; title: string; message: string }

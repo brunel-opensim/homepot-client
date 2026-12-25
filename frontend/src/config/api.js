@@ -10,8 +10,8 @@
  * helpers produce root-relative URLs then.
  */
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-export const API_VERSION = 'v1';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const API_VERSION = 'v1';
 export const API_PREFIX = `${API_BASE_URL}/api/${API_VERSION}`;
 
 /**

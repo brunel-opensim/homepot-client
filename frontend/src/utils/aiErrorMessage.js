@@ -82,5 +82,3 @@ export function aiErrorMessage(error) {
 
   return detail || 'The AI assistant could not be reached. Please try again.';
 }
-
-export default aiErrorMessage;

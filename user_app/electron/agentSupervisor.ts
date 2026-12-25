@@ -11,7 +11,7 @@
  * Kept free of Electron imports so the decision logic is unit-testable.
  */
 
-export interface CrashLoopPolicy {
+interface CrashLoopPolicy {
   /** Maximum automatic restarts allowed within `windowMs`. */
   maxRestarts: number
   /** Rolling window (ms) in which `maxRestarts` is counted. */
@@ -32,7 +32,7 @@ export const DEFAULT_CRASH_LOOP_POLICY: CrashLoopPolicy = {
  */
 export const AGENT_SHUTDOWN_GRACE_MS = 35_000
 
-export type AgentExitDecision =
+type AgentExitDecision =
   | { kind: 'intentional' }
   | { kind: 'restart' }
   | { kind: 'crash-loop-limit' }

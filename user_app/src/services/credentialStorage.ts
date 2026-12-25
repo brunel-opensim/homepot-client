@@ -98,9 +98,9 @@ declare global {
 // Types
 // ---------------------------------------------------------------------------
 
-export type BuildMode = 'packaged' | 'source' | 'none'
+type BuildMode = 'packaged' | 'source' | 'none'
 
-export interface SourceUpdateInfo {
+interface SourceUpdateInfo {
   mode: 'source'
   root: string
   branch: string
@@ -125,7 +125,7 @@ export type UpdateState =
   | { kind: 'error'; message: string }
   | { kind: 'disabled'; reason?: string }
 
-export interface UpdateCheckResult {
+interface UpdateCheckResult {
   mode: BuildMode
   status: 'checking' | 'available' | 'not-available' | 'disabled' | 'error'
   currentVersion?: string
@@ -142,7 +142,7 @@ export interface UpdateStatePayload {
   lastCheckedAt?: string | null
 }
 
-export interface DeviceCredentials {
+interface DeviceCredentials {
   deviceId: string
   apiKey: string
   siteId?: string
@@ -158,7 +158,7 @@ export interface DeviceCredentials {
 // Abstract interface
 // ---------------------------------------------------------------------------
 
-export interface CredentialStorage {
+interface CredentialStorage {
   /** Persist credentials after a successful provision or claim. */
   save(creds: DeviceCredentials): Promise<void>
 
@@ -301,7 +301,7 @@ export class AndroidKeystoreStorage implements CredentialStorage {
  * with ``0600`` permissions.  Falls back to ``SimulationStorage`` if the
  * filesystem API is unavailable (browser environment).
  */
-export class LinuxFileStorage implements CredentialStorage {
+class LinuxFileStorage implements CredentialStorage {
   private fallback: SimulationStorage
   private filePath = ''
 
@@ -432,7 +432,7 @@ export class LinuxFileStorage implements CredentialStorage {
 // Electron IPC storage (native desktop)
 // ---------------------------------------------------------------------------
 
-export class ElectronStorage implements CredentialStorage {
+class ElectronStorage implements CredentialStorage {
   private api: NonNullable<Window['electronAPI']>['credentials']
 
   constructor() {
