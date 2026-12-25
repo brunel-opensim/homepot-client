@@ -66,7 +66,10 @@ directly, and it is the source for the Windows and macOS icons (as well as the
 Android launcher assets and the Electron tray icons). After you change
 it you must regenerate `resources/windows/icon.ico` and
 `resources/macos/icon.icns` from it, then repackage — icons are baked in at
-build time, not read at runtime.
+build time, not read at runtime. The macOS `.icns` must include the 1024px
+(`icon_512x512@2x.png` / `ic10`) representation for modern Retina displays.
+Source Electron runs apply the master icon at runtime on macOS and Windows so
+development launches do not show the default Electron icon.
 
 ### Regenerate + repackage (manual)
 

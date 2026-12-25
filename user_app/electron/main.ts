@@ -878,15 +878,48 @@ function getAssetPath(...segments: string[]): string {
   return path.join(__dirname, ...segments)
 }
 
+/** Resolve a repo resource from source, dev-server, or preview launches. */
+function getSourceResourcePath(...segments: string[]): string | null {
+  const roots = [
+    process.env.VITE_DEV_SERVER_URL ? process.cwd() : '',
+    path.join(getProjectRoot(), 'user_app'),
+    path.join(__dirname, '..'),
+  ].filter(Boolean)
+  for (const root of roots) {
+    const candidate = path.join(root, ...segments)
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+/**
+ * Use the master HOMEPOT shield in the macOS Dock when running from source.
+ * Packaged builds already carry resources/macos/icon.icns in their bundle.
+ */
+function applySourceAppIcon(): void {
+  if (process.platform !== 'darwin' || app.isPackaged || !app.dock) return
+  const iconPath = getSourceResourcePath('resources', 'icon.png')
+  if (!iconPath) return
+  const icon = nativeImage.createFromPath(iconPath)
+  if (!icon.isEmpty()) app.dock.setIcon(icon)
+}
+
 let hiddenLoginLaunch = false
 
 function createWindow() {
+  const sourceIcon = !app.isPackaged
+    ? getSourceResourcePath(
+        'resources',
+        ...(process.platform === 'win32' ? ['windows', 'icon.ico'] : ['icon.png']),
+      )
+    : null
   mainWindow = new BrowserWindow({
     width: 420,
     height: 740,
     resizable: false,
     fullscreenable: false,
     title: 'HOMEPOT Agent',
+    ...(sourceIcon ? { icon: sourceIcon } : {}),
     // The window is created hidden and revealed in ready-to-show. When the app
     // was launched by the login item (wasOpenedAtLogin) it is left in the tray
     // until the operator opens it — macOS 13+ ignores the deprecated
@@ -3046,6 +3079,10 @@ function pollForCredentials(credsPath: string, timeoutMs: number): Promise<Recor
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.homepot.agent')
+  }
+  applySourceAppIcon()
   const isFirstLaunch = !fs.existsSync(getAppLogFile())
   if (isFirstLaunch) {
     recordAppEvent('info', 'installation', 'Installation completed; HOMEPOT Agent launched for the first time')
