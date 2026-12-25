@@ -550,6 +550,189 @@ function pendingApprovalCount(plans) {
   return plans.filter((plan) => plan.status === 'pending_approval').length;
 }
 
+function planTargets(plan) {
+  return [...new Set((plan.steps || []).map((step) => step.target_device_id))].filter(Boolean);
+}
+
+function executionBarClass(status) {
+  if (status === 'succeeded') return 'bg-green-500';
+  if (status === 'failed' || status === 'rolled_back') return 'bg-red-500';
+  return 'bg-blue-500 animate-pulse';
+}
+
+function executionWidth(plan) {
+  if (['succeeded', 'failed', 'rolled_back'].includes(plan.status)) return '100%';
+  if (plan.steps && plan.steps.length > 0) {
+    const done = plan.steps.filter((step) => step.status === 'done').length;
+    return `${Math.round((done / plan.steps.length) * 100)}%`;
+  }
+  return '10%';
+}
+
+function PlanStepsList({ planId, steps = [], busy, onApproveStep }) {
+  return (
+    <div className="space-y-1.5">
+      {steps.map((step) => (
+        <div
+          key={`${planId}-${step.seq}`}
+          className="flex flex-wrap items-center gap-2 text-xs text-gray-400"
+        >
+          <Cpu className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+          <span className="font-mono text-gray-200">{step.action}</span>
+          <span className="text-gray-500">→</span>
+          <span className="font-mono text-gray-300 truncate">{step.target_device_id}</span>
+          {step.status !== 'pending' && <AIStatusBadge status={step.status} />}
+          {step.status === 'awaiting_approval' && (
+            <Button
+              size="sm"
+              onClick={() => onApproveStep(step)}
+              disabled={busy}
+              className="h-6 px-2 text-xs bg-teal-600 text-white hover:bg-teal-700"
+            >
+              <CheckCircle className="h-3 w-3 mr-1" />
+              Approve step
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PlanExecutionProgress({ plan }) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-2 text-xs text-gray-400 mb-1">
+        <Loader2 className="h-3 w-3 animate-spin text-blue-400" />
+        <span>Executing... {plan.status}</span>
+      </div>
+      <div className="h-1.5 w-full rounded-full bg-gray-800 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all duration-500 ${executionBarClass(plan.status)}`}
+          style={{ width: executionWidth(plan) }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PlanDryRunResult({ result }) {
+  return (
+    <div className="mt-2 rounded-md border border-border bg-[#0b0e13] p-3 text-xs space-y-1">
+      <div className="flex items-center gap-2">
+        <span className="text-gray-400">Dry run:</span>
+        <span className={result.policy?.allowed ? 'text-green-400' : 'text-red-400'}>
+          {result.policy?.allowed ? 'policy OK' : 'policy blocked'}
+        </span>
+      </div>
+      {(result.steps || []).map((step, idx) => (
+        <div key={idx} className="flex flex-wrap gap-2 text-gray-300">
+          <span className="font-mono">{step.action}</span>
+          <span className="text-gray-500">→</span>
+          <span className="font-mono text-gray-400">{step.target_device_id}</span>
+          <span className={step.policy_allowed ? 'text-green-400' : 'text-red-400'}>
+            {step.policy_allowed ? 'allowed' : 'blocked'}
+          </span>
+          {step.predicted_change && (
+            <span className="text-gray-500">{JSON.stringify(step.predicted_change)}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PlanMeta({ plan, targets }) {
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+      <span className="font-mono">{plan.plan_id}</span>
+      {targets.length > 0 && <span>devices: {targets.join(', ')}</span>}
+      {typeof plan.trust?.score === 'number' && (
+        <span>
+          trust {Math.round(plan.trust.score * 100)}% ({plan.trust.mode})
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PlanActions({
+  plan,
+  busy,
+  dryRunning,
+  onApprove,
+  onReject,
+  onExecute,
+  onExecuteAndWait,
+  onDryRun,
+}) {
+  const reviewable = plan.status === 'pending_approval';
+  const executable = plan.status === 'approved';
+  return (
+    <div className="flex md:flex-col gap-2 shrink-0">
+      {reviewable && (
+        <>
+          <Button
+            size="sm"
+            onClick={onApprove}
+            disabled={busy}
+            className="bg-teal-600 text-white hover:bg-teal-700"
+          >
+            <CheckCircle className="h-4 w-4 mr-1" />
+            Approve
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onReject}
+            disabled={busy}
+            className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+          >
+            <XCircle className="h-4 w-4 mr-1" />
+            Reject
+          </Button>
+        </>
+      )}
+      {executable && (
+        <>
+          <Button
+            size="sm"
+            onClick={onExecute}
+            disabled={busy}
+            className="bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            <PlayCircle className="h-4 w-4 mr-1" />
+            Execute
+          </Button>
+          <Button
+            size="sm"
+            onClick={onExecuteAndWait}
+            disabled={busy}
+            className="bg-emerald-600 text-white hover:bg-emerald-700"
+          >
+            <PlayCircle className="h-4 w-4 mr-1" />
+            Execute &amp; wait
+          </Button>
+        </>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onDryRun}
+        disabled={busy || dryRunning}
+        className="text-gray-300 hover:text-white hover:bg-gray-700/40"
+      >
+        {dryRunning ? (
+          <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+        ) : (
+          <Activity className="h-4 w-4 mr-1" />
+        )}
+        Dry run
+      </Button>
+    </div>
+  );
+}
+
 function PlanCard({
   plan,
   busy,
@@ -564,8 +747,7 @@ function PlanCard({
 }) {
   const [dryRunResult, setDryRunResult] = useState(null);
   const [dryRunning, setDryRunning] = useState(false);
-  const reviewable = plan.status === 'pending_approval';
-  const executable = plan.status === 'approved';
+  const targets = planTargets(plan);
 
   const handleDryRun = async () => {
     setDryRunning(true);
@@ -578,9 +760,6 @@ function PlanCard({
       setDryRunning(false);
     }
   };
-  const targets = [...new Set((plan.steps || []).map((step) => step.target_device_id))].filter(
-    Boolean
-  );
 
   return (
     <Card
@@ -606,160 +785,29 @@ function PlanCard({
 
           <p className="text-sm text-gray-200">{plan.rationale || 'No rationale provided.'}</p>
 
-          <div className="space-y-1.5">
-            {(plan.steps || []).map((step) => (
-              <div
-                key={`${plan.plan_id}-${step.seq}`}
-                className="flex flex-wrap items-center gap-2 text-xs text-gray-400"
-              >
-                <Cpu className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-                <span className="font-mono text-gray-200">{step.action}</span>
-                <span className="text-gray-500">→</span>
-                <span className="font-mono text-gray-300 truncate">{step.target_device_id}</span>
-                {step.status !== 'pending' && <AIStatusBadge status={step.status} />}
-                {step.status === 'awaiting_approval' && (
-                  <Button
-                    size="sm"
-                    onClick={() => onApproveStep(step)}
-                    disabled={busy}
-                    className="h-6 px-2 text-xs bg-teal-600 text-white hover:bg-teal-700"
-                  >
-                    <CheckCircle className="h-3 w-3 mr-1" />
-                    Approve step
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
+          <PlanStepsList
+            planId={plan.plan_id}
+            steps={plan.steps}
+            busy={busy}
+            onApproveStep={onApproveStep}
+          />
 
-          {isExecuting && (
-            <div className="mt-2">
-              <div className="flex items-center gap-2 text-xs text-gray-400 mb-1">
-                <Loader2 className="h-3 w-3 animate-spin text-blue-400" />
-                <span>Executing... {plan.status}</span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-gray-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    plan.status === 'succeeded'
-                      ? 'bg-green-500'
-                      : plan.status === 'failed' || plan.status === 'rolled_back'
-                        ? 'bg-red-500'
-                        : 'bg-blue-500 animate-pulse'
-                  }`}
-                  style={{
-                    width:
-                      plan.status === 'succeeded' ||
-                      plan.status === 'failed' ||
-                      plan.status === 'rolled_back'
-                        ? '100%'
-                        : plan.steps && plan.steps.length > 0
-                          ? `${Math.round((plan.steps.filter((st) => st.status === 'done').length / plan.steps.length) * 100)}%`
-                          : '10%',
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {dryRunResult && (
-            <div className="mt-2 rounded-md border border-border bg-[#0b0e13] p-3 text-xs space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-gray-400">Dry run:</span>
-                <span className={dryRunResult.policy?.allowed ? 'text-green-400' : 'text-red-400'}>
-                  {dryRunResult.policy?.allowed ? 'policy OK' : 'policy blocked'}
-                </span>
-              </div>
-              {(dryRunResult.steps || []).map((step, idx) => (
-                <div key={idx} className="flex flex-wrap gap-2 text-gray-300">
-                  <span className="font-mono">{step.action}</span>
-                  <span className="text-gray-500">→</span>
-                  <span className="font-mono text-gray-400">{step.target_device_id}</span>
-                  <span className={step.policy_allowed ? 'text-green-400' : 'text-red-400'}>
-                    {step.policy_allowed ? 'allowed' : 'blocked'}
-                  </span>
-                  {step.predicted_change && (
-                    <span className="text-gray-500">{JSON.stringify(step.predicted_change)}</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
+          {isExecuting && <PlanExecutionProgress plan={plan} />}
+          {dryRunResult && <PlanDryRunResult result={dryRunResult} />}
           {plan.outcome && <OutcomeLine outcome={plan.outcome} />}
-
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-            <span className="font-mono">{plan.plan_id}</span>
-            {targets.length > 0 && <span>devices: {targets.join(', ')}</span>}
-            {typeof plan.trust?.score === 'number' && (
-              <span>
-                trust {Math.round(plan.trust.score * 100)}% ({plan.trust.mode})
-              </span>
-            )}
-          </div>
+          <PlanMeta plan={plan} targets={targets} />
         </div>
 
-        <div className="flex md:flex-col gap-2 shrink-0">
-          {reviewable && (
-            <>
-              <Button
-                size="sm"
-                onClick={onApprove}
-                disabled={busy}
-                className="bg-teal-600 text-white hover:bg-teal-700"
-              >
-                <CheckCircle className="h-4 w-4 mr-1" />
-                Approve
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onReject}
-                disabled={busy}
-                className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
-              >
-                <XCircle className="h-4 w-4 mr-1" />
-                Reject
-              </Button>
-            </>
-          )}
-          {executable && (
-            <Button
-              size="sm"
-              onClick={onExecute}
-              disabled={busy}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
-            >
-              <PlayCircle className="h-4 w-4 mr-1" />
-              Execute
-            </Button>
-          )}
-          {executable && (
-            <Button
-              size="sm"
-              onClick={onExecuteAndWait}
-              disabled={busy}
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
-            >
-              <PlayCircle className="h-4 w-4 mr-1" />
-              Execute &amp; wait
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleDryRun}
-            disabled={busy || dryRunning}
-            className="text-gray-300 hover:text-white hover:bg-gray-700/40"
-          >
-            {dryRunning ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-            ) : (
-              <Activity className="h-4 w-4 mr-1" />
-            )}
-            Dry run
-          </Button>
-        </div>
+        <PlanActions
+          plan={plan}
+          busy={busy}
+          dryRunning={dryRunning}
+          onApprove={onApprove}
+          onReject={onReject}
+          onExecute={onExecute}
+          onExecuteAndWait={onExecuteAndWait}
+          onDryRun={handleDryRun}
+        />
       </div>
     </Card>
   );
