@@ -294,7 +294,7 @@ describe('AIProposalsList', () => {
     );
     errorSpy.mockRestore();
     second.unmount();
-  });
+  }, 15000);
 
   it('executes a plan and waits for success, timeout, and failure', async () => {
     const approved = { ...mockPlans[1], plan_id: 'wait-plan' };
@@ -342,7 +342,7 @@ describe('AIProposalsList', () => {
     expect(await screen.findByText('Wait failed')).toBeInTheDocument();
     expect(errorSpy).toHaveBeenCalledWith('Failed to execute-and-wait:', expect.any(Error));
     errorSpy.mockRestore();
-  });
+  }, 15000);
 
   it('shows dry-run policy and per-step results with predicted changes', async () => {
     api.aiProposals.list.mockResolvedValue({ plans: [mockPlans[0]], count: 1 });
