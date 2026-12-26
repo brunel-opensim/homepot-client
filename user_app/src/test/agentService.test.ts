@@ -1,0 +1,655 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  app: { isPackaged: true },
+  notificationCtor: vi.fn(),
+  notificationShow: vi.fn(),
+  fs: {
+    readFileSync: vi.fn(),
+    existsSync: vi.fn(),
+    mkdirSync: vi.fn(),
+    writeFileSync: vi.fn(),
+    chmodSync: vi.fn(),
+    rmSync: vi.fn(),
+  },
+  execFileSync: vi.fn(),
+  spawn: vi.fn(),
+  randomBytes: vi.fn(),
+  recordAppEvent: vi.fn(),
+  packagedBinary: vi.fn(),
+  paths: {
+    AGENT_DIR: '/machine/homepot/agent',
+    AGENT_IPC_TOKEN_FILE: '/machine/homepot/agent/ipc-token',
+    CREDENTIALS_DIR: '/home/tester/.homepot',
+  },
+  managedElevationStatus: vi.fn(),
+  runWindowsElevationOp: vi.fn(),
+  runOneShotUpdate: vi.fn(),
+  runRollback: vi.fn(),
+  fetch: vi.fn(),
+}))
+
+vi.mock('electron', () => ({
+  app: mocks.app,
+  Notification: class {
+    constructor(options: Record<string, unknown>) {
+      mocks.notificationCtor(options)
+    }
+    show() {
+      mocks.notificationShow()
+    }
+  },
+}))
+
+vi.mock('node:fs', () => ({ default: mocks.fs }))
+
+vi.mock('node:child_process', () => ({
+  default: {
+    execFileSync: (...args: unknown[]) => mocks.execFileSync(...args),
+    spawn: (...args: unknown[]) => mocks.spawn(...args),
+  },
+  execFileSync: (...args: unknown[]) => mocks.execFileSync(...args),
+  spawn: (...args: unknown[]) => mocks.spawn(...args),
+}))
+
+vi.mock('node:crypto', () => ({
+  default: { randomBytes: (...args: unknown[]) => mocks.randomBytes(...args) },
+  randomBytes: (...args: unknown[]) => mocks.randomBytes(...args),
+}))
+
+vi.mock('../../electron/appLog', () => ({
+  recordAppEvent: (...args: unknown[]) => mocks.recordAppEvent(...args),
+}))
+
+vi.mock('../../electron/appPaths', () => ({
+  packagedBinary: (...args: unknown[]) => mocks.packagedBinary(...args),
+}))
+
+vi.mock('../../electron/credentials', () => ({
+  get AGENT_DIR() {
+    return mocks.paths.AGENT_DIR
+  },
+  get AGENT_IPC_TOKEN_FILE() {
+    return mocks.paths.AGENT_IPC_TOKEN_FILE
+  },
+  get CREDENTIALS_DIR() {
+    return mocks.paths.CREDENTIALS_DIR
+  },
+}))
+
+vi.mock('../../electron/managedElevation', () => ({
+  managedElevationStatus: (...args: unknown[]) => mocks.managedElevationStatus(...args),
+  runWindowsElevationOp: (...args: unknown[]) => mocks.runWindowsElevationOp(...args),
+}))
+
+vi.mock('../../electron/updater', () => ({
+  runOneShotUpdate: (...args: unknown[]) => mocks.runOneShotUpdate(...args),
+  runRollback: (...args: unknown[]) => mocks.runRollback(...args),
+}))
+
+interface ServiceModule {
+  AGENT_IPC_HOST: string
+  AGENT_IPC_PORT: number
+  configureAgentService: (hooks: {
+    writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
+    notifyDeviceUnpaired: () => void
+  }) => void
+  agentServiceRunning: (force?: boolean) => boolean
+  agentServiceInstalled: () => boolean
+  readOrCreateAgentIpcToken: () => string
+  startServiceCommandExecutor: () => void
+  ensureAgentService: () => Promise<{ installed: boolean; reason: string | null }>
+  removeAgentService: () => Promise<boolean>
+  stopAgentServiceForUpdate: () => Promise<void>
+  markServiceUpdateInProgress: () => void
+}
+
+const originalPlatform = process.platform
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+}
+
+async function flushPromises(rounds = 100): Promise<void> {
+  for (let index = 0; index < rounds; index += 1) await Promise.resolve()
+}
+
+let service: ServiceModule
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  vi.resetAllMocks()
+  vi.stubGlobal('fetch', (...args: unknown[]) => mocks.fetch(...args))
+  mocks.app.isPackaged = true
+  mocks.fs.readFileSync.mockReturnValue('token-1\n')
+  mocks.fs.existsSync.mockReturnValue(false)
+  mocks.execFileSync.mockReturnValue('STATE : 4 RUNNING')
+  mocks.spawn.mockReturnValue({ pid: 4242, unref: vi.fn() })
+  mocks.randomBytes.mockReturnValue({ toString: () => 'minted-token' })
+  mocks.packagedBinary.mockReturnValue(null)
+  mocks.managedElevationStatus.mockReturnValue({ provisioned: true })
+  mocks.runWindowsElevationOp.mockResolvedValue({ ok: true, stdout: '', stderr: '' })
+  mocks.fetch.mockImplementation((url: string) => {
+    if (String(url).endsWith('/ipc/commands/pending')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => [] })
+    }
+    return Promise.resolve({ ok: true, status: 200 })
+  })
+  mocks.runOneShotUpdate.mockResolvedValue({})
+  mocks.runRollback.mockResolvedValue({})
+  setPlatform(originalPlatform)
+  vi.resetModules()
+  service = (await import('../../electron/agentService')) as ServiceModule
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  setPlatform(originalPlatform)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('agentService windows service and token helpers', () => {
+  it('queries and caches Windows service state and installation state', () => {
+    expect(service.agentServiceRunning()).toBe(false)
+    expect(service.agentServiceInstalled()).toBe(false)
+
+    setPlatform('win32')
+    mocks.execFileSync.mockReturnValueOnce('STATE : 4 RUNNING')
+    expect(service.agentServiceRunning()).toBe(true)
+    expect(service.agentServiceRunning()).toBe(true)
+    expect(mocks.execFileSync).toHaveBeenCalledTimes(1)
+
+    mocks.execFileSync.mockReturnValueOnce('STATE : 1 STOPPED')
+    expect(service.agentServiceRunning(true)).toBe(false)
+    expect(mocks.execFileSync).toHaveBeenCalledTimes(2)
+
+    mocks.execFileSync.mockReturnValueOnce('STATE : 2 START_PENDING')
+    expect(service.agentServiceRunning(true)).toBe(true)
+    expect(service.agentServiceInstalled()).toBe(true)
+
+    mocks.execFileSync.mockImplementationOnce(() => {
+      throw new Error('missing service')
+    })
+    expect(service.agentServiceInstalled()).toBe(false)
+  })
+
+  it('reads an existing IPC token or mints and persists a new one', () => {
+    expect(service.readOrCreateAgentIpcToken()).toBe('token-1')
+
+    mocks.fs.readFileSync.mockImplementationOnce(() => {
+      throw new Error('missing token')
+    })
+    mocks.fs.existsSync.mockReturnValue(false)
+    expect(service.readOrCreateAgentIpcToken()).toBe('minted-token')
+    expect(mocks.fs.mkdirSync).toHaveBeenCalledWith(mocks.paths.AGENT_DIR, {
+      recursive: true,
+      mode: 0o700,
+    })
+    expect(mocks.fs.writeFileSync).toHaveBeenCalledWith(
+      mocks.paths.AGENT_IPC_TOKEN_FILE,
+      'minted-token',
+      { mode: 0o600 },
+    )
+    expect(mocks.fs.chmodSync).toHaveBeenCalledWith(mocks.paths.AGENT_IPC_TOKEN_FILE, 0o600)
+
+    mocks.fs.readFileSync.mockImplementationOnce(() => {
+      throw new Error('missing token')
+    })
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.fs.writeFileSync.mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    expect(service.readOrCreateAgentIpcToken()).toBe('minted-token')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not persist the agent IPC token: Error: disk full',
+    )
+  })
+})
+
+describe('agentService command executor', () => {
+  it('drains pending app commands and posts their results', async () => {
+    const commands = [
+      { command_id: 'lock-1', command_type: 'lock_screen', payload: {} },
+      {
+        command_id: 'start-1',
+        command_type: 'start_program',
+        payload: { path: '/usr/bin/app', args: ['--x'], working_dir: '/tmp' },
+      },
+      { command_id: 'stop-pid', command_type: 'stop_program', payload: { data: { pid: '42' } } },
+      {
+        command_id: 'stop-name',
+        command_type: 'stop_program',
+        payload: { data: { program: 'app.exe' } },
+      },
+      { command_id: 'notify-1', command_type: 'notify_user', payload: { message: 'Hello' } },
+      { command_id: 'update-1', command_type: 'update_app', payload: {} },
+      { command_id: 'rollback-1', command_type: 'rollback_app', payload: {} },
+      { command_id: 'fail-1', command_type: 'notify_user', payload: {} },
+      { command_id: 'ignore-1', command_type: 'run_command', payload: {} },
+      { command_id: '', command_type: 'update_app', payload: {} },
+      { command_id: 'ignore-1', command_type: 'run_command', payload: {} },
+    ]
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/ipc/commands/pending')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => commands })
+      }
+      if (String(init?.body ?? '').includes('"lock-1"')) {
+        return Promise.resolve({ ok: true, status: 200 })
+      }
+      return Promise.resolve({ ok: true, status: 200 })
+    })
+    mocks.execFileSync.mockImplementation((command: string, args: string[]) => {
+      if (command === 'taskkill' && args.includes('/IM')) throw new Error('no process')
+      return ''
+    })
+
+    service.startServiceCommandExecutor()
+    service.startServiceCommandExecutor()
+    await flushPromises()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Agent service detected; polling the agent IPC queue for app commands',
+    )
+    expect(mocks.execFileSync).toHaveBeenCalledWith(
+      'rundll32.exe',
+      ['user32.dll,LockWorkStation'],
+      expect.objectContaining({ stdio: 'ignore' }),
+    )
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      '/usr/bin/app',
+      ['--x'],
+      expect.objectContaining({ cwd: '/tmp', detached: true, stdio: 'ignore' }),
+    )
+    expect(mocks.notificationCtor).toHaveBeenCalledWith({
+      title: 'Notification from HOMEPOT',
+      body: 'Hello',
+      timeoutType: 'never',
+    })
+    expect(mocks.notificationShow).toHaveBeenCalled()
+    expect(mocks.runOneShotUpdate).toHaveBeenCalledWith('update-1')
+    expect(mocks.runRollback).toHaveBeenCalledWith('rollback-1')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Ignoring command ignore-1: not an app command: run_command',
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'error',
+      'agent',
+      "Command fail-1 rejected: A 'message' value is required",
+    )
+
+    const resultCalls = mocks.fetch.mock.calls.filter(([url]) => String(url).includes('/result'))
+    const decoded = resultCalls.map(([url, init]) => ({
+      url: String(url),
+      body: JSON.parse(String((init as RequestInit).body)),
+    }))
+    expect(decoded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          url: expect.stringContaining('/ipc/commands/lock-1/result'),
+          body: { status: 'completed', result: { message: 'screen locked' } },
+        }),
+        expect.objectContaining({
+          body: {
+            status: 'completed',
+            result: { message: 'program started', pid: 4242 },
+          },
+        }),
+        expect.objectContaining({
+          body: {
+            status: 'completed',
+            result: { message: 'program stopped', pid: 42, killed: 1 },
+          },
+        }),
+        expect.objectContaining({
+          body: {
+            status: 'completed',
+            result: { message: 'process not running', killed: 0 },
+          },
+        }),
+        expect.objectContaining({
+          body: { status: 'completed', result: { message: 'notification sent' } },
+        }),
+        expect.objectContaining({
+          body: { status: 'completed', result: { message: 'update initiated' } },
+        }),
+        expect.objectContaining({
+          body: { status: 'completed', result: { message: 'rollback initiated' } },
+        }),
+      ]),
+    )
+    // The stop_program by name reports the failed taskkill as not running.
+    expect(decoded.some((entry) => entry.body.result?.killed === 0)).toBe(true)
+    expect(decoded.some((entry) => entry.body.status === 'failed')).toBe(true)
+    expect(mocks.fetch.mock.calls.some(([url]) => String(url).includes('ignore-1'))).toBe(false)
+
+    const pendingCallsBefore = mocks.fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith('/ipc/commands/pending'),
+    ).length
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    const pendingCallsAfter = mocks.fetch.mock.calls.filter(([url]) =>
+      String(url).endsWith('/ipc/commands/pending'),
+    ).length
+    expect(pendingCallsAfter).toBe(pendingCallsBefore + 1)
+  })
+
+  it('handles command failures and IPC response failure modes', async () => {
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation((command: string) => {
+      if (command === 'rundll32.exe') throw new Error('lock unavailable')
+      if (command === 'taskkill') return 'SUCCESS'
+      throw new Error('service missing')
+    })
+    mocks.spawn.mockImplementationOnce(() => {
+      throw new Error('spawn failed')
+    })
+    mocks.notificationCtor.mockImplementationOnce(() => {
+      throw new Error('no notifications')
+    })
+    const commands = [
+      { command_id: 'lock-fail', command_type: 'lock_screen', payload: {} },
+      { command_id: 'start-fail', command_type: 'start_program', payload: { path: '/bad' } },
+      { command_id: 'stop-ok', command_type: 'stop_program', payload: { data: { pid: 7 } } },
+      { command_id: 'notify-fail', command_type: 'notify_user', payload: { message: 'still ok' } },
+    ]
+    let pendingMode: 'commands' | '401' | '500' | 'reject' = 'commands'
+    mocks.fetch.mockImplementation((url: string) => {
+      if (String(url).endsWith('/ipc/commands/pending')) {
+        if (pendingMode === '401') return Promise.resolve({ ok: false, status: 401 })
+        if (pendingMode === '500') return Promise.resolve({ ok: false, status: 500 })
+        if (pendingMode === 'reject') return Promise.reject(new Error('ipc down'))
+        return Promise.resolve({ ok: true, status: 200, json: async () => commands })
+      }
+      return Promise.resolve({ ok: true, status: 200 })
+    })
+    mocks.runWindowsElevationOp.mockResolvedValue({ ok: true })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Lock screen failed: Error: lock unavailable',
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Start program failed: Error: spawn failed',
+    )
+    expect(
+      mocks.fetch.mock.calls.some(
+        ([url, init]) =>
+          String(url).includes('/lock-fail/result') &&
+          String((init as RequestInit).body).includes('"status":"failed"'),
+      ),
+    ).toBe(true)
+
+    pendingMode = '401'
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'error',
+      'agent',
+      'Agent IPC rejected the app token (401); restart the HomepotAgent service so it picks up the current agent config',
+    )
+    const errorCountAfterAuth = mocks.recordAppEvent.mock.calls.filter(
+      ([level]) => level === 'error',
+    ).length
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    expect(mocks.recordAppEvent.mock.calls.filter(([level]) => level === 'error').length).toBe(
+      errorCountAfterAuth,
+    )
+
+    pendingMode = '500'
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+
+    pendingMode = 'reject'
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+    }
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'HomepotAgent service stopped unexpectedly; treating as remote unpair',
+    )
+  })
+
+  it('runs unpair cleanup after the service stops and ignores duplicate handling', async () => {
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('stopped')
+    })
+    mocks.fs.existsSync.mockImplementation(
+      (candidate: string) =>
+        candidate === mocks.paths.AGENT_DIR ||
+        candidate === `${mocks.paths.CREDENTIALS_DIR}/credentials.json`,
+    )
+    mocks.fetch.mockRejectedValue(new Error('ipc down'))
+    const notifyDeviceUnpaired = vi.fn()
+    service.configureAgentService({ writeAgentConfig: vi.fn(), notifyDeviceUnpaired })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+    }
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'HomepotAgent service stopped; running unpair cleanup',
+    )
+    expect(mocks.fs.rmSync).toHaveBeenCalledWith(mocks.paths.AGENT_DIR, {
+      recursive: true,
+      force: true,
+    })
+    expect(mocks.fs.rmSync).toHaveBeenCalledWith(
+      `${mocks.paths.CREDENTIALS_DIR}/credentials.json`,
+      { force: true },
+    )
+    expect(notifyDeviceUnpaired).toHaveBeenCalledTimes(1)
+  })
+
+  it('mints a token and sets the abort header when calling agent IPC', async () => {
+    mocks.fs.readFileSync.mockImplementationOnce(() => {
+      throw new Error('missing')
+    })
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      'http://127.0.0.1:8765/ipc/commands/pending',
+      expect.objectContaining({
+        headers: { 'X-Agent-Token': 'minted-token' },
+        signal: expect.any(AbortSignal),
+      }),
+    )
+  })
+})
+
+describe('agentService install, remove, and update hooks', () => {
+  it('handles every ensureAgentService precondition and install outcome', async () => {
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'only available on Windows',
+    })
+
+    setPlatform('win32')
+    mocks.execFileSync.mockReturnValueOnce('STATE : 4 RUNNING')
+    expect(await service.ensureAgentService()).toEqual({ installed: true, reason: null })
+
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('absent')
+    })
+    mocks.app.isPackaged = false
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'only packaged builds ship the service binary',
+    })
+
+    mocks.app.isPackaged = true
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'the agent service binaries are missing from this build',
+    })
+
+    mocks.packagedBinary.mockImplementation((name: string) => `/resources/bin/${name}`)
+    mocks.managedElevationStatus.mockReturnValueOnce({ provisioned: false })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'managed elevation is not provisioned (Manage device)',
+    })
+
+    const writeAgentConfig = vi.fn((): string | null => null)
+    service.configureAgentService({ writeAgentConfig, notifyDeviceUnpaired: vi.fn() })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'the agent config could not be written',
+    })
+
+    writeAgentConfig.mockReturnValue('/config.json')
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({
+      ok: false,
+      error: '',
+      stderr: '',
+      stdout: '',
+    })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'unknown error',
+    })
+
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({
+      ok: false,
+      error: 'denied',
+      stderr: '',
+      stdout: '',
+    })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'denied',
+    })
+
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({ ok: true })
+    expect(await service.ensureAgentService()).toEqual({ installed: true, reason: null })
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Installed the HomepotAgent service; the agent now starts at boot, before login',
+    )
+  })
+
+  it('removes the service, reports failures, and stops the executor', async () => {
+    expect(await service.removeAgentService()).toBe(false)
+
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('absent')
+    })
+    expect(await service.removeAgentService()).toBe(false)
+
+    mocks.execFileSync.mockReturnValue('STATE : 4 RUNNING')
+    mocks.packagedBinary.mockImplementation((name: string) => `/resources/bin/${name}`)
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({
+      ok: false,
+      error: '',
+      stderr: 'stop failed',
+      stdout: '',
+    })
+    expect(await service.removeAgentService()).toBe(false)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Agent service removal failed: stop failed',
+    )
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({ ok: true })
+    expect(await service.removeAgentService()).toBe(true)
+    expect(mocks.runWindowsElevationOp).toHaveBeenLastCalledWith(
+      'uninstall-agent-service',
+      JSON.stringify({ service_binary: '/resources/bin/homepot-agent-service' }),
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Removed the HomepotAgent service',
+    )
+  })
+
+  it('stops the service for updates with delay and handles failures', async () => {
+    await expect(service.stopAgentServiceForUpdate()).resolves.toBeUndefined()
+
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('absent')
+    })
+    await expect(service.stopAgentServiceForUpdate()).resolves.toBeUndefined()
+
+    mocks.execFileSync.mockReturnValue('STATE : 4 RUNNING')
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({
+      ok: false,
+      error: 'not allowed',
+    })
+    const failed = service.stopAgentServiceForUpdate()
+    await vi.advanceTimersByTimeAsync(1500)
+    await failed
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not stop the HomepotAgent service before update: not allowed',
+    )
+
+    mocks.runWindowsElevationOp.mockResolvedValueOnce({ ok: true })
+    const succeeded = service.stopAgentServiceForUpdate()
+    await vi.advanceTimersByTimeAsync(1500)
+    await succeeded
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Stopped the HomepotAgent service for update',
+    )
+
+    mocks.runWindowsElevationOp.mockRejectedValueOnce(new Error('ipc broke'))
+    const threw = service.stopAgentServiceForUpdate()
+    await vi.advanceTimersByTimeAsync(1500)
+    await threw
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not stop the HomepotAgent service before update: Error: ipc broke',
+    )
+  })
+
+  it('suppresses unpair detection while an update is in progress', async () => {
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('stopped')
+    })
+    mocks.fetch.mockRejectedValue(new Error('ipc down'))
+    const notifyDeviceUnpaired = vi.fn()
+    service.configureAgentService({ writeAgentConfig: vi.fn(), notifyDeviceUnpaired })
+    service.markServiceUpdateInProgress()
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+    }
+    expect(notifyDeviceUnpaired).not.toHaveBeenCalled()
+  })
+})
