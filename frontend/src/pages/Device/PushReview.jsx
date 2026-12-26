@@ -1202,6 +1202,358 @@ function LifecycleTracker({ commandId, commandType, command, onViewHistory }) {
   );
 }
 
+function buildPayloadPreview({
+  payloadConfig,
+  isSimulator,
+  selectedCommand,
+  template,
+  parsedData,
+}) {
+  return {
+    title: payloadConfig.title,
+    body: payloadConfig.body,
+    data: {
+      ...(isSimulator ? { command: selectedCommand, timestamp: new Date().toISOString() } : {}),
+      ...parsedData,
+    },
+    priority: payloadConfig.priority,
+    ttl_seconds: payloadConfig.ttl,
+    collapse_key: (selectedCommand || template?.action || 'command').toLowerCase(),
+  };
+}
+
+function buildFinalPayload({ payloadPreview, template, isSimulator }) {
+  return {
+    ...payloadPreview,
+    action: template?.action || '',
+    data: {
+      ...payloadPreview.data,
+      ...(isSimulator
+        ? {
+            config_url: payloadPreview.data.url || 'https://config.homepot.io/v1/config.json',
+            config_version: payloadPreview.data.version || '1.0.1',
+          }
+        : {}),
+    },
+  };
+}
+
+function queueButtonState({ sending, jsonError, commandUnsupported, template, missingGroups }) {
+  if (sending) return { disabled: true, content: 'Sending...' };
+  if (!template) return { disabled: true, content: 'No Commands Available' };
+  if (commandUnsupported) {
+    return {
+      disabled: true,
+      content: (
+        <>
+          <ShieldAlert className="h-4 w-4 mr-2" />
+          Not Supported
+        </>
+      ),
+    };
+  }
+  if (missingGroups.length) {
+    return {
+      disabled: Boolean(jsonError),
+      content: (
+        <>
+          <ShieldAlert className="h-4 w-4 mr-2" />
+          Request Access
+        </>
+      ),
+    };
+  }
+  return {
+    disabled: Boolean(jsonError),
+    content: (
+      <>
+        <Rocket className="h-4 w-4 mr-2" />
+        Queue Command
+      </>
+    ),
+  };
+}
+
+function ComposeHeader({
+  device,
+  id,
+  navigate,
+  sending,
+  jsonError,
+  commandUnsupported,
+  template,
+  missingGroups,
+  onRequestAccess,
+  onSend,
+}) {
+  const buttonState = queueButtonState({
+    sending,
+    jsonError,
+    commandUnsupported,
+    template,
+    missingGroups,
+  });
+  const inactiveStyle = jsonError || commandUnsupported || !template;
+  return (
+    <div className="shrink-0 flex items-center justify-between mb-4">
+      <div className="flex items-center gap-4">
+        <Button
+          variant="ghost"
+          onClick={() => navigate(`/device/${id}/history`)}
+          className="pl-0 hover:pl-1 transition-all text-gray-400 hover:text-white hover:bg-transparent"
+        >
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          Back to Push History
+        </Button>
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Compose Command</h1>
+          <div className="text-xs text-slate-400">
+            Target: <span className="text-teal-400">{device?.name}</span> ({id})
+          </div>
+        </div>
+      </div>
+      <Button
+        onClick={missingGroups.length ? onRequestAccess : onSend}
+        disabled={buttonState.disabled}
+        className={`px-4 h-9 ${inactiveStyle ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
+      >
+        {buttonState.content}
+      </Button>
+    </div>
+  );
+}
+
+function CommandTypeSection({
+  availableTemplates,
+  availableTemplateCount,
+  selectedCommand,
+  onSelectCommand,
+  template,
+  deviceFamily,
+}) {
+  return (
+    <div>
+      <label className="block text-xs text-slate-400 mb-1 uppercase tracking-wider">
+        Command Type
+      </label>
+      <div className="grid grid-cols-1 gap-1">
+        {availableTemplateCount === 0 ? (
+          <p
+            className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300"
+            data-testid="no-os-commands"
+          >
+            No commands are available for this device&apos;s operating system
+            {deviceFamily ? ` (${deviceFamily})` : ''}. Commands are shown only for supported OSes.
+          </p>
+        ) : (
+          <>
+            <CommandTypeSelect
+              templates={availableTemplates}
+              value={selectedCommand}
+              onChange={onSelectCommand}
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              {descriptionForTemplate(template, deviceFamily) || 'Custom command'}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PermissionRequirementBanner({
+  template,
+  requiredGroups,
+  missingGroups,
+  commandUnsupported,
+  unsupportedPermissions,
+  groupLabel,
+}) {
+  const needsAttention = !template || missingGroups.length > 0;
+  return (
+    <div
+      className={`border rounded-lg px-3 py-2 text-xs ${
+        needsAttention
+          ? 'border-amber-700/60 bg-amber-950/30 text-amber-300'
+          : 'border-emerald-700/50 bg-emerald-950/20 text-emerald-300'
+      }`}
+    >
+      {!template ? (
+        'No supported command is available for this device OS.'
+      ) : (
+        <>
+          Required: {requiredGroups.map(groupLabel).join(' + ')}
+          {commandUnsupported
+            ? ` — not supported on this device's OS (${unsupportedPermissions.join(', ')} cannot be granted)`
+            : missingGroups.length > 0 &&
+              ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
+        </>
+      )}
+    </div>
+  );
+}
+
+function CommandParametersSection({ commandData, jsonError, onDataChange }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between">
+        <label className="block text-xs text-slate-400 uppercase tracking-wider">
+          Command Parameters (JSON)
+        </label>
+        {jsonError && (
+          <span className="text-xs text-red-400 flex items-center gap-1">
+            <AlertTriangle className="h-3 w-3" /> Invalid JSON
+          </span>
+        )}
+      </div>
+      <div className="relative">
+        <textarea
+          value={commandData}
+          onChange={(e) => onDataChange(e.target.value)}
+          className={`w-full bg-[#020817] border ${jsonError ? 'border-red-500/50' : 'border-[#0e3b3f]'} rounded-lg px-3 py-2 text-xs font-mono text-blue-300 focus:outline-none focus:border-teal-500 transition-all h-48 resize-none leading-relaxed`}
+          spellCheck="false"
+        />
+      </div>
+    </div>
+  );
+}
+
+function NotificationEnvelopeSection({ payloadConfig, onConfigChange }) {
+  const setField = (field, value) => onConfigChange((prev) => ({ ...prev, [field]: value }));
+  return (
+    <div className="pt-3 border-t border-[#0e2f37] space-y-3">
+      <h3 className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center gap-2">
+        <MessageSquare className="h-3 w-3" /> Notification Envelope
+      </h3>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <label className="block text-[10px] text-slate-400 mb-1">Title</label>
+          <input
+            type="text"
+            value={payloadConfig.title}
+            onChange={(e) => setField('title', e.target.value)}
+            className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] text-slate-400 mb-1">Priority</label>
+          <select
+            value={payloadConfig.priority}
+            onChange={(e) => setField('priority', e.target.value)}
+            className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
+          >
+            <option value="high">High (Immediate)</option>
+            <option value="normal">Normal</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[10px] text-slate-400 mb-1">TTL (Seconds)</label>
+          <input
+            type="number"
+            value={payloadConfig.ttl}
+            onChange={(e) => setField('ttl', parseInt(e.target.value))}
+            className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CommandConfigurationPanel({
+  availableTemplates,
+  availableTemplateCount,
+  selectedCommand,
+  onSelectCommand,
+  template,
+  deviceFamily,
+  requiredGroups,
+  missingGroups,
+  commandUnsupported,
+  unsupportedPermissions,
+  groupLabel,
+  commandData,
+  jsonError,
+  onDataChange,
+  payloadConfig,
+  onConfigChange,
+}) {
+  return (
+    <div className="h-full overflow-y-auto pr-1">
+      <div className="bg-[#06181c] border border-[#0e2f37] rounded-xl p-4 h-full flex flex-col">
+        <div className="flex items-center gap-2 mb-4 shrink-0">
+          <Terminal className="h-5 w-5 text-teal-400" />
+          <h2 className="text-md font-medium text-teal-100">Command Configuration</h2>
+        </div>
+
+        <div className="space-y-4 flex-1">
+          <CommandTypeSection
+            availableTemplates={availableTemplates}
+            availableTemplateCount={availableTemplateCount}
+            selectedCommand={selectedCommand}
+            onSelectCommand={onSelectCommand}
+            template={template}
+            deviceFamily={deviceFamily}
+          />
+          <PermissionRequirementBanner
+            template={template}
+            requiredGroups={requiredGroups}
+            missingGroups={missingGroups}
+            commandUnsupported={commandUnsupported}
+            unsupportedPermissions={unsupportedPermissions}
+            groupLabel={groupLabel}
+          />
+          <CommandParametersSection
+            commandData={commandData}
+            jsonError={jsonError}
+            onDataChange={onDataChange}
+          />
+          <NotificationEnvelopeSection
+            payloadConfig={payloadConfig}
+            onConfigChange={onConfigChange}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PayloadPreviewPanel({ template, finalPayload }) {
+  return (
+    <div className="h-full min-h-0">
+      <div className="bg-[#020817] border border-[#1e293b] rounded-xl overflow-hidden flex flex-col h-full">
+        <div className="bg-[#0f172a] px-4 py-3 border-b border-[#1e293b] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <FileJson className="h-4 w-4 text-blue-400" />
+            <span className="text-sm font-medium text-slate-300">Final Payload Preview</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500">Live</span>
+          </div>
+        </div>
+
+        <div className="p-4 overflow-auto flex-1 min-h-0">
+          <pre className="font-mono text-xs text-blue-300 leading-relaxed">
+            {JSON.stringify(
+              { command_type: template?.action || null, payload: finalPayload },
+              null,
+              2
+            )}
+          </pre>
+        </div>
+
+        <div className="bg-[#0f172a]/50 px-4 py-3 border-t border-[#1e293b] shrink-0">
+          <p className="text-xs text-slate-500">
+            This request is queued for the device. The agent switches on <code>command_type</code>{' '}
+            and returns a JSON result.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PushReview() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1396,35 +1748,14 @@ export default function PushReview() {
     : [];
   const commandUnsupported = unsupportedPermissions.length > 0;
 
-  const payloadPreview = {
-    title: payloadConfig.title,
-    body: payloadConfig.body,
-    data: {
-      ...(isSimulator ? { command: selectedCommand, timestamp: new Date().toISOString() } : {}),
-      ...parsedData,
-    },
-    priority: payloadConfig.priority,
-    ttl_seconds: payloadConfig.ttl,
-    collapse_key: (selectedCommand || template?.action || 'command').toLowerCase(),
-  };
-
-  // Build the payload once so the preview below is exactly what handleSend
-  // queues: the envelope, simulator-only fields, and the action/verb that
-  // selects the agent's Python branch (all templates with empty parameters
-  // still need this — e.g. SHUT_DOWN -> action "shutdown").
-  const finalPayload = {
-    ...payloadPreview,
-    action: template?.action || '',
-    data: {
-      ...payloadPreview.data,
-      ...(isSimulator
-        ? {
-            config_url: payloadPreview.data.url || 'https://config.homepot.io/v1/config.json',
-            config_version: payloadPreview.data.version || '1.0.1',
-          }
-        : {}),
-    },
-  };
+  const payloadPreview = buildPayloadPreview({
+    payloadConfig,
+    isSimulator,
+    selectedCommand,
+    template,
+    parsedData,
+  });
+  const finalPayload = buildFinalPayload({ payloadPreview, template, isSimulator });
 
   const handleSend = async () => {
     if (jsonError || !template) return;
@@ -1505,53 +1836,19 @@ export default function PushReview() {
     <div className="h-full bg-gradient-to-b from-[#041014] to-[#03121a] text-slate-200 p-2 font-sans flex flex-col overflow-hidden">
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
       <div className="max-w-content mx-auto w-full h-full flex flex-col">
-        {/* Header */}
-        <div className="shrink-0 flex items-center justify-between mb-4">
-          <div className="flex items-center gap-4">
-            <Button
-              variant="ghost"
-              onClick={() => navigate(`/device/${id}/history`)}
-              className="pl-0 hover:pl-1 transition-all text-gray-400 hover:text-white hover:bg-transparent"
-            >
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Push History
-            </Button>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">Compose Command</h1>
-              <div className="text-xs text-slate-400">
-                Target: <span className="text-teal-400">{device?.name}</span> ({id})
-              </div>
-            </div>
-          </div>
-          <Button
-            onClick={missingGroups.length ? handleRequestAccess : handleSend}
-            disabled={sending || !!jsonError || commandUnsupported || !template}
-            className={`px-4 h-9 ${jsonError || commandUnsupported || !template ? 'bg-slate-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-500 text-white'}`}
-          >
-            {sending ? (
-              'Sending...'
-            ) : !template ? (
-              'No Commands Available'
-            ) : commandUnsupported ? (
-              <>
-                <ShieldAlert className="h-4 w-4 mr-2" />
-                Not Supported
-              </>
-            ) : missingGroups.length ? (
-              <>
-                <ShieldAlert className="h-4 w-4 mr-2" />
-                Request Access
-              </>
-            ) : (
-              <>
-                <Rocket className="h-4 w-4 mr-2" />
-                Queue Command
-              </>
-            )}
-          </Button>
-        </div>
+        <ComposeHeader
+          device={device}
+          id={id}
+          navigate={navigate}
+          sending={sending}
+          jsonError={jsonError}
+          commandUnsupported={commandUnsupported}
+          template={template}
+          missingGroups={missingGroups}
+          onRequestAccess={handleRequestAccess}
+          onSend={handleSend}
+        />
 
-        {/* Live Command Lifecycle Tracker */}
         {trackingCommandId && (
           <LifecycleTracker
             commandId={trackingCommandId}
@@ -1562,165 +1859,25 @@ export default function PushReview() {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0 overflow-hidden">
-          {/* Left Column: Command Builder */}
-          <div className="h-full overflow-y-auto pr-1">
-            <div className="bg-[#06181c] border border-[#0e2f37] rounded-xl p-4 h-full flex flex-col">
-              <div className="flex items-center gap-2 mb-4 shrink-0">
-                <Terminal className="h-5 w-5 text-teal-400" />
-                <h2 className="text-md font-medium text-teal-100">Command Configuration</h2>
-              </div>
-
-              <div className="space-y-4 flex-1">
-                {/* Command Selector */}
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1 uppercase tracking-wider">
-                    Command Type
-                  </label>
-                  <div className="grid grid-cols-1 gap-1">
-                    {availableTemplateCount === 0 ? (
-                      <p
-                        className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-300"
-                        data-testid="no-os-commands"
-                      >
-                        No commands are available for this device&apos;s operating system
-                        {deviceFamily ? ` (${deviceFamily})` : ''}. Commands are shown only for
-                        supported OSes.
-                      </p>
-                    ) : (
-                      <>
-                        <CommandTypeSelect
-                          templates={availableTemplates}
-                          value={selectedCommand}
-                          onChange={setSelectedCommand}
-                        />
-                        <p className="text-[10px] text-slate-500 mt-1">
-                          {descriptionForTemplate(template, deviceFamily) || 'Custom command'}
-                        </p>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div
-                  className={`border rounded-lg px-3 py-2 text-xs ${
-                    !template || missingGroups.length
-                      ? 'border-amber-700/60 bg-amber-950/30 text-amber-300'
-                      : 'border-emerald-700/50 bg-emerald-950/20 text-emerald-300'
-                  }`}
-                >
-                  {!template ? (
-                    'No supported command is available for this device OS.'
-                  ) : (
-                    <>
-                      Required: {requiredGroups.map(groupLabel).join(' + ')}
-                      {commandUnsupported
-                        ? ` — not supported on this device's OS (${unsupportedPermissions.join(', ')} cannot be granted)`
-                        : missingGroups.length > 0 &&
-                          ` — awaiting device-owner approval for ${missingGroups.map(groupLabel).join(' + ')}`}
-                    </>
-                  )}
-                </div>
-
-                {/* JSON Data Editor */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs text-slate-400 uppercase tracking-wider">
-                      Command Parameters (JSON)
-                    </label>
-                    {jsonError && (
-                      <span className="text-xs text-red-400 flex items-center gap-1">
-                        <AlertTriangle className="h-3 w-3" /> Invalid JSON
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <textarea
-                      value={commandData}
-                      onChange={(e) => handleDataChange(e.target.value)}
-                      className={`w-full bg-[#020817] border ${jsonError ? 'border-red-500/50' : 'border-[#0e3b3f]'} rounded-lg px-3 py-2 text-xs font-mono text-blue-300 focus:outline-none focus:border-teal-500 transition-all h-48 resize-none leading-relaxed`}
-                      spellCheck="false"
-                    />
-                  </div>
-                </div>
-
-                {/* Notification Envelope Settings */}
-                <div className="pt-3 border-t border-[#0e2f37] space-y-3">
-                  <h3 className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center gap-2">
-                    <MessageSquare className="h-3 w-3" /> Notification Envelope
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <label className="block text-[10px] text-slate-400 mb-1">Title</label>
-                      <input
-                        type="text"
-                        value={payloadConfig.title}
-                        onChange={(e) =>
-                          setPayloadConfig((prev) => ({ ...prev, title: e.target.value }))
-                        }
-                        className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Priority</label>
-                      <select
-                        value={payloadConfig.priority}
-                        onChange={(e) =>
-                          setPayloadConfig((prev) => ({ ...prev, priority: e.target.value }))
-                        }
-                        className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
-                      >
-                        <option value="high">High (Immediate)</option>
-                        <option value="normal">Normal</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">TTL (Seconds)</label>
-                      <input
-                        type="number"
-                        value={payloadConfig.ttl}
-                        onChange={(e) =>
-                          setPayloadConfig((prev) => ({ ...prev, ttl: parseInt(e.target.value) }))
-                        }
-                        className="w-full bg-[#0a2b2f] border border-[#0e3b3f] rounded-lg px-2 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: JSON Payload Preview */}
-          <div className="h-full min-h-0">
-            <div className="bg-[#020817] border border-[#1e293b] rounded-xl overflow-hidden flex flex-col h-full">
-              <div className="bg-[#0f172a] px-4 py-3 border-b border-[#1e293b] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2">
-                  <FileJson className="h-4 w-4 text-blue-400" />
-                  <span className="text-sm font-medium text-slate-300">Final Payload Preview</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500">Live</span>
-                </div>
-              </div>
-
-              <div className="p-4 overflow-auto flex-1 min-h-0">
-                <pre className="font-mono text-xs text-blue-300 leading-relaxed">
-                  {JSON.stringify(
-                    { command_type: template?.action || null, payload: finalPayload },
-                    null,
-                    2
-                  )}
-                </pre>
-              </div>
-
-              <div className="bg-[#0f172a]/50 px-4 py-3 border-t border-[#1e293b] shrink-0">
-                <p className="text-xs text-slate-500">
-                  This request is queued for the device. The agent switches on{' '}
-                  <code>command_type</code> and returns a JSON result.
-                </p>
-              </div>
-            </div>
-          </div>
+          <CommandConfigurationPanel
+            availableTemplates={availableTemplates}
+            availableTemplateCount={availableTemplateCount}
+            selectedCommand={selectedCommand}
+            onSelectCommand={setSelectedCommand}
+            template={template}
+            deviceFamily={deviceFamily}
+            requiredGroups={requiredGroups}
+            missingGroups={missingGroups}
+            commandUnsupported={commandUnsupported}
+            unsupportedPermissions={unsupportedPermissions}
+            groupLabel={groupLabel}
+            commandData={commandData}
+            jsonError={jsonError}
+            onDataChange={handleDataChange}
+            payloadConfig={payloadConfig}
+            onConfigChange={setPayloadConfig}
+          />
+          <PayloadPreviewPanel template={template} finalPayload={finalPayload} />
         </div>
       </div>
     </div>
