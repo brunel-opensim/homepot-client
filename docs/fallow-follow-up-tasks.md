@@ -81,8 +81,7 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4: Tests and coverage
 
-- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling; remaining untested frontend areas Open:
-  - `src/hooks/useAIConversation.js`
+- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling, and `useAIConversation` tests covering persistence, investigations, query outcomes/failures/cancellation, provider switching, SSE activity, proposal polling, and controls; remaining untested frontend areas Open:
   - `src/pages/Device/DeviceHistory.jsx`
   - `src/pages/Device/DeviceDetail.jsx`
   - `src/pages/Agents.jsx`
@@ -124,4 +123,4 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4 Progress Snapshot
 
-- Frontend: added 24 `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor behavior; remaining F9 targets are `useAIConversation`, `DeviceHistory`, `DeviceDetail`, and `Agents`.
+- Frontend: added 49 tests for `AuthContext` (24) and `useAIConversation` (25); remaining F9 targets are `DeviceHistory`, `DeviceDetail`, and `Agents`.
