@@ -73,6 +73,7 @@ jobs:
     timeout-minutes: ${{ matrix.timeout_minutes }}
     name: Test Suite (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    needs: [code-quality]
     if: github.repository == 'brunel-opensim/homepot-client'
     strategy:
       fail-fast: false
