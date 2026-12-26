@@ -124,12 +124,7 @@ export function migrateAgentConfigToMachineRoot(): void {
   }
 }
 
-export function writeAgentConfig(options: { serviceMode?: boolean } = {}): string | null {
-  const credentials = readCredentialsFile()
-  const deviceId = credentials.device_id
-  const apiKey = credentials.api_key
-  if (!deviceId || !apiKey) return null
-
+function buildAgentConfig(credentials: Record<string, string>, serviceMode: boolean) {
   // Identity and connectivity only. The Python agent owns the cadence and
   // logging defaults (heartbeat/telemetry/command-poll/security intervals,
   // log rotation, watchdog) and applies them via setdefault in
@@ -142,11 +137,10 @@ export function writeAgentConfig(options: { serviceMode?: boolean } = {}): strin
   //   commands to itself and signals the app over stdout markers;
   // - service model (SYSTEM agent at boot): the agent serves IPC, and only
   //   update_app / rollback_app / notify_user are handed to this app.
-  const serviceMode = options.serviceMode ?? agentServiceRunning()
-  const config = {
+  return {
     backend_url: resolveBackendUrl(credentials),
-    device_id: deviceId,
-    api_key: apiKey,
+    device_id: credentials.device_id,
+    api_key: credentials.api_key,
     site_id: credentials.site_id ?? '',
     device_name: credentials.device_name ?? '',
     device_type: credentials.device_type ?? 'pos_terminal',
@@ -158,6 +152,16 @@ export function writeAgentConfig(options: { serviceMode?: boolean } = {}): strin
     ipc_token: readOrCreateAgentIpcToken(),
     command_consumer: serviceMode ? 'app' : 'ipc',
   }
+}
+
+export function writeAgentConfig(options: { serviceMode?: boolean } = {}): string | null {
+  const credentials = readCredentialsFile()
+  const deviceId = credentials.device_id
+  const apiKey = credentials.api_key
+  if (!deviceId || !apiKey) return null
+
+  const serviceMode = options.serviceMode ?? agentServiceRunning()
+  const config = buildAgentConfig(credentials, serviceMode)
 
   ensureCredentialsDir()
   if (!fs.existsSync(AGENT_DIR)) {

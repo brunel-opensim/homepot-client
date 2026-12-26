@@ -76,19 +76,20 @@ function linuxAutostartSupported(): boolean {
   return process.platform === 'linux' && app.isPackaged
 }
 
-function setLaunchAtLogin(openAtLogin: boolean): boolean {
-  if (process.platform === 'linux') {
-    if (!linuxAutostartSupported()) return false
-    const result = setLinuxAutostart(Boolean(openAtLogin), linuxAutostartEnv())
-    if (!result.ok) {
-      recordAppEvent(
-        'error',
-        'settings',
-        `Failed to update launch-at-login setting: ${result.error ?? 'unknown error'}`,
-      )
-    }
-    return result.ok
+function setLinuxLaunchAtLogin(openAtLogin: boolean): boolean {
+  if (!linuxAutostartSupported()) return false
+  const result = setLinuxAutostart(Boolean(openAtLogin), linuxAutostartEnv())
+  if (!result.ok) {
+    recordAppEvent(
+      'error',
+      'settings',
+      `Failed to update launch-at-login setting: ${result.error ?? 'unknown error'}`,
+    )
   }
+  return result.ok
+}
+
+function setDesktopLaunchAtLogin(openAtLogin: boolean): boolean {
   try {
     const settings: Electron.Settings = { openAtLogin: Boolean(openAtLogin) }
     if (!app.isPackaged) {
@@ -103,6 +104,13 @@ function setLaunchAtLogin(openAtLogin: boolean): boolean {
   }
 }
 
+function setLaunchAtLogin(openAtLogin: boolean): boolean {
+  if (process.platform === 'linux') {
+    return setLinuxLaunchAtLogin(openAtLogin)
+  }
+  return setDesktopLaunchAtLogin(openAtLogin)
+}
+
 if (!hasSingleInstanceLock) {
   app.quit()
 }
@@ -115,13 +123,14 @@ app.on('second-instance', () => {
 
 let hiddenLoginLaunch = false
 
+function sourceWindowIcon(): string | null {
+  if (app.isPackaged) return null
+  const iconParts = process.platform === 'win32' ? ['windows', 'icon.ico'] : ['icon.png']
+  return getSourceResourcePath('resources', ...iconParts)
+}
+
 function createWindow() {
-  const sourceIcon = !app.isPackaged
-    ? getSourceResourcePath(
-        'resources',
-        ...(process.platform === 'win32' ? ['windows', 'icon.ico'] : ['icon.png']),
-      )
-    : null
+  const sourceIcon = sourceWindowIcon()
   mainWindow = new BrowserWindow({
     width: 420,
     height: 740,
@@ -214,13 +223,21 @@ function buildTrayMenu(): Menu {
   return Menu.buildFromTemplate(items)
 }
 
+function trayTooltip(version: string | null): string {
+  return version ? `HOMEPOT Agent - Update v${version} available` : 'HOMEPOT Agent'
+}
+
+function trayTitle(version: string | null): string {
+  // A short title is visible next to the icon in the macOS menu bar.
+  return version ? 'Update' : ''
+}
+
 function updateTrayIndicator(version: string | null): void {
   if (!tray) return
-  tray.setToolTip(version ? `HOMEPOT Agent - Update v${version} available` : 'HOMEPOT Agent')
+  tray.setToolTip(trayTooltip(version))
   tray.setContextMenu(buildTrayMenu())
   if (process.platform === 'darwin') {
-    // A short title is visible next to the icon in the macOS menu bar.
-    tray.setTitle(version ? 'Update' : '')
+    tray.setTitle(trayTitle(version))
   }
 }
 
@@ -236,9 +253,13 @@ function updateWindowOverlay(version: string | null): void {
   }
 }
 
+function updateDockBadge(version: string | null): void {
+  app.dock?.setBadge(version ? '1' : '')
+}
+
 function updateDockOrWindowIndicator(version: string | null): void {
   if (process.platform === 'darwin') {
-    app.dock?.setBadge(version ? '1' : '')
+    updateDockBadge(version)
     return
   }
   if (process.platform === 'win32') {
@@ -304,20 +325,25 @@ configureAgentService({
 })
 configureAgentRuntime({ notifyDeviceUnpaired })
 
-app.whenReady().then(() => {
-  if (!hasSingleInstanceLock) return
+function syncLinuxAutostartOnStartup(): void {
+  if (!linuxAutostartSupported()) return
+  const sync = syncLinuxAutostartExecutable(linuxAutostartEnv())
+  if (sync.error) {
+    recordAppEvent('warning', 'settings', `Failed to refresh Linux autostart entry: ${sync.error}`)
+  } else if (sync.updated) {
+    recordAppEvent('info', 'settings', 'Updated Linux autostart entry for the current executable')
+  }
+}
+
+function configurePlatformStartup(): void {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.homepot.agent')
   }
   applySourceAppIcon()
-  if (linuxAutostartSupported()) {
-    const sync = syncLinuxAutostartExecutable(linuxAutostartEnv())
-    if (sync.error) {
-      recordAppEvent('warning', 'settings', `Failed to refresh Linux autostart entry: ${sync.error}`)
-    } else if (sync.updated) {
-      recordAppEvent('info', 'settings', 'Updated Linux autostart entry for the current executable')
-    }
-  }
+  syncLinuxAutostartOnStartup()
+}
+
+function enableLaunchAtLoginOnFirstLaunch(): void {
   const isFirstLaunch = !fs.existsSync(getAppLogFile())
   if (isFirstLaunch) {
     recordAppEvent('info', 'installation', 'Installation completed; HOMEPOT Agent launched for the first time')
@@ -330,14 +356,24 @@ app.whenReady().then(() => {
       recordAppEvent('info', 'settings', 'Launch at login enabled automatically for the packaged install')
     }
   }
-  recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
+}
+
+function hiddenLoginLaunchEnabled(): boolean {
   // macOS launches the app already in its hidden state when it is a hidden
   // login item. On Linux the XDG autostart entry passes --hidden so the same
   // tray-first startup applies; the window is revealed from the tray.
-  hiddenLoginLaunch =
-    process.platform === 'darwin'
-      ? app.getLoginItemSettings().wasOpenedAtLogin
-      : process.platform === 'linux' && process.argv.includes('--hidden')
+  if (process.platform === 'darwin') {
+    return app.getLoginItemSettings().wasOpenedAtLogin
+  }
+  return process.platform === 'linux' && process.argv.includes('--hidden')
+}
+
+function onAppReady(): void {
+  if (!hasSingleInstanceLock) return
+  configurePlatformStartup()
+  enableLaunchAtLoginOnFirstLaunch()
+  recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
+  hiddenLoginLaunch = hiddenLoginLaunchEnabled()
   registerIpcHandlers({
     linuxAutostartEnv,
     linuxAutostartSupported,
@@ -369,7 +405,9 @@ app.whenReady().then(() => {
       mainWindow.focus()
     }
   })
-})
+}
+
+app.whenReady().then(onAppReady)
 
 app.on('before-quit', () => {
   isQuitting = true

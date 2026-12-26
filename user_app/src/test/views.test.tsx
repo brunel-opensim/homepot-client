@@ -816,6 +816,48 @@ describe('DeviceInfo', () => {
     await waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1))
   })
 
+  it('refreshes desktop update state periodically and applies pushed status events', async () => {
+    const { checkForUpdates } = installUpdateApi()
+    const api = (window as unknown as {
+      electronAPI: {
+        updates: { onStatus: ReturnType<typeof vi.fn> }
+      }
+    }).electronAPI
+    let pushStatus: ((payload: unknown) => void) | undefined
+    api.updates.onStatus.mockImplementation((callback: (payload: unknown) => void) => {
+      pushStatus = callback
+      return () => {}
+    })
+    const intervalSpy = vi.spyOn(window, 'setInterval')
+    routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
+    const view = renderWithProviders(<DeviceInfo />)
+    expect(await screen.findByText('HOMEPOT Agent')).toBeInTheDocument()
+    await waitFor(() => expect(checkForUpdates).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      pushStatus?.({
+        state: { kind: 'not-available' },
+        lastCheckedAt: new Date().toISOString(),
+      })
+    })
+    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+
+    const intervalCall = intervalSpy.mock.calls.find(([, ms]) => ms === 60_000)
+    expect(intervalCall).toBeTruthy()
+    checkForUpdates.mockClear()
+    await act(async () => {
+      ;(intervalCall![0] as () => void)()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(checkForUpdates).toHaveBeenCalled())
+
+    view.unmount()
+    await act(async () => {
+      ;(intervalCall![0] as () => void)()
+    })
+    intervalSpy.mockRestore()
+  })
+
   it('does not refresh while a download is in progress', async () => {
     const { checkForUpdates } = installUpdateApi({
       seed: {

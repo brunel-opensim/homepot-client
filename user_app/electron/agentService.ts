@@ -264,23 +264,10 @@ async function executeRollbackCommand(commandId: string): Promise<void> {
   void runRollback(commandId)
 }
 
-/** Execute one routed command and post its acknowledgement back to the agent. */
-async function executeServiceCommand(command: PendingServiceCommand, commandId: string): Promise<void> {
-  const plan = planServiceCommand(command.command_type, command.payload)
-  if (plan.kind === 'ignore') {
-    // Never routed by this version of the agent; log once and leave it queued
-    // for whichever component owns it.
-    if (!serviceCommandsIgnored.has(commandId)) {
-      serviceCommandsIgnored.add(commandId)
-      recordAppEvent('warning', 'agent', `Ignoring command ${commandId}: ${plan.reason}`)
-    }
-    return
-  }
-  if (plan.kind === 'failed') {
-    recordAppEvent('error', 'agent', `Command ${commandId} rejected: ${plan.error}`)
-    await submitServiceCommandResult(commandId, 'failed', { error: plan.error })
-    return
-  }
+async function executePlannedServiceCommand(
+  plan: ServiceCommandPlan,
+  commandId: string,
+): Promise<void> {
   switch (plan.kind) {
     case 'lock':
       await executeLockCommand(commandId)
@@ -301,6 +288,26 @@ async function executeServiceCommand(command: PendingServiceCommand, commandId: 
       await executeRollbackCommand(commandId)
       return
   }
+}
+
+/** Execute one routed command and post its acknowledgement back to the agent. */
+async function executeServiceCommand(command: PendingServiceCommand, commandId: string): Promise<void> {
+  const plan = planServiceCommand(command.command_type, command.payload)
+  if (plan.kind === 'ignore') {
+    // Never routed by this version of the agent; log once and leave it queued
+    // for whichever component owns it.
+    if (!serviceCommandsIgnored.has(commandId)) {
+      serviceCommandsIgnored.add(commandId)
+      recordAppEvent('warning', 'agent', `Ignoring command ${commandId}: ${plan.reason}`)
+    }
+    return
+  }
+  if (plan.kind === 'failed') {
+    recordAppEvent('error', 'agent', `Command ${commandId} rejected: ${plan.error}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: plan.error })
+    return
+  }
+  await executePlannedServiceCommand(plan, commandId)
 }
 
 function handleServiceIpcFailure(): void {

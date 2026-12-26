@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const mockSecureStore = vi.hoisted(() => {
   const values = new Map<string, string>()
@@ -196,5 +196,101 @@ describe('createCredentialStorage on Capacitor Android', () => {
     expect(createCredentialStorage()).toBeInstanceOf(AndroidKeystoreStorage)
     mockCapacitor.native = false
     mockCapacitor.platform = 'web'
+  })
+})
+
+describe('createCredentialStorage platform selection', () => {
+  const originalUserAgent = navigator.userAgent
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    Object.defineProperty(navigator, 'userAgent', {
+      value: originalUserAgent,
+      configurable: true,
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('selects ElectronStorage and maps credentials through IPC', async () => {
+    const api = {
+      save: vi.fn().mockResolvedValue(undefined),
+      get: vi.fn(),
+      clear: vi.fn().mockResolvedValue(undefined),
+      isProvisioned: vi.fn().mockResolvedValue(true),
+    }
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      credentials: api,
+    }
+
+    const storage = createCredentialStorage()
+    expect(storage.constructor.name).toBe('ElectronStorage')
+
+    await storage.save({
+      deviceId: 'electron-device',
+      apiKey: 'electron-key',
+      siteId: 'site-1',
+      deviceName: 'Electron POS',
+      deviceType: 'pos_terminal',
+      deviceOs: 'Windows 11',
+      enrollmentMethod: 'self-enrolled',
+      backendUrl: 'https://homepot.example',
+    })
+    expect(api.save).toHaveBeenCalledWith({
+      device_id: 'electron-device',
+      api_key: 'electron-key',
+      site_id: 'site-1',
+      device_name: 'Electron POS',
+      device_type: 'pos_terminal',
+      device_os: 'Windows 11',
+      enrollment_method: 'self-enrolled',
+      backend_url: 'https://homepot.example',
+    })
+
+    await storage.save({ deviceId: 'minimal', apiKey: 'minimal-key' })
+    expect(api.save).toHaveBeenLastCalledWith({
+      device_id: 'minimal',
+      api_key: 'minimal-key',
+    })
+
+    api.get
+      .mockResolvedValueOnce('stored-key')
+      .mockResolvedValueOnce('stored-device')
+      .mockResolvedValueOnce('stored-metadata')
+    expect(await storage.getApiKey()).toBe('stored-key')
+    expect(await storage.getDeviceId()).toBe('stored-device')
+    expect(await storage.getMetadata('site_id')).toBe('stored-metadata')
+
+    await storage.clear()
+    expect(api.clear).toHaveBeenCalledTimes(1)
+    expect(await storage.isProvisioned()).toBe(true)
+  })
+
+  it('selects SimulationStorage for Android and desktop browsers', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36',
+      configurable: true,
+    })
+    expect(createCredentialStorage()).toBeInstanceOf(SimulationStorage)
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Android browser mode uses SimulationStorage'),
+    )
+
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (X11; Linux x86_64)',
+      configurable: true,
+    })
+    expect(createCredentialStorage()).toBeInstanceOf(SimulationStorage)
+  })
+
+  it('falls back to SimulationStorage when Node platform detection is unavailable', () => {
+    vi.stubGlobal('window', undefined)
+    vi.stubGlobal('document', undefined)
+    vi.stubGlobal('require', () => {
+      throw new Error('require unavailable')
+    })
+
+    expect(createCredentialStorage()).toBeInstanceOf(SimulationStorage)
   })
 })
