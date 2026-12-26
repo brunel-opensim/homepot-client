@@ -8,5 +8,18 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json', 'html'],
+      exclude: [
+        'node_modules/',
+        'src/test/',
+        'android/',
+        'dist/',
+        'dist-electron/',
+        'release/',
+        '*.config.*',
+      ],
+    },
   },
 })
