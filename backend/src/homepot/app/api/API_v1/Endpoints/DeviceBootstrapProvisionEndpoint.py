@@ -61,8 +61,10 @@ def verify_bootstrap_credentials(
     tags=["Devices"],
     response_model=Dict[str, Any],
 )
+@limiter.limit("10/minute")
 def bootstrap_provision_device(
     payload: BootstrapProvisionRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Provision a new device using a site bootstrap key.
@@ -119,8 +121,10 @@ def bootstrap_provision_device(
     tags=["Devices"],
     response_model=Dict[str, Any],
 )
+@limiter.limit("30/minute")
 def check_device_name(
     payload: DeviceNameCheckRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Check whether a device name is available in a site.

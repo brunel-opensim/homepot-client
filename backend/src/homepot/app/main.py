@@ -14,6 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from homepot import __version__
 from homepot.app.api.API_v1.Api import api_v1_router
 from homepot.app.middleware.analytics import AnalyticsMiddleware
+from homepot.app.middleware.request_limits import RequestSizeLimitMiddleware
 from homepot.app.utils.limiter import limiter
 from homepot.client import HomepotClient
 from homepot.config import get_settings
@@ -86,6 +87,14 @@ app.add_middleware(
 
 # Analytics middleware for automatic API request logging
 app.add_middleware(AnalyticsMiddleware, enable_logging=True)
+
+# Request-body size limits (general requests and support-bundle uploads).
+_api_limits = get_settings().api
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    default_max_bytes=_api_limits.max_request_body_bytes,
+    suffix_limits={"/support-bundle": _api_limits.max_support_bundle_bytes},
+)
 
 
 # Add to openAPI documentation

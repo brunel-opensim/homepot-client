@@ -248,10 +248,10 @@ gate is set to 2, Ollama's `OLLAMA_NUM_PARALLEL` should be raised to match.
 
 ## What this does *not* cover
 
-- **Fairness across users.** The gate is first-come, first-served. One client
-  firing many requests can occupy the slot(s) ahead of others. Per-user rate
-  limiting (reusing the slowapi `Limiter` already wired in `main.py`) is a
-  follow-up.
+- **Fairness across users.** The gate is first-come, first-served. The HTTP
+  route now applies a 20/minute slowapi limit (IP-keyed, in-memory per process),
+  but per-user/device quotas and a shared limiter store remain follow-up work
+  for multi-user or multi-worker deployments.
 - **Multiple API workers.** A `threading.Semaphore` is per-process. With more
   than one uvicorn worker, each process has its own gate, so the effective
   limit is `workers x max_concurrent`. The current deployment runs a single

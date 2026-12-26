@@ -33,6 +33,7 @@ from homepot.app.auth_utils import (
 from homepot.app.models.AnalyticsModel import AIActionPlan
 from homepot.app.repositories.ai_action_repository import AIActionRepository
 from homepot.app.schemas.schemas import UserDict
+from homepot.app.utils.sse_limits import guarded_sse_stream, try_acquire_sse_slot
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.config import get_settings, resolve_page_limit
 from homepot.database import get_db
@@ -365,6 +366,12 @@ async def stream_action_plans(
     """
     db_user = _get_db_user(db, current_user)
     accessible = _accessible_device_ids(db, db_user)
+    if not try_acquire_sse_slot():
+        raise HTTPException(
+            status_code=503,
+            detail="Too many active event streams; try again shortly.",
+            headers={"Retry-After": "5"},
+        )
 
     async def event_stream() -> AsyncGenerator[str, None]:
         known: dict = {}  # plan_id -> (status, step_statuses_tuple)
@@ -425,7 +432,7 @@ async def stream_action_plans(
         yield "event: close\ndata: {}\n\n"
 
     return StreamingResponse(
-        event_stream(),
+        guarded_sse_stream(event_stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

@@ -125,6 +125,16 @@ def restore_settings():
     reload_settings()
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    """Keep per-IP endpoint rate limits isolated between tests."""
+    from homepot.app.utils.limiter import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
 @pytest.fixture
 def client() -> Generator[TestClient, None, None]:
     """Create a test client for the HOMEPOT application."""
