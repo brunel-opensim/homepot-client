@@ -17,8 +17,8 @@ Restart=on-failure
 RestartSec=10
 StartLimitBurst=5
 StartLimitIntervalSec=60
-MemoryHigh=1G
-MemoryMax=1536M
+MemoryHigh=1536M
+MemoryMax=2G
 TasksMax=512
 
 StandardOutput=journal
