@@ -3,7 +3,10 @@
 A review of the security features already in place in the HOMEPOT Client platform,
 the gaps identified, and recommended next steps. Covers authentication,
 authorization, device enrollment, command execution, data protection, network
-security, IPC, agent integrity, frontend security, and CI/CD security.
+security, IPC, agent integrity, frontend security, denial-of-service
+protection, and CI/CD security.
+
+**Last reviewed:** 2026-12-26
 
 ## 1. Authentication & Authorization
 
@@ -126,7 +129,11 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 - **API key header**: devices authenticate with `X-API-Key`.
 - **JWT tokens**: HttpOnly cookies for browser sessions.
 - **CORS**: configured via `CORS_ORIGINS` env var.
-- **Rate limiting**: `limiter` in the API (slowapi).
+- **Rate limiting**: slowapi is wired into the API and covers auth, bootstrap,
+  command, AI query, simulator, support-bundle, and legacy metrics endpoints
+  (IP-keyed, in-memory per process; see section 9).
+- **Request limits**: ASGI middleware rejects oversized HTTP bodies with
+  HTTP 413 (1 MiB default, 25 MiB support bundles).
 - **IPC token**: per-run bearer token for localhost IPC (127.0.0.1:8765).
 - **Provenance tracking**: `device_source` and `is_simulated` flags on devices
   and metrics.
@@ -166,25 +173,35 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 - **No emoji/status markers**: enforced by CI and pre-commit hook.
 - **HttpOnly cookies**: JWT in HttpOnly cookie (anti-XSS).
 - **Input validation**: Pydantic schemas on the backend reject malformed packets.
-- **CSP**: not explicitly configured (relies on default browser behavior).
+- **Lifecycle cleanup tests**: Vitest suites verify timers, listeners, streams,
+  and subscriptions are released on unmount (see `docs/memory-guardrails.md`).
 
 ### Gaps
-- No Content Security Policy (CSP) headers.
+- No Content Security Policy (CSP) headers; the frontend currently relies on
+  default browser behavior.
 - No CSRF protection (relies on SameSite cookie).
 - `COOKIE_SECURE` defaults to `false`.
 
 ## 8. CI/CD Security
 
 ### What's in place
-- **Secret scanning**: TruffleHog on every PR.
-- **Security vulnerability audit**: pip-audit, npm audit.
-- **CodeQL**: static analysis.
-- **Dependency auditing**: npm audit, pip-audit.
+- **Secret scanning**: TruffleHog scans the PR commit range on pull requests,
+  recent commits on `main` pushes, and performs a full repository scan on the
+  weekly schedule/manual dispatch.
+- **Security vulnerability audit**: Bandit, pip-audit, and CodeQL are configured
+  on pushes to `main`, the weekly schedule, and manual dispatch. Frontend PRs no
+  longer run the removed `dependency-audit` / `Security Audit` jobs.
 - **Signed artifacts**: SignPath Foundation code signing for Windows.
+- **Compliance**: consortium compliance checks and secret scanning remain on
+  pull requests.
 - **No secrets in git**: enforced by secret scanning CI.
 
 ### Gaps
-- No SAST (Static Application Security Testing) beyond CodeQL.
+- The security vulnerability audit workflow is diagnostic rather than a gate:
+  Bandit, pip-audit, and CodeQL steps use `continue-on-error: true`, and the
+  comprehensive dependency check ends with `|| echo`.
+- Dependency Review is disabled/commented out, and there is no automatic
+  `npm audit` on pull requests.
 - No DAST (Dynamic Application Security Testing).
 - No container image scanning (Docker builds).
 - No SBOM (Software Bill of Materials) generation.
@@ -207,7 +224,7 @@ upload sizes, and runaway background processes on the host.
 | Client/health control | `/api/v1/client/*` requires authentication; `connect`/`disconnect` require Admin. Device health and legacy device metrics reporting require authentication (device API credentials for metrics). |
 | Request body sizes | ASGI middleware rejects oversized bodies with HTTP 413 using `API__MAX_REQUEST_BODY_BYTES` (default 1 MiB); support-bundle paths use `API__MAX_SUPPORT_BUNDLE_BYTES` (default 25 MiB). |
 | Support bundles | Uploaded in bounded 1 MiB chunks, rejected with 413 if oversized, partial files removed on failure, and old bundles pruned after `API__SUPPORT_BUNDLE_RETENTION_DAYS` (default 30 days). |
-| Rate limiting | `slowapi` limits: login/signup 5/min, Google OAuth 10/min, bootstrap verify/provision 10/min, check-name 30/min, command queue 30/min, AI query 20/min, support-bundle upload 5/min and download 30/min, simulator 10/min, legacy metrics 60/min. |
+| Rate limiting | IP-keyed, per-process `slowapi` limits: login/signup 5/min, Google OAuth 10/min, bootstrap verify/provision 10/min, check-name 30/min, command queue 30/min, AI query 20/min, support-bundle upload 5/min and download 30/min, simulator 10/min, legacy metrics 60/min. |
 | Request validation | AI query 4000 chars, context 16000 chars, history up to 50 messages at 4000 chars each; pagination clamped to 50 default / 200 max; command timeout capped. |
 | AI concurrency | Per-provider gate caps concurrent generations, bounds queue wait with HTTP 503 + `Retry-After: 5`, cancels queued/discarded work, and tracks in-flight queries in a bounded registry. |
 | SSE streams | Process-wide cap `API__MAX_SSE_CONNECTIONS` (default 20) returns HTTP 503 + `Retry-After: 5`; streams have finite lifetimes (action plans 5 min, commands 5.5 min) and per-run buffers/subscriber queues are bounded. |
@@ -230,9 +247,13 @@ upload sizes, and runaway background processes on the host.
   while the app enforces the tighter 1 MiB default for other routes.
 - Production systemd limits must be applied with `systemctl daemon-reload` and a
   service restart (update the live unit from `deploy/homepot-api.service` or a
-  drop-in). Ollama should receive its own memory/CPU limits as well.
+  drop-in). Verify with `systemctl show homepot-api -p MemoryHigh -p MemoryMax -p TasksMax`;
+  Ollama should receive its own memory/CPU limits as well.
 - Full distributed DoS protection (edge rate limiting/WAF, connection limits
   per IP) is infrastructure-level and not provided by the application alone.
+- The lightweight memory/bundle guardrails (lifecycle cleanup tests and gzip
+  bundle budgets) are documented in `docs/memory-guardrails.md`; AI queue and
+  cancellation behavior is documented in `docs/ai-concurrency.md`.
 
 ## 10. Summary of gaps (prioritized)
 
@@ -252,20 +273,28 @@ upload sizes, and runaway background processes on the host.
    signature.
 8. **No TPM/Secure Boot attestation** during enrollment.
 9. **`exec` allowlist is free-form** — consider per-command allowlisting.
+10. **Device-facing ingest limits** — add per-device heartbeat/telemetry/log
+    rate limits and a pending-command queue-depth cap.
 
 ### Medium (improve over time)
-10. **No encryption at rest** for database.
-11. **No field-level encryption** for sensitive columns.
-12. **No secret rotation mechanism** for SECRET_KEY.
-13. **No SBOM generation** in CI.
-14. **Anomaly scan orphaned records** — cascade delete on device removal.
-15. **AI action-plan polling bug** — 86k requests for a single plan.
+11. **Shared rate-limit store** — move slowapi from in-memory/IP keys to a
+    shared store with user/device-aware keys for multi-worker deployments.
+12. **Edge and host limits** — apply Apache `LimitRequestBody` and systemd
+    memory/task limits (including Ollama) on the production host.
+13. **Security audit is non-gating** — make Bandit/pip-audit/CodeQL fail the
+    workflow when findings are actionable.
+14. **No encryption at rest** for database.
+15. **No field-level encryption** for sensitive columns.
+16. **No secret rotation mechanism** for SECRET_KEY.
+17. **No SBOM generation** in CI.
+18. **Anomaly scan orphaned records** — cascade delete on device removal.
+19. **AI action-plan polling bug** — 86k requests for a single plan.
 
 ### Low (nice to have)
-16. **No DAST** in CI.
-17. **No container image scanning**.
-18. **No IP allowlisting** for the API.
-19. **No HSTS header** configuration documented.
+20. **No DAST** in CI.
+21. **No container image scanning**.
+22. **No IP allowlisting** for the API.
+23. **No HSTS header** configuration documented.
 
 ## 11. What's already strong
 
@@ -280,6 +309,10 @@ upload sizes, and runaway background processes on the host.
 - Data retention policies (auto-trim).
 - Provenance tracking on all telemetry.
 - Anonymised data export for consortium sharing.
-
-Would you like me to draft implementation plans for any of these gaps?
+- DoS/resource-exhaustion guardrails: gated debug/simulator/client endpoints,
+  request-body and upload limits, support-bundle retention, endpoint rate
+  limits, AI concurrency gate, SSE connection cap, bounded background jobs,
+  and bounded agent retry queues.
+- Memory/resource guardrails: lifecycle cleanup tests for timers/listeners/SSE
+  and gzip bundle-size budgets.
 
