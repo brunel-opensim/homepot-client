@@ -284,13 +284,15 @@ describe('createCredentialStorage platform selection', () => {
     expect(createCredentialStorage()).toBeInstanceOf(SimulationStorage)
   })
 
-  it('falls back to SimulationStorage when Node platform detection is unavailable', () => {
+  it('uses OS platform selection when there is no browser window', () => {
     vi.stubGlobal('window', undefined)
     vi.stubGlobal('document', undefined)
-    vi.stubGlobal('require', () => {
-      throw new Error('require unavailable')
-    })
 
-    expect(createCredentialStorage()).toBeInstanceOf(SimulationStorage)
+    const storage = createCredentialStorage()
+    if (process.platform === 'linux' || process.platform === 'win32') {
+      expect(storage.constructor.name).toBe('LinuxFileStorage')
+    } else {
+      expect(storage).toBeInstanceOf(SimulationStorage)
+    }
   })
 })
