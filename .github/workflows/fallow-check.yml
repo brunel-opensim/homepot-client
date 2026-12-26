@@ -37,3 +37,39 @@ jobs:
       - name: Run Fallow changed-files audit
         working-directory: ${{ matrix.project }}
         run: npx --yes fallow@4.0.1 audit --base "origin/${{ github.base_ref }}"
+
+  fallow-coverage-health:
+    name: Fallow Coverage Health (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [frontend, user_app]
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate coverage
+        run: npm run test:coverage
+
+      - name: Run coverage-guided Fallow health gate
+        run: >-
+          npx --yes fallow@4.0.1 health
+          --coverage coverage/coverage-final.json
+          --fail-on-findings
+          --fail-on-unmatched-coverage

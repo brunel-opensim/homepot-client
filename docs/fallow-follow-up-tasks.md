@@ -22,6 +22,13 @@ cd frontend && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.json
 ```
 
+CI uses the coverage-guided gate below for both projects; it fails on any
+measured Fallow finding or unmatched coverage input:
+
+```bash
+npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.json --fail-on-findings --fail-on-unmatched-coverage
+```
+
 ## P1: Low-risk cleanup and verification
 
 ### Frontend
@@ -111,6 +118,7 @@ cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 - Done: C3 - added `.github/workflows/fallow-check.yml` for pull requests touching `frontend/` or `user_app/`: a matrix job runs changed-files-only `fallow audit --base origin/<base_ref>` for each project (warnings report, error-severity new findings fail).
 - Done: C4 - documented the cleanup and coverage commands and intentional exceptions in the repository.
 - Done: C5 - re-ran Fallow after each phase and confirmed findings decreased without adding new cyclomatic/cognitive complexity; final state is 0 dead-code and 0 duplication in both projects, frontend 10 cyclomatic/cognitive findings (82 measured high-CRAP), and User App 0 cyclomatic/cognitive findings (33 estimated / 15 measured high-CRAP items).
+- Done: C7 - extended `.github/workflows/fallow-check.yml` with a coverage-guided `Fallow Coverage Health` job per project: installs dependencies, runs `npm run test:coverage`, and fails on any measured Fallow finding or unmatched coverage input using `fallow health --coverage coverage/coverage-final.json --fail-on-findings --fail-on-unmatched-coverage`.
 
 ## P1 Verification Snapshot
 
