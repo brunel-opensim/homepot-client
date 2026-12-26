@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 const mockSecureStore = vi.hoisted(() => {
   const values = new Map<string, string>()
@@ -294,5 +297,61 @@ describe('createCredentialStorage platform selection', () => {
     } else {
       expect(storage).toBeInstanceOf(SimulationStorage)
     }
+  })
+})
+
+describe('LinuxFileStorage', () => {
+  let tempHome = ''
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    if (tempHome) {
+      fs.rmSync(tempHome, { recursive: true, force: true })
+      tempHome = ''
+    }
+  })
+
+  it('persists credentials to the home directory file and clears them', async () => {
+    tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'homepot-cred-'))
+    vi.spyOn(os, 'homedir').mockReturnValue(tempHome)
+    vi.spyOn(os, 'platform').mockReturnValue('linux')
+    vi.stubGlobal('window', undefined)
+    vi.stubGlobal('document', undefined)
+
+    const storage = createCredentialStorage()
+    expect(storage.constructor.name).toBe('LinuxFileStorage')
+
+    await storage.save({
+      deviceId: 'linux-device',
+      apiKey: 'linux-key',
+      siteId: 'site-1',
+      deviceName: 'Linux POS',
+      deviceType: 'pos_terminal',
+      deviceOs: 'Linux',
+      enrollmentMethod: 'self-enrolled',
+      backendUrl: 'https://homepot.example',
+    })
+
+    const credentialsFile = path.join(tempHome, '.homepot', 'credentials')
+    expect(JSON.parse(fs.readFileSync(credentialsFile, 'utf-8'))).toEqual({
+      device_id: 'linux-device',
+      api_key: 'linux-key',
+      site_id: 'site-1',
+      device_name: 'Linux POS',
+      device_type: 'pos_terminal',
+      device_os: 'Linux',
+      enrollment_method: 'self-enrolled',
+      backend_url: 'https://homepot.example',
+    })
+    expect(await storage.isProvisioned()).toBe(true)
+    expect(await storage.getDeviceId()).toBe('linux-device')
+    expect(await storage.getApiKey()).toBe('linux-key')
+    expect(await storage.getMetadata('site_id')).toBe('site-1')
+    expect(await storage.getMetadata('missing')).toBeNull()
+
+    await storage.clear()
+    expect(fs.existsSync(credentialsFile)).toBe(false)
+    expect(await storage.isProvisioned()).toBe(false)
   })
 })
