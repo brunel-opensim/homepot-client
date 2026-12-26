@@ -13,6 +13,15 @@ cd user_app && npx --yes fallow
 
 Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
+Coverage-guided health checks:
+
+```bash
+cd frontend && npm run test:coverage
+cd user_app && npm run test:coverage
+cd frontend && npx --yes fallow health --coverage coverage/coverage-final.json
+cd user_app && npx --yes fallow health --coverage coverage/coverage-final.json
+```
+
 ## P1: Low-risk cleanup and verification
 
 ### Frontend
@@ -95,7 +104,9 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
   - `src/views/SetupWizard.tsx`
   - `src/components/PermissionConsentPrompt.tsx`
   - `electron/serviceCommands.ts`
-- Open: F10/U11 - generate frontend and User App coverage JSON and rerun Fallow with `--coverage` so CRAP scores are measured rather than estimated.
+- Done: F10/U11 - generated coverage JSON and reran Fallow with `--coverage`:
+  - Frontend: `npm run test:coverage` produced Istanbul JSON; measured health has 92 findings (6 high cognitive, 4 high cyclomatic, 82 measured high-CRAP) versus 111 estimated (101 high-CRAP), with 466/2044 functions matched across 89 files.
+  - User App: added `@vitest/coverage-v8`, a `test:coverage` script, and vitest coverage config; `npm run test:coverage` reports 81.75% statements and 85.06% lines. Measured health has 62 high-CRAP findings versus 81 estimated, with 464/1268 functions matched across 37 files; Electron modules are still largely uncovered and are tracked under U10.
 
 ## P5: Guardrails in CI
 
@@ -125,4 +136,5 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4 Progress Snapshot
 
-- Frontend: F9 complete with 108 tests added for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), `DeviceHistory` (28), and `DeviceDetail` actions/terminal flows (22).
+- Frontend: F9 complete with 108 tests added for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), `DeviceHistory` (28), and `DeviceDetail` actions/terminal flows (22). Measured coverage via `npm run test:coverage`: 82 measured high-CRAP findings, 466/2044 functions matched.
+- User App: `npm run test:coverage` enabled with v8 coverage (81.75% statements, 85.06% lines); measured Fallow results show 62 high-CRAP findings, 464/1268 functions matched. U10 remains open for Electron elevation/IPC and view coverage gaps.
