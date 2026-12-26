@@ -1,7 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { CapabilitiesMatrix, DirectConnectWidget, Sparkline } from './DeviceWidgets';
+import {
+  AuditWidget,
+  CapabilitiesMatrix,
+  CommandHistoryWidget,
+  DirectConnectWidget,
+  JobHistoryWidget,
+  Sparkline,
+} from './DeviceWidgets';
 
 function pathOf(container) {
   const path = container.querySelector('path[stroke]');
@@ -260,4 +268,136 @@ describe('DirectConnectWidget', () => {
       expect(container.querySelector('#terminal-input').className).toContain('w-full');
     }
   );
+});
+
+describe('JobHistoryWidget', () => {
+  it('shows the empty state when there are no jobs', () => {
+    render(<JobHistoryWidget jobs={[]} />);
+    expect(screen.getByText('No jobs executed recently')).toBeInTheDocument();
+  });
+
+  it('renders every job status variant and fallbacks', () => {
+    const { container } = render(
+      <JobHistoryWidget
+        jobs={[
+          {
+            status: 'completed',
+            action: 'restart',
+            job_id: '1234567890',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+          {
+            status: 'success',
+            action: 'sync',
+            job_id: 'abcdefghijk',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+          { status: 'failed', action: 'restart', job_id: 'f', created_at: null },
+          { status: 'error', action: 'restart', job_id: null, created_at: null },
+          { status: 'pending', action: 'restart', job_id: 'p', created_at: null },
+          { status: 'running', action: 'restart', job_id: 'r', created_at: null },
+          { status: 'unknown', action: '', job_id: null, created_at: null },
+        ]}
+      />
+    );
+
+    expect(screen.getByText('LATEST 7 TASKS')).toBeInTheDocument();
+    expect(screen.getByText('Unknown Task')).toBeInTheDocument();
+    expect(screen.getAllByText(/N\/A/)).toHaveLength(2);
+    expect(screen.getByText('ID: 12345678')).toBeInTheDocument();
+    expect(container.querySelector('.animate-spin')).toBeInTheDocument();
+    expect(screen.getAllByText('restart')).toHaveLength(5);
+    expect(screen.getByText('sync')).toBeInTheDocument();
+  });
+});
+
+describe('AuditWidget', () => {
+  it('shows the empty state when there are no audit records', () => {
+    render(<AuditWidget audit={[]} />);
+    expect(screen.getByText('No audit records found')).toBeInTheDocument();
+  });
+
+  it('renders every audit event type and field fallback', () => {
+    render(
+      <AuditWidget
+        audit={[
+          {
+            event_type: 'error',
+            description: 'Error happened',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+          { event_type: 'startup', title: 'Started', date: 'today' },
+          { event_type: 'update', description: 'Updated' },
+          { event_type: 'user', description: 'User login' },
+          { event_type: 'config', description: 'Config changed' },
+          { description: 'Other event' },
+        ]}
+      />
+    );
+
+    expect(screen.getByText('LATEST 6 EVENTS')).toBeInTheDocument();
+    expect(screen.getByText('Error happened')).toBeInTheDocument();
+    expect(screen.getByText('Started')).toBeInTheDocument();
+    expect(screen.getByText('today')).toBeInTheDocument();
+    expect(screen.getByText('Updated')).toBeInTheDocument();
+    expect(screen.getByText('User login')).toBeInTheDocument();
+    expect(screen.getByText('Config changed')).toBeInTheDocument();
+    expect(screen.getByText('Other event')).toBeInTheDocument();
+  });
+});
+
+describe('CommandHistoryWidget', () => {
+  function renderHistory(props = {}) {
+    return render(
+      <MemoryRouter initialEntries={['/device/dev-1']}>
+        <Routes>
+          <Route
+            path="/device/:id"
+            element={<CommandHistoryWidget device={{ device_id: 'dev-1' }} {...props} />}
+          />
+          <Route path="/device/:id/history" element={<div>History route</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+  }
+
+  it('shows the empty push history state', () => {
+    renderHistory();
+    expect(screen.getByText('No push commands sent yet')).toBeInTheDocument();
+  });
+
+  it('renders every command status, title fallback, AI badge, and cancel action', () => {
+    const { container } = renderHistory({
+      history: [
+        {
+          command_id: 'cmd-1',
+          status: 'completed',
+          payload: { title: 'Apply Configuration' },
+          command_type: 'update_config',
+          issued_by: 'ai:planner',
+          result: { command_executed: 'config applied' },
+          created_at: '2026-01-01T00:00:00Z',
+        },
+        { command_id: 'cmd-2', status: 'failed', action_type: 'custom_action' },
+        { status: 'expired', command_type: 'health_check' },
+        { status: 'cancelled', payload: { title: '' }, command_type: '', action_type: '' },
+        { command_id: 'cmd-pending', status: 'pending', payload: { title: 'Pending task' } },
+        { status: 'sent', command_type: 'restart_agent', issued_by: 'user@example.com' },
+      ],
+    });
+
+    expect(screen.getByText('LATEST 6')).toBeInTheDocument();
+    expect(screen.getByText('Apply Configuration')).toBeInTheDocument();
+    expect(screen.getByText('AI')).toBeInTheDocument();
+    expect(screen.getAllByText('Custom Command')).toHaveLength(2);
+    expect(screen.getByText('Health Check')).toBeInTheDocument();
+    expect(screen.getByText('Pending task')).toBeInTheDocument();
+    expect(screen.getByText('Restart Agent')).toBeInTheDocument();
+    expect(screen.getByTitle('Command executed: config applied')).toBeInTheDocument();
+    expect(screen.getAllByTitle('Cancel this in-flight command')).toHaveLength(2);
+    expect(container.querySelector('.lucide-ban')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Apply Configuration'));
+    expect(screen.getByText('History route')).toBeInTheDocument();
+  });
 });

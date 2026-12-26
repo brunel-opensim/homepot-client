@@ -204,6 +204,47 @@ export const AlertsWidget = ({ alerts = [] }) => {
 };
 
 export const JobHistoryWidget = ({ jobs }) => {
+  function renderJobRow(job, i) {
+    let statusColor = 'text-slate-400';
+    let StatusIcon = Activity;
+
+    if (job.status === 'completed' || job.status === 'success') {
+      statusColor = 'text-emerald-400';
+      StatusIcon = CheckCircle2;
+    } else if (job.status === 'failed' || job.status === 'error') {
+      statusColor = 'text-red-400';
+      StatusIcon = AlertCircle;
+    } else if (job.status === 'pending' || job.status === 'running') {
+      statusColor = 'text-blue-400';
+      StatusIcon = Loader2;
+    }
+
+    return (
+      <div
+        key={i}
+        className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50"
+      >
+        <div className="flex items-center gap-3">
+          <StatusIcon
+            className={`w-4 h-4 ${statusColor} ${job.status === 'running' ? 'animate-spin' : ''}`}
+          />
+          <div className="flex flex-col">
+            <span className="text-slate-200 font-medium">{job.action || 'Unknown Task'}</span>
+            <span className="text-xs text-slate-500">
+              ID: {job.job_id?.substring(0, 8) || 'N/A'}
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-col items-end">
+          <span className={`text-xs uppercase font-bold ${statusColor}`}>{job.status}</span>
+          <span className="text-xs text-slate-500">
+            {job.created_at ? new Date(job.created_at).toLocaleString() : ''}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   if (!jobs || jobs.length === 0) {
     return (
       <Card>
@@ -224,52 +265,55 @@ export const JobHistoryWidget = ({ jobs }) => {
       </div>
       <div className="border-t border-[#1f2735] mb-2"></div>
       <div className="space-y-3 text-sm max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
-        {jobs.map((job, i) => {
-          let statusColor = 'text-slate-400';
-          let StatusIcon = Activity;
-
-          if (job.status === 'completed' || job.status === 'success') {
-            statusColor = 'text-emerald-400';
-            StatusIcon = CheckCircle2;
-          } else if (job.status === 'failed' || job.status === 'error') {
-            statusColor = 'text-red-400';
-            StatusIcon = AlertCircle;
-          } else if (job.status === 'pending' || job.status === 'running') {
-            statusColor = 'text-blue-400';
-            StatusIcon = Loader2;
-          }
-
-          return (
-            <div
-              key={i}
-              className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50"
-            >
-              <div className="flex items-center gap-3">
-                <StatusIcon
-                  className={`w-4 h-4 ${statusColor} ${job.status === 'running' ? 'animate-spin' : ''}`}
-                />
-                <div className="flex flex-col">
-                  <span className="text-slate-200 font-medium">{job.action || 'Unknown Task'}</span>
-                  <span className="text-xs text-slate-500">
-                    ID: {job.job_id?.substring(0, 8) || 'N/A'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex flex-col items-end">
-                <span className={`text-xs uppercase font-bold ${statusColor}`}>{job.status}</span>
-                <span className="text-xs text-slate-500">
-                  {job.created_at ? new Date(job.created_at).toLocaleString() : ''}
-                </span>
-              </div>
-            </div>
-          );
-        })}
+        {jobs.map(renderJobRow)}
       </div>
     </Card>
   );
 };
 
 export const AuditWidget = ({ audit }) => {
+  function renderAuditRow(a, i) {
+    let Icon = FileText;
+    let color = 'text-slate-400';
+
+    if (a.event_type?.includes('error')) {
+      Icon = AlertTriangle;
+      color = 'text-red-400';
+    } else if (a.event_type?.includes('startup')) {
+      Icon = Power;
+      color = 'text-green-400';
+    } else if (a.event_type?.includes('update')) {
+      Icon = RefreshCcw;
+      color = 'text-blue-400';
+    } else if (a.event_type?.includes('user')) {
+      Icon = Shield;
+      color = 'text-indigo-400';
+    } else if (a.event_type?.includes('config')) {
+      Icon = Settings;
+      color = 'text-purple-400';
+    }
+
+    return (
+      <div key={i} className="flex gap-3 relative">
+        {/* Timeline line */}
+        {i !== audit.length - 1 && (
+          <div className="absolute left-[9px] top-6 bottom-[-20px] w-px bg-[#1f2735]" />
+        )}
+
+        <div className={`mt-0.5 shrink-0 ${color}`}>
+          <Icon className="w-4 h-4" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-slate-200 font-medium">{a.description || a.title}</div>
+          <div className="flex gap-2 text-xs text-slate-500 mt-0.5">
+            <span>{a.created_at ? new Date(a.created_at).toLocaleString() : a.date}</span>
+            {a.event_type && <span className="opacity-50">• {a.event_type}</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!audit || audit.length === 0) {
     return (
       <Card>
@@ -288,47 +332,7 @@ export const AuditWidget = ({ audit }) => {
       </div>
       <div className="border-t border-[#1f2735] mb-2"></div>
       <div className="space-y-4 text-sm max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
-        {audit.map((a, i) => {
-          let Icon = FileText;
-          let color = 'text-slate-400';
-
-          if (a.event_type?.includes('error')) {
-            Icon = AlertTriangle;
-            color = 'text-red-400';
-          } else if (a.event_type?.includes('startup')) {
-            Icon = Power;
-            color = 'text-green-400';
-          } else if (a.event_type?.includes('update')) {
-            Icon = RefreshCcw;
-            color = 'text-blue-400';
-          } else if (a.event_type?.includes('user')) {
-            Icon = Shield;
-            color = 'text-indigo-400';
-          } else if (a.event_type?.includes('config')) {
-            Icon = Settings;
-            color = 'text-purple-400';
-          }
-
-          return (
-            <div key={i} className="flex gap-3 relative">
-              {/* Timeline line */}
-              {i !== audit.length - 1 && (
-                <div className="absolute left-[9px] top-6 bottom-[-20px] w-px bg-[#1f2735]" />
-              )}
-
-              <div className={`mt-0.5 shrink-0 ${color}`}>
-                <Icon className="w-4 h-4" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-slate-200 font-medium">{a.description || a.title}</div>
-                <div className="flex gap-2 text-xs text-slate-500 mt-0.5">
-                  <span>{a.created_at ? new Date(a.created_at).toLocaleString() : a.date}</span>
-                  {a.event_type && <span className="opacity-50">• {a.event_type}</span>}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {audit.map(renderAuditRow)}
       </div>
     </Card>
   );
@@ -857,6 +861,73 @@ export const CommandHistoryWidget = ({ device, history = [], onCancelCommand, on
     onCancelled,
   });
 
+  function renderHistoryItem(item, i) {
+    let StatusIcon = CheckCircle2;
+    let statusColor = 'text-emerald-400';
+    if (item.status === 'failed' || item.status === 'expired') {
+      StatusIcon = XCircle;
+      statusColor = 'text-red-400';
+    } else if (item.status === 'cancelled') {
+      StatusIcon = Ban;
+      statusColor = 'text-orange-400';
+    } else if (item.status === 'pending' || item.status === 'sent') {
+      StatusIcon = Loader2;
+      statusColor = 'text-blue-400';
+    }
+    // Prefer the composed title (payload.title, e.g. "Apply Configuration")
+    // over the raw command_type, so commands sharing an action (e.g.
+    // update_config) keep their distinct labels in Push History.
+    const title =
+      item.payload?.title ||
+      formatCommandType(item.command_type) ||
+      item.action_type ||
+      'Push Command';
+    const label = getStatusMeta(item.status).label;
+    const cancellable = item.status === 'pending' || item.status === 'sent';
+
+    return (
+      <div
+        key={item.command_id || item.id || i}
+        onClick={() => navigate(`/device/${deviceId}/history`)}
+        title={
+          item.result?.command_executed
+            ? `Command executed: ${item.result.command_executed}`
+            : undefined
+        }
+        className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50 cursor-pointer hover:bg-[#0b2024]/80 hover:border-teal-500/30 transition-colors"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${statusColor}`} />
+          <span className="text-slate-200 font-medium truncate">{title.replace(/_/g, ' ')}</span>
+          {item.issued_by && String(item.issued_by).toLowerCase().startsWith('ai:') && (
+            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-medium shrink-0">
+              <Bot className="h-3 w-3" />
+              AI
+            </span>
+          )}
+          <span className={`text-[9px] font-mono shrink-0 ${getStatusMeta(item.status).color}`}>
+            {label.toUpperCase()}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0 ml-2">
+          {cancellable && (
+            <button
+              onClick={(e) => openCancelDialog(item, e)}
+              className="flex items-center gap-1 text-[9px] font-medium px-2 py-1 rounded bg-[#3a1717]/70 border border-red-500/30 text-red-300 hover:bg-[#4a1a1a]/80 hover:border-red-400/50 transition-colors"
+              title="Cancel this in-flight command"
+            >
+              <Ban className="h-3 w-3" />
+              Cancel
+            </button>
+          )}
+          <span className="text-slate-500">
+            {item.created_at ? new Date(item.created_at).toLocaleString() : ''}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -879,76 +950,7 @@ export const CommandHistoryWidget = ({ device, history = [], onCancelCommand, on
           </div>
         ) : (
           <div className="space-y-2 text-xs max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
-            {history.map((item, i) => {
-              let StatusIcon = CheckCircle2;
-              let statusColor = 'text-emerald-400';
-              if (item.status === 'failed' || item.status === 'expired') {
-                StatusIcon = XCircle;
-                statusColor = 'text-red-400';
-              } else if (item.status === 'cancelled') {
-                StatusIcon = Ban;
-                statusColor = 'text-orange-400';
-              } else if (item.status === 'pending' || item.status === 'sent') {
-                StatusIcon = Loader2;
-                statusColor = 'text-blue-400';
-              }
-              // Prefer the composed title (payload.title, e.g. "Apply Configuration")
-              // over the raw command_type, so commands sharing an action (e.g.
-              // update_config) keep their distinct labels in Push History.
-              const title =
-                item.payload?.title ||
-                formatCommandType(item.command_type) ||
-                item.action_type ||
-                'Push Command';
-              const label = getStatusMeta(item.status).label;
-              const cancellable = item.status === 'pending' || item.status === 'sent';
-
-              return (
-                <div
-                  key={item.command_id || item.id || i}
-                  onClick={() => navigate(`/device/${deviceId}/history`)}
-                  title={
-                    item.result?.command_executed
-                      ? `Command executed: ${item.result.command_executed}`
-                      : undefined
-                  }
-                  className="flex items-center justify-between p-2 rounded bg-[#0b2024]/50 border border-[#1f2735]/50 cursor-pointer hover:bg-[#0b2024]/80 hover:border-teal-500/30 transition-colors"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <StatusIcon className={`w-3.5 h-3.5 shrink-0 ${statusColor}`} />
-                    <span className="text-slate-200 font-medium truncate">
-                      {title.replace(/_/g, ' ')}
-                    </span>
-                    {item.issued_by && String(item.issued_by).toLowerCase().startsWith('ai:') && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-medium shrink-0">
-                        <Bot className="h-3 w-3" />
-                        AI
-                      </span>
-                    )}
-                    <span
-                      className={`text-[9px] font-mono shrink-0 ${getStatusMeta(item.status).color}`}
-                    >
-                      {label.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 ml-2">
-                    {cancellable && (
-                      <button
-                        onClick={(e) => openCancelDialog(item, e)}
-                        className="flex items-center gap-1 text-[9px] font-medium px-2 py-1 rounded bg-[#3a1717]/70 border border-red-500/30 text-red-300 hover:bg-[#4a1a1a]/80 hover:border-red-400/50 transition-colors"
-                        title="Cancel this in-flight command"
-                      >
-                        <Ban className="h-3 w-3" />
-                        Cancel
-                      </button>
-                    )}
-                    <span className="text-slate-500">
-                      {item.created_at ? new Date(item.created_at).toLocaleString() : ''}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+            {history.map(renderHistoryItem)}
           </div>
         )}
       </Card>

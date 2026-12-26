@@ -311,7 +311,7 @@ export default function AIProposalsList() {
     }
   }, [statusFilter]);
 
-  const loadMorePlans = useCallback(async () => {
+  async function loadMorePlansImpl() {
     if (loadingMore || !hasMore) return;
     const requestId = fetchRequestIdRef.current;
     const limit = pageSizeForFilter(statusFilter);
@@ -334,7 +334,14 @@ export default function AIProposalsList() {
         setLoadingMore(false);
       }
     }
-  }, [statusFilter, nextOffset, hasMore, loadingMore]);
+  }
+
+  const loadMorePlans = useCallback(loadMorePlansImpl, [
+    statusFilter,
+    nextOffset,
+    hasMore,
+    loadingMore,
+  ]);
 
   useEffect(() => {
     fetchPlans();

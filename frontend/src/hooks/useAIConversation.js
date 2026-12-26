@@ -117,6 +117,20 @@ function buildToolSteps(result) {
   }));
 }
 
+function activityStepForEvent(ev) {
+  const type = ev.type || ev.data?.event;
+  const data = ev.data || {};
+  let label = ACTIVITY_LABELS[type];
+  if (type === 'gates_complete') {
+    label = data.failed_gate
+      ? `Validation gate ${data.failed_gate} did not pass`
+      : 'Validation gates passed';
+  } else if (type === 'llm_started') {
+    label = data.mode === 'agentic' ? 'Running agentic investigation' : 'Generating answer';
+  }
+  return label ? { key: `${type}-${ev.seq ?? ev.id}`, label } : null;
+}
+
 function notifyProposalCreated(proposal) {
   if (!proposal) return;
   try {
@@ -321,21 +335,7 @@ export function useAIConversation(variant = 'compact') {
   // list of completed/in-progress steps from the lifecycle events and keeps the
   // single loading label in sync with the latest step.
   useEffect(() => {
-    const steps = runEvents.events
-      .map((ev) => {
-        const type = ev.type || ev.data?.event;
-        const data = ev.data || {};
-        let label = ACTIVITY_LABELS[type];
-        if (type === 'gates_complete') {
-          label = data.failed_gate
-            ? `Validation gate ${data.failed_gate} did not pass`
-            : 'Validation gates passed';
-        } else if (type === 'llm_started') {
-          label = data.mode === 'agentic' ? 'Running agentic investigation' : 'Generating answer';
-        }
-        return label ? { key: `${type}-${ev.seq ?? ev.id}`, label } : null;
-      })
-      .filter(Boolean);
+    const steps = runEvents.events.map(activityStepForEvent).filter(Boolean);
     if (steps.length) {
       setActivity(steps);
       setLoadingMessage(steps[steps.length - 1].label);
@@ -379,79 +379,86 @@ export function useAIConversation(variant = 'compact') {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [loading, handleCancel]);
 
-  const handleAsk = useCallback(
-    async (e) => {
-      if (e && e.preventDefault) e.preventDefault();
-      if (!query.trim() || loading) return;
-      setLoading(true);
-      setLoadingMessage('Waiting for the assistant...');
-      setError(null);
-      setCancelled(false);
-      setCancelConfirmed(false);
-      setResponse(null);
-      setTrust(null);
-      setRouting(null);
-      setSources([]);
-      setTrustExpanded(false);
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const queryId = newQueryId();
-      queryIdRef.current = queryId;
-      const startedAt = Date.now();
-      const investigations = api.investigations;
-      const { sessionId: activeSessionId, runId: activeRunId } = await ensureInvestigationContext(
-        investigations,
-        sessionId,
-        setSessionId,
-        setRunId
+  async function handleAskImpl(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!query.trim() || loading) return;
+    setLoading(true);
+    setLoadingMessage('Waiting for the assistant...');
+    setError(null);
+    setCancelled(false);
+    setCancelConfirmed(false);
+    setResponse(null);
+    setTrust(null);
+    setRouting(null);
+    setSources([]);
+    setTrustExpanded(false);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const queryId = newQueryId();
+    queryIdRef.current = queryId;
+    const startedAt = Date.now();
+    const investigations = api.investigations;
+    const { sessionId: activeSessionId, runId: activeRunId } = await ensureInvestigationContext(
+      investigations,
+      sessionId,
+      setSessionId,
+      setRunId
+    );
+    try {
+      const userRole = user?.role || (user?.isAdmin ? 'Admin' : 'Client');
+      const modeArg = mode === 'auto' ? null : mode;
+      const result = await api.ai.query(
+        query,
+        null,
+        userRole,
+        modeArg,
+        controller.signal,
+        queryId,
+        buildHistoryPayload(messages),
+        activeSessionId,
+        activeRunId,
+        // Ask AI must run the tool-calling loop so natural-language action
+        // requests become tracked proposals in AI Proposals. Informational
+        // queries still answer directly; the backend routes knowledge
+        // questions down the documentation path regardless of this flag.
+        true
       );
-      try {
-        const userRole = user?.role || (user?.isAdmin ? 'Admin' : 'Client');
-        const modeArg = mode === 'auto' ? null : mode;
-        const result = await api.ai.query(
-          query,
-          null,
-          userRole,
-          modeArg,
-          controller.signal,
-          queryId,
-          buildHistoryPayload(messages),
-          activeSessionId,
-          activeRunId,
-          // Ask AI must run the tool-calling loop so natural-language action
-          // requests become tracked proposals in AI Proposals. Informational
-          // queries still answer directly; the backend routes knowledge
-          // questions down the documentation path regardless of this flag.
-          true
-        );
-        const outcome = buildQueryOutcome(result, { query, startedAt, llmProvider });
-        setResponse(outcome.response);
-        setTrust(outcome.trust);
-        setRouting(outcome.routing);
-        setSources(outcome.sources);
-        setProposal(outcome.proposal);
-        notifyProposalCreated(outcome.proposal);
-        setToolCalls(outcome.toolSteps);
-        setReplaying((prev) => outcome.replaying || prev);
-        setMessages((prev) => [...prev, outcome.userMessage, outcome.assistantMessage]);
-        setQuery('');
-        finishRun(investigations, activeSessionId, activeRunId, 'completed');
-      } catch (err) {
-        recordQueryFailure(err, {
-          investigations,
-          sessionId: activeSessionId,
-          runId: activeRunId,
-          setCancelled,
-          setError,
-        });
-      } finally {
-        abortRef.current = null;
-        queryIdRef.current = null;
-        setLoading(false);
-      }
-    },
-    [query, mode, user, messages, sessionId, llmProvider, loading]
-  );
+      const outcome = buildQueryOutcome(result, { query, startedAt, llmProvider });
+      setResponse(outcome.response);
+      setTrust(outcome.trust);
+      setRouting(outcome.routing);
+      setSources(outcome.sources);
+      setProposal(outcome.proposal);
+      notifyProposalCreated(outcome.proposal);
+      setToolCalls(outcome.toolSteps);
+      setReplaying((prev) => outcome.replaying || prev);
+      setMessages((prev) => [...prev, outcome.userMessage, outcome.assistantMessage]);
+      setQuery('');
+      finishRun(investigations, activeSessionId, activeRunId, 'completed');
+    } catch (err) {
+      recordQueryFailure(err, {
+        investigations,
+        sessionId: activeSessionId,
+        runId: activeRunId,
+        setCancelled,
+        setError,
+      });
+    } finally {
+      abortRef.current = null;
+      queryIdRef.current = null;
+      setLoading(false);
+    }
+  }
+
+  const handleAsk = useCallback(handleAskImpl, [
+    query,
+    mode,
+    user,
+    messages,
+    sessionId,
+    llmProvider,
+    loading,
+  ]);
 
   // Cancel in-flight request on unmount so navigation doesn't leave an orphan.
   useEffect(() => {

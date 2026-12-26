@@ -133,6 +133,54 @@ export default function AgentList() {
     });
   };
 
+  function renderAgentRow(agent) {
+    return (
+      <tr
+        key={agent.device_id}
+        className="hover:bg-slate-800/50 transition-colors cursor-pointer hover:bg-slate-800/70"
+        onClick={() => navigate(`/device/${agent.device_id}`)}
+      >
+        <td className="px-6 py-4">
+          <div className="text-white font-medium">{agent.site_name || agent.site_id || '—'}</div>
+          <div className="text-xs text-slate-500 font-mono">{agent.site_id || '—'}</div>
+        </td>
+        <td className="px-6 py-4">
+          <div className="text-white font-medium">{agent.name || agent.device_id}</div>
+          <div className="text-xs text-slate-500 font-mono">{agent.device_id}</div>
+        </td>
+        <td className="px-6 py-4">
+          <div className="text-slate-300 text-xs">
+            {(agent.os_details || '—').replace(/\b\w/g, (c) => c.toUpperCase())}
+          </div>
+          <div className="text-slate-500 text-[10px] uppercase">
+            {roleLabelFor(agent, catalog) || '—'}
+          </div>
+        </td>
+        <td className="px-6 py-4 text-slate-400 font-mono text-xs">{agent.ip_address || '—'}</td>
+        <td className="px-6 py-4">{getStatusBadge(agent.connectivity_state)}</td>
+        <td className="px-6 py-4">{getLifecycleBadge(agent.lifecycle_state)}</td>
+        <td className="px-6 py-4">{getHealthIcon(agent.health_state)}</td>
+        <td className="px-6 py-4">{getModeBadge(agent)}</td>
+        <td className="px-6 py-4 text-slate-400 font-mono text-xs">
+          {formatDate(agent.last_seen || agent.last_health_check?.timestamp)}
+        </td>
+        <td className="px-6 py-4 text-right">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-teal-400 hover:text-teal-300 hover:bg-teal-400/10 h-8"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/device/${agent.device_id}`);
+            }}
+          >
+            View Details
+          </Button>
+        </td>
+      </tr>
+    );
+  }
+
   // Calculate stats
   const totalAgents = agents.length;
   const onlineAgents = agents.filter((a) => a.connectivity_state === 'online').length;
@@ -237,59 +285,7 @@ export default function AgentList() {
                     </td>
                   </tr>
                 ) : (
-                  sortedAgents.map((agent) => (
-                    <tr
-                      key={agent.device_id}
-                      className="hover:bg-slate-800/50 transition-colors cursor-pointer hover:bg-slate-800/70"
-                      onClick={() => navigate(`/device/${agent.device_id}`)}
-                    >
-                      <td className="px-6 py-4">
-                        <div className="text-white font-medium">
-                          {agent.site_name || agent.site_id || '—'}
-                        </div>
-                        <div className="text-xs text-slate-500 font-mono">
-                          {agent.site_id || '—'}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-white font-medium">
-                          {agent.name || agent.device_id}
-                        </div>
-                        <div className="text-xs text-slate-500 font-mono">{agent.device_id}</div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-slate-300 text-xs">
-                          {(agent.os_details || '—').replace(/\b\w/g, (c) => c.toUpperCase())}
-                        </div>
-                        <div className="text-slate-500 text-[10px] uppercase">
-                          {roleLabelFor(agent, catalog) || '—'}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-slate-400 font-mono text-xs">
-                        {agent.ip_address || '—'}
-                      </td>
-                      <td className="px-6 py-4">{getStatusBadge(agent.connectivity_state)}</td>
-                      <td className="px-6 py-4">{getLifecycleBadge(agent.lifecycle_state)}</td>
-                      <td className="px-6 py-4">{getHealthIcon(agent.health_state)}</td>
-                      <td className="px-6 py-4">{getModeBadge(agent)}</td>
-                      <td className="px-6 py-4 text-slate-400 font-mono text-xs">
-                        {formatDate(agent.last_seen || agent.last_health_check?.timestamp)}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-teal-400 hover:text-teal-300 hover:bg-teal-400/10 h-8"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/device/${agent.device_id}`);
-                          }}
-                        >
-                          View Details
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
+                  sortedAgents.map(renderAgentRow)
                 )}
               </tbody>
             </table>
