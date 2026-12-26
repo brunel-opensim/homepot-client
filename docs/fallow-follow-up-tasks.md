@@ -112,6 +112,7 @@ cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 - Done: C4 - documented the cleanup and coverage commands and intentional exceptions in the repository.
 - Done: C5 - re-ran Fallow after each phase and confirmed findings decreased without adding new cyclomatic/cognitive complexity; final state is 0 dead-code and 0 duplication in both projects, frontend 10 cyclomatic/cognitive findings (82 measured high-CRAP), and User App 0 cyclomatic/cognitive findings (33 estimated / 15 measured high-CRAP items).
 - Done: C6 - removed the `pull_request.branches: [ main ]` filter from PR workflows (`ci-cd`, `docs-check`, `fallow-check`, `frontend-checks`, `pos-dummy`, `repository-health`, `security-audit`, and `user-app-build`) so stacked PRs targeting intermediate branches run the same checks as PRs to `main`; `paths` filters and branch-scoped `push` triggers remain unchanged.
+- Done: C7 - streamlined PR workflows without dropping core safety gates: code quality now runs once (3.11) while tests cover both Python versions; coverage-guided Fallow health runs inside existing frontend/user-app quality jobs instead of a separate job; removed the non-gating frontend dependency-audit/status jobs; User App package and release/arm64 instrumented jobs run only on main/dispatch, with PR paths narrowed to packaging-relevant backend inputs; security vulnerability audit is main/scheduled only and PR secret scanning scans PR commits instead of the full repository.
 
 ## P1 Verification Snapshot
 

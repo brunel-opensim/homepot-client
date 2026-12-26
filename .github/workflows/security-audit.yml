@@ -30,7 +30,7 @@ jobs:
   security-audit:
     name: Security Vulnerability Audit
     runs-on: ubuntu-latest
-    if: github.repository == 'brunel-opensim/homepot-client'
+    if: github.event_name != 'pull_request' && github.repository == 'brunel-opensim/homepot-client'
     permissions:
       actions: read
       contents: read
@@ -103,6 +103,15 @@ jobs:
       with:
         fetch-depth: 0
 
+    - name: Run TruffleHog for Pull Request Commits
+      if: github.event_name == 'pull_request'
+      uses: trufflesecurity/trufflehog@main
+      with:
+        path: ./
+        base: ${{ github.event.pull_request.base.sha }}
+        head: ${{ github.event.pull_request.head.sha }}
+        extra_args: --debug --only-verified
+
     - name: Run TruffleHog for Recent Commits
       if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
       uses: trufflesecurity/trufflehog@main
@@ -113,7 +122,7 @@ jobs:
         extra_args: --debug --only-verified
 
     - name: Run TruffleHog for Full Repository Scan
-      if: github.event_name != 'push' || github.event.before == '0000000000000000000000000000000000000000'
+      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0000000000000000000000000000000000000000')
       run: |
         docker run --rm -v "$PWD:/pwd" \
           ghcr.io/trufflesecurity/trufflehog:latest \
