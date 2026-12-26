@@ -133,6 +133,34 @@ async function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   return await handler(channel)({}, ...args)
 }
 
+const SKIPPED_MOCK_KEYS = new Set(['ipcHandlers', 'app'])
+
+function shouldResetMockKey(key: string): boolean {
+  return !SKIPPED_MOCK_KEYS.has(key) && !key.endsWith('File') && !key.endsWith('Dir')
+}
+
+function resetMockValue(value: unknown): void {
+  if (typeof value === 'function' && 'mockReset' in value) {
+    ;(value as ReturnType<typeof vi.fn>).mockReset()
+  }
+}
+
+function resetTestMocks(): void {
+  for (const key of Object.keys(mocks)) {
+    if (shouldResetMockKey(key)) resetMockValue(mocks[key as keyof typeof mocks])
+  }
+  for (const fn of Object.values(mocks.app)) resetMockValue(fn)
+}
+
+function createAutoStartDeps(): AutoStartDeps {
+  return {
+    linuxAutostartEnv: vi.fn(() => ({ home: '/home/test' })),
+    linuxAutostartSupported: vi.fn(() => true),
+    isLinuxAutostartEnabled: vi.fn(() => true),
+    setLaunchAtLogin: vi.fn(() => true),
+  }
+}
+
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'homepot-ipc-'))
   mocks.credentialsFile = path.join(tempDir, 'credentials')
@@ -140,30 +168,12 @@ beforeEach(() => {
   setPlatform(originalPlatform)
 
   mocks.ipcHandlers.clear()
-  for (const key of Object.keys(mocks)) {
-    if (key === 'ipcHandlers' || key === 'app' || key.endsWith('File') || key.endsWith('Dir')) {
-      continue
-    }
-    const value = mocks[key as keyof typeof mocks]
-    if (typeof value === 'function' && 'mockReset' in value) {
-      ;(value as ReturnType<typeof vi.fn>).mockReset()
-    }
-  }
-  for (const fn of Object.values(mocks.app)) {
-    if (typeof fn === 'function' && 'mockReset' in fn) {
-      ;(fn as ReturnType<typeof vi.fn>).mockReset()
-    }
-  }
+  resetTestMocks()
   mocks.app.getVersion.mockReturnValue('0.3.66')
   mocks.app.isPackaged = true
   mocks.app.getLoginItemSettings.mockReturnValue({ openAtLogin: true })
 
-  deps = {
-    linuxAutostartEnv: vi.fn(() => ({ home: '/home/test' })),
-    linuxAutostartSupported: vi.fn(() => true),
-    isLinuxAutostartEnabled: vi.fn(() => true),
-    setLaunchAtLogin: vi.fn(() => true),
-  }
+  deps = createAutoStartDeps()
   registerIpcHandlers(deps as unknown as Parameters<typeof registerIpcHandlers>[0])
 })
 

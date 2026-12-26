@@ -477,6 +477,24 @@ function sourceAppDir(): string {
   return path.join(sourceRepoRoot(), 'user_app')
 }
 
+async function readSourceGitState(root: string, result: SourceUpdateInfo): Promise<void> {
+  result.branch = (await tryGit(['rev-parse', '--abbrev-ref', 'HEAD'], root)) ?? '?'
+  result.headSha = (await tryGit(['rev-parse', '--short', 'HEAD'], root)) ?? '?'
+  result.currentTag = await tryGit(['describe', '--tags', '--exact-match', 'HEAD'], root)
+  const tags = await tryGit(['tag', '--list', '--sort=-version:refname'], root)
+  result.latestTag = tags ? tags.split('\n')[0] || null : null
+  result.dirty = Boolean(await tryGit(['status', '--porcelain'], root))
+}
+
+async function readSourceTracking(root: string, result: SourceUpdateInfo): Promise<void> {
+  const upstream = await tryGit(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], root)
+  const base = upstream ?? 'origin/HEAD'
+  const ahead = await tryGit(['rev-list', '--count', `${base}..HEAD`], root)
+  const behind = await tryGit(['rev-list', '--count', `HEAD..${base}`], root)
+  result.aheadCount = Number.parseInt(ahead ?? '0', 10)
+  result.behindCount = Number.parseInt(behind ?? '0', 10)
+}
+
 async function sourceUpdateInfo(): Promise<SourceUpdateInfo> {
   const root = sourceRepoRoot()
   const result: SourceUpdateInfo = {
@@ -502,19 +520,8 @@ async function sourceUpdateInfo(): Promise<SourceUpdateInfo> {
     fetchError = `Could not reach the origin to check for updates (${gitErrorMessage(err)})`
   }
   result.fetchSucceeded = fetchSucceeded
-  result.branch = (await tryGit(['rev-parse', '--abbrev-ref', 'HEAD'], root)) ?? '?'
-  result.headSha = (await tryGit(['rev-parse', '--short', 'HEAD'], root)) ?? '?'
-  result.currentTag = await tryGit(['describe', '--tags', '--exact-match', 'HEAD'], root)
-  const tags = await tryGit(['tag', '--list', '--sort=-version:refname'], root)
-  result.latestTag = tags ? tags.split('\n')[0] || null : null
-  result.dirty = Boolean(await tryGit(['status', '--porcelain'], root))
-
-  const upstream = await tryGit(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], root)
-  const base = upstream ?? 'origin/HEAD'
-  const ahead = await tryGit(['rev-list', '--count', `${base}..HEAD`], root)
-  const behind = await tryGit(['rev-list', '--count', `HEAD..${base}`], root)
-  result.aheadCount = Number.parseInt(ahead ?? '0', 10)
-  result.behindCount = Number.parseInt(behind ?? '0', 10)
+  await readSourceGitState(root, result)
+  await readSourceTracking(root, result)
 
   if (!fetchSucceeded) result.error = fetchError
   return result

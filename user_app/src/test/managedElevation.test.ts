@@ -650,4 +650,87 @@ describe('repairStaleElevationOnStartup', () => {
     await repairStaleElevationOnStartup()
     expect(mocks.recordAppEvent).not.toHaveBeenCalled()
   })
+
+  it('skips repair while a recent cooldown is active', async () => {
+    setPlatform('win32')
+    createInstalledFiles()
+    mocks.execFileSyncImpl.mockImplementation((command: string, args: string[]) => {
+      if (command === 'sudo' && args[2] === 'status') return provisionedStatus()
+      if (command === 'powershell') return 'stale'
+      return 'current'
+    })
+    const cooldownFile = path.join(os.tmpdir(), 'homepot-elevation-repair-attempt.txt')
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+    fs.writeFileSync(cooldownFile, String(Date.now()))
+
+    await repairStaleElevationOnStartup()
+
+    expect(mocks.recordAppEvent).not.toHaveBeenCalled()
+    expect(mocks.execFileImpl).not.toHaveBeenCalled()
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+  })
+
+  it('repairs a stale task, ignores an old cooldown, and reports failures', async () => {
+    setPlatform('win32')
+    createInstalledFiles()
+    mocks.execFileSyncImpl.mockImplementation((command: string, args: string[]) => {
+      if (command === 'sudo' && args[2] === 'status') return provisionedStatus()
+      if (command === 'powershell') return 'stale'
+      return 'current'
+    })
+    const cooldownFile = path.join(os.tmpdir(), 'homepot-elevation-repair-attempt.txt')
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+    fs.writeFileSync(cooldownFile, String(Date.now() - 25 * 60 * 60 * 1000))
+
+    setExecFile((_command, _args, callback) => callback(null, '', ''))
+    await repairStaleElevationOnStartup()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'elevation',
+      'Elevation task stale or missing; repairing automatically',
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'elevation',
+      'Elevation repaired automatically',
+    )
+    expect(fs.existsSync(cooldownFile)).toBe(false)
+
+    // A failed installer reports the installer's own status and keeps the cooldown.
+    writeFile(installStatusPath(), 'denied by owner')
+    setExecFile((_command, _args, callback) => callback(new Error('cancelled')))
+    await repairStaleElevationOnStartup()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'elevation',
+      'Elevation auto-repair failed: denied by owner',
+    )
+    expect(fs.existsSync(cooldownFile)).toBe(true)
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+  })
+
+  it('tolerates an unreadable cooldown path and continues repair', async () => {
+    setPlatform('win32')
+    createInstalledFiles()
+    mocks.execFileSyncImpl.mockImplementation((command: string, args: string[]) => {
+      if (command === 'sudo' && args[2] === 'status') return provisionedStatus()
+      if (command === 'powershell') return 'stale'
+      return 'current'
+    })
+    const cooldownFile = path.join(os.tmpdir(), 'homepot-elevation-repair-attempt.txt')
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+    fs.mkdirSync(cooldownFile)
+
+    setExecFile((_command, _args, callback) => callback(null, '', ''))
+    await repairStaleElevationOnStartup()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'elevation',
+      'Elevation repaired automatically',
+    )
+    fs.rmSync(cooldownFile, { recursive: true, force: true })
+  })
 })

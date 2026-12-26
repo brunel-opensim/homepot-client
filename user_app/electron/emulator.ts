@@ -95,6 +95,24 @@ function latestEmulatorCredentialFile(): string | null {
  * promote the most recently written one into the app credentials so routing
  * treats the app as provisioned.
  */
+function adoptedEmulatorCredentials(
+  emulatorCreds: Record<string, string>,
+): Record<string, string> {
+  return {
+    device_id: emulatorCreds.device_id,
+    api_key: emulatorCreds.api_key,
+    device_name: emulatorCreds.device_name ?? '',
+    device_type: emulatorCreds.device_type ?? 'pos_terminal',
+    device_os: emulatorCreds.os_details ?? '',
+    site_id: emulatorCreds.site_id ?? '',
+    enrollment_method: 'emulated',
+  }
+}
+
+function emulatorDisplayName(emulatorCreds: Record<string, string>): string {
+  return emulatorCreds.device_name || emulatorCreds.device_id
+}
+
 export function adoptExistingEmulatorDevice(): void {
   if (Object.keys(readCredentialsFile()).length > 0) return
 
@@ -104,17 +122,10 @@ export function adoptExistingEmulatorDevice(): void {
   try {
     const emulatorCreds = JSON.parse(fs.readFileSync(candidate, 'utf-8')) as Record<string, string>
     if (!emulatorCreds.device_id || !emulatorCreds.api_key) return
-    writeCredentialsFile({
-      device_id: emulatorCreds.device_id,
-      api_key: emulatorCreds.api_key,
-      device_name: emulatorCreds.device_name ?? '',
-      device_type: emulatorCreds.device_type ?? 'pos_terminal',
-      device_os: emulatorCreds.os_details ?? '',
-      site_id: emulatorCreds.site_id ?? '',
-      enrollment_method: 'emulated',
-    })
-    safeLog(`[emulator] Adopted persisted device ${emulatorCreds.device_name ?? emulatorCreds.device_id}`)
-    recordAppEvent('info', 'setup', `Adopted existing emulated device (${emulatorCreds.device_name ?? emulatorCreds.device_id})`)
+    writeCredentialsFile(adoptedEmulatorCredentials(emulatorCreds))
+    const displayName = emulatorDisplayName(emulatorCreds)
+    safeLog(`[emulator] Adopted persisted device ${displayName}`)
+    recordAppEvent('info', 'setup', `Adopted existing emulated device (${displayName})`)
   } catch (error) {
     safeError(`[emulator] Failed to adopt persisted device: ${String(error)}`)
   }
