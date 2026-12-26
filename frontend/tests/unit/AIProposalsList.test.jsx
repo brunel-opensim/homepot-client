@@ -267,6 +267,9 @@ describe('AIProposalsList', () => {
     api.aiProposals.list.mockReset();
     api.aiProposals.list.mockResolvedValueOnce({ plans: firstPage, count: 101 });
     api.aiProposals.list.mockResolvedValueOnce({ plans: [secondPagePlan], count: 101 });
+    // Stub EventSource so the 2s no-stream fallback poll does not refresh the
+    // first page while the slow 100-card click is in flight.
+    vi.stubGlobal('EventSource', MockEventSource);
 
     renderPage();
     await screen.findByText('AI Action Proposals');
