@@ -10,8 +10,8 @@ import { MONITOR_KEYS, onPermissionsChanged, resolveManageKey } from '../service
 import type { DeviceStatus, DeviceMetrics } from '../services/api'
 import { PERMISSIONS_POLL_MS } from '../config/polling'
 import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
-import { isAndroidAppShell } from '../utils/deviceIdentity'
-import { isAndroidNativeAgentAvailable } from '../services/androidAgent'
+import { isAndroidAppShell } from '../utils/deviceOsDetection'
+import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'

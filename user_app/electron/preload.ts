@@ -1,4 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { UpdateStatePayload } from '../src/types/update'
+import type { ElectronAPI } from './preloadTypes'
+
+export type { ElectronAPI } from './preloadTypes'
 
 // Pre-fill values passed by scripts/start-userapp.sh via env (--site-id,
 // --bootstrap-key, --device-name, --device-type, --os-details). Exposed
@@ -11,7 +15,7 @@ const prefill = {
   osDetails: process.env.HOMEPOT_PREFILL_OS_DETAILS || '',
 }
 
-contextBridge.exposeInMainWorld('electronAPI', {
+const electronAPI: ElectronAPI = {
   credentials: {
     save: (data: Record<string, string>) => ipcRenderer.invoke('credentials:save', data),
     getAll: () => ipcRenderer.invoke('credentials:getAll'),
@@ -46,8 +50,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     prefill,
   },
   updates: {
-    onStatus: (callback: (payload: unknown) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload)
+    onStatus: (callback: (payload: UpdateStatePayload) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: UpdateStatePayload) =>
+        callback(payload)
       ipcRenderer.on('app:update:status', listener)
       return () => {
         ipcRenderer.removeListener('app:update:status', listener)
@@ -81,4 +86,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     install: () => ipcRenderer.invoke('elevation:install'),
     deprovision: () => ipcRenderer.invoke('elevation:deprovision'),
   },
-})
+}
+
+contextBridge.exposeInMainWorld('electronAPI', electronAPI)

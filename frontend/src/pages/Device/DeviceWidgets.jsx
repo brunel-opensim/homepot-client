@@ -23,7 +23,8 @@ import api from '@/services/api';
 import CancelCommandDialog from '@/components/Devices/CancelCommandDialog';
 import useCommandCancel from '@/hooks/useCommandCancel';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
-import { roleLabelFor, resolveRoleKey } from '@/utils/deviceTaxonomy';
+import { resolveRoleKey } from '@/utils/deviceRoleKey';
+import { roleLabelFor } from '@/utils/deviceRoleLabels';
 import { formatCommandType, getStatusMeta } from '@/utils/commandLifecycle';
 import { shellPrompt } from './devicePrompt';
 

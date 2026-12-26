@@ -16,10 +16,8 @@ import type {
   JobHistoryEntry,
 } from '../services/api'
 import { ApiError } from '../services/api'
-import {
-  getRecentAndroidLogs,
-  isAndroidNativeAgentAvailable,
-} from '../services/androidAgent'
+import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
+import { getRecentAndroidLogs } from '../services/androidAgentUpdates'
 import { APP_EVENTS_POLL_MS, DEVICE_LOG_LIMIT, LOGS_POLL_MS } from '../config/polling'
 
 interface AppLogEntry {

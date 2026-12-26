@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import App from '../App'
-
-const mockFetch = vi.fn()
-globalThis.fetch = mockFetch
+import { mockFetch, ok } from './apiTestHelpers'
 
 beforeEach(() => {
   mockFetch.mockReset()
@@ -12,10 +10,6 @@ beforeEach(() => {
   delete window.electronAPI
   window.location.hash = '#/'
 })
-
-function ok(body: unknown) {
-  return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
-}
 
 describe('App routing', () => {
   it('redirects unprovisioned user from / to setup wizard', async () => {

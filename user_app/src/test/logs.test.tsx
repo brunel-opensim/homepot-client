@@ -13,9 +13,15 @@ const fetchDeviceCommandHistory = vi.fn()
 const fetchDeviceAlerts = vi.fn()
 const fetchDeviceJobHistory = vi.fn()
 
-vi.mock('../services/androidAgent', () => ({
+vi.mock('../services/androidAgentAvailability', () => ({
   isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+}))
+
+vi.mock('../services/androidAgentUpdates', () => ({
   getRecentAndroidLogs: (...args: unknown[]) => getRecentAndroidLogs(...args),
+}))
+
+vi.mock('../services/androidAgentEvents', () => ({
   addAndroidAgentListener: vi.fn().mockResolvedValue(null),
 }))
 

@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import PageShell from '@/components/common/PageShell';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
 import { sortAgents } from '@/utils/agentSort';
-import { roleLabelFor } from '@/utils/deviceTaxonomy';
+import { roleLabelFor } from '@/utils/deviceRoleLabels';
 
 export default function AgentList() {
   const navigate = useNavigate();

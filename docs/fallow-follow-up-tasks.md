@@ -1,6 +1,6 @@
 # Fallow Follow-up Tasks
 
-**Status**: In progress
+**Status**: Complete
 **Source**: Fallow 4.0.1 analysis of `frontend/` and `user_app/` on 2026-12-25
 **Goal**: Work through dead code, duplication, complexity, test coverage, and CI guardrails reported by Fallow.
 
@@ -153,3 +153,10 @@ cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 - Done: added tests for `electron/updater.ts` (snapshots/modes, source git update checks and source one-shot updates, packaged checks with error mapping, auto-updater lifecycle events, one-shot update/command-result retries, rollback flows/channel reset, and auto-check scheduling/throttling). The module is at 334/348 statements; User App suite is 384 tests passing with 93.07% statements, and measured Fallow health remains 0 findings across 48/48 matched files.
 - Done: added tests for `electron/main.ts` (startup/ready flow, window lifecycle and events, tray/menu/activation handlers, launch-at-login platform branches, hidden/first-launch behavior, tray/dock/Windows overlay indicators, updater/agent hooks, and single-instance-lock exit). The module is at 166/168 statements; User App suite is 391 tests passing with 93.34% statements, and measured Fallow health remains 0 findings across 49/49 matched files.
 - All previously untested Electron main-process modules now have direct test coverage; remaining uncovered lines are defensive fallbacks.
+
+## Final advisory cleanup
+
+- Done: cleared all remaining Fallow refactoring targets:
+  - Frontend: split `AuthContext` provider/session logic into `useAuthSession` and `authHelpers`; split `deviceTaxonomy` into role catalog, role-key, role-label, and payload helpers; made `ProposalCard` import the AI widget stylesheet it depends on explicitly.
+  - User App: split `deviceIdentity` into type/OS detection/version/family helpers; split `AppProvider` into prefill, provisioned-check, and remote-unpair hooks; split the Android agent bridge into availability, lifecycle, update, and event modules; made the Electron API contract in `electron/preload.ts` the explicit shared type for `credentialStorage`; split the API unit tests into device, commands, and provisioning suites with shared HTTP mocks.
+- Final verification: frontend 568 tests pass, 92.53% statements, measured Fallow health 0 findings and 0 refactoring targets; User App 391 tests pass, 93.34% statements, measured Fallow health 0 findings and 0 refactoring targets. Remaining hidden change-coupling pairs are historical/feature co-change advisory signals only, not refactoring targets.

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldAlert, ExternalLink } from 'lucide-react';
+import './AskAIWidget.css';
 import './ProposalCard.css';
 
 /**

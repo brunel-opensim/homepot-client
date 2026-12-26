@@ -21,15 +21,24 @@ const mockAndroidAgent = vi.hoisted(() => ({
   addListener: vi.fn(),
 }))
 
-vi.mock('../services/androidAgent', () => ({
+vi.mock('../services/androidAgentAvailability', () => ({
   isAndroidNativeAgentAvailable: () => mockAndroidAgent.available,
+}))
+
+vi.mock('../services/androidAgentLifecycle', () => ({
   getAndroidAgentStatus: (...args: unknown[]) => mockAndroidAgent.status(...args),
   startAndroidAgent: (...args: unknown[]) => mockAndroidAgent.start(...args),
   stopAndroidAgent: (...args: unknown[]) => mockAndroidAgent.stop(...args),
   cleanupAndroidAgent: (...args: unknown[]) => mockAndroidAgent.cleanup(...args),
+}))
+
+vi.mock('../services/androidAgentUpdates', () => ({
   checkAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.checkAppUpdate(...args),
   startAndroidAppUpdate: (...args: unknown[]) => mockAndroidAgent.startAppUpdate(...args),
   getRecentAndroidLogs: vi.fn().mockResolvedValue([]),
+}))
+
+vi.mock('../services/androidAgentEvents', () => ({
   recordAndroidAppEvent: vi.fn().mockResolvedValue(undefined),
   addAndroidAgentListener: (...args: unknown[]) => mockAndroidAgent.addListener(...args),
 }))

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
 import useDeviceForm from '@/hooks/useDeviceForm';
-import { buildDevicePayload } from '@/utils/deviceTaxonomy';
+import { buildDevicePayload } from '@/utils/devicePayload';
 
 export default function DeviceRegistration() {
   const { navigate, location, catalog, formData, setFormData, handleChange, sites, setSites } =

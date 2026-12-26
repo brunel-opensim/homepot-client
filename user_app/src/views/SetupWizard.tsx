@@ -5,13 +5,13 @@ import { backendBaseUrl } from '../config/api'
 import { credentialStorage } from '../services/credentialStorage'
 import { bootstrapProvision, checkDeviceName, verifyBootstrapCredentials } from '../services/api'
 import useDeviceCatalog from '../hooks/useDeviceCatalog'
-import { browserOSDetails, formatDeviceType, isAndroidAppShell, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity'
-import {
-  getAndroidAgentStatus,
-  isAndroidNativeAgentAvailable,
-  recordAndroidAppEvent,
-  startAndroidAgent,
-} from '../services/androidAgent'
+import { browserOSDetails, isAndroidAppShell } from '../utils/deviceOsDetection'
+import { osFamilyFromDetails } from '../utils/deviceOsFamily'
+import { nativeOSDetails } from '../utils/deviceOsVersion'
+import { formatDeviceType } from '../utils/deviceType'
+import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
+import { recordAndroidAppEvent } from '../services/androidAgentEvents'
+import { getAndroidAgentStatus, startAndroidAgent } from '../services/androidAgentLifecycle'
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy'
 
 const EMULATOR_TYPES: { value: string; label: string; deviceType: string; os: string; mockMac: string; description: string }[] = [

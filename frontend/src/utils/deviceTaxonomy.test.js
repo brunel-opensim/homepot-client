@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildDevicePayload, roleToLegacyType, rolesForFamily } from './deviceTaxonomy';
+import { buildDevicePayload, roleToLegacyType } from './devicePayload';
+import { rolesForFamily } from './deviceRoleFilters';
 
 describe('device taxonomy phone role', () => {
   it('includes Phone in the fallback role catalog', () => {
