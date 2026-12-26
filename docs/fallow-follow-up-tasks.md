@@ -81,8 +81,12 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4: Tests and coverage
 
-- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling, `useAIConversation` tests covering persistence, investigations, query outcomes/failures/cancellation, provider switching, SSE activity, proposal polling, and controls, `Agents` page tests covering loading, stats, badges, sorting, refresh, errors, empty state, and navigation, and `DeviceHistory` tests covering rows, banners, cancel/reuse/details flows, structured/nested/log/flat results, pagination, polling, and errors; remaining untested frontend area Open:
-  - `src/pages/Device/DeviceDetail.jsx`
+- Done: F9 - added tests for all listed frontend areas:
+  - `AuthContext`: session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling.
+  - `useAIConversation`: persistence, investigations, query outcomes/failures/cancellation, provider switching, SSE activity, proposal polling, and controls.
+  - `Agents`: loading, stats, badges, sorting, refresh, errors, empty state, and navigation.
+  - `DeviceHistory`: rows, banners, cancel/reuse/details flows, structured/nested/log/flat results, pagination, polling, and errors.
+  - `DeviceDetail`: loading/error states, metrics/tabs/merged alerts, header navigation/copy/monitor toggle, suspend/resume/unpair/status/reuse actions, command cancellation, direct connect, terminal local/status/streamed commands, and failure handling.
 - Open: U10 - add or expand tests for untested User App areas, especially:
   - `electron/main.ts` elevation and IPC flows
   - `src/views/HomeDashboard.tsx`
@@ -121,4 +125,4 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4 Progress Snapshot
 
-- Frontend: added 86 tests for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), and `DeviceHistory` (28); remaining F9 target is `DeviceDetail`.
+- Frontend: F9 complete with 108 tests added for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), `DeviceHistory` (28), and `DeviceDetail` actions/terminal flows (22).
