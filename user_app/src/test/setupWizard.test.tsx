@@ -576,4 +576,25 @@ describe('SetupWizard Emulator Review', () => {
     expect(screen.getByText(/Pos Terminal/i)).toBeInTheDocument()
     expect(screen.getByText('Android 14')).toBeInTheDocument()
   })
+
+  it('removes theme dropdown document listeners on unmount', () => {
+    const view = renderSetup()
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /Device Type/ }))
+      const pointerListener = addSpy.mock.calls.find(([type]) => type === 'pointerdown')
+      const keyListener = addSpy.mock.calls.find(([type]) => type === 'keydown')
+      expect(pointerListener).toBeTruthy()
+      expect(keyListener).toBeTruthy()
+
+      view.unmount()
+
+      expect(removeSpy).toHaveBeenCalledWith('pointerdown', pointerListener![1])
+      expect(removeSpy).toHaveBeenCalledWith('keydown', keyListener![1])
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
+  })
 })

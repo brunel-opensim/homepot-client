@@ -23,8 +23,8 @@ Tests the frontend on Node.js v24.x to ensure compatibility.
 - **ESLint** - Checks code quality and style (linting)
 - **Prettier** - Checks code formatting consistency
 - **Build** - Verifies production build succeeds
-- **Bundle size** - Reports build output size
-- **Tests** - Runs Vitest tests with coverage reporting
+- **Bundle size** - Enforces gzip budgets with `npm run check:bundle` (see [Memory and Bundle Guardrails](memory-guardrails.md))
+- **Tests** - Runs Vitest tests with coverage reporting, including lifecycle cleanup assertions for timers, listeners, and streams
 - **Artifacts** - Uploads build output for review
 
 **What it catches:**
@@ -86,6 +86,7 @@ cd frontend
 npm run lint           # ESLint (code quality)
 npm run format:check   # Prettier (formatting)
 npm run build          # Production build
+npm run check:bundle   # Enforce gzip bundle budgets
 npm run test           # Vitest tests with coverage
 npm audit              # Security check
 

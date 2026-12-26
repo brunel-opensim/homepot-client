@@ -343,4 +343,26 @@ describe('Dashboard', () => {
     expect(screen.getByText('alerts:')).toBeInTheDocument();
     expect(document.querySelectorAll('.bg-gray-800.w-2.h-2.rounded-full')).toHaveLength(10);
   });
+
+  it('clears polling intervals on unmount', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const view = renderPage();
+      await screen.findByText('Monitored Resources');
+      const intervalIds = setIntervalSpy.mock.results
+        .filter((result) => result.type === 'return')
+        .map((result) => result.value);
+      expect(intervalIds.length).toBeGreaterThanOrEqual(2);
+
+      view.unmount();
+
+      for (const id of intervalIds) {
+        expect(clearIntervalSpy).toHaveBeenCalledWith(id);
+      }
+    } finally {
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
+    }
+  });
 });

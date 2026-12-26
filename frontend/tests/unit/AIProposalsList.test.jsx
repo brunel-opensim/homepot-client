@@ -411,4 +411,35 @@ describe('AIProposalsList', () => {
     expect(screen.getByText('Verified against the device.')).toBeInTheDocument();
     expect(screen.getByText('Failed: device offline')).toBeInTheDocument();
   });
+
+  it('cleans up polling timers, listeners, and the SSE stream on unmount', async () => {
+    vi.stubGlobal('EventSource', MockEventSource);
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    const windowAdd = vi.spyOn(window, 'addEventListener');
+    const windowRemove = vi.spyOn(window, 'removeEventListener');
+    const documentAdd = vi.spyOn(document, 'addEventListener');
+    const documentRemove = vi.spyOn(document, 'removeEventListener');
+
+    const view = renderPage();
+    await screen.findByText('AI Action Proposals');
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    const intervalIds = setIntervalSpy.mock.results
+      .filter((result) => result.type === 'return')
+      .map((result) => result.value);
+    const focusListener = windowAdd.mock.calls.find(([type]) => type === 'focus');
+    const visibilityListener = documentAdd.mock.calls.find(([type]) => type === 'visibilitychange');
+    expect(intervalIds.length).toBeGreaterThanOrEqual(2);
+    expect(focusListener).toBeTruthy();
+    expect(visibilityListener).toBeTruthy();
+
+    view.unmount();
+
+    for (const id of intervalIds) {
+      expect(clearIntervalSpy).toHaveBeenCalledWith(id);
+    }
+    expect(eventSources[0].closed).toBe(true);
+    expect(windowRemove).toHaveBeenCalledWith('focus', focusListener[1]);
+    expect(documentRemove).toHaveBeenCalledWith('visibilitychange', visibilityListener[1]);
+  });
 });
