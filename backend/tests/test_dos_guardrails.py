@@ -129,6 +129,35 @@ def test_request_size_middleware_rejects_declared_large_body() -> None:
     assert "Request body too large" in response.json()["detail"]
 
 
+@pytest.mark.asyncio
+async def test_request_size_middleware_drains_moderate_oversize_body() -> None:
+    """A moderately oversized declared body is consumed before sending 413."""
+    messages: list[dict[str, Any]] = [
+        {"type": "http.request", "body": b"x" * 6, "more_body": False}
+    ]
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return messages.pop(0)
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        raise AssertionError("oversized request must not reach the app")
+
+    middleware = RequestSizeLimitMiddleware(app, default_max_bytes=4)
+    await middleware(
+        {"type": "http", "path": "/x", "headers": [(b"content-length", b"6")]},
+        receive,
+        send,
+    )
+
+    assert messages == []
+    assert sent[0]["type"] == "http.response.start"
+    assert sent[0]["status"] == 413
+
+
 def test_request_size_middleware_rejects_chunked_large_body() -> None:
     """A streaming/chunked body above the limit is still rejected."""
 

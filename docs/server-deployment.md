@@ -317,7 +317,7 @@ LimitRequestBody 31457280
 ```
 
 Then apply the systemd resource limits from `deploy/homepot-api.service`
-(`MemoryHigh=1G`, `MemoryMax=1536M`, `TasksMax=512`) or a drop-in, followed by:
+(`MemoryHigh=1536M`, `MemoryMax=2G`, `TasksMax=512`) or a drop-in, followed by:
 
 ```bash
 sudo systemctl daemon-reload

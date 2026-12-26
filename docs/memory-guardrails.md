@@ -111,8 +111,8 @@ systemctl show -p MemoryCurrent homepot-api
 ```ini
 # systemctl edit homepot-api
 [Service]
-MemoryHigh=1G
-MemoryMax=1536M
+MemoryHigh=1536M
+MemoryMax=2G
 ```
 
 Tune both values against the observed production baseline before enabling

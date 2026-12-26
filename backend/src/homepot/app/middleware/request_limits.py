@@ -39,6 +39,27 @@ class RequestSizeLimitMiddleware:
         return self.default_max_bytes
 
     @staticmethod
+    async def _drain_body(receive: Receive, budget: int) -> None:
+        """Consume a bounded request body before returning 413.
+
+        Reverse proxies such as Apache expect the request body to be forwarded
+        before reading a response; rejecting without consuming a moderate
+        oversized body makes Apache report a 500 proxy error instead of 413.
+        Only moderately oversized bodies are drained; the edge proxy should
+        enforce the hard outer cap for very large payloads.
+        """
+        remaining = max(0, int(budget))
+        while remaining > 0:
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+            body = message.get("body", b"")
+            if isinstance(body, (bytes, bytearray)):
+                remaining -= len(body)
+            if not message.get("more_body", False):
+                break
+
+    @staticmethod
     async def _send_413(
         scope: Scope, receive: Receive, send: Send, limit: int, response_started: bool
     ) -> None:
@@ -54,6 +75,7 @@ class RequestSizeLimitMiddleware:
                 "headers": [
                     (b"content-type", b"application/json"),
                     (b"content-length", str(len(body)).encode("ascii")),
+                    (b"connection", b"close"),
                 ],
             }
         )
@@ -76,6 +98,8 @@ class RequestSizeLimitMiddleware:
             except (TypeError, ValueError):
                 break
             if declared > limit:
+                if declared <= limit * 2:
+                    await self._drain_body(receive, declared)
                 await self._send_413(scope, receive, send, limit, False)
                 return
             break
