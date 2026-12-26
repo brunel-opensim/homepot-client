@@ -56,12 +56,10 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 - Done: F6 - all listed large components split or simplified: `SiteDetail`, `DeviceDetail`, `DeviceHistory`, `Dashboard`, and `PushReview` (header, command configuration sections, payload preview, payload builders, and queue-button state extracted).
 - Done: F7 - cyclomatic/cognitive complexity findings cleared for all listed targets (`DeviceInfoWidget`, `AskAIWidget`, `useAIConversation` `handleAsk`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `DeviceHistory`, and `DeviceDetail` `Device`); remaining high-CRAP evidence matters are tracked under P4.
-- Open: F8 - review hotspot/change-coupling candidates before large refactors, especially:
-  - `src/pages/Device/DeviceWidgets.jsx`
-  - `src/components/Dashboard/AskAIWidget.jsx`
-  - `src/pages/Device/DeviceDetail.jsx`
-  - `src/pages/Device/PushReview.jsx`
-  - `src/services/api.js`
+- Done: F8 - reviewed Fallow hotspots, targets, and change-coupling candidates:
+  - `DeviceWidgets.jsx`, `AskAIWidget.jsx`, `DeviceDetail.jsx`, and `PushReview.jsx` have 0 health findings after F6/F7; remaining follow-up is test coverage under P4.
+  - `src/services/api.js` remains a high fan-in/churn hotspot (32 dependents, 55 commits) but is a thin axios facade with 0 health findings and low complexity density (0.14); do not split now, revisit if domain logic grows.
+  - The strong hidden coupling between `AskAIWidget.css` and `ProposalCard.jsx` (59% shared changes without an import) was resolved by moving proposal styles into `ProposalCard.css`, imported by `ProposalCard.jsx`. Remaining coupling pairs are expected feature co-changes across Sites and Device UI and need no dependency change.
 
 ### User App
 
@@ -122,4 +120,4 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 - Frontend: cyclomatic/cognitive complexity findings reduced from 45 to 10 (high cognitive 25 to 6, high cyclomatic 20 to 4); F6 and F7 listed targets are cleared (`DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `DeviceHistory`, `DeviceDetail`, `Dashboard`, and `PushReview`). Added `agentSort` unit tests. Estimated high-CRAP findings rose because refactors split complex functions into smaller helpers; P4 coverage will measure these accurately.
 - User App: complexity findings reduced from 110 to 85 (high cognitive 25 to 11, high cyclomatic 10 to 1); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
-- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8).
+- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and the User App U8 `electron/main.ts` split.

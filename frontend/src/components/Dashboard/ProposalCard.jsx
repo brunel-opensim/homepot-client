@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldAlert, ExternalLink } from 'lucide-react';
+import './ProposalCard.css';
 
 /**
  * Flat AI-proposal affordance shown inline in a conversation turn.
