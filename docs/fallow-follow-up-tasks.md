@@ -81,8 +81,7 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4: Tests and coverage
 
-- Open: F9 - add or expand tests for untested frontend areas, especially:
-  - `src/contexts/AuthContext.jsx`
+- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling; remaining untested frontend areas Open:
   - `src/hooks/useAIConversation.js`
   - `src/pages/Device/DeviceHistory.jsx`
   - `src/pages/Device/DeviceDetail.jsx`
@@ -122,3 +121,7 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 - Frontend: cyclomatic/cognitive complexity findings reduced from 45 to 10 (high cognitive 25 to 6, high cyclomatic 20 to 4); F6 and F7 listed targets are cleared (`DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `DeviceHistory`, `DeviceDetail`, `Dashboard`, and `PushReview`). Added `agentSort` unit tests. Estimated high-CRAP findings rose because refactors split complex functions into smaller helpers; P4 coverage will measure these accurately.
 - User App: total health findings reduced from 110 to 81, with cyclomatic/cognitive complexity findings cleared (high cognitive 25 to 0, high cyclomatic 10 to 0); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`, and all remaining `electron/main.ts` findings cleared by the U8 module split. Added Windows/macOS identity tests and start/stop program tests. Remaining 81 findings are estimated high-CRAP coverage items tracked under P4.
 - All P3 refactors are complete; next is P4 measured coverage/tests and P5 CI guardrails.
+
+## P4 Progress Snapshot
+
+- Frontend: added 24 `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor behavior; remaining F9 targets are `useAIConversation`, `DeviceHistory`, `DeviceDetail`, and `Agents`.
