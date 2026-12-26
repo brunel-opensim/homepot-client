@@ -559,4 +559,4 @@ docker-compose exec homepot-api python -m cProfile -o profile.stats -m homepot.m
 
 ---
 
-*This completes the HOMEPOT documentation suite. For additional help, refer to the [GitHub repository](https://github.com/brunel-opensim/homepot-client) or contact the development team.*
+*See the [GitHub repository](https://github.com/brunel-opensim/homepot-client) for source code and issue tracking.*

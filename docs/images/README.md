@@ -415,4 +415,4 @@ The dashboard provides:
 
 ---
 
-**Need help?** Check the [MkDocs Material Images documentation](https://squidfunk.github.io/mkdocs-material/reference/images/)
+**Reference:** See the [MkDocs Material Images documentation](https://squidfunk.github.io/mkdocs-material/reference/images/).

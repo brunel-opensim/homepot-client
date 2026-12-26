@@ -432,4 +432,4 @@ psql "postgresql://homepot_user:homepot_dev_password@localhost:5432/homepot_db"
 
 ---
 
-**For questions or issues, refer to this document or the main documentation in `/docs`.**
+**For additional details, refer to this document or the main documentation in `/docs`.**

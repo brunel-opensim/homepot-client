@@ -100,7 +100,7 @@ rationale='<reason>'.
 ## UI design — keeping it clean
 
 The main concern is **not crowding the dashboard**. The AskAI widget is
-already compact. Here's how to integrate suggestions without clutter:
+already compact. The integration approach below avoids adding clutter:
 
 ### Option 1 — Inline trigger (recommended)
 

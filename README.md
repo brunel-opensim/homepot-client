@@ -249,7 +249,7 @@ Simple installation command:
 
 ### For Frontend Developers
 
-Working on the UI? Here's the fastest way to get started:
+Fastest UI development setup:
 
 ```bash
 # 1. Create PostgreSQL database (schema + admin user, no demo data)
@@ -363,7 +363,7 @@ This project involves multiple consortium partners working collaboratively on de
 
 ## Support
 
-For support and questions:
+Support resources:
 
 1. **Issues**: Use GitHub Issues for bug reports and feature requests
 2. **Security**: Follow our [Security Recommendations](CONTRIBUTING.md) for security-related matters

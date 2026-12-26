@@ -489,8 +489,8 @@ The following features are planned for future releases:
 
 ---
 
-## Support
+## Troubleshooting
 
-For issues or questions:
+Check these resources when metrics or simulator issues occur:
 - GitHub Issues: https://github.com/brunel-opensim/homepot-client/issues
 - Documentation: https://brunel-opensim.github.io/homepot-client/

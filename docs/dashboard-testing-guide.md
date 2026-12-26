@@ -520,4 +520,4 @@ lsof -ti:8000 | xargs kill -9
 
 ---
 
-**Ready to test!** Start with Phase 1 (UI & Navigation) and report any issues you find.
+Start with Phase 1 (UI & Navigation). Report defects through [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues).

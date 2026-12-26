@@ -404,7 +404,7 @@ else:
 
 ## Error Handling
 
-WNS can fail for several reasons. Here's how to handle them:
+WNS can fail for several reasons. Handle them as follows:
 
 ```python
 result = await wns_provider.send_notification(channel_uri, notification)
@@ -453,7 +453,7 @@ if not result.success:
 
 ## Handling Expired Channels
 
-Channel URIs can expire or become invalid over time. Here's how to handle it:
+Channel URIs can expire or become invalid over time. Handle them as follows:
 
 ```python
 result = await wns_provider.send_notification(channel_uri, notification)
@@ -666,7 +666,7 @@ Error: THROTTLED - Rate limit exceeded
 
 ## Complete Example
 
-Here's a full working example:
+Full working example:
 
 ```python
 import asyncio
@@ -803,7 +803,7 @@ else:
 5. Send a test notification
 6. Monitor and optimize
 
-**Need Help?**
+**References**
 - WNS Documentation: <https://docs.microsoft.com/en-us/windows/uwp/design/shell/tiles-and-notifications/windows-push-notification-services--wns--overview>
 - HOMEPOT Issues: <https://github.com/brunel-opensim/homepot-client/issues>
 

@@ -329,9 +329,9 @@ Required packages (already in requirements.txt):
 - SQLAlchemy
 - Python 3.10+
 
-## Support
+## Troubleshooting
 
-For questions or issues:
+Check these resources when API analytics issues occur:
 1. Check the API documentation: `/docs` endpoint
 2. Review error logs in the database
 3. Check middleware logs for debugging

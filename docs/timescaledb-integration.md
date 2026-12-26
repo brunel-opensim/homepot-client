@@ -597,9 +597,9 @@ await db_service.create_health_check(
 - [Performance Tuning](https://docs.timescale.com/timescaledb/latest/how-to-guides/configuration/about-configuration/)
 - [Continuous Aggregates](https://docs.timescale.com/timescaledb/latest/how-to-guides/continuous-aggregates/)
 
-## Support
+## Troubleshooting
 
-For HOMEPOT-specific TimescaleDB questions:
+For HOMEPOT-specific TimescaleDB issues:
 - Check logs: `logs/homepot.log`
 - Run diagnostics: `python -m homepot.cli_timescaledb status`
 - Open issue: [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues)
