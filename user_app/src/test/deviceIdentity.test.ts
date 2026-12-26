@@ -3,9 +3,9 @@ import {
   androidVersionFromUserAgent,
   browserOSDetails,
   isAndroidAppShell,
-  nativeOSDetails,
-  osFamilyFromDetails,
-} from '../utils/deviceIdentity'
+} from '../utils/deviceOsDetection'
+import { osFamilyFromDetails } from '../utils/deviceOsFamily'
+import { nativeOSDetails } from '../utils/deviceOsVersion'
 
 const originalUserAgent = navigator.userAgent
 const originalPlatform = navigator.platform

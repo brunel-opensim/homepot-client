@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import api from '@/services/api';
 import { trackActivity, trackSearch } from '@/utils/analytics';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
-import { roleLabelFor } from '@/utils/deviceTaxonomy';
+import { roleLabelFor } from '@/utils/deviceRoleLabels';
 
 const LIFECYCLE_COLORS = {
   pending: 'bg-yellow-500/10 text-yellow-400',

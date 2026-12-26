@@ -5,7 +5,9 @@ import { credentialStorage } from '../services/credentialStorage';
 import { claimDevice } from '../services/api';
 import useDeviceCatalog from '../hooks/useDeviceCatalog';
 import { backendBaseUrl } from '../config/api';
-import { browserOSDetails, nativeOSDetails, osFamilyFromDetails } from '../utils/deviceIdentity';
+import { browserOSDetails } from '../utils/deviceOsDetection';
+import { osFamilyFromDetails } from '../utils/deviceOsFamily';
+import { nativeOSDetails } from '../utils/deviceOsVersion';
 import { rolesForFamily, roleToLegacyType } from '../utils/deviceTaxonomy';
 
 export default function ClaimDevice() {

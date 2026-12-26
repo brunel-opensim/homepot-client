@@ -7,7 +7,8 @@ import { Card } from '@/components/ui/card';
 import { Toast } from '@/components/ui/Toast';
 import DeviceFormFields from '@/components/Devices/DeviceFormFields';
 import useDeviceForm from '@/hooks/useDeviceForm';
-import { buildDevicePayload, resolveRoleKey } from '@/utils/deviceTaxonomy';
+import { buildDevicePayload } from '@/utils/devicePayload';
+import { resolveRoleKey } from '@/utils/deviceRoleKey';
 
 export default function DeviceSettings() {
   const { id } = useParams();

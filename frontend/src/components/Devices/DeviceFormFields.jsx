@@ -1,6 +1,6 @@
 import React from 'react';
 import useDeviceCatalog from '@/hooks/useDeviceCatalog';
-import { rolesForFamily } from '@/utils/deviceTaxonomy';
+import { rolesForFamily } from '@/utils/deviceRoleFilters';
 
 const labelClass = 'text-sm font-medium leading-none text-gray-300';
 const inputClass =

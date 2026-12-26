@@ -7,17 +7,12 @@ import { fetchDevice, unpairDevice, ApiError } from '../services/api'
 import { clearCachedTelemetry, getCachedDevice, setCachedDevice } from '../services/telemetryCache'
 import type { DeviceRecord } from '../services/api'
 import type { UpdateState, UpdateStatePayload } from '../types/update'
-import { formatDeviceType } from '../utils/deviceIdentity'
+import { formatDeviceType } from '../utils/deviceType'
 import { OFFLINE_CHECK_INTERVAL_MS, OFFLINE_CHECK_TIMEOUT_MS } from '../config/polling'
-import {
-  addAndroidAgentListener,
-  checkAndroidAppUpdate,
-  cleanupAndroidAgent,
-  isAndroidNativeAgentAvailable,
-  recordAndroidAppEvent,
-  startAndroidAppUpdate,
-  stopAndroidAgent,
-} from '../services/androidAgent'
+import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
+import { addAndroidAgentListener, recordAndroidAppEvent } from '../services/androidAgentEvents'
+import { cleanupAndroidAgent, stopAndroidAgent } from '../services/androidAgentLifecycle'
+import { checkAndroidAppUpdate, startAndroidAppUpdate } from '../services/androidAgentUpdates'
 
 function formatOs(v: string) {
   return v.replace(/\b\w/g, c => c.toUpperCase())

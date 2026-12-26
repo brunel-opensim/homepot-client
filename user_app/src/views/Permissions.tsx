@@ -13,7 +13,7 @@ import {
   fetchPermissions as fetchPermissionsApi,
   fetchDeviceStatus,
 } from "../services/api";
-import { recordAndroidAppEvent } from "../services/androidAgent";
+import { recordAndroidAppEvent } from "../services/androidAgentEvents";
 import { applyPermissionsWithElevation } from "../utils/elevation";
 
 interface PermissionEntry {

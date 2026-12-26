@@ -25,7 +25,7 @@ vi.mock('../services/api', () => ({
   verifyDeviceCredentials: (...args: unknown[]) => mocks.verifyDeviceCredentials(...args),
 }))
 
-vi.mock('../services/androidAgent', () => ({
+vi.mock('../services/androidAgentEvents', () => ({
   addAndroidAgentListener: (...args: unknown[]) => mocks.addAndroidAgentListener(...args),
 }))
 

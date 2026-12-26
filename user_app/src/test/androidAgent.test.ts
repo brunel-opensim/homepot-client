@@ -24,18 +24,19 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => mocks.plugin,
 }))
 
+import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
+import { addAndroidAgentListener, recordAndroidAppEvent } from '../services/androidAgentEvents'
 import {
-  addAndroidAgentListener,
-  checkAndroidAppUpdate,
   cleanupAndroidAgent,
   getAndroidAgentStatus,
-  getRecentAndroidLogs,
-  isAndroidNativeAgentAvailable,
-  recordAndroidAppEvent,
   startAndroidAgent,
-  startAndroidAppUpdate,
   stopAndroidAgent,
-} from '../services/androidAgent'
+} from '../services/androidAgentLifecycle'
+import {
+  checkAndroidAppUpdate,
+  getRecentAndroidLogs,
+  startAndroidAppUpdate,
+} from '../services/androidAgentUpdates'
 
 beforeEach(() => {
   mocks.native = false
