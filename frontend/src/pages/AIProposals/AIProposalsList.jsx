@@ -6,7 +6,6 @@ import {
   CheckCircle,
   XCircle,
   ShieldAlert,
-  RefreshCw,
   Clock,
   Cpu,
   PlayCircle,
@@ -26,23 +25,233 @@ import AIStatusBadge from './AIStatusBadge';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import AIReliabilityPanel from './AIReliabilityPanel';
 
-const STATUS_FILTERS = [
-  { value: 'pending_approval', label: 'Pending Approval' },
-  { value: '', label: 'All Statuses' },
-  { value: 'approved', label: 'Approved' },
-  { value: 'executing', label: 'Executing' },
-  { value: 'succeeded', label: 'Succeeded' },
-  { value: 'failed', label: 'Failed' },
-  { value: 'rolled_back', label: 'Rolled Back' },
-  { value: 'rejected', label: 'Rejected' },
-  { value: 'blocked', label: 'Blocked' },
-];
-
 const PAGE_SIZE_DEFAULT = 100;
 const PAGE_SIZE_SUCCEEDED = 20;
 
+const TERMINAL_PLAN_STATUSES = new Set([
+  'succeeded',
+  'failed',
+  'rolled_back',
+  'blocked',
+  'cancelled',
+  'rejected',
+  'expired',
+]);
+
 function pageSizeForFilter(statusFilter) {
   return statusFilter === 'succeeded' ? PAGE_SIZE_SUCCEEDED : PAGE_SIZE_DEFAULT;
+}
+
+function mergeUniquePlans(previous, incoming) {
+  const seen = new Set(previous.map((plan) => plan.plan_id));
+  const appended = incoming.filter((plan) => !seen.has(plan.plan_id));
+  return appended.length ? [...previous, ...appended] : previous;
+}
+
+function parsePlanStreamEvent(event) {
+  try {
+    const data = JSON.parse(event.data);
+    return data && data.plan_id ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyPlanUpdate(previous, data, filter) {
+  const index = previous.findIndex((plan) => plan.plan_id === data.plan_id);
+  if (index < 0) {
+    if (filter && data.status !== filter) return previous;
+    return [data, ...previous];
+  }
+  if (filter && data.status !== filter) {
+    return previous.filter((plan) => plan.plan_id !== data.plan_id);
+  }
+  // Only reorder on an actual status transition (e.g. a plan just succeeding).
+  // The SSE initial burst emits every plan; reordering every emission would
+  // reverse the REST-loaded order.
+  if (previous[index].status !== data.status) {
+    return [data, ...previous.filter((plan) => plan.plan_id !== data.plan_id)];
+  }
+  const next = [...previous];
+  next[index] = data;
+  return next;
+}
+
+function notifyPlanUpdated(data) {
+  try {
+    window.dispatchEvent(new CustomEvent('ai:plan-updated', { detail: data }));
+  } catch {
+    // ignore
+  }
+}
+
+function pollWhenVisible(fetchPlans, busyPlan, intervalMs) {
+  return setInterval(() => {
+    if (document.visibilityState === 'visible' && !busyPlan) {
+      fetchPlans();
+    }
+  }, intervalMs);
+}
+
+function processStreamPlan(data, context) {
+  // SSE is the freshest source. Invalidate any REST request already in flight
+  // so a slower list response cannot overwrite this update.
+  context.fetchRequestIdRef.current += 1;
+  // The stale request's finally is skipped, so clear the initial loading state
+  // here or the SSE-provided plan would stay hidden.
+  context.initialLoadRef.current = false;
+  context.setLoading(false);
+  context.setPlans((previous) => applyPlanUpdate(previous, data, context.statusFilterRef.current));
+  notifyPlanUpdated(data);
+  if (context.executingPlanId === data.plan_id && TERMINAL_PLAN_STATUSES.has(data.status)) {
+    context.fetchPlans();
+    context.setExecutingPlanId(null);
+  }
+}
+
+function useProposalStream({
+  fetchPlans,
+  busyPlan,
+  executingPlanId,
+  statusFilterRef,
+  fetchRequestIdRef,
+  initialLoadRef,
+  setLoading,
+  setPlans,
+  setExecutingPlanId,
+}) {
+  useEffect(() => {
+    const context = {
+      fetchPlans,
+      executingPlanId,
+      statusFilterRef,
+      fetchRequestIdRef,
+      initialLoadRef,
+      setLoading,
+      setPlans,
+      setExecutingPlanId,
+    };
+    if (typeof EventSource === 'undefined') {
+      // jsdom / non-browser environment: fall back to polling.
+      const interval = pollWhenVisible(fetchPlans, busyPlan, AI_PROPOSALS_NO_STREAM_POLL_MS);
+      return () => clearInterval(interval);
+    }
+    const es = new EventSource(apiUrl('/ai/action-plans/stream'));
+    es.addEventListener('plan', (event) => {
+      const data = parsePlanStreamEvent(event);
+      if (data) processStreamPlan(data, context);
+    });
+    es.onerror = () => {
+      // EventSource auto-reconnects; nothing to do here.
+    };
+    const fallback = pollWhenVisible(fetchPlans, busyPlan, AI_PROPOSALS_STREAM_FALLBACK_MS);
+    return () => {
+      es.close();
+      clearInterval(fallback);
+    };
+  }, [
+    fetchPlans,
+    busyPlan,
+    executingPlanId,
+    statusFilterRef,
+    fetchRequestIdRef,
+    initialLoadRef,
+    setLoading,
+    setPlans,
+    setExecutingPlanId,
+  ]);
+}
+
+function stepApproveTitle(target) {
+  return target ? `Approve step ${target.step.seq + 1}` : 'Approve step';
+}
+
+function stepApproveDescription(target) {
+  if (!target) return '';
+  return `${target.step.action} → ${target.step.target_device_id}. Later steps still need their own approval.`;
+}
+
+function stepApproveLoading(busyPlan, target) {
+  return busyPlan === (target ? target.planId : null);
+}
+
+function ProposalConfirmDialogs({
+  approveTarget,
+  rejectTarget,
+  rejectReason,
+  executeTarget,
+  executeAndWaitTarget,
+  stepApproveTarget,
+  busyPlan,
+  onCloseApprove,
+  onConfirmApprove,
+  onCloseReject,
+  onConfirmReject,
+  onRejectReasonChange,
+  onCloseExecute,
+  onConfirmExecute,
+  onCloseExecuteAndWait,
+  onConfirmExecuteAndWait,
+  onCloseStepApprove,
+  onConfirmApproveStep,
+}) {
+  return (
+    <>
+      <ConfirmDialog
+        open={Boolean(approveTarget)}
+        onClose={onCloseApprove}
+        onConfirm={onConfirmApprove}
+        title="Approve AI action plan"
+        description="This records your approval decision. Nothing is executed until you click Execute."
+        confirmLabel="Approve"
+        confirmClassName="bg-teal-600 text-white hover:bg-teal-700"
+        loading={busyPlan === approveTarget}
+      />
+      <ConfirmDialog
+        open={Boolean(rejectTarget)}
+        onClose={onCloseReject}
+        onConfirm={onConfirmReject}
+        title="Reject AI action plan"
+        description="Reject this proposal and record your reason (optional)."
+        confirmLabel="Reject"
+        confirmClassName="bg-red-600 text-white hover:bg-red-700"
+        loading={busyPlan === rejectTarget}
+        showReason
+        reason={rejectReason}
+        onReasonChange={onRejectReasonChange}
+      />
+      <ConfirmDialog
+        open={Boolean(executeTarget)}
+        onClose={onCloseExecute}
+        onConfirm={onConfirmExecute}
+        title="Execute AI action plan"
+        description="Device commands will be queued and run on the devices."
+        confirmLabel="Execute"
+        confirmClassName="bg-indigo-600 text-white hover:bg-indigo-700"
+        loading={busyPlan === executeTarget}
+      />
+      <ConfirmDialog
+        open={Boolean(executeAndWaitTarget)}
+        onClose={onCloseExecuteAndWait}
+        onConfirm={onConfirmExecuteAndWait}
+        title="Execute and wait"
+        description="Device commands will be queued and the plan will be polled until it finishes or times out."
+        confirmLabel="Execute & wait"
+        confirmClassName="bg-emerald-600 text-white hover:bg-emerald-700"
+        loading={busyPlan === executeAndWaitTarget}
+      />
+      <ConfirmDialog
+        open={Boolean(stepApproveTarget)}
+        onClose={onCloseStepApprove}
+        onConfirm={onConfirmApproveStep}
+        title={stepApproveTitle(stepApproveTarget)}
+        description={stepApproveDescription(stepApproveTarget)}
+        confirmLabel="Approve step"
+        confirmClassName="bg-teal-600 text-white hover:bg-teal-700"
+        loading={stepApproveLoading(busyPlan, stepApproveTarget)}
+      />
+    </>
+  );
 }
 
 export default function AIProposalsList() {
@@ -64,7 +273,6 @@ export default function AIProposalsList() {
     statusFilterRef.current = statusFilter;
   }, [statusFilter]);
   const fetchRequestIdRef = useRef(0);
-  const plansRef = useRef(plans);
   const initialLoadRef = useRef(true);
   const highlightedRef = useRef(null);
   const [approveTarget, setApproveTarget] = useState(null);
@@ -114,11 +322,7 @@ export default function AIProposalsList() {
       if (requestId !== fetchRequestIdRef.current || statusFilter !== statusFilterRef.current)
         return;
       const morePlans = data.plans || [];
-      setPlans((prev) => {
-        const seen = new Set(prev.map((p) => p.plan_id));
-        const appended = morePlans.filter((p) => !seen.has(p.plan_id));
-        return appended.length ? [...prev, ...appended] : prev;
-      });
+      setPlans((prev) => mergeUniquePlans(prev, morePlans));
       setNextOffset((prev) => prev + morePlans.length);
       setHasMore(morePlans.length === limit);
     } catch (err) {
@@ -131,10 +335,6 @@ export default function AIProposalsList() {
       }
     }
   }, [statusFilter, nextOffset, hasMore, loadingMore]);
-
-  useEffect(() => {
-    plansRef.current = plans;
-  }, [plans]);
 
   useEffect(() => {
     fetchPlans();
@@ -269,90 +469,17 @@ export default function AIProposalsList() {
   };
 
   // Stream plan status changes via SSE for instant updates (replaces polling).
-  useEffect(() => {
-    const terminal = new Set([
-      'succeeded',
-      'failed',
-      'rolled_back',
-      'blocked',
-      'cancelled',
-      'rejected',
-      'expired',
-    ]);
-    if (typeof EventSource === 'undefined') {
-      // jsdom / non-browser environment: fall back to polling.
-      const interval = setInterval(() => {
-        if (document.visibilityState === 'visible' && !busyPlan) {
-          fetchPlans();
-        }
-      }, AI_PROPOSALS_NO_STREAM_POLL_MS);
-      return () => clearInterval(interval);
-    }
-    const es = new EventSource(apiUrl('/ai/action-plans/stream'));
-    es.addEventListener('plan', (event) => {
-      let data = null;
-      try {
-        data = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (!data || !data.plan_id) return;
-
-      // SSE is the freshest source. Invalidate any REST request already in
-      // flight so a slower list response cannot overwrite this update.
-      fetchRequestIdRef.current += 1;
-      // The stale request's `finally` is skipped, so clear the initial
-      // loading state here or the SSE-provided plan would stay hidden.
-      initialLoadRef.current = false;
-      setLoading(false);
-
-      setPlans((prev) => {
-        const idx = prev.findIndex((p) => p.plan_id === data.plan_id);
-        const filter = statusFilterRef.current;
-        if (idx >= 0) {
-          // If the plan no longer matches the active filter, drop it.
-          if (filter && data.status !== filter) {
-            return prev.filter((p) => p.plan_id !== data.plan_id);
-          }
-          // Only reorder when the status actually changed (a real transition
-          // such as a plan just succeeding). The SSE initial burst emits every
-          // plan; reordering on every emission reverses the REST-loaded order.
-          // For unchanged status, update in place to preserve ordering.
-          if (prev[idx].status !== data.status) {
-            const next = prev.filter((p) => p.plan_id !== data.plan_id);
-            return [data, ...next];
-          }
-          const next = [...prev];
-          next[idx] = data;
-          return next;
-        }
-        // New plan — only add if it matches the active filter (or no filter).
-        if (filter && data.status !== filter) return prev;
-        return [data, ...prev];
-      });
-      try {
-        window.dispatchEvent(new CustomEvent('ai:plan-updated', { detail: data }));
-      } catch {
-        // ignore
-      }
-      if (executingPlanId === data.plan_id && terminal.has(data.status)) {
-        fetchPlans();
-        setExecutingPlanId(null);
-      }
-    });
-    es.onerror = () => {
-      // EventSource auto-reconnects; nothing to do here.
-    };
-    const fallback = setInterval(() => {
-      if (document.visibilityState === 'visible' && !busyPlan) {
-        fetchPlans();
-      }
-    }, AI_PROPOSALS_STREAM_FALLBACK_MS);
-    return () => {
-      es.close();
-      clearInterval(fallback);
-    };
-  }, [executingPlanId, fetchPlans, busyPlan]);
+  useProposalStream({
+    fetchPlans,
+    busyPlan,
+    executingPlanId,
+    statusFilterRef,
+    fetchRequestIdRef,
+    initialLoadRef,
+    setLoading,
+    setPlans,
+    setExecutingPlanId,
+  });
 
   const handleExecuteAndWait = (planId) => {
     setExecuteAndWaitTarget(planId);
@@ -400,65 +527,25 @@ export default function AIProposalsList() {
         />
       )}
 
-      <ConfirmDialog
-        open={Boolean(approveTarget)}
-        onClose={() => setApproveTarget(null)}
-        onConfirm={confirmApprove}
-        title="Approve AI action plan"
-        description="This records your approval decision. Nothing is executed until you click Execute."
-        confirmLabel="Approve"
-        confirmClassName="bg-teal-600 text-white hover:bg-teal-700"
-        loading={busyPlan === approveTarget}
-      />
-      <ConfirmDialog
-        open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
-        onConfirm={confirmReject}
-        title="Reject AI action plan"
-        description="Reject this proposal and record your reason (optional)."
-        confirmLabel="Reject"
-        confirmClassName="bg-red-600 text-white hover:bg-red-700"
-        loading={busyPlan === rejectTarget}
-        showReason
-        reason={rejectReason}
-        onReasonChange={setRejectReason}
-      />
-
-      <ConfirmDialog
-        open={Boolean(executeTarget)}
-        onClose={() => setExecuteTarget(null)}
-        onConfirm={confirmExecute}
-        title="Execute AI action plan"
-        description="Device commands will be queued and run on the devices."
-        confirmLabel="Execute"
-        confirmClassName="bg-indigo-600 text-white hover:bg-indigo-700"
-        loading={busyPlan === executeTarget}
-      />
-      <ConfirmDialog
-        open={Boolean(executeAndWaitTarget)}
-        onClose={() => setExecuteAndWaitTarget(null)}
-        onConfirm={confirmExecuteAndWait}
-        title="Execute and wait"
-        description="Device commands will be queued and the plan will be polled until it finishes or times out."
-        confirmLabel="Execute & wait"
-        confirmClassName="bg-emerald-600 text-white hover:bg-emerald-700"
-        loading={busyPlan === executeAndWaitTarget}
-      />
-      <ConfirmDialog
-        open={Boolean(stepApproveTarget)}
-        onClose={() => setStepApproveTarget(null)}
-        onConfirm={confirmApproveStep}
-        title={
-          stepApproveTarget ? `Approve step ${stepApproveTarget.step.seq + 1}` : 'Approve step'
-        }
-        description={
-          stepApproveTarget
-            ? `${stepApproveTarget.step.action} → ${stepApproveTarget.step.target_device_id}. Later steps still need their own approval.`
-            : ''
-        }
-        confirmLabel="Approve step"
-        confirmClassName="bg-teal-600 text-white hover:bg-teal-700"
-        loading={busyPlan === (stepApproveTarget ? stepApproveTarget.planId : null)}
+      <ProposalConfirmDialogs
+        approveTarget={approveTarget}
+        rejectTarget={rejectTarget}
+        rejectReason={rejectReason}
+        executeTarget={executeTarget}
+        executeAndWaitTarget={executeAndWaitTarget}
+        stepApproveTarget={stepApproveTarget}
+        busyPlan={busyPlan}
+        onCloseApprove={() => setApproveTarget(null)}
+        onConfirmApprove={confirmApprove}
+        onCloseReject={() => setRejectTarget(null)}
+        onConfirmReject={confirmReject}
+        onRejectReasonChange={setRejectReason}
+        onCloseExecute={() => setExecuteTarget(null)}
+        onConfirmExecute={confirmExecute}
+        onCloseExecuteAndWait={() => setExecuteAndWaitTarget(null)}
+        onConfirmExecuteAndWait={confirmExecuteAndWait}
+        onCloseStepApprove={() => setStepApproveTarget(null)}
+        onConfirmApproveStep={confirmApproveStep}
       />
 
       <div className="container mx-auto max-w-7xl h-full flex flex-col">
