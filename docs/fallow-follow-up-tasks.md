@@ -81,8 +81,7 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4: Tests and coverage
 
-- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling, `useAIConversation` tests covering persistence, investigations, query outcomes/failures/cancellation, provider switching, SSE activity, proposal polling, and controls, and `Agents` page tests covering loading, stats, badges, sorting, refresh, errors, empty state, and navigation; remaining untested frontend areas Open:
-  - `src/pages/Device/DeviceHistory.jsx`
+- Partial: F9 - added `AuthContext` tests covering session restore, role normalization, login/signup/logout/clearAuth, and 401 interceptor handling, `useAIConversation` tests covering persistence, investigations, query outcomes/failures/cancellation, provider switching, SSE activity, proposal polling, and controls, `Agents` page tests covering loading, stats, badges, sorting, refresh, errors, empty state, and navigation, and `DeviceHistory` tests covering rows, banners, cancel/reuse/details flows, structured/nested/log/flat results, pagination, polling, and errors; remaining untested frontend area Open:
   - `src/pages/Device/DeviceDetail.jsx`
 - Open: U10 - add or expand tests for untested User App areas, especially:
   - `electron/main.ts` elevation and IPC flows
@@ -122,4 +121,4 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P4 Progress Snapshot
 
-- Frontend: added 58 tests for `AuthContext` (24), `useAIConversation` (25), and `Agents` (9); remaining F9 targets are `DeviceHistory` and `DeviceDetail`.
+- Frontend: added 86 tests for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), and `DeviceHistory` (28); remaining F9 target is `DeviceDetail`.
