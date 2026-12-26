@@ -6,6 +6,42 @@
  * small flat YAML subset, parsed here without pulling in a YAML dependency.
  */
 
+function stripQuotes(value) {
+  return value.trim().replace(/^['"]|['"]$/g, '');
+}
+
+function parseFeedEntry(entry) {
+  const urlMatch = entry.match(/url:\s*(.+)/);
+  if (!urlMatch) return null;
+  const sizeMatch = entry.match(/size:\s*(\d+)/);
+  return {
+    url: stripQuotes(urlMatch[1]),
+    size: sizeMatch ? Number(sizeMatch[1]) : null,
+  };
+}
+
+function parseFilesBlock(text) {
+  const filesBlock = text.match(/^files:\s*\n((?:[ \t]+.*\n?)*)/m);
+  if (!filesBlock) return [];
+  return filesBlock[1]
+    .split(/^\s*-\s+/m)
+    .slice(1)
+    .map(parseFeedEntry)
+    .filter(Boolean);
+}
+
+function parsePathFallback(text) {
+  const pathMatch = text.match(/^path:\s*(.+)$/m);
+  if (!pathMatch) return [];
+  const sizeMatch = text.match(/^size:\s*(\d+)$/m);
+  return [
+    {
+      url: stripQuotes(pathMatch[1]),
+      size: sizeMatch ? Number(sizeMatch[1]) : null,
+    },
+  ];
+}
+
 /** Minimal parser for the flat electron-builder update feed (YAML subset). */
 export function parseUpdateFeed(text) {
   const result = { version: null, files: [] };
@@ -13,37 +49,13 @@ export function parseUpdateFeed(text) {
 
   const versionMatch = text.match(/^version:\s*(.+)$/m);
   if (versionMatch) {
-    result.version = versionMatch[1].trim().replace(/^['"]|['"]$/g, '');
+    result.version = stripQuotes(versionMatch[1]);
   }
 
   // `files:` lists every artifact. Fall back to `path:` (the single canonical
-  // entry) when the block is absent.
-  const filesBlock = text.match(/^files:\s*\n((?:[ \t]+.*\n?)*)/m);
-  if (filesBlock) {
-    const entries = filesBlock[1].split(/^\s*-\s+/m).slice(1);
-    for (const entry of entries) {
-      const url = entry.match(/url:\s*(.+)/);
-      const size = entry.match(/size:\s*(\d+)/);
-      if (url) {
-        result.files.push({
-          url: url[1].trim().replace(/^['"]|['"]$/g, ''),
-          size: size ? Number(size[1]) : null,
-        });
-      }
-    }
-  }
-
-  if (result.files.length === 0) {
-    const pathMatch = text.match(/^path:\s*(.+)$/m);
-    if (pathMatch) {
-      const sizeMatch = text.match(/^size:\s*(\d+)$/m);
-      result.files.push({
-        url: pathMatch[1].trim().replace(/^['"]|['"]$/g, ''),
-        size: sizeMatch ? Number(sizeMatch[1]) : null,
-      });
-    }
-  }
-
+  // entry) when the block is absent or has no usable entries.
+  const files = parseFilesBlock(text);
+  result.files = files.length > 0 ? files : parsePathFallback(text);
   return result;
 }
 

@@ -1,19 +1,148 @@
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import {
-  Activity,
-  Server,
-  RefreshCw,
-  AlertCircle,
-  CheckCircle2,
-  ArrowLeft,
-  Database,
-  Play,
-} from 'lucide-react';
+import { Activity, Server, RefreshCw, AlertCircle, ArrowLeft, Database, Play } from 'lucide-react';
 import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import { DATA_COLLECTION_POLL_MS } from '@/config/polling';
+
+const STATUS_BADGE_BASE =
+  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 capitalize';
+
+const STATUS_TONE_BY_STATE = {
+  running: 'emerald',
+  idle: 'emerald',
+  online: 'emerald',
+  updating: 'blue',
+  downloading: 'blue',
+  restarting: 'blue',
+  health_check: 'blue',
+  error: 'red',
+};
+
+const STATUS_TONE_CLASSES = {
+  emerald: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+  blue: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
+  red: 'bg-red-500/10 text-red-500 border-red-500/20',
+  slate: 'bg-slate-500/10 text-slate-400 border-slate-500/20',
+};
+
+function StatusBadge({ state }) {
+  const tone = STATUS_TONE_BY_STATE[state?.toLowerCase()] || 'slate';
+  return (
+    <span className={`${STATUS_BADGE_BASE} ${STATUS_TONE_CLASSES[tone]}`}>
+      {state || 'Unknown'}
+    </span>
+  );
+}
+
+function formatMetric(value, digits, suffix) {
+  return `${value?.toFixed(digits) || 0}${suffix}`;
+}
+
+function formatLastCheck(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleTimeString() : '-';
+}
+
+function totalTransactions(agents) {
+  return agents
+    .reduce(
+      (total, agent) => total + (agent.last_health_check?.metrics?.transactions_today || 0),
+      0
+    )
+    .toLocaleString();
+}
+
+function MetricCell({ label, children }) {
+  return (
+    <div className="space-y-0.5">
+      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <div className="font-medium text-gray-300">{children}</div>
+    </div>
+  );
+}
+
+function AgentCard({ agent, onOpen }) {
+  const metrics = agent.last_health_check?.metrics || {};
+  const hasErrors = metrics.error_rate > 0;
+  return (
+    <Card
+      onClick={onOpen}
+      className="overflow-hidden transition-all hover:bg-accent/5 bg-card/30 border-gray-800 cursor-pointer hover:border-teal-500/50"
+    >
+      <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2 p-3 bg-muted/20">
+        <div className="space-y-1">
+          <CardTitle className="text-sm font-medium flex items-center gap-2 text-white/90">
+            <Server className="w-3 h-3 text-muted-foreground" />
+            {agent.device_id}
+          </CardTitle>
+          <p className="text-[10px] text-muted-foreground font-mono">
+            v{agent.agent_version || 'unknown'}
+          </p>
+        </div>
+        <StatusBadge state={agent.connectivity_state} />
+      </CardHeader>
+      <CardContent className="p-3 pt-3 space-y-3">
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <MetricCell label="CPU Usage">
+            {formatMetric(metrics.cpu_usage_percent, 1, '%')}
+          </MetricCell>
+          <MetricCell label="Memory">
+            {formatMetric(metrics.memory_usage_percent, 1, '%')}
+          </MetricCell>
+          <MetricCell label="Latency">
+            {formatMetric(metrics.network_latency_ms, 2, 'ms')}
+          </MetricCell>
+          <MetricCell label="Errors">
+            <span className={hasErrors ? 'text-red-400' : undefined}>
+              {formatMetric(metrics.error_rate, 2, '%')}
+            </span>
+          </MetricCell>
+        </div>
+
+        <div className="pt-2 border-t border-gray-800/50 text-[10px] text-muted-foreground flex items-center justify-between">
+          <span>Last check:</span>
+          <span className="font-mono">{formatLastCheck(agent.last_health_check?.timestamp)}</span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CollectionToggleButton({ loadingStatus, simulationEnabled, isCollecting, onClick }) {
+  const title = !simulationEnabled ? 'Agent simulation is disabled on this server' : undefined;
+  return (
+    <Button
+      onClick={onClick}
+      disabled={loadingStatus || !simulationEnabled}
+      variant={isCollecting ? 'secondary' : 'default'}
+      className="min-w-[140px] h-9"
+      title={title}
+    >
+      {loadingStatus ? (
+        <>
+          <RefreshCw className="w-3 h-3 mr-2 animate-spin" />
+          Updating...
+        </>
+      ) : !simulationEnabled ? (
+        <>
+          <AlertCircle className="w-3 h-3 mr-2" />
+          Simulation disabled
+        </>
+      ) : isCollecting ? (
+        <>
+          <RefreshCw className="w-3 h-3 mr-2 animate-spin" />
+          Stop Collection
+        </>
+      ) : (
+        <>
+          <Play className="w-3 h-3 mr-2" />
+          Start Collection
+        </>
+      )}
+    </Button>
+  );
+}
 
 export default function DataCollection() {
   const navigate = useNavigate();
@@ -79,49 +208,6 @@ export default function DataCollection() {
     return () => clearInterval(interval);
   }, []);
 
-  const getStatusBadge = (state) => {
-    const baseClasses =
-      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 capitalize';
-
-    const s = state?.toLowerCase();
-
-    switch (s) {
-      case 'running':
-      case 'idle':
-      case 'online':
-        return (
-          <span
-            className={`${baseClasses} bg-emerald-500/10 text-emerald-500 border-emerald-500/20`}
-          >
-            {state || 'Online'}
-          </span>
-        );
-      case 'updating':
-      case 'downloading':
-      case 'restarting':
-      case 'health_check':
-        return (
-          <span className={`${baseClasses} bg-blue-500/10 text-blue-500 border-blue-500/20`}>
-            {state}
-          </span>
-        );
-      case 'error':
-        return (
-          <span className={`${baseClasses} bg-red-500/10 text-red-500 border-red-500/20`}>
-            {state}
-          </span>
-        );
-      case 'unknown':
-      case 'offline':
-      default:
-        return (
-          <span className={`${baseClasses} bg-slate-500/10 text-slate-400 border-slate-500/20`}>
-            {state || 'Unknown'}
-          </span>
-        );
-    }
-  };
-
   return (
     <div className="h-full max-h-screen bg-black text-white p-2 font-sans flex flex-col overflow-hidden">
       {/* Header */}
@@ -145,35 +231,12 @@ export default function DataCollection() {
             <Activity className="w-3 h-3 animate-pulse text-green-500" />
             Last updated: {lastUpdated.toLocaleTimeString()}
           </div>
-          <Button
+          <CollectionToggleButton
+            loadingStatus={loadingStatus}
+            simulationEnabled={simulationEnabled}
+            isCollecting={isCollecting}
             onClick={toggleCollection}
-            disabled={loadingStatus || !simulationEnabled}
-            variant={isCollecting ? 'secondary' : 'default'}
-            className="min-w-[140px] h-9"
-            title={!simulationEnabled ? 'Agent simulation is disabled on this server' : undefined}
-          >
-            {loadingStatus ? (
-              <>
-                <RefreshCw className="w-3 h-3 mr-2 animate-spin" />
-                Updating...
-              </>
-            ) : !simulationEnabled ? (
-              <>
-                <AlertCircle className="w-3 h-3 mr-2" />
-                Simulation disabled
-              </>
-            ) : isCollecting ? (
-              <>
-                <RefreshCw className="w-3 h-3 mr-2 animate-spin" />
-                Stop Collection
-              </>
-            ) : (
-              <>
-                <Play className="w-3 h-3 mr-2" />
-                Start Collection
-              </>
-            )}
-          </Button>
+          />
         </div>
       </div>
 
@@ -207,15 +270,7 @@ export default function DataCollection() {
               <Database className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              <div className="text-2xl font-bold text-white">
-                {agents
-                  .reduce(
-                    (acc, agent) =>
-                      acc + (agent.last_health_check?.metrics?.transactions_today || 0),
-                    0
-                  )
-                  .toLocaleString()}
-              </div>
+              <div className="text-2xl font-bold text-white">{totalTransactions(agents)}</div>
               <p className="text-xs text-muted-foreground">Processed today</p>
             </CardContent>
           </Card>
@@ -235,63 +290,11 @@ export default function DataCollection() {
         <div className="flex-1 overflow-y-auto min-h-0 pr-1">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 pb-2">
             {agents.map((agent) => (
-              <Card
+              <AgentCard
                 key={agent.device_id}
-                onClick={() => navigate(`/device/${agent.device_id}`)}
-                className="overflow-hidden transition-all hover:bg-accent/5 bg-card/30 border-gray-800 cursor-pointer hover:border-teal-500/50"
-              >
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2 p-3 bg-muted/20">
-                  <div className="space-y-1">
-                    <CardTitle className="text-sm font-medium flex items-center gap-2 text-white/90">
-                      <Server className="w-3 h-3 text-muted-foreground" />
-                      {agent.device_id}
-                    </CardTitle>
-                    <p className="text-[10px] text-muted-foreground font-mono">
-                      v{agent.agent_version || 'unknown'}
-                    </p>
-                  </div>
-                  {getStatusBadge(agent.connectivity_state)}
-                </CardHeader>
-                <CardContent className="p-3 pt-3 space-y-3">
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="space-y-0.5">
-                      <p className="text-[10px] text-muted-foreground">CPU Usage</p>
-                      <div className="font-medium text-gray-300">
-                        {agent.last_health_check?.metrics?.cpu_usage_percent?.toFixed(1) || 0}%
-                      </div>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-[10px] text-muted-foreground">Memory</p>
-                      <div className="font-medium text-gray-300">
-                        {agent.last_health_check?.metrics?.memory_usage_percent?.toFixed(1) || 0}%
-                      </div>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-[10px] text-muted-foreground">Latency</p>
-                      <div className="font-medium text-gray-300">
-                        {agent.last_health_check?.metrics?.network_latency_ms?.toFixed(2) || 0}ms
-                      </div>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-[10px] text-muted-foreground">Errors</p>
-                      <div
-                        className={`font-medium ${agent.last_health_check?.metrics?.error_rate > 0 ? 'text-red-400' : 'text-gray-300'}`}
-                      >
-                        {agent.last_health_check?.metrics?.error_rate?.toFixed(2) || 0}%
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-gray-800/50 text-[10px] text-muted-foreground flex items-center justify-between">
-                    <span>Last check:</span>
-                    <span className="font-mono">
-                      {agent.last_health_check?.timestamp
-                        ? new Date(agent.last_health_check.timestamp).toLocaleTimeString()
-                        : '-'}
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
+                agent={agent}
+                onOpen={() => navigate(`/device/${agent.device_id}`)}
+              />
             ))}
           </div>
         </div>

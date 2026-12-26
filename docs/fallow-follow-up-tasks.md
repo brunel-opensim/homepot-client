@@ -134,3 +134,7 @@ cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 
 - Frontend: F9 complete with 108 tests added for `AuthContext` (24), `useAIConversation` (25), `Agents` (9), `DeviceHistory` (28), and `DeviceDetail` actions/terminal flows (22). Measured coverage via `npm run test:coverage`: 82 measured high-CRAP findings, 466/2044 functions matched.
 - User App: U10 complete with 38 new Electron elevation/IPC tests (290 total tests). `npm run test:coverage` enabled with v8 coverage: 82.81% statements and 85.66% lines; measured Fallow results show 15 high-CRAP findings (531/1409 functions matched across 39 files), down from 81 estimated.
+
+## Post-tracker cleanup
+
+- Frontend complexity: cleared all remaining cyclomatic/cognitive hotspots by extracting helpers/components in `SitesList`, `ProfileModal`, `Sidebar`, `DataCollection`, `NotificationSettings`, `SiteDeleteDialog`, `AIProposalsList`, and `updateFeed`; fallow health now reports only estimated high-CRAP coverage items.
