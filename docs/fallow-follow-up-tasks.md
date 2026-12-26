@@ -54,11 +54,9 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ### Frontend
 
-- Partial: F6 - `src/pages/Sites/SiteDetail.jsx` split into header, stats, devices section, and device row components; `src/pages/Dashboard.jsx` data/map/anomaly logic extracted into focused helpers; `src/pages/Device/DeviceHistory.jsx` split into row, banner, details dialog, result view, and nested result components; remaining large components Open:
-  - `src/pages/Device/DeviceDetail.jsx` (`Device`)
+- Partial: F6 - `src/pages/Sites/SiteDetail.jsx` split into header, stats, devices section, and device row components; `src/pages/Dashboard.jsx` data/map/anomaly logic extracted into focused helpers; `src/pages/Device/DeviceHistory.jsx` split into row, banner, details dialog, result view, and nested result components; `src/pages/Device/DeviceDetail.jsx` split into header, metrics, activity tabs, modals, and section/helper modules; remaining large component Open:
   - `src/pages/Device/PushReview.jsx` (`PushReview`)
-- Partial: F7 - refactored and complexity findings cleared for `DeviceWidgets.jsx` `DeviceInfoWidget`, `AskAIWidget.jsx` `AskAIWidget`, `useAIConversation.js` `handleAsk`, `AIProposalsList.jsx` `PlanCard`, `AIReliabilityPanel.jsx` `AIReliabilityPanel`/`fetchAll`, `ActiveAlertsTicker.jsx` `ActiveAlertsTicker`, `SiteDetail.jsx` `SiteDetail`, and `DeviceHistory.jsx` `DeviceHistory`; remaining functions Open:
-  - `DeviceDetail.jsx`: `Device`, `handleTerminalSubmit`, `handleDirectConnect`
+- Done: F7 - cyclomatic/cognitive complexity findings cleared for all listed targets (`DeviceInfoWidget`, `AskAIWidget`, `useAIConversation` `handleAsk`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `DeviceHistory`, and `DeviceDetail` `Device`); remaining high-CRAP evidence matters are tracked under P4.
 - Open: F8 - review hotspot/change-coupling candidates before large refactors, especially:
   - `src/pages/Device/DeviceWidgets.jsx`
   - `src/components/Dashboard/AskAIWidget.jsx`
@@ -123,6 +121,6 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ## P3 Progress Snapshot
 
-- Frontend: cyclomatic/cognitive complexity findings reduced from 45 to 14 (high cognitive 25 to 8, high cyclomatic 20 to 6); complexity findings cleared for `DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation` `handleAsk`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `Dashboard`, and `DeviceHistory`. Added `agentSort` unit tests. Estimated high-CRAP findings rose because refactors split complex functions into smaller helpers; P4 coverage will measure these accurately.
+- Frontend: cyclomatic/cognitive complexity findings reduced from 45 to 12 (high cognitive 25 to 7, high cyclomatic 20 to 5); complexity findings cleared for `DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation` `handleAsk`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `Dashboard`, `DeviceHistory`, and `DeviceDetail`. Added `agentSort` unit tests. Estimated high-CRAP findings rose because refactors split complex functions into smaller helpers; P4 coverage will measure these accurately.
 - User App: complexity findings reduced from 110 to 85 (high cognitive 25 to 11, high cyclomatic 10 to 1); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
 - Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and larger refactors (F6, remaining F7, F8, U8).
