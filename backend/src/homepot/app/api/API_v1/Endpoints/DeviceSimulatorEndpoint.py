@@ -5,8 +5,9 @@ import logging
 import random
 from typing import Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from homepot.app.auth_utils import require_role
 from homepot.app.schemas.schemas import (
     ApplicationMetrics,
     EnhancedHealthCheckData,
@@ -14,13 +15,26 @@ from homepot.app.schemas.schemas import (
     NetworkMetrics,
     SystemMetrics,
 )
+from homepot.config import get_settings
 from homepot.database import get_database_service
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+
+def _require_simulation_enabled() -> None:
+    """Hide testing simulator endpoints unless simulation is enabled."""
+    if not get_settings().enable_agent_simulation:
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+router = APIRouter(
+    dependencies=[
+        Depends(require_role("Admin")),
+        Depends(_require_simulation_enabled),
+    ]
+)
 
 
 @router.post("/simulate/device/{device_id}/metrics", tags=["Testing"])

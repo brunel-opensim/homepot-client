@@ -25,6 +25,7 @@ from homepot.app.auth_utils import (
 )
 from homepot.app.schemas.os_capabilities import os_family
 from homepot.app.utils.limiter import limiter
+from homepot.app.utils.sse_limits import guarded_sse_stream, try_acquire_sse_slot
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.config import resolve_page_limit
 from homepot.database import get_database_service, get_db
@@ -663,6 +664,12 @@ async def stream_command_result(
         CommandStatus.EXPIRED.value,
         CommandStatus.CANCELLED.value,
     }
+    if not try_acquire_sse_slot():
+        raise HTTPException(
+            status_code=503,
+            detail="Too many active event streams; try again shortly.",
+            headers={"Retry-After": "5"},
+        )
 
     async def event_stream() -> AsyncGenerator[str, None]:
         # Guard against a command that never reaches a terminal state (e.g. a
@@ -693,7 +700,7 @@ async def stream_command_result(
             await asyncio.sleep(0.5)
 
     return StreamingResponse(
-        event_stream(),
+        guarded_sse_stream(event_stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

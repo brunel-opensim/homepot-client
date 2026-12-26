@@ -9,15 +9,18 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 import psutil
 from pydantic import BaseModel
 
 from homepot.agents import AgentState, get_agent_manager
+from homepot.app.auth_utils import get_current_device, require_role, require_user
 from homepot.app.schemas.schemas import HealthCheckRequest, SystemPulseResponse
+from homepot.app.utils.limiter import limiter
 from homepot.client import HomepotClient
 from homepot.config import get_settings
 from homepot.database import get_database_service
+from homepot.models import Device
 from homepot.orchestrator import get_job_orchestrator
 from homepot.request_metrics import get_request_metrics
 
@@ -276,23 +279,33 @@ def _cpu_stress_task(duration: int) -> None:
 
 
 @router.post("/stress-test", tags=["Health"])
+@limiter.limit("2/minute")
 async def trigger_stress_test(
+    request: Request,
     background_tasks: BackgroundTasks,
-    duration: int = 30,
-    memory_mb: int = 500,
-    cpu_cores: int = 0,
+    duration: int = Query(30, ge=1, le=60),
+    memory_mb: int = Query(500, ge=0, le=1024),
+    cpu_cores: int = Query(0, ge=0, le=64),
+    _admin: Dict[str, Any] = Depends(require_role("Admin")),
 ) -> Dict[str, str]:
     """
     Trigger a temporary system load for testing dashboard metrics.
 
-    - duration: How long to run the CPU stress (seconds). Default 30s.
-    - memory_mb: How much memory to allocate (MB). Default 500MB.
+    Admin-only and disabled unless agent simulation is enabled. The CPU and
+    memory inputs are bounded so a mistaken call cannot exhaust the host.
+
+    - duration: How long to run the CPU stress (seconds). Default 30s, max 60s.
+    - memory_mb: How much memory to allocate (MB). Default 500MB, max 1024MB.
     - cpu_cores: Number of CPU cores to stress. 0 = All available cores.
     """
+    if not get_settings().enable_agent_simulation:
+        raise HTTPException(status_code=404, detail="Stress test is disabled")
+
     # 1. CPU Stress
     # We spawn separate processes to bypass GIL and burn multiple cores
-    if cpu_cores <= 0:
-        cpu_cores = psutil.cpu_count() or 1
+    available_cores = psutil.cpu_count() or 1
+    if cpu_cores <= 0 or cpu_cores > available_cores:
+        cpu_cores = available_cores
 
     logger.info(
         f"Starting stress test: {cpu_cores} cores, {memory_mb}MB RAM, {duration}s"
@@ -437,7 +450,10 @@ async def get_site_health(site_id: str) -> SiteHealthResponse:
 
 
 @router.get("/devices/{device_id}/health", tags=["Health"])
-async def get_device_health(device_id: str) -> Dict[str, Any]:
+async def get_device_health(
+    device_id: str,
+    _user: Dict[str, Any] = Depends(require_user()),
+) -> Dict[str, Any]:
     """Get detailed health status of a specific device."""
     try:
         from homepot.agents import get_agent_manager
@@ -479,7 +495,10 @@ async def get_device_health(device_id: str) -> Dict[str, Any]:
 
 
 @router.post("/devices/{device_id}/health")
-async def trigger_health_check(device_id: str) -> Dict[str, Any]:
+async def trigger_health_check(
+    device_id: str,
+    _user: Dict[str, Any] = Depends(require_user()),
+) -> Dict[str, Any]:
     """Trigger an immediate health check for a device."""
     try:
         from homepot.agents import get_agent_manager
@@ -520,18 +539,43 @@ async def trigger_health_check(device_id: str) -> Dict[str, Any]:
 
 
 @device_metrics_router.post("/devices/{device_id}/health", tags=["Health"])
+@limiter.limit("60/minute")
 async def submit_device_health_check(
-    device_id: str, health_check: HealthCheckRequest
+    device_id: str,
+    request: Request,
+    health_check: HealthCheckRequest,
+    current_device: Device = Depends(get_current_device),
 ) -> Dict[str, Any]:
     """Submit device health check with enhanced metrics.
 
     Alias for /metrics endpoint.
     """
-    return await submit_device_metrics(device_id, health_check)
+    if current_device.device_id != device_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated device can only report its own metrics",
+        )
+    return await _submit_device_metrics(device_id, health_check)
 
 
 @device_metrics_router.post("/devices/{device_id}/metrics", tags=["Health"])
+@limiter.limit("60/minute")
 async def submit_device_metrics(
+    device_id: str,
+    request: Request,
+    health_check: HealthCheckRequest,
+    current_device: Device = Depends(get_current_device),
+) -> Dict[str, Any]:
+    """Submit device health check with enhanced metrics."""
+    if current_device.device_id != device_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated device can only report its own metrics",
+        )
+    return await _submit_device_metrics(device_id, health_check)
+
+
+async def _submit_device_metrics(
     device_id: str, health_check: HealthCheckRequest
 ) -> Dict[str, Any]:
     """Submit device health check with enhanced metrics.
@@ -658,8 +702,11 @@ async def submit_device_metrics(
 
 
 @device_metrics_router.post("/simulator/device-metrics", tags=["Health", "Simulator"])
+@limiter.limit("10/minute")
 async def simulate_device_metrics(
-    device_id: str = "simulated-pos-001", is_healthy: bool = True
+    request: Request,
+    device_id: str = "simulated-pos-001",
+    is_healthy: bool = True,
 ) -> Dict[str, Any]:
     """Generate and submit realistic simulated device metrics for testing.
 
@@ -683,6 +730,9 @@ async def simulate_device_metrics(
         NetworkMetrics,
         SystemMetrics,
     )
+
+    if not get_settings().enable_agent_simulation:
+        raise HTTPException(status_code=404, detail="Simulator is disabled")
 
     try:
         # Generate realistic metrics based on health status
@@ -753,8 +803,8 @@ async def simulate_device_metrics(
             network=network_metrics,
         )
 
-        # Submit via the metrics endpoint
-        result = await submit_device_metrics(device_id, health_check)
+        # Submit via the internal metrics helper
+        result = await _submit_device_metrics(device_id, health_check)
 
         # Add simulated metrics to response
         result["simulated_metrics"] = {

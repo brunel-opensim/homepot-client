@@ -53,6 +53,8 @@ Last verified: 2026-10-13, after the first successful production reset (current
 ### Service
 
 - Unit: `/etc/systemd/system/homepot-api.service` (no drop-ins as last known).
+  The repository template `deploy/homepot-api.service` includes memory/task limits
+  for DoS containment; apply updated copies with `systemctl daemon-reload`.
 - `WorkingDirectory=/var/www/homepot.cabera.com/backend`
 - `ExecStart=/var/www/homepot.cabera.com/.venv/bin/uvicorn homepot.app.main:app --host 127.0.0.1 --port 8000 --log-level info`
 - `homepot.app.main:app` is the canonical entrypoint; the legacy
@@ -303,6 +305,27 @@ Then reload Apache:
 ```bash
 sudo systemctl reload apache2
 ```
+
+### DoS edge and host limits
+
+The API already enforces per-route request-body limits (1 MiB default, 25 MiB
+for support-bundle uploads) and endpoint rate limits. Keep the production
+Apache edge cap higher than the largest accepted upload but finite, for example:
+
+```apache
+LimitRequestBody 31457280
+```
+
+Then apply the systemd resource limits from `deploy/homepot-api.service`
+(`MemoryHigh=1G`, `MemoryMax=1536M`, `TasksMax=512`) or a drop-in, followed by:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart homepot-api
+```
+
+See [Security Review](security-review.md#9-denial-of-service-dos-protection)
+for the full DoS protection inventory and residual gaps.
 
 ## Deployment (demouser Tasks)
 

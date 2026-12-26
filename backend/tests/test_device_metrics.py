@@ -1,19 +1,63 @@
 """Tests for device metrics collection endpoints."""
 
-import secrets
+import asyncio
+import os
+import tempfile
+from typing import Any, Generator
 
 from httpx import AsyncClient
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from homepot.app.auth_utils import hash_password
+from homepot.config import reload_settings
+import homepot.database
 from homepot.database import get_database_service
+from homepot.models import Base
+
+DEVICE_API_KEY = "test-device-key"
+
+
+def _device_headers(device_id: str) -> dict[str, str]:
+    """Return device authentication headers for an endpoint request."""
+    return {"X-Device-ID": device_id, "X-API-Key": DEVICE_API_KEY}
+
+
+@pytest.fixture(autouse=True)
+def file_db(monkeypatch: Any) -> Generator[None, None, None]:
+    """Use a temp file DB so sync device-auth and async handlers share data."""
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    db_url = f"sqlite:///{path}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("DATABASE__URL", db_url)
+    reload_settings()
+    if homepot.database._db_service is not None:
+        try:
+            asyncio.run(homepot.database._db_service.close())
+        except Exception:
+            pass
+        homepot.database._db_service = None
+    engine = create_engine(
+        db_url, connect_args={"check_same_thread": False}, pool_pre_ping=True
+    )
+    Base.metadata.create_all(bind=engine)
+    session_local = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+    monkeypatch.setattr(homepot.database, "sync_engine", engine)
+    monkeypatch.setattr(homepot.database, "SessionLocal", session_local)
+    yield
+    engine.dispose()
+    if os.path.exists(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 
 @pytest.fixture
 async def setup_device(async_client: AsyncClient):
     """Create a test site and device for metrics tests."""
-    import secrets
-
     from sqlalchemy import delete, select
 
     from homepot.app.auth_utils import hash_password
@@ -42,8 +86,7 @@ async def setup_device(async_client: AsyncClient):
     # Create device
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
 
         await db_service.create_device(
             device_id=device_id,
@@ -119,7 +162,9 @@ async def test_submit_health_check_with_full_metrics(
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
     # CI environments may not have database, accept both 200 (success) and 500 (no DB)
@@ -151,8 +196,7 @@ async def test_submit_health_check_minimal_data(
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Test Device 2",
@@ -168,7 +212,9 @@ async def test_submit_health_check_minimal_data(
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
     # CI environments may not have database, accept both 200 (success) and 500 (no DB)
@@ -190,8 +236,7 @@ async def test_submit_health_check_unhealthy(async_client: AsyncClient, setup_de
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Test Device 3",
@@ -210,7 +255,9 @@ async def test_submit_health_check_unhealthy(async_client: AsyncClient, setup_de
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
     # CI environments may not have database, accept both 200 (success) and 500 (no DB)
@@ -232,12 +279,13 @@ async def test_submit_health_check_invalid_device(async_client: AsyncClient):
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
-    # Should still accept but create health check without device_id link
-    # Or return 404 if strict validation
-    assert response.status_code == 404
+    # Device credentials are checked before payload storage.
+    assert response.status_code in (401, 403, 404)
 
 
 @pytest.mark.asyncio
@@ -251,8 +299,7 @@ async def test_simulate_device_metrics_default(async_client: AsyncClient, setup_
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Simulated Device",
@@ -300,8 +347,7 @@ async def test_simulate_device_metrics_custom_device(
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(custom_device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=custom_device_id,
             name="Custom Simulated Device",
@@ -334,8 +380,7 @@ async def test_simulate_unhealthy_device(async_client: AsyncClient, setup_device
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Simulated Device",
@@ -371,8 +416,7 @@ async def test_metrics_data_structure(async_client: AsyncClient, setup_device):
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Structure Test Device",
@@ -398,7 +442,9 @@ async def test_metrics_data_structure(async_client: AsyncClient, setup_device):
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
     assert response.status_code == 200
@@ -420,8 +466,7 @@ async def test_multiple_metrics_submissions(async_client: AsyncClient, setup_dev
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Multi Test Device",
@@ -438,7 +483,9 @@ async def test_multiple_metrics_submissions(async_client: AsyncClient, setup_dev
         "system": {"cpu_percent": 50.0},
     }
     response1 = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload1
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload1,
+        headers=_device_headers(device_id),
     )
     assert response1.status_code == 200
 
@@ -449,7 +496,9 @@ async def test_multiple_metrics_submissions(async_client: AsyncClient, setup_dev
         "system": {"cpu_percent": 60.0},
     }
     response2 = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload2
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload2,
+        headers=_device_headers(device_id),
     )
     assert response2.status_code == 200
 
@@ -465,9 +514,9 @@ async def test_multiple_metrics_submissions(async_client: AsyncClient, setup_dev
 
 
 @pytest.mark.asyncio
-async def test_metrics_validation_ranges(async_client: AsyncClient):
+async def test_metrics_validation_ranges(async_client: AsyncClient, setup_device):
     """Test that metric values are within valid ranges."""
-    device_id = "test-pos-validation"
+    device_id = setup_device
 
     # Test invalid CPU percentage (> 100)
     payload = {
@@ -477,7 +526,9 @@ async def test_metrics_validation_ranges(async_client: AsyncClient):
     }
 
     response = await async_client.post(
-        f"/api/v1/devices/{device_id}/metrics", json=payload
+        f"/api/v1/devices/{device_id}/metrics",
+        json=payload,
+        headers=_device_headers(device_id),
     )
 
     # Should either reject or accept and clamp values
@@ -498,8 +549,7 @@ async def test_simulator_generates_realistic_data(
     site = await db_service.get_site_by_site_id(site_id)
     existing_device = await db_service.get_device_by_device_id(device_id)
     if not existing_device:
-        api_key = secrets.token_urlsafe(32)
-        api_key_hash = hash_password(api_key)
+        api_key_hash = hash_password(DEVICE_API_KEY)
         await db_service.create_device(
             device_id=device_id,
             name="Simulated Device",

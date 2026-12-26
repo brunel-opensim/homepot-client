@@ -30,6 +30,7 @@ from homepot.agents import get_agent_manager, stop_agent_manager
 from homepot.app.ai_ops.reconcile import run_ai_execution_reconcile_loop
 from homepot.app.api.API_v1.Api import api_v1_router
 from homepot.app.api.API_v1.Endpoints.SitesEndpoint import generate_site_id
+from homepot.app.middleware.request_limits import RequestSizeLimitMiddleware
 from homepot.audit import AuditEventType, get_audit_logger
 from homepot.client import HomepotClient
 from homepot.config import get_settings, resolve_page_limit
@@ -456,6 +457,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+_api_limits = get_settings().api
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    default_max_bytes=_api_limits.max_request_body_bytes,
+    suffix_limits={"/support-bundle": _api_limits.max_support_bundle_bytes},
 )
 
 

@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from homepot.app.auth_utils import require_role, require_user
 from homepot.client import HomepotClient
 
 client_instance: Optional[HomepotClient] = None
@@ -15,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_user())])
 
 
 def get_client() -> HomepotClient:
@@ -46,7 +47,10 @@ async def get_status(client: HomepotClient = Depends(get_client)) -> Dict[str, A
 
 
 @router.post("/connect", tags=["Client"])
-async def connect_client(client: HomepotClient = Depends(get_client)) -> Dict[str, str]:
+async def connect_client(
+    client: HomepotClient = Depends(get_client),
+    _admin: Dict[str, Any] = Depends(require_role("Admin")),
+) -> Dict[str, str]:
     """Connect the HOMEPOT client."""
     try:
         if client.is_connected():
@@ -64,6 +68,7 @@ async def connect_client(client: HomepotClient = Depends(get_client)) -> Dict[st
 @router.post("/disconnect", tags=["Client"])
 async def disconnect_client(
     client: HomepotClient = Depends(get_client),
+    _admin: Dict[str, Any] = Depends(require_role("Admin")),
 ) -> Dict[str, str]:
     """Disconnect the HOMEPOT client."""
     try:

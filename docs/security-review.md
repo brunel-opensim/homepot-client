@@ -36,7 +36,8 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
   `ACCESS_TOKEN_EXPIRE_HOURS` defaults to 87600. This should be much shorter
   (e.g., 8-24 hours) with refresh tokens.
 - `REFRESH_TOKEN_EXPIRE_DAYS` defaults to 3650 (10 years).
-- No rate limiting on login endpoint (brute-force risk).
+- Login is IP rate-limited (5/minute) but has no per-account lockout or backoff
+  beyond the shared limiter.
 
 ## 2. Device Enrollment Security
 
@@ -192,54 +193,46 @@ security, IPC, agent integrity, frontend security, and CI/CD security.
 
 ### What DoS means for HOMEPOT
 
-HOMEPOT manages POS terminals, kiosks, and IoT devices. A DoS attack aims to:
-make the Dashboard/API unavailable, overwhelm agents so devices stop reporting,
-exhaust database resources, flood the AI endpoint (draining cloud LLM budget),
-lock out legitimate users, or send commands that hang or consume device resources.
+HOMEPOT manages POS terminals, kiosks, and IoT devices. Availability threats
+include API/telemetry flooding, expensive AI queries draining CPU or provider
+budget, database/pool exhaustion, SSE stream accumulation, unbounded request or
+upload sizes, and runaway background processes on the host.
 
-### Attack vectors and current state
+### Implemented protections
 
-| # | Vector | Current mitigation | Gap |
-|---|---|---|---|
-| 1 | API flooding (heartbeat, pending, telemetry) | Rate limiter on bootstrap (10/min) and registration (5/min) only | **No rate limit on device-facing endpoints** (heartbeat, pending, telemetry, logs) |
-| 2 | Command flooding (queue thousands of commands) | Permission gate before ACK; commands require grants | **No per-device queue depth cap** |
-| 3 | AI endpoint abuse (spam queries) | Concurrency semaphore; poll interval 30s | **No per-user rate limit on AI queries; no cost budget cap** |
-| 4 | Database exhaustion (high-frequency telemetry/logs) | Retention loops (7d/3d/30d/30d); bounded batch deletes | **No per-device telemetry rate limit**; `device_metrics` at 30d grows fast with many devices |
-| 5 | Agent-level DoS (hanging command) | 300s command timeout; watchdog kills hung agent; service restarts | 300s hang still blocks command queue for 5 min; no concurrent command execution |
-| 6 | Log flooding (thousands of error logs) | 3-day retention, 6-hour trim interval | **No per-device log rate limit** (max 100/hour recommended) |
-| 7 | Enrollment flooding (spam bootstrap keys) | Bootstrap key verification (bcrypt); 10/min on provision endpoint | **No per-site or per-IP enrollment rate limit** |
-| 8 | Connection exhaustion | PostgreSQL pool (15 + 25 overflow) | **No connection limits per IP** |
+| Area | Protection |
+|---|---|
+| Dangerous debug endpoints | `POST /api/v1/health/stress-test` requires Admin auth, is disabled when `ENABLE_AGENT_SIMULATION=false`, and caps duration (1-60s), memory (0-1024 MB), and CPU cores. |
+| Testing simulator | `/api/v1/testing/simulate/*` requires Admin auth and returns `404` when simulation is disabled. Legacy `/api/v1/simulator/device-metrics` is rate-limited and hidden when simulation is disabled. |
+| Client/health control | `/api/v1/client/*` requires authentication; `connect`/`disconnect` require Admin. Device health and legacy device metrics reporting require authentication (device API credentials for metrics). |
+| Request body sizes | ASGI middleware rejects oversized bodies with HTTP 413 using `API__MAX_REQUEST_BODY_BYTES` (default 1 MiB); support-bundle paths use `API__MAX_SUPPORT_BUNDLE_BYTES` (default 25 MiB). |
+| Support bundles | Uploaded in bounded 1 MiB chunks, rejected with 413 if oversized, partial files removed on failure, and old bundles pruned after `API__SUPPORT_BUNDLE_RETENTION_DAYS` (default 30 days). |
+| Rate limiting | `slowapi` limits: login/signup 5/min, Google OAuth 10/min, bootstrap verify/provision 10/min, check-name 30/min, command queue 30/min, AI query 20/min, support-bundle upload 5/min and download 30/min, simulator 10/min, legacy metrics 60/min. |
+| Request validation | AI query 4000 chars, context 16000 chars, history up to 50 messages at 4000 chars each; pagination clamped to 50 default / 200 max; command timeout capped. |
+| AI concurrency | Per-provider gate caps concurrent generations, bounds queue wait with HTTP 503 + `Retry-After: 5`, cancels queued/discarded work, and tracks in-flight queries in a bounded registry. |
+| SSE streams | Process-wide cap `API__MAX_SSE_CONNECTIONS` (default 20) returns HTTP 503 + `Retry-After: 5`; streams have finite lifetimes (action plans 5 min, commands 5.5 min) and per-run buffers/subscriber queues are bounded. |
+| Database/background work | Bounded DB pools with timeout/recycle/pre-ping; analytics write semaphore (16) drops samples under backpressure; high-frequency telemetry/dashboard reads skip request-log writes; retention jobs delete/archive in bounded batches; auto-execution capped at 2. |
+| Device agent | Retry queue capped at 500 entries with 7-day TTL, jittered exponential backoff (max 1 hour), permanent `4xx` errors are not retried, and command output is truncated. |
+| Reverse proxy/host | Apache `mod_reqtimeout` is enabled (slow header/body protection); `MaxRequestWorkers 150`; backend/Ollama bind only to `127.0.0.1`. The updated `deploy/homepot-api.service` template includes `MemoryHigh`, `MemoryMax`, and `TasksMax` limits. |
 
-### What is already strong
-- Command timeouts prevent indefinite hangs (`MAX_COMMAND_TIMEOUT = 300`).
-- Output truncation (`MAX_COMMAND_OUTPUT = 64 KB`) prevents memory exhaustion.
-- Watchdog (10s interval) kills hung agents; service restarts them.
-- Alert deduplication collapses bursts of repeated alerts.
-- Telemetry caching reduces CPU/netsh load on devices.
-- Database retention auto-trims high-volume tables.
-- Permission gate prevents unauthorised command execution.
-- Rate limiting exists on auth and bootstrap endpoints (slowapi, IP-based).
+### Residual gaps and operator actions
 
-### Recommended protections (prioritized)
-
-| Priority | Protection | Effort |
-|---|---|---|
-| Critical | Rate limit `/api/v1/agent/heartbeat` and `/api/v1/devices/pending` (per device API key) | Low |
-| Critical | Per-device command queue depth cap (max 10 pending) | Low |
-| High | Per-user AI query rate limit (e.g. 10/min) | Low |
-| High | Per-device telemetry rate limit (reject if > 1 reading per 10s) | Medium |
-| High | Per-device error log rate limit (max 100/hour) | Medium |
-| Medium | Request size limits on command payloads | Low |
-| Medium | Connection limits (max concurrent connections per IP) | Medium |
-| Low | DDoS protection at the edge (Cloudflare, AWS Shield) | Infrastructure |
-
-### Implementation notes
-- The existing `limiter` in `app/utils/limiter.py` uses `get_remote_address` (IP-based). For device-facing endpoints, use the device API key or device ID as the key function instead.
-- Rate limits should be configurable via `config.py` (following the retention policy pattern).
-- Per-device queue depth can be enforced in `create_device_command` in `DatabaseService`.
-- Telemetry rate limiting can be done in the ingest endpoint (reject if last reading < 10s ago).
-
----
+- `slowapi` uses in-memory per-process storage and IP-based keys. It resets on
+  restart, is not shared across workers, and depends on Apache forwarding the
+  client IP (`X-Forwarded-For` / Uvicorn trusted proxy handling). Use a shared
+  store and user/device-aware keys if running multiple workers.
+- Device-facing heartbeat/telemetry/log/pending endpoints still rely mainly on
+  authentication, bounded payloads, retention, and per-device credentials
+  rather than dedicated per-device rate limits. Adding per-device ingest limits
+  and a pending-command queue-depth cap remains recommended.
+- Production Apache config should also set `LimitRequestBody` as an outer edge
+  cap, for example 30 MiB to accommodate the 25 MiB support-bundle allowance
+  while the app enforces the tighter 1 MiB default for other routes.
+- Production systemd limits must be applied with `systemctl daemon-reload` and a
+  service restart (update the live unit from `deploy/homepot-api.service` or a
+  drop-in). Ollama should receive its own memory/CPU limits as well.
+- Full distributed DoS protection (edge rate limiting/WAF, connection limits
+  per IP) is infrastructure-level and not provided by the application alone.
 
 ## 10. Summary of gaps (prioritized)
 
@@ -252,7 +245,8 @@ lock out legitimate users, or send commands that hang or consume device resource
 4. **No session revocation** — implement token blocklist or short-lived tokens.
 
 ### High (fix before scaling)
-5. **No rate limiting on login** — brute-force risk.
+5. **Login rate limit is IP-only** — add per-account lockout/backoff and a
+   shared limiter store for multi-worker deployments.
 6. **No CSP headers** — XSS mitigation.
 7. **No code signing verification at runtime** — agent should verify its own
    signature.

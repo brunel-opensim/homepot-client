@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session as SASession
 from homepot.app.api.API_v1.Endpoints.AIActionEndpoint import _get_db_user
 from homepot.app.auth_utils import get_accessible_site_ids, require_user
 from homepot.app.schemas.schemas import UserDict
+from homepot.app.utils.sse_limits import guarded_sse_stream, try_acquire_sse_slot
 from homepot.config import resolve_page_limit
 from homepot.database import get_db
 from homepot.models import (
@@ -503,6 +504,12 @@ async def stream_run_events(
     from homepot.app.events.investigation_events import get_event_bus
 
     bus = get_event_bus()
+    if not try_acquire_sse_slot():
+        raise HTTPException(
+            status_code=503,
+            detail="Too many active event streams; try again shortly.",
+            headers={"Retry-After": "5"},
+        )
 
     async def event_stream() -> AsyncGenerator[str, None]:
         try:
@@ -516,7 +523,7 @@ async def stream_run_events(
             )
 
     return StreamingResponse(
-        event_stream(),
+        guarded_sse_stream(event_stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

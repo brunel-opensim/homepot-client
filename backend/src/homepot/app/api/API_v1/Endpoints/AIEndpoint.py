@@ -24,6 +24,7 @@ from homepot.app.auth_utils import (  # noqa: E402
     verify_site_access_for_user,
 )
 from homepot.app.schemas.schemas import UserDict  # noqa: E402
+from homepot.app.utils.limiter import limiter  # noqa: E402
 
 # Add project root to path to allow importing 'ai' package
 # Current file: backend/src/homepot/app/api/API_v1/Endpoints/AIEndpoint.py
@@ -198,19 +199,36 @@ class SuccessProbabilityRequest(BaseModel):
 class ChatMessage(BaseModel):
     """Model for a single chat message."""
 
-    role: str = Field(..., description="Role: 'user' or 'assistant'")
-    content: str = Field(..., description="Message content")
+    role: str = Field(
+        ..., min_length=1, max_length=32, description="Role: 'user' or 'assistant'"
+    )
+    content: str = Field(
+        ..., min_length=1, max_length=4000, description="Message content"
+    )
 
 
 class AIQueryRequest(BaseModel):
     """Request model for AI query."""
 
-    query: str = Field(..., description="The question or prompt for the AI")
-    context: Optional[str] = Field(None, description="Optional context for the query")
+    query: str = Field(
+        ...,
+        min_length=1,
+        max_length=4000,
+        description="The question or prompt for the AI",
+    )
+    context: Optional[str] = Field(
+        None,
+        max_length=16000,
+        description="Optional context for the query",
+    )
     device_id: Optional[str] = Field(None, description="Optional device ID for context")
-    role: Optional[str] = Field(None, description="User role of the requester")
+    role: Optional[str] = Field(
+        None, max_length=32, description="User role of the requester"
+    )
     history: Optional[list[ChatMessage]] = Field(
-        default_factory=list, description="Conversation history for short-term memory"
+        default_factory=list,
+        max_length=50,
+        description="Conversation history for short-term memory",
     )
     agentic: bool = Field(
         default=False,
@@ -1215,6 +1233,17 @@ async def cancel_query(
 
 
 @router.post("/query", tags=["AI Chat"])
+@limiter.limit("20/minute")
+async def query_ai_rate_limited(
+    request: Request,
+    payload: AIQueryRequest,
+    current_user: UserDict = Depends(require_user()),
+    db: SASession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Rate-limited HTTP handler for AI queries."""
+    return await query_ai(payload, current_user, db, request)
+
+
 async def query_ai(
     request: AIQueryRequest,
     current_user: UserDict = Depends(require_user()),

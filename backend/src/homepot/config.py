@@ -235,6 +235,32 @@ class ApiSettings(BaseSettings):
             "VITE_DEVICE_HISTORY_MAX_LIMIT at or below this value."
         ),
     )
+    max_request_body_bytes: int = Field(
+        default=1024 * 1024,
+        ge=1024,
+        description=(
+            "Maximum HTTP request body size in bytes. Requests above this "
+            "limit are rejected with HTTP 413 before route handling."
+        ),
+    )
+    max_support_bundle_bytes: int = Field(
+        default=25 * 1024 * 1024,
+        ge=1024,
+        description="Maximum allowed support-bundle upload size in bytes.",
+    )
+    support_bundle_retention_days: int = Field(
+        default=30,
+        ge=1,
+        description="Days to retain uploaded support bundles before pruning.",
+    )
+    max_sse_connections: int = Field(
+        default=20,
+        ge=1,
+        description=(
+            "Maximum concurrent server-sent-event streams per API process. "
+            "Streams beyond this limit receive HTTP 503 with Retry-After."
+        ),
+    )
 
     @model_validator(mode="after")
     def _default_within_max(self) -> "ApiSettings":
