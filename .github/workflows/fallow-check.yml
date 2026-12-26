@@ -1,0 +1,39 @@
+name: Fallow Audit
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'frontend/**'
+      - 'user_app/**'
+      - '.github/workflows/fallow-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  fallow-audit:
+    name: Fallow Audit (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [frontend, user_app]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Fetch base branch
+        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+
+      - name: Run Fallow changed-files audit
+        working-directory: ${{ matrix.project }}
+        run: npx --yes fallow@4.0.1 audit --base "origin/${{ github.base_ref }}"

@@ -7,8 +7,8 @@
 Run the analysis from each JavaScript project:
 
 ```bash
-cd frontend && npx --yes fallow
-cd user_app && npx --yes fallow
+cd frontend && npx --yes fallow@4.0.1
+cd user_app && npx --yes fallow@4.0.1
 ```
 
 Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
@@ -18,8 +18,8 @@ Coverage-guided health checks:
 ```bash
 cd frontend && npm run test:coverage
 cd user_app && npm run test:coverage
-cd frontend && npx --yes fallow health --coverage coverage/coverage-final.json
-cd user_app && npx --yes fallow health --coverage coverage/coverage-final.json
+cd frontend && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.json
+cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.json
 ```
 
 ## P1: Low-risk cleanup and verification
@@ -107,10 +107,10 @@ cd user_app && npx --yes fallow health --coverage coverage/coverage-final.json
 ## P5: Guardrails in CI
 
 - Done: C1 - added Fallow config files for `frontend/` and `user_app/` with intentional ignores.
-- Open: C2 - decide whether to pin Fallow as a dev dependency or run it through `npx` in CI.
-- Open: C3 - add a non-blocking or changed-files-only Fallow check to CI, for example `fallow audit`.
-- Done: C4 - documented the cleanup commands and intentional exceptions in the repository.
-- Open: C5 - re-run Fallow after each phase and confirm findings decrease without adding new complexity.
+- Done: C2 - pinned Fallow through `npx --yes fallow@4.0.1` in CI and the documented commands instead of adding a dev dependency to both package trees; this keeps one version matching the 4.0.1 baseline without platform-specific binary dependency churn.
+- Done: C3 - added `.github/workflows/fallow-check.yml` for pull requests touching `frontend/` or `user_app/`: a matrix job runs changed-files-only `fallow audit --base origin/<base_ref>` for each project (warnings report, error-severity new findings fail).
+- Done: C4 - documented the cleanup and coverage commands and intentional exceptions in the repository.
+- Done: C5 - re-ran Fallow after each phase and confirmed findings decreased without adding new cyclomatic/cognitive complexity; final state is 0 dead-code and 0 duplication in both projects, frontend 10 cyclomatic/cognitive findings (82 measured high-CRAP), and User App 0 cyclomatic/cognitive findings (33 estimated / 15 measured high-CRAP items).
 
 ## P1 Verification Snapshot
 
