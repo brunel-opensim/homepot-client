@@ -62,7 +62,7 @@ export default function DeviceList() {
     }
   };
 
-  const filteredDevices = devices.filter((device) => {
+  function matchesDeviceFilter(device) {
     const matchSearch =
       (device.name?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
       (device.device_id?.toLowerCase() || '').includes(searchTerm.toLowerCase());
@@ -76,7 +76,78 @@ export default function DeviceList() {
       : true;
 
     return matchSearch && matchLifecycle && matchSite;
-  });
+  }
+
+  const filteredDevices = devices.filter(matchesDeviceFilter);
+
+  function renderDeviceCard(device) {
+    return (
+      <div
+        key={device.id || device.device_id}
+        className="bg-[#141a24] border border-[#1f2735] rounded-xl p-5 hover:border-teal-400 transition-all flex flex-col group relative cursor-pointer"
+        onClick={() => navigate(`/device/${device.device_id}`)}
+      >
+        <div className="flex justify-between items-start mb-4">
+          <div className="p-2 rounded-lg bg-[#1f2735] text-teal-400">
+            <Monitor size={24} />
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2 h-2 rounded-full ${CONNECTIVITY_COLORS[device.connectivity_state] || 'text-gray-500'} bg-current shadow-[0_0_6px_currentColor]`}
+            />
+            <div
+              className={`px-2 py-1 rounded text-xs font-medium ${
+                LIFECYCLE_COLORS[device.lifecycle_state] || 'bg-gray-500/10 text-gray-400'
+              }`}
+            >
+              {device.lifecycle_state?.toUpperCase() || 'UNKNOWN'}
+            </div>
+            {device.enrollment_method === 'emulated' || device.device_source === 'emulator' ? (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                EMU
+              </span>
+            ) : device.is_simulated ? (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                SIM
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
+                REAL
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-white truncate">
+            {device.name || device.device_id}
+          </h2>
+          <p className="text-sm text-gray-400 truncate">Device ID: {device.device_id}</p>
+        </div>
+
+        <div className="mt-auto space-y-2">
+          <div className="flex items-center justify-between text-sm text-gray-400">
+            <span className="flex items-center gap-2">
+              <Server size={14} />
+              Site
+            </span>
+            <span className="text-gray-300">
+              {device.site_name || device.site_id || 'Unassigned'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-sm text-gray-400">
+            <span className="flex items-center gap-2">
+              <Activity size={14} />
+              Role
+            </span>
+            <span className="text-gray-300 capitalize">
+              {roleLabelFor(device, catalog) || 'Generic'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -155,73 +226,7 @@ export default function DeviceList() {
 
       <div className="flex-1 overflow-y-auto min-h-0 pr-1 pb-4 custom-scrollbar">
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredDevices.map((device) => (
-            <div
-              key={device.id || device.device_id}
-              className="bg-[#141a24] border border-[#1f2735] rounded-xl p-5 hover:border-teal-400 transition-all flex flex-col group relative cursor-pointer"
-              onClick={() => navigate(`/device/${device.device_id}`)}
-            >
-              <div className="flex justify-between items-start mb-4">
-                <div className="p-2 rounded-lg bg-[#1f2735] text-teal-400">
-                  <Monitor size={24} />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`w-2 h-2 rounded-full ${CONNECTIVITY_COLORS[device.connectivity_state] || 'text-gray-500'} bg-current shadow-[0_0_6px_currentColor]`}
-                  />
-                  <div
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      LIFECYCLE_COLORS[device.lifecycle_state] || 'bg-gray-500/10 text-gray-400'
-                    }`}
-                  >
-                    {device.lifecycle_state?.toUpperCase() || 'UNKNOWN'}
-                  </div>
-                  {device.enrollment_method === 'emulated' ||
-                  device.device_source === 'emulator' ? (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                      EMU
-                    </span>
-                  ) : device.is_simulated ? (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                      SIM
-                    </span>
-                  ) : (
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
-                      REAL
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="mb-4">
-                <h2 className="text-lg font-semibold text-white truncate">
-                  {device.name || device.device_id}
-                </h2>
-                <p className="text-sm text-gray-400 truncate">Device ID: {device.device_id}</p>
-              </div>
-
-              <div className="mt-auto space-y-2">
-                <div className="flex items-center justify-between text-sm text-gray-400">
-                  <span className="flex items-center gap-2">
-                    <Server size={14} />
-                    Site
-                  </span>
-                  <span className="text-gray-300">
-                    {device.site_name || device.site_id || 'Unassigned'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm text-gray-400">
-                  <span className="flex items-center gap-2">
-                    <Activity size={14} />
-                    Role
-                  </span>
-                  <span className="text-gray-300 capitalize">
-                    {roleLabelFor(device, catalog) || 'Generic'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
+          {filteredDevices.map(renderDeviceCard)}
 
           {filteredDevices.length === 0 && (
             <div className="col-span-full text-center py-12 text-gray-500">

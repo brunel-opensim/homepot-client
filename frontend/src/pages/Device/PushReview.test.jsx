@@ -309,3 +309,95 @@ describe('PushReview OS-oriented command catalog', () => {
     expect(api.devices.triggerAction).not.toHaveBeenCalled();
   });
 });
+
+describe('PushReview command picker and lifecycle tracker', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.devices.getDeviceById.mockResolvedValue(ANDROID_DEVICE);
+    api.devices.getCommands.mockResolvedValue([]);
+    api.devices.triggerAction.mockResolvedValue({ command_id: 'cmd-12345678' });
+  });
+
+  it('closes the command picker on outside click, scroll, and resize', async () => {
+    renderCompose('HEALTH_CHECK');
+    const trigger = await screen.findByRole('button', { name: /Health Check/i });
+
+    fireEvent.click(trigger);
+    const search = await screen.findByPlaceholderText('Search commands…');
+    fireEvent.mouseDown(search);
+    fireEvent.scroll(search);
+    expect(screen.getByPlaceholderText('Search commands…')).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByPlaceholderText('Search commands…')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    await screen.findByPlaceholderText('Search commands…');
+    fireEvent.scroll(window);
+    expect(screen.queryByPlaceholderText('Search commands…')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    await screen.findByPlaceholderText('Search commands…');
+    fireEvent.resize(window);
+    expect(screen.queryByPlaceholderText('Search commands…')).not.toBeInTheDocument();
+  });
+
+  it('queues a command and shows lifecycle stages until the command completes', async () => {
+    api.devices.getCommands.mockResolvedValue([
+      {
+        command_id: 'cmd-12345678',
+        status: 'completed',
+        created_at: new Date(Date.now() - 5000).toISOString(),
+        sent_at: new Date(Date.now() - 4000).toISOString(),
+        executed_at: new Date(Date.now() - 1000).toISOString(),
+      },
+    ]);
+
+    renderCompose('HEALTH_CHECK');
+    fireEvent.click(await screen.findByRole('button', { name: /Queue Command/i }));
+
+    await waitFor(() =>
+      expect(api.devices.triggerAction).toHaveBeenCalledWith(
+        'device-android-1',
+        expect.any(String),
+        expect.any(Object),
+        'engineer@example.com'
+      )
+    );
+    expect(await screen.findByText(/Lifecycle — Health Check/)).toBeInTheDocument();
+    expect(screen.getByText('cmd-1234')).toBeInTheDocument();
+
+    expect(await screen.findByText('Completed', {}, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it('shows a failed lifecycle stage for a failed command', async () => {
+    api.devices.getCommands.mockResolvedValue([
+      {
+        command_id: 'cmd-12345678',
+        status: 'failed',
+        created_at: new Date().toISOString(),
+        executed_at: new Date().toISOString(),
+      },
+    ]);
+
+    renderCompose('HEALTH_CHECK');
+    fireEvent.click(await screen.findByRole('button', { name: /Queue Command/i }));
+
+    await screen.findByText(/Lifecycle — Health Check/);
+    expect(
+      (await screen.findAllByText('Failed', {}, { timeout: 4000 })).length
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows queueing errors and falls back for unknown errors', async () => {
+    api.devices.triggerAction.mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce({});
+
+    renderCompose('HEALTH_CHECK');
+    const queue = await screen.findByRole('button', { name: /Queue Command/i });
+    fireEvent.click(queue);
+    expect(await screen.findByText('Failed to queue command: boom')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Queue Command/i }));
+    expect(await screen.findByText('Failed to queue command: Unknown error')).toBeInTheDocument();
+  });
+});

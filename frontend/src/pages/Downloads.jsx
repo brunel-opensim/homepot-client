@@ -207,6 +207,102 @@ export default function Downloads() {
     };
   }, []);
 
+  function renderPlatformCard(platform) {
+    const Icon = platform.icon;
+    const primary = platform.files.find(platform.preferred) || platform.files[0];
+    const others = platform.files.filter((f) => f !== primary);
+
+    return (
+      <Card
+        key={platform.id}
+        className="bg-slate-900/50 border-slate-800 flex flex-col min-h-0 overflow-hidden"
+      >
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-slate-800 flex items-center justify-center">
+              <Icon className="h-5 w-5 text-indigo-400" />
+            </div>
+            <div>
+              <CardTitle className="text-white text-lg">{platform.label}</CardTitle>
+              {platform.version && (
+                <p className="text-xs text-slate-500 mt-0.5">v{platform.version}</p>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="flex-1 flex flex-col gap-3 min-h-0">
+          {!platform.available || !primary ? (
+            <div className="flex items-start gap-2 text-sm text-slate-500">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>No build published for this platform yet.</span>
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
+              <a
+                href={`${DOWNLOADS_BASE}/${primary.url}`}
+                download
+                className="w-full"
+                data-testid={`download-${platform.id}-primary`}
+              >
+                <Button className="w-full bg-indigo-600 hover:bg-indigo-500 text-white">
+                  <Download className="h-4 w-4 mr-2" />
+                  Download
+                  {primary.size ? (
+                    <span className="ml-2 text-indigo-200 text-xs font-normal">
+                      {formatBytes(primary.size)}
+                    </span>
+                  ) : null}
+                </Button>
+              </a>
+
+              <div className="flex items-start gap-2 text-xs">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                <code className="text-slate-400 break-all">{primary.url}</code>
+              </div>
+
+              <ChecksumLine
+                platformId={platform.id}
+                filename={primary.url}
+                checksum={primary.checksum}
+              />
+
+              {others.length > 0 && (
+                <div className="pt-3 border-t border-slate-800 space-y-2">
+                  <p className="text-xs text-slate-500 uppercase tracking-wider">Also available</p>
+                  {others.map((file) => (
+                    <div key={file.url}>
+                      <a
+                        href={`${DOWNLOADS_BASE}/${file.url}`}
+                        download
+                        className="flex items-center justify-between gap-2 text-xs text-slate-400 hover:text-indigo-400 transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Download className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{file.url}</span>
+                        </span>
+                        {file.size ? (
+                          <span className="shrink-0 text-slate-600">{formatBytes(file.size)}</span>
+                        ) : null}
+                      </a>
+                      <ChecksumLine
+                        platformId={platform.id}
+                        filename={file.url}
+                        checksum={file.checksum}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {platform.note && platform.available && primary && (
+            <p className="text-xs text-slate-500 shrink-0">{platform.note}</p>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
   const latestVersion = platforms.find((p) => p.version)?.version || null;
 
   return (
@@ -243,105 +339,7 @@ export default function Downloads() {
       )}
 
       <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-4">
-        {platforms.map((platform) => {
-          const Icon = platform.icon;
-          const primary = platform.files.find(platform.preferred) || platform.files[0];
-          const others = platform.files.filter((f) => f !== primary);
-
-          return (
-            <Card
-              key={platform.id}
-              className="bg-slate-900/50 border-slate-800 flex flex-col min-h-0 overflow-hidden"
-            >
-              <CardHeader className="pb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-slate-800 flex items-center justify-center">
-                    <Icon className="h-5 w-5 text-indigo-400" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-white text-lg">{platform.label}</CardTitle>
-                    {platform.version && (
-                      <p className="text-xs text-slate-500 mt-0.5">v{platform.version}</p>
-                    )}
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="flex-1 flex flex-col gap-3 min-h-0">
-                {!platform.available || !primary ? (
-                  <div className="flex items-start gap-2 text-sm text-slate-500">
-                    <Info className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>No build published for this platform yet.</span>
-                  </div>
-                ) : (
-                  <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
-                    <a
-                      href={`${DOWNLOADS_BASE}/${primary.url}`}
-                      download
-                      className="w-full"
-                      data-testid={`download-${platform.id}-primary`}
-                    >
-                      <Button className="w-full bg-indigo-600 hover:bg-indigo-500 text-white">
-                        <Download className="h-4 w-4 mr-2" />
-                        Download
-                        {primary.size ? (
-                          <span className="ml-2 text-indigo-200 text-xs font-normal">
-                            {formatBytes(primary.size)}
-                          </span>
-                        ) : null}
-                      </Button>
-                    </a>
-
-                    <div className="flex items-start gap-2 text-xs">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                      <code className="text-slate-400 break-all">{primary.url}</code>
-                    </div>
-
-                    <ChecksumLine
-                      platformId={platform.id}
-                      filename={primary.url}
-                      checksum={primary.checksum}
-                    />
-
-                    {others.length > 0 && (
-                      <div className="pt-3 border-t border-slate-800 space-y-2">
-                        <p className="text-xs text-slate-500 uppercase tracking-wider">
-                          Also available
-                        </p>
-                        {others.map((file) => (
-                          <div key={file.url}>
-                            <a
-                              href={`${DOWNLOADS_BASE}/${file.url}`}
-                              download
-                              className="flex items-center justify-between gap-2 text-xs text-slate-400 hover:text-indigo-400 transition-colors"
-                            >
-                              <span className="flex items-center gap-1.5 truncate">
-                                <Download className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{file.url}</span>
-                              </span>
-                              {file.size ? (
-                                <span className="shrink-0 text-slate-600">
-                                  {formatBytes(file.size)}
-                                </span>
-                              ) : null}
-                            </a>
-                            <ChecksumLine
-                              platformId={platform.id}
-                              filename={file.url}
-                              checksum={file.checksum}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {platform.note && platform.available && primary && (
-                  <p className="text-xs text-slate-500 shrink-0">{platform.note}</p>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
+        {platforms.map(renderPlatformCard)}
       </div>
 
       {/* Enrolment reminder */}

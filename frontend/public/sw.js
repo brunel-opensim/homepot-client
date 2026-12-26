@@ -77,7 +77,7 @@ async function acknowledgePush(messageId) {
 }
 
 // Push event - handle incoming push notifications
-self.addEventListener('push', (event) => {
+function handlePush(event) {
   console.log('[SW] Push notification received:', event);
 
   let notificationData = {
@@ -129,7 +129,9 @@ self.addEventListener('push', (event) => {
       timestamp: Date.now(),
     })
   );
-});
+}
+
+self.addEventListener('push', handlePush);
 
 // Notification click event - handle user interaction
 self.addEventListener('notificationclick', (event) => {

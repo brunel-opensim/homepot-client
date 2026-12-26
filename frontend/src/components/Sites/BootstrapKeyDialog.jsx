@@ -18,6 +18,14 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
     setCopied(false);
   };
 
+  function handleKeyLoadError(err) {
+    if (err?.response?.status === 404) {
+      setKey(null);
+    } else {
+      setError(err?.response?.data?.detail || err?.message || 'Failed to load the bootstrap key.');
+    }
+  }
+
   React.useEffect(() => {
     if (isOpen && siteId) {
       setLoading(true);
@@ -26,15 +34,7 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
       api.sites
         .getBootstrapKey(siteId)
         .then((data) => setKey(data?.data?.bootstrap_key || null))
-        .catch((err) => {
-          if (err?.response?.status === 404) {
-            setKey(null);
-          } else {
-            setError(
-              err?.response?.data?.detail || err?.message || 'Failed to load the bootstrap key.'
-            );
-          }
-        })
+        .catch(handleKeyLoadError)
         .finally(() => setLoading(false));
     } else {
       reset();

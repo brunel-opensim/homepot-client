@@ -32,42 +32,41 @@ const apiClient = axios.create({
   },
 });
 
-// Response interceptor - handle errors globally
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response) {
-      // Server responded with error status
-      const { status, data } = error.response;
+function handleResponseError(error) {
+  if (error.response) {
+    // Server responded with error status
+    const { status, data } = error.response;
 
-      switch (status) {
-        case 401:
-          // Unauthorized - handled by AuthContext interceptor
-          // Don't redirect here to avoid conflicts
-          break;
-        case 403:
-          console.error('Forbidden:', data.detail || 'Access denied');
-          break;
-        case 404:
-          console.error('Not Found:', data.detail || 'Resource not found');
-          break;
-        case 500:
-          console.error('Server Error:', data.detail || 'Internal server error');
-          break;
-        default:
-          console.error('API Error:', data.detail || error.message);
-      }
-    } else if (error.request) {
-      // Request made but no response received
-      console.error('Network Error: No response from server');
-    } else {
-      // Error in request setup
-      console.error('Request Error:', error.message);
+    switch (status) {
+      case 401:
+        // Unauthorized - handled by AuthContext interceptor
+        // Don't redirect here to avoid conflicts
+        break;
+      case 403:
+        console.error('Forbidden:', data.detail || 'Access denied');
+        break;
+      case 404:
+        console.error('Not Found:', data.detail || 'Resource not found');
+        break;
+      case 500:
+        console.error('Server Error:', data.detail || 'Internal server error');
+        break;
+      default:
+        console.error('API Error:', data.detail || error.message);
     }
-
-    return Promise.reject(error);
+  } else if (error.request) {
+    // Request made but no response received
+    console.error('Network Error: No response from server');
+  } else {
+    // Error in request setup
+    console.error('Request Error:', error.message);
   }
-);
+
+  return Promise.reject(error);
+}
+
+// Response interceptor - handle errors globally
+apiClient.interceptors.response.use((response) => response, handleResponseError);
 
 /**
  * API Service Object

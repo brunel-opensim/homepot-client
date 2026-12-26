@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import api from '@/services/api';
 import SiteDetail from '@/pages/Sites/SiteDetail';
@@ -95,5 +95,102 @@ describe('SiteDetail Model B', () => {
 
     // Only one view button (for the suspended device), not two
     expect(screen.getAllByTitle('View device details')).toHaveLength(1);
+  });
+
+  it('restores an archived site and reloads its details', async () => {
+    const archivedSite = {
+      ...activeSite,
+      is_active: false,
+      lifecycle_state: 'archived',
+    };
+    api.sites.get.mockReset();
+    api.sites.get.mockResolvedValueOnce(archivedSite).mockResolvedValueOnce(activeSite);
+    api.sites.restore.mockResolvedValue({});
+
+    renderDetail();
+
+    expect(await screen.findByRole('button', { name: /Restore Site/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Restore Site/i }));
+
+    await waitFor(() => expect(api.sites.restore).toHaveBeenCalledWith('SITE-RES'));
+    await waitFor(() => expect(api.sites.get).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: /Add to Dashboard/i })).toBeInTheDocument();
+  });
+
+  it('alerts with detail or message when restoring fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    api.sites.get.mockResolvedValue({
+      ...activeSite,
+      is_active: false,
+      lifecycle_state: 'archived',
+    });
+    api.sites.restore
+      .mockRejectedValueOnce({ response: { data: { detail: 'Cannot restore' } } })
+      .mockRejectedValueOnce(new Error('plain failure'));
+
+    renderDetail();
+    const restore = await screen.findByRole('button', { name: /Restore Site/i });
+    fireEvent.click(restore);
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith('Failed to restore site: Cannot restore')
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Restore Site/i }));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith('Failed to restore site: plain failure')
+    );
+    expect(errorSpy).toHaveBeenCalledWith('Failed to restore site:', expect.anything());
+    errorSpy.mockRestore();
+    alertSpy.mockRestore();
+  });
+
+  it('deletes a device after confirmation and updates the list', async () => {
+    api.devices.delete.mockResolvedValue({});
+
+    renderDetail();
+    const row = (await screen.findByText('Active POS')).closest('tr');
+    fireEvent.click(within(row).getByTitle('Purge device permanently'));
+
+    expect(await screen.findByRole('heading', { name: 'Purge Device' })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Active POS'), {
+      target: { value: 'Active POS' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Purge Device' }));
+
+    await waitFor(() => expect(api.devices.delete).toHaveBeenCalledWith('DEV-ACTIVE'));
+    await waitFor(() => expect(screen.queryByText('Active POS')).not.toBeInTheDocument());
+    expect(screen.getByText('Suspended POS')).toBeInTheDocument();
+  });
+
+  it('alerts with detail or message when device deletion fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    api.devices.delete
+      .mockRejectedValueOnce({ response: { data: { detail: 'Device busy' } } })
+      .mockRejectedValueOnce(new Error('plain delete failure'));
+
+    renderDetail();
+    const row = (await screen.findByText('Active POS')).closest('tr');
+    const openDialog = () => {
+      fireEvent.click(within(row).getByTitle('Purge device permanently'));
+      fireEvent.change(screen.getByPlaceholderText('Active POS'), {
+        target: { value: 'Active POS' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Purge Device' }));
+    };
+
+    openDialog();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith('Failed to delete device: Device busy')
+    );
+
+    openDialog();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith('Failed to delete device: plain delete failure')
+    );
+    expect(errorSpy).toHaveBeenCalledWith('Failed to delete device:', expect.anything());
+    errorSpy.mockRestore();
+    alertSpy.mockRestore();
   });
 });

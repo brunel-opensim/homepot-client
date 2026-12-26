@@ -1,8 +1,7 @@
-/* eslint-disable no-unused-vars */
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { CheckCircle2, XCircle, Apple, Package, Monitor, CheckCircle } from 'lucide-react';
+import { CheckCircle2, XCircle } from 'lucide-react';
 import api from '@/services/api';
 import { useNavigate } from 'react-router-dom';
 import MetricCard from '@/components/Dashboard/MetricCard';
@@ -23,109 +22,6 @@ const normalizeAlertKind = (reason) =>
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-
-// Map a site's lat/long to a CSS position on the world-map background image,
-// accounting for the `object-contain` fit so the marker lands on the visible
-// map (full image, no cropping) regardless of the container's aspect ratio.
-function markerPosition(lat, lng, metrics, index) {
-  const { cw, ch, iw, ih, cx, cy, cw2, ch2 } = metrics || {};
-  const hasCoords =
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180;
-  // Use the detected map content region if available, else the full image.
-  const regionX = cw2 > 0 ? cx : 0;
-  const regionY = ch2 > 0 ? cy : 0;
-  const regionW = cw2 > 0 ? cw2 : iw;
-  const regionH = ch2 > 0 ? ch2 : ih;
-  if (!hasCoords || !cw || !ch || !iw || !ih || !regionW || !regionH) {
-    return {
-      top: `${30 + ((index * 17) % 40)}%`,
-      left: `${20 + ((index * 23) % 60)}%`,
-    };
-  }
-  // Equirectangular projection within the map content region.
-  const ix = regionX + ((lng + 180) / 360) * regionW;
-  const iy = regionY + ((90 - lat) / 180) * regionH;
-  // object-contain transform: fit (no crop), then center.
-  const scale = Math.min(cw / iw, ch / ih);
-  const scaledW = iw * scale;
-  const scaledH = ih * scale;
-  const offsetX = (cw - scaledW) / 2;
-  const offsetY = (ch - scaledH) / 2;
-  const cxp = ix * scale + offsetX;
-  const cyp = iy * scale + offsetY;
-  return {
-    top: `${(cyp / ch) * 100}%`,
-    left: `${(cxp / cw) * 100}%`,
-  };
-}
-
-const MAP_METRIC_KEYS = ['cw', 'ch', 'iw', 'ih', 'cx', 'cy', 'cw2', 'ch2'];
-
-function mapMetricsEqual(prev, next) {
-  return MAP_METRIC_KEYS.every((key) => prev[key] === next[key]);
-}
-
-function detectMapRowRegion(data, iw, ih) {
-  let firstRow = -1;
-  let lastRow = -1;
-  const rowStep = Math.max(1, Math.floor(ih / 200));
-  for (let y = 0; y < ih; y += rowStep) {
-    let sum = 0;
-    let sumSq = 0;
-    let count = 0;
-    for (let x = 0; x < iw; x += 4) {
-      const index = (y * iw + x) * 4;
-      const value = (data[index] + data[index + 1] + data[index + 2]) / 3;
-      sum += value;
-      sumSq += value * value;
-      count++;
-    }
-    const mean = sum / count;
-    const variance = sumSq / count - mean * mean;
-    const std = Math.sqrt(Math.max(0, variance));
-    if (std > 12) {
-      if (firstRow === -1) firstRow = y;
-      lastRow = y;
-    }
-  }
-  if (firstRow === -1 || lastRow < firstRow) return null;
-  let ch2 = lastRow - firstRow + rowStep;
-  if (firstRow + ch2 > ih) ch2 = ih - firstRow;
-  return { cx: 0, cy: firstRow, cw2: iw, ch2 };
-}
-
-function detectMapContentRegion(img, iw, ih) {
-  const fallback = { cx: 0, cy: 0, cw2: iw, ch2: ih };
-  if (!(iw > 0 && ih > 0 && img?.complete)) return fallback;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = iw;
-    canvas.height = ih;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, iw, ih).data;
-    return detectMapRowRegion(data, iw, ih) || fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function computeMapMetrics(el) {
-  const img = el.querySelector('img');
-  const iw = img?.naturalWidth || 0;
-  const ih = img?.naturalHeight || 0;
-  const { cx, cy, cw2, ch2 } = detectMapContentRegion(img, iw, ih);
-  return { cw: el.clientWidth, ch: el.clientHeight, iw, ih, cx, cy, cw2, ch2 };
-}
-
-function hasSiteCoordinates(site) {
-  return typeof site.latitude === 'number' && typeof site.longitude === 'number';
-}
 
 function formatTimeAgo(isoString) {
   if (!isoString) return '—';
@@ -283,41 +179,6 @@ export default function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [extraMonitored, setExtraMonitored] = useState(0);
   const [monitoredItems, setMonitoredItems] = useState([]);
-  const [siteMarkers, setSiteMarkers] = useState([]);
-  const mapContainerRef = useRef(null);
-  const [mapMetrics, setMapMetrics] = useState({
-    cw: 0,
-    ch: 0,
-    iw: 0,
-    ih: 0,
-    cx: 0,
-    cy: 0,
-    cw2: 0,
-    ch2: 0,
-  });
-
-  useEffect(() => {
-    const el = mapContainerRef.current;
-    if (!el) return;
-    const update = () => {
-      const next = computeMapMetrics(el);
-      setMapMetrics((prev) => (mapMetricsEqual(prev, next) ? prev : next));
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    const img = el.querySelector('img');
-    if (img) img.addEventListener('load', update);
-    return () => {
-      ro.disconnect();
-      if (img) img.removeEventListener('load', update);
-    };
-  }, []);
-  const clearMonitoredBoard = () => {
-    setMonitoredItems([]);
-    setExtraMonitored(0);
-  };
-
   useEffect(() => {
     // Poll system pulse every 1 second
     const fetchPulse = async () => {
@@ -359,8 +220,6 @@ export default function Dashboard() {
         const fetchedDevices = await fetchDashboardDevicesSafe();
         const anomalies = await fetchDashboardAnomaliesSafe();
         const finalAlerts = formatAnomalyAlerts(anomalies);
-
-        setSiteMarkers(fetchedSites.filter(hasSiteCoordinates));
 
         const monitoredSites = fetchedSites.filter((site) => site.is_monitored);
         const monitoredDevices = monitoredDevicesWithSites(fetchedDevices, fetchedSites, anomalies);
