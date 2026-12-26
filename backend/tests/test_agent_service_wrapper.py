@@ -13,11 +13,19 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE_WRAPPER = ROOT / "backend" / "utils" / "homepot_agent_service_frozen.py"
-APP_MAIN = ROOT / "user_app" / "electron" / "main.ts"
+ELECTRON_DIR = ROOT / "user_app" / "electron"
+APP_SERVICE = ELECTRON_DIR / "agentService.ts"
+APP_IPC = ELECTRON_DIR / "ipcHandlers.ts"
 
 
 def _wrapper_source() -> str:
     return SERVICE_WRAPPER.read_text(encoding="utf-8")
+
+
+def _electron_source() -> str:
+    return "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(ELECTRON_DIR.glob("*.ts"))
+    )
 
 
 def test_scm_controlled_start_hosts_the_dispatcher():
@@ -53,9 +61,9 @@ def test_service_name_matches_the_user_app():
     match = re.search(r'_svc_name_\s*=\s*"([^"]+)"', source)
     assert match, "service name not found in the frozen wrapper"
 
-    app_source = APP_MAIN.read_text(encoding="utf-8")
+    app_source = _electron_source()
     app_match = re.search(r"const AGENT_SERVICE_NAME = '([^']+)'", app_source)
-    assert app_match, "AGENT_SERVICE_NAME not found in user_app/electron/main.ts"
+    assert app_match, "AGENT_SERVICE_NAME not found in user_app/electron/"
 
     assert match.group(1) == app_match.group(1)
 
@@ -84,7 +92,7 @@ def test_manage_revoke_service_removal_is_not_treated_as_remote_unpair():
     credentials and route the UI to setup), and the app must fall back to the
     unprivileged child-process agent so Monitor-only access continues.
     """
-    source = APP_MAIN.read_text(encoding="utf-8")
+    source = APP_SERVICE.read_text(encoding="utf-8")
     remove_body = source[
         source.index("async function removeAgentService") : source.index(
             "async function handleServiceStopped"
@@ -94,14 +102,18 @@ def test_manage_revoke_service_removal_is_not_treated_as_remote_unpair():
     assert "stopServiceCommandExecutor()" in remove_body
 
     poll_body = source[
-        source.index("async function pollServiceCommands") : source.index(
-            "function startServiceCommandExecutor"
+        source.index("function handleServiceIpcFailure") : source.index(
+            "async function fetchPendingServiceCommands"
         )
     ]
-    assert "!serviceStopExpected" in poll_body
+    assert "serviceStopExpected" in poll_body
+    assert "serviceUpdateInProgress" in poll_body
 
-    deprovision_idx = source.index("ipcMain.handle('elevation:deprovision'")
-    deprovision_body = source[deprovision_idx : source.index("})", deprovision_idx) + 2]
+    ipc_source = APP_IPC.read_text(encoding="utf-8")
+    deprovision_idx = ipc_source.index("ipcMain.handle('elevation:deprovision'")
+    deprovision_body = ipc_source[
+        deprovision_idx : ipc_source.index("})", deprovision_idx) + 2
+    ]
     assert "startAgentProcess()" in deprovision_body
 
 

@@ -205,8 +205,9 @@ def test_macos_master_representation_matches_shared_icon(tmp_path: Path) -> None
 def test_source_desktop_app_uses_platform_master_icon() -> None:
     """Source Electron runs apply the HOMEPOT icon instead of Electron default."""
     main = (USER_APP / "electron" / "main.ts").read_text(encoding="utf-8")
-    assert "app.dock.setIcon(icon)" in main
-    assert "getSourceResourcePath('resources', 'icon.png')" in main
+    app_paths = (USER_APP / "electron" / "appPaths.ts").read_text(encoding="utf-8")
+    assert "app.dock.setIcon(icon)" in app_paths
+    assert "getSourceResourcePath('resources', 'icon.png')" in app_paths
     assert "applySourceAppIcon()" in main
     assert "icon: sourceIcon" in main
     assert "app.setAppUserModelId('com.homepot.agent')" in main
