@@ -13,7 +13,9 @@ on:
     paths:
       - 'user_app/**'
       - 'packaging/**'
-      - 'backend/**'
+      - 'backend/src/homepot/agent/**'
+      - 'backend/src/homepot/app/schemas/**'
+      - 'backend/utils/homepot_agent_service_frozen.py'
       - '.github/workflows/user-app-build.yml'
       - '.github/workflows/scripts/frozen-smoke.sh'
   workflow_dispatch:
@@ -75,8 +77,15 @@ jobs:
             exit 1
           fi
 
-      - name: Run tests
-        run: npm run test
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Run coverage-guided Fallow health gate
+        run: >-
+          npx --yes fallow@4.0.1 health
+          --coverage coverage/coverage-final.json
+          --fail-on-findings
+          --fail-on-unmatched-coverage
 
       - name: Build production bundle
         run: npm run build
@@ -1029,6 +1038,7 @@ jobs:
   android-tests-arm64:
     name: Android arm64-v8a Translation Tests (API 35 emulator)
     needs: [quality]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -1110,6 +1120,7 @@ jobs:
   android-tests-release:
     name: Android Release Instrumented Tests (API 37 emulator)
     needs: [quality]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -1351,7 +1362,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Build packages on main pushes (fresh artifacts for testing) and on manual
     # dispatch; do not burn three runners on every PR.
-    if: always() || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:

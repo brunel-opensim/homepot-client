@@ -33,16 +33,13 @@ jobs:
     name: Code Quality
     runs-on: ubuntu-latest
     if: github.repository == 'brunel-opensim/homepot-client'
-    strategy:
-      matrix:
-        python-version: ['3.11', '3.12']
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Python ${{ matrix.python-version }}
+    - name: Set up Python
       uses: actions/setup-python@v4
       with:
-        python-version: ${{ matrix.python-version }}
+        python-version: '3.11'
 
     - name: Install dependencies
       run: |
@@ -76,6 +73,7 @@ jobs:
     timeout-minutes: ${{ matrix.timeout_minutes }}
     name: Test Suite (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    needs: [code-quality]
     if: github.repository == 'brunel-opensim/homepot-client'
     strategy:
       fail-fast: false
