@@ -25,10 +25,8 @@ on:
     - 'backend/tests/test_pos_dummy.py'
     - 'scripts/run-pos-dummy.sh'
   
-  # Trigger on PRs to main to act as a gate
+  # Trigger on PRs to act as a gate (including stacked PRs)
   pull_request:
-    branches: [ main ]
-    
   # Schedule regular POSDummy runs (every 6 hours)
   schedule:
     - cron: '0 */6 * * *'

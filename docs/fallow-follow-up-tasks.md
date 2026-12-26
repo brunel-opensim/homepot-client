@@ -111,6 +111,7 @@ cd user_app && npx --yes fallow@4.0.1 health --coverage coverage/coverage-final.
 - Done: C3 - added `.github/workflows/fallow-check.yml` for pull requests touching `frontend/` or `user_app/`: a matrix job runs changed-files-only `fallow audit --base origin/<base_ref>` for each project (warnings report, error-severity new findings fail).
 - Done: C4 - documented the cleanup and coverage commands and intentional exceptions in the repository.
 - Done: C5 - re-ran Fallow after each phase and confirmed findings decreased without adding new cyclomatic/cognitive complexity; final state is 0 dead-code and 0 duplication in both projects, frontend 10 cyclomatic/cognitive findings (82 measured high-CRAP), and User App 0 cyclomatic/cognitive findings (33 estimated / 15 measured high-CRAP items).
+- Done: C6 - removed the `pull_request.branches: [ main ]` filter from PR workflows (`ci-cd`, `docs-check`, `fallow-check`, `frontend-checks`, `pos-dummy`, `repository-health`, `security-audit`, and `user-app-build`) so stacked PRs targeting intermediate branches run the same checks as PRs to `main`; `paths` filters and branch-scoped `push` triggers remain unchanged.
 
 ## P1 Verification Snapshot
 

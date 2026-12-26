@@ -10,7 +10,6 @@ on:
       - '.github/workflows/user-app-build.yml'
       - '.github/workflows/scripts/frozen-smoke.sh'
   pull_request:
-    branches: [ main ]
     paths:
       - 'user_app/**'
       - 'packaging/**'
