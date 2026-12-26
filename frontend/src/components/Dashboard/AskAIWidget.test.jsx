@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import AskAIWidget from './AskAIWidget';
@@ -644,5 +644,93 @@ describe('Dashboard conversation layout interactions', () => {
     expect(input).toHaveValue('First line\nSecond line');
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true, keyCode: 229 });
     expect(api.ai.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('AskAIWidget prompt history navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.ai.getProvider.mockResolvedValue({
+      data: { current: 'ollama', healthy: true, model: 'llama3.2' },
+    });
+    api.ai.cancel.mockResolvedValue({ cancelled: true });
+    api.ai.query.mockResolvedValue({
+      response: 'answer',
+      trust: null,
+      routing: { resolved: 'diagnostic' },
+      sources: [],
+    });
+    localStorage.clear();
+  });
+
+  it('recalls previous prompts with ArrowUp and restores the draft with ArrowDown', async () => {
+    const user = userEvent.setup();
+    render(<AskAIWidget />);
+    const textbox = screen.getByRole('textbox');
+
+    // No history yet: ArrowUp is a no-op and must not throw.
+    fireEvent.keyDown(textbox, { key: 'ArrowUp' });
+    expect(textbox).toHaveValue('');
+
+    await user.type(textbox, 'first prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('answer');
+
+    api.ai.query.mockResolvedValue({
+      response: 'second answer',
+      trust: null,
+      routing: { resolved: 'diagnostic' },
+      sources: [],
+    });
+    await user.type(textbox, 'second prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('second answer');
+
+    await user.type(textbox, 'my draft');
+    textbox.setSelectionRange(0, 0);
+    fireEvent.keyDown(textbox, { key: 'ArrowUp' });
+    expect(textbox).toHaveValue('second prompt');
+
+    textbox.setSelectionRange(0, 0);
+    fireEvent.keyDown(textbox, { key: 'ArrowUp' });
+    expect(textbox).toHaveValue('first prompt');
+
+    textbox.setSelectionRange(0, 0);
+    fireEvent.keyDown(textbox, { key: 'ArrowUp' });
+    expect(textbox).toHaveValue('first prompt');
+
+    fireEvent.keyDown(textbox, { key: 'ArrowDown' });
+    expect(textbox).toHaveValue('second prompt');
+
+    fireEvent.keyDown(textbox, { key: 'ArrowDown' });
+    expect(textbox).toHaveValue('my draft');
+
+    fireEvent.keyDown(textbox, { key: 'ArrowDown' });
+    expect(textbox).toHaveValue('my draft');
+
+    textbox.setSelectionRange(3, 3);
+    fireEvent.keyDown(textbox, { key: 'ArrowUp' });
+    expect(textbox).toHaveValue('my draft');
+  });
+
+  it('supports the Previous prompt and Next prompt buttons', async () => {
+    const user = userEvent.setup();
+    render(<AskAIWidget />);
+    const textbox = screen.getByRole('textbox');
+
+    await user.type(textbox, 'only prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('answer');
+
+    const previous = screen.getByRole('button', { name: 'Previous prompt' });
+    const next = screen.getByRole('button', { name: 'Next prompt' });
+    expect(next).toBeDisabled();
+
+    await user.click(previous);
+    expect(textbox).toHaveValue('only prompt');
+    expect(next).toBeEnabled();
+
+    await user.click(next);
+    expect(textbox).toHaveValue('');
   });
 });

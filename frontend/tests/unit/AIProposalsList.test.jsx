@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import api from '@/services/api';
+import api, { apiHelpers } from '@/services/api';
 import AIProposalsList from '@/pages/AIProposals/AIProposalsList';
 
 vi.mock('@/services/api');
@@ -251,5 +251,161 @@ describe('AIProposalsList', () => {
 
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
     expect(screen.queryByText('Executing')).not.toBeInTheDocument();
+  });
+
+  it('loads more plans and handles load-more failures', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      ...mockPlans[0],
+      plan_id: `page-1-plan-${index}`,
+      rationale: `First page plan ${index}`,
+    }));
+    const secondPagePlan = {
+      ...mockPlans[0],
+      plan_id: 'page-2-plan',
+      rationale: 'Loaded from the second page',
+    };
+    api.aiProposals.list.mockReset();
+    api.aiProposals.list.mockResolvedValueOnce({ plans: firstPage, count: 101 });
+    api.aiProposals.list.mockResolvedValueOnce({ plans: [secondPagePlan], count: 101 });
+
+    renderPage();
+    await screen.findByText('AI Action Proposals');
+    expect(api.aiProposals.list).toHaveBeenCalledWith('pending_approval', 100, 0);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await waitFor(() =>
+      expect(api.aiProposals.list).toHaveBeenLastCalledWith('pending_approval', 100, 100)
+    );
+    expect(await screen.findByText('Loaded from the second page')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiHelpers.formatError.mockReturnValue('Could not load more');
+    api.aiProposals.list.mockResolvedValue({ plans: firstPage, count: 101 });
+    const second = renderPage('/ai-proposals?plan=missing');
+    await screen.findAllByText('AI Action Proposals');
+    const moreButtons = await screen.findAllByRole('button', { name: 'Load more' });
+    api.aiProposals.list.mockRejectedValueOnce(new Error('network'));
+    await userEvent.click(moreButtons[0]);
+    expect(await screen.findByText('Could not load more')).toBeInTheDocument();
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Failed to load more AI action plans:',
+      expect.any(Error)
+    );
+    errorSpy.mockRestore();
+    second.unmount();
+  });
+
+  it('executes a plan and waits for success, timeout, and failure', async () => {
+    const approved = { ...mockPlans[1], plan_id: 'wait-plan' };
+    api.aiProposals.list.mockResolvedValue({ plans: [approved], count: 1 });
+    api.aiProposals.executeAndWait
+      .mockResolvedValueOnce({
+        completed: true,
+        elapsed_seconds: 4.2,
+        plan: { status: 'succeeded' },
+      })
+      .mockResolvedValueOnce({
+        completed: false,
+        elapsed_seconds: 60,
+        plan: { status: 'executing' },
+      })
+      .mockRejectedValueOnce(new Error('connection lost'));
+
+    const { unmount } = renderPage('/ai-proposals?plan=wait-plan');
+    await screen.findByText('AI Action Proposals');
+
+    await userEvent.click(screen.getAllByText('Execute & wait')[0]);
+    let confirmButtons = await screen.findAllByText('Execute & wait');
+    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    expect(await screen.findByText('Delegated task succeeded in 4.2s.')).toBeInTheDocument();
+    expect(api.aiProposals.executeAndWait).toHaveBeenCalledWith('wait-plan', 60);
+    unmount();
+
+    const second = renderPage('/ai-proposals?plan=wait-plan');
+    await screen.findByText('AI Action Proposals');
+    await userEvent.click(screen.getAllByText('Execute & wait')[0]);
+    confirmButtons = await screen.findAllByText('Execute & wait');
+    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    expect(
+      await screen.findByText('Timed out after 60s; plan still executing.')
+    ).toBeInTheDocument();
+    second.unmount();
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiHelpers.formatError.mockReturnValue('Wait failed');
+    renderPage('/ai-proposals?plan=wait-plan');
+    await screen.findByText('AI Action Proposals');
+    await userEvent.click(screen.getAllByText('Execute & wait')[0]);
+    confirmButtons = await screen.findAllByText('Execute & wait');
+    await userEvent.click(confirmButtons[confirmButtons.length - 1]);
+    expect(await screen.findByText('Wait failed')).toBeInTheDocument();
+    expect(errorSpy).toHaveBeenCalledWith('Failed to execute-and-wait:', expect.any(Error));
+    errorSpy.mockRestore();
+  });
+
+  it('shows dry-run policy and per-step results with predicted changes', async () => {
+    api.aiProposals.list.mockResolvedValue({ plans: [mockPlans[0]], count: 1 });
+    api.aiProposals.dryRun.mockResolvedValue({
+      policy: { allowed: true },
+      steps: [
+        {
+          action: 'restart',
+          target_device_id: 'sensor-temp-01',
+          policy_allowed: true,
+          predicted_change: { latency: 12 },
+        },
+        {
+          action: 'notify',
+          target_device_id: 'sensor-temp-02',
+          policy_allowed: false,
+        },
+      ],
+    });
+
+    renderPage();
+    await screen.findByText('AI Action Proposals');
+    await userEvent.click(screen.getByRole('button', { name: 'Dry run' }));
+
+    expect(await screen.findByText('policy OK')).toBeInTheDocument();
+    expect(screen.getByText('allowed')).toBeInTheDocument();
+    expect(screen.getByText('blocked')).toBeInTheDocument();
+    expect(screen.getByText('{"latency":12}')).toBeInTheDocument();
+    expect(api.aiProposals.dryRun).toHaveBeenCalledWith(mockPlans[0].plan_id);
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.aiProposals.dryRun.mockRejectedValueOnce(new Error('dry run down'));
+    await userEvent.click(screen.getByRole('button', { name: 'Dry run' }));
+    await waitFor(() =>
+      expect(errorSpy).toHaveBeenCalledWith('Dry run failed:', expect.any(Error))
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('renders every outcome line variant', async () => {
+    const withOutcome = (suffix, outcome) => ({
+      ...mockPlans[0],
+      plan_id: `outcome-${suffix}`,
+      rationale: `Outcome ${suffix}`,
+      outcome,
+    });
+    api.aiProposals.list.mockResolvedValue({
+      plans: [
+        withOutcome('rollback-failed', { rolled_back: true, rollback_success: false }),
+        withOutcome('rollback-ok', { rolled_back: true, rollback_success: true }),
+        withOutcome('verified', { rollout: true, verified: true }),
+        withOutcome('error', { error: 'device offline' }),
+        withOutcome('empty', {}),
+      ],
+      count: 5,
+    });
+
+    renderPage();
+    await screen.findByText('AI Action Proposals');
+
+    expect(screen.getByText('Rolled back (rollback failed).')).toBeInTheDocument();
+    expect(screen.getByText('Rolled back successfully.')).toBeInTheDocument();
+    expect(screen.getByText('Verified against the device.')).toBeInTheDocument();
+    expect(screen.getByText('Failed: device offline')).toBeInTheDocument();
   });
 });
