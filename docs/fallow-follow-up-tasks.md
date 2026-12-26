@@ -63,12 +63,13 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 
 ### User App
 
-- Open: U8 - split `electron/main.ts` into smaller modules, starting with:
-  - `registerIpcHandlers`
-  - `installManagedElevation`
-  - `child.on("exit")`
-  - `executeServiceCommand`
-  - update-check and source-update flows
+- Done: U8 - split `electron/main.ts` from 3307 lines into focused modules and cleared the remaining complexity findings:
+  - `updater.ts`: update-check, one-shot update, rollback, and source-update flows
+  - `managedElevation.ts`: elevation install/deprovision/repair and Windows elevation operations
+  - `agentService.ts`: service query/install, agent IPC command executor, and `executeServiceCommand`/`pollServiceCommands`
+  - `agentRuntime.ts`: agent config, child process lifecycle including stdout markers and `child.on("exit")`, crash-loop restarts, and hang watcher
+  - `ipcHandlers.ts`: `registerIpcHandlers`
+  - `emulator.ts`, `deviceLogs.ts`, `credentials.ts`, `appPaths.ts`, and `appLog.ts` shared helpers
 - Done: U9 - refactored and complexity findings cleared for:
   - `src/views/HomeDashboard.tsx`: `HomeDashboard`
   - `src/views/DeviceInfo.tsx`: `DeviceInfo`, `build`, `handleUnpair`
@@ -119,5 +120,5 @@ Project config lives in `frontend/.fallowrc.json` and `user_app/.fallowrc.json`.
 ## P3 Progress Snapshot
 
 - Frontend: cyclomatic/cognitive complexity findings reduced from 45 to 10 (high cognitive 25 to 6, high cyclomatic 20 to 4); F6 and F7 listed targets are cleared (`DeviceInfoWidget`, Agents sort, `AskAIWidget`, `useAIConversation`, `PlanCard`, `AIReliabilityPanel`, `ActiveAlertsTicker`, `SiteDetail`, `DeviceHistory`, `DeviceDetail`, `Dashboard`, and `PushReview`). Added `agentSort` unit tests. Estimated high-CRAP findings rose because refactors split complex functions into smaller helpers; P4 coverage will measure these accurately.
-- User App: complexity findings reduced from 110 to 85 (high cognitive 25 to 11, high cyclomatic 10 to 1); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`. Added Windows/macOS identity tests and start/stop program tests.
-- Remaining P3 findings are mostly estimated high-CRAP coverage items (tracked under P4) and the User App U8 `electron/main.ts` split.
+- User App: total health findings reduced from 110 to 81, with cyclomatic/cognitive complexity findings cleared (high cognitive 25 to 0, high cyclomatic 10 to 0); `deviceIdentity` has 0 findings; complexity findings cleared for all U9 targets including `HomeDashboard`, `DeviceInfo`, `Permissions`, `SetupWizard`, `PermissionConsentPrompt`, and `planServiceCommand`, and all remaining `electron/main.ts` findings cleared by the U8 module split. Added Windows/macOS identity tests and start/stop program tests. Remaining 81 findings are estimated high-CRAP coverage items tracked under P4.
+- All P3 refactors are complete; next is P4 measured coverage/tests and P5 CI guardrails.

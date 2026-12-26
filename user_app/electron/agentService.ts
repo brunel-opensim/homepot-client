@@ -1,0 +1,525 @@
+import { app, Notification } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { recordAppEvent } from './appLog'
+import { packagedBinary } from './appPaths'
+import {
+  AGENT_DIR,
+  AGENT_IPC_TOKEN_FILE,
+  CREDENTIALS_DIR,
+} from './credentials'
+import { runWindowsElevationOp, managedElevationStatus } from './managedElevation'
+import {
+  extractPendingCommands,
+  pendingCommandId,
+  planServiceCommand,
+  type PendingServiceCommand,
+} from './serviceCommands'
+import { runOneShotUpdate, runRollback } from './updater'
+
+const AGENT_SERVICE_NAME = 'HomepotAgent'
+export const AGENT_IPC_HOST = '127.0.0.1'
+export const AGENT_IPC_PORT = 8765
+// How often the app drains the agent's IPC command queue in service mode.
+const AGENT_IPC_POLL_INTERVAL_MS = 5000
+// How long a service state query is reused, so the executor's frequent checks
+// do not spawn a process every cycle.
+const AGENT_SERVICE_STATE_TTL_MS = 15000
+
+interface AgentServiceHooks {
+  writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
+  notifyDeviceUnpaired: () => void
+}
+
+let agentServiceHooks: AgentServiceHooks = {
+  writeAgentConfig: () => null,
+  notifyDeviceUnpaired: () => {},
+}
+
+export function configureAgentService(hooks: AgentServiceHooks): void {
+  agentServiceHooks = hooks
+}
+
+// Cached result of the Windows service query so the frequent service-mode
+// checks do not spawn a process each time.
+let agentServiceState: { checkedAt: number; running: boolean } | null = null
+
+// Command ids the app is currently executing in service mode. The agent keeps a
+// routed command queued until a result is posted, so without this a 5s poll
+// would start the same update several times.
+const serviceCommandsInFlight = new Set<string>()
+// Command ids already logged as "not an app command", so a stale entry the
+// agent will never remove is not logged on every poll.
+const serviceCommandsIgnored = new Set<string>()
+let serviceCommandExecutorStarted = false
+let serviceCommandPollTimer: NodeJS.Timeout | null = null
+let serviceIpcAuthFailureLogged = false
+let serviceWasRunning = false
+let ipcFailureCount = 0
+let serviceUpdateInProgress = false
+let serviceStopExpected = false
+let serviceUnpairHandled = false
+
+/**
+ * Query the service control manager for the HomepotAgent service.
+ *
+ * Returns `absent` when the query fails (Windows always answers `sc query` for
+ * an existing service, even when it is stopped), so callers can distinguish
+ * "not installed" from "installed but stopped".
+ */
+function queryAgentService(): 'running' | 'stopped' | 'absent' {
+  if (process.platform !== 'win32') return 'absent'
+  try {
+    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
+  } catch {
+    return 'absent'
+  }
+}
+
+/**
+ * Whether the HomepotAgent Windows service is running (or starting).
+ *
+ * Fail-closed by design: only a positive `RUNNING`/`START_PENDING` answer from
+ * the service control manager suppresses the child spawn. Any failure (no
+ * service, `sc` missing, unexpected output) returns `false` so the app keeps
+ * the child-process model instead of ending up with no agent at all.
+ */
+export function agentServiceRunning(force = false): boolean {
+  if (process.platform !== 'win32') return false
+  const now = Date.now()
+  if (!force && agentServiceState && now - agentServiceState.checkedAt < AGENT_SERVICE_STATE_TTL_MS) {
+    return agentServiceState.running
+  }
+  const running = queryAgentService() === 'running'
+  agentServiceState = { checkedAt: now, running }
+  return running
+}
+
+/** Whether the HomepotAgent Windows service is registered, running or not. */
+export function agentServiceInstalled(): boolean {
+  return queryAgentService() !== 'absent'
+}
+
+/**
+ * Read the agent's local IPC bearer token, creating it on first use.
+ *
+ * The same file backs both the config written for the service and the app's own
+ * IPC requests, so the service-owned agent (which reads its token from the
+ * config at boot) and the app always agree on one value.
+ */
+export function readOrCreateAgentIpcToken(): string {
+  try {
+    const existing = fs.readFileSync(AGENT_IPC_TOKEN_FILE, 'utf8').trim()
+    if (existing) return existing
+  } catch {
+    // Missing or unreadable: mint a new token below.
+  }
+  const token = randomBytes(32).toString('base64url')
+  try {
+    if (!fs.existsSync(AGENT_DIR)) {
+      fs.mkdirSync(AGENT_DIR, { recursive: true, mode: 0o700 })
+    }
+    fs.writeFileSync(AGENT_IPC_TOKEN_FILE, token, { mode: 0o600 })
+    fs.chmodSync(AGENT_IPC_TOKEN_FILE, 0o600)
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not persist the agent IPC token: ${String(error)}`)
+  }
+  return token
+}
+
+/** Call the agent's localhost IPC with the shared token and a hard timeout. */
+async function agentIpcFetch(pathname: string, init: RequestInit = {}): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string> | undefined),
+    'X-Agent-Token': readOrCreateAgentIpcToken(),
+  }
+  return fetch(`http://${AGENT_IPC_HOST}:${AGENT_IPC_PORT}${pathname}`, {
+    ...init,
+    headers,
+    signal: AbortSignal.timeout(5000),
+  })
+}
+
+/** Report one command result to the agent, which forwards it to the backend. */
+async function submitServiceCommandResult(
+  commandId: string,
+  status: 'completed' | 'failed',
+  result: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await agentIpcFetch(`/ipc/commands/${encodeURIComponent(commandId)}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, result }),
+    })
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not deliver command ${commandId} result to the agent: ${String(error)}`)
+  }
+}
+
+type ServiceCommandPlan = ReturnType<typeof planServiceCommand>
+
+async function executeLockCommand(commandId: string): Promise<void> {
+  try {
+    execFileSync('rundll32.exe', ['user32.dll,LockWorkStation'], { stdio: 'ignore', timeout: 5000 })
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Lock screen failed: ${String(error)}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+    return
+  }
+  await submitServiceCommandResult(commandId, 'completed', { message: 'screen locked' })
+}
+
+async function executeStartProgramCommand(
+  plan: Extract<ServiceCommandPlan, { kind: 'start_program' }>,
+  commandId: string,
+): Promise<void> {
+  try {
+    const child = spawn(plan.path, plan.args, {
+      cwd: plan.workingDir ?? undefined,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    })
+    child.unref()
+    await submitServiceCommandResult(commandId, 'completed', { message: 'program started', pid: child.pid })
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Start program failed: ${String(error)}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+  }
+}
+
+function tryTaskkill(args: string[]): boolean {
+  try {
+    execFileSync('taskkill', args, { stdio: 'ignore', timeout: 10000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function executeStopProgramCommand(
+  plan: Extract<ServiceCommandPlan, { kind: 'stop_program' }>,
+  commandId: string,
+): Promise<void> {
+  try {
+    if (plan.pid !== null) {
+      const killed = tryTaskkill(['/PID', String(plan.pid), '/F', '/T'])
+      await submitServiceCommandResult(commandId, 'completed', {
+        message: killed ? 'program stopped' : 'process not running',
+        pid: plan.pid,
+        killed: killed ? 1 : 0,
+      })
+      return
+    }
+    if (plan.name) {
+      const killed = tryTaskkill(['/IM', plan.name, '/F', '/T'])
+      await submitServiceCommandResult(commandId, 'completed', {
+        message: killed ? 'program stopped' : 'process not running',
+        killed: killed ? 1 : 0,
+      })
+      return
+    }
+    await submitServiceCommandResult(commandId, 'failed', { error: "'pid' or 'name' is required" })
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Stop program failed: ${String(error)}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
+  }
+}
+
+async function executeNotifyCommand(
+  plan: Extract<ServiceCommandPlan, { kind: 'notify' }>,
+  commandId: string,
+): Promise<void> {
+  try {
+    // Operator-to-user message: keep it on screen until dismissed, like the
+    // stdout-marker path above.
+    new Notification({ title: plan.title, body: plan.message, timeoutType: 'never' }).show()
+  } catch {
+    // Notifications may be unavailable on some platforms; the command still
+    // succeeded as far as the agent is concerned.
+  }
+  await submitServiceCommandResult(commandId, 'completed', { message: 'notification sent' })
+}
+
+async function executeUpdateCommand(commandId: string): Promise<void> {
+  recordAppEvent('info', 'agent', 'Update requested by the backend via service IPC; starting one-shot update')
+  // Acknowledge first (mirrors the agent's local `update_app` result): the
+  // app reports the terminal outcome to the backend itself once the update
+  // is downloaded, and it restarts to install.
+  await submitServiceCommandResult(commandId, 'completed', { message: 'update initiated' })
+  void runOneShotUpdate(commandId)
+}
+
+async function executeRollbackCommand(commandId: string): Promise<void> {
+  recordAppEvent('info', 'agent', 'Rollback requested by the backend via service IPC; starting rollback')
+  await submitServiceCommandResult(commandId, 'completed', { message: 'rollback initiated' })
+  void runRollback(commandId)
+}
+
+/** Execute one routed command and post its acknowledgement back to the agent. */
+async function executeServiceCommand(command: PendingServiceCommand, commandId: string): Promise<void> {
+  const plan = planServiceCommand(command.command_type, command.payload)
+  if (plan.kind === 'ignore') {
+    // Never routed by this version of the agent; log once and leave it queued
+    // for whichever component owns it.
+    if (!serviceCommandsIgnored.has(commandId)) {
+      serviceCommandsIgnored.add(commandId)
+      recordAppEvent('warning', 'agent', `Ignoring command ${commandId}: ${plan.reason}`)
+    }
+    return
+  }
+  if (plan.kind === 'failed') {
+    recordAppEvent('error', 'agent', `Command ${commandId} rejected: ${plan.error}`)
+    await submitServiceCommandResult(commandId, 'failed', { error: plan.error })
+    return
+  }
+  switch (plan.kind) {
+    case 'lock':
+      await executeLockCommand(commandId)
+      return
+    case 'start_program':
+      await executeStartProgramCommand(plan, commandId)
+      return
+    case 'stop_program':
+      await executeStopProgramCommand(plan, commandId)
+      return
+    case 'notify':
+      await executeNotifyCommand(plan, commandId)
+      return
+    case 'update':
+      await executeUpdateCommand(commandId)
+      return
+    case 'rollback':
+      await executeRollbackCommand(commandId)
+      return
+  }
+}
+
+function handleServiceIpcFailure(): void {
+  ipcFailureCount++
+  if (ipcFailureCount < 6 || serviceUpdateInProgress || serviceStopExpected) return
+  // ~30 s of no IPC. Check whether the service has gone away.
+  const stillRunning = agentServiceRunning(true)
+  if (serviceWasRunning && !stillRunning) {
+    recordAppEvent('info', 'agent', 'HomepotAgent service stopped unexpectedly; treating as remote unpair')
+    void handleServiceStopped()
+  }
+}
+
+async function fetchPendingServiceCommands(): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    const response = await agentIpcFetch('/ipc/commands/pending')
+    if (response.status === 401) {
+      if (!serviceIpcAuthFailureLogged) {
+        serviceIpcAuthFailureLogged = true
+        recordAppEvent(
+          'error',
+          'agent',
+          'Agent IPC rejected the app token (401); restart the HomepotAgent service so it picks up the current agent config',
+        )
+      }
+      return { ok: false }
+    }
+    if (!response.ok) return { ok: false }
+    return { ok: true, body: await response.json() }
+  } catch {
+    // Agent or IPC not reachable yet: it starts at boot, so try again next cycle.
+    // Track consecutive failures so a stopped service (e.g. after a remote
+    // unpair) is detected and cleaned up instead of failing silently.
+    handleServiceIpcFailure()
+    return { ok: false }
+  }
+}
+
+/**
+ * Drain the agent's IPC command queue once.
+ *
+ * Only the app-executed types are acted on; the agent already gated every
+ * command on the backend `device_permissions` before routing it here. Transport
+ * failures are silent (the service may still be starting) except for an auth
+ * failure, which is logged once because it means the agent started with a
+ * different token than the config now holds.
+ */
+async function pollServiceCommands(): Promise<void> {
+  const pending = await fetchPendingServiceCommands()
+  if (!pending.ok) return
+  serviceIpcAuthFailureLogged = false
+  ipcFailureCount = 0
+  serviceWasRunning = true
+  for (const command of extractPendingCommands(pending.body)) {
+    const commandId = pendingCommandId(command)
+    if (!commandId) continue
+    if (serviceCommandsInFlight.has(commandId)) continue
+    serviceCommandsInFlight.add(commandId)
+    try {
+      await executeServiceCommand(command, commandId)
+    } catch (error) {
+      recordAppEvent('error', 'agent', `Service command ${commandId} failed: ${String(error)}`)
+    } finally {
+      serviceCommandsInFlight.delete(commandId)
+    }
+  }
+}
+
+/**
+ * Start the service-mode command executor once.
+ *
+ * The executor is what replaces the stdout-marker path when the agent is owned
+ * by the Windows service: `update_app`, `rollback_app` and `notify_user` arrive
+ * on the IPC queue instead of on the child's stdout.
+ */
+export function startServiceCommandExecutor(): void {
+  if (serviceCommandExecutorStarted) return
+  serviceCommandExecutorStarted = true
+  serviceWasRunning = true
+  serviceStopExpected = false
+  serviceUnpairHandled = false
+  recordAppEvent('info', 'agent', 'Agent service detected; polling the agent IPC queue for app commands')
+  void pollServiceCommands()
+  serviceCommandPollTimer = setInterval(() => {
+    void pollServiceCommands()
+  }, AGENT_IPC_POLL_INTERVAL_MS)
+}
+
+/** Stop polling the service-owned agent IPC queue after an intentional stop. */
+function stopServiceCommandExecutor(): void {
+  if (serviceCommandPollTimer) {
+    clearInterval(serviceCommandPollTimer)
+    serviceCommandPollTimer = null
+  }
+  serviceCommandExecutorStarted = false
+  serviceWasRunning = false
+  ipcFailureCount = 0
+  serviceIpcAuthFailureLogged = false
+}
+
+/** Paths the packaged app ships for the service wrapper and the agent binary. */
+function agentServiceBinaries(): { agent_binary: string; service_binary: string } | null {
+  if (process.platform !== 'win32') return null
+  const agentBinary = packagedBinary('homepot-agent')
+  const serviceBinary = packagedBinary('homepot-agent-service')
+  if (!agentBinary || !serviceBinary) return null
+  return { agent_binary: agentBinary, service_binary: serviceBinary }
+}
+
+/**
+ * Install and start the boot-time agent service when it is missing.
+ *
+ * Requires the owner's "Manage device" grant: the service is registered by the
+ * SYSTEM elevation helper, so without managed elevation there is nothing to
+ * call. Failures are reported and the caller keeps the child-process model, so
+ * a device without the service still comes online at login.
+ */
+export async function ensureAgentService(): Promise<{ installed: boolean; reason: string | null }> {
+  if (process.platform !== 'win32') return { installed: false, reason: 'only available on Windows' }
+  if (agentServiceRunning(true)) return { installed: true, reason: null }
+  if (!app.isPackaged) return { installed: false, reason: 'only packaged builds ship the service binary' }
+  const binaries = agentServiceBinaries()
+  if (!binaries) return { installed: false, reason: 'the agent service binaries are missing from this build' }
+  if (!managedElevationStatus().provisioned) {
+    return { installed: false, reason: 'managed elevation is not provisioned (Manage device)' }
+  }
+  // The service reads its config once, at start, so the service-mode config
+  // (IPC enabled, stable token, command_consumer "app") must be on disk first.
+  if (!agentServiceHooks.writeAgentConfig({ serviceMode: true })) {
+    return { installed: false, reason: 'the agent config could not be written' }
+  }
+  const result = await runWindowsElevationOp('install-agent-service', JSON.stringify(binaries))
+  agentServiceState = null
+  if (!result.ok) {
+    const detail = result.error || result.stderr || result.stdout || 'unknown error'
+    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
+    return { installed: false, reason: detail }
+  }
+  recordAppEvent('info', 'agent', 'Installed the HomepotAgent service; the agent now starts at boot, before login')
+  return { installed: true, reason: null }
+}
+
+/**
+ * Remove the boot-time agent service (unpair, or "Manage device" revoked).
+ *
+ * Must run while managed elevation is still provisioned: the request is
+ * executed by the same SYSTEM task that installs the service.
+ */
+export async function removeAgentService(): Promise<boolean> {
+  if (process.platform !== 'win32' || !agentServiceInstalled()) return false
+  const binaries = agentServiceBinaries()
+  const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
+  // This stop is intentional (Manage revoked or unpair cleanup); do not let
+  // the IPC failure watcher misclassify it as a remote unpair and wipe the UI.
+  serviceStopExpected = true
+  try {
+    const result = await runWindowsElevationOp('uninstall-agent-service', script)
+    agentServiceState = null
+    if (!result.ok) {
+      const detail = result.error || result.stderr || result.stdout || 'unknown error'
+      recordAppEvent('warning', 'agent', `Agent service removal failed: ${detail}`)
+      return false
+    }
+    stopServiceCommandExecutor()
+    recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
+    return true
+  } finally {
+    serviceStopExpected = false
+  }
+}
+
+/**
+ * React to the boot-time service stopping unexpectedly (e.g. after a remote
+ * unpair). The service removes its own identity files and exits cleanly; the
+ * app must finish the cleanup and tell the renderer so the UI resets.
+ */
+async function handleServiceStopped(): Promise<void> {
+  if (serviceUnpairHandled || serviceStopExpected) return
+  serviceUnpairHandled = true
+  serviceWasRunning = false
+  recordAppEvent('info', 'agent', 'HomepotAgent service stopped; running unpair cleanup')
+  // Best-effort local teardown, mirroring agent:cleanup.
+  try {
+    if (fs.existsSync(AGENT_DIR)) fs.rmSync(AGENT_DIR, { recursive: true, force: true })
+  } catch { /* ignore */ }
+  try {
+    const credsPath = path.join(CREDENTIALS_DIR, 'credentials.json')
+    if (fs.existsSync(credsPath)) fs.rmSync(credsPath, { force: true })
+  } catch { /* ignore */ }
+  agentServiceHooks.notifyDeviceUnpaired()
+}
+
+/**
+ * Stop the boot-time agent service so its binary can be replaced during an
+ * update. Unlike `removeAgentService`, this leaves the service registered and
+ * AUTO_START, so it comes back on the next boot or app launch. Used before
+ * `autoUpdater.quitAndInstall()` so the NSIS installer never hits a locked
+ * `homepot-agent-service.exe` and prompts "HOMEPOT Agent cannot be closed".
+ */
+export async function stopAgentServiceForUpdate(): Promise<void> {
+  if (process.platform !== 'win32' || !agentServiceRunning(true)) return
+  try {
+    const result = await runWindowsElevationOp('stop-agent-service', '{}')
+    if (!result.ok) {
+      recordAppEvent(
+        'warning',
+        'agent',
+        `Could not stop the HomepotAgent service before update: ${result.error || result.stderr || result.stdout}`,
+      )
+    } else {
+      recordAppEvent('info', 'agent', 'Stopped the HomepotAgent service for update')
+    }
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Could not stop the HomepotAgent service before update: ${String(error)}`)
+  }
+  // Give the SCM a moment to release the binary lock.
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+}
+
+export function markServiceUpdateInProgress(): void {
+  serviceUpdateInProgress = true
+}
