@@ -425,12 +425,14 @@ describe('electron main startup', () => {
       args: ['/app'],
     })
     expect(deps.linuxAutostartSupported()).toBe(false)
+    vi.stubEnv('XDG_CONFIG_HOME', '/custom/config-home')
+    vi.stubEnv('APPIMAGE', '/opt/HOMEPOT Agent/homepot-agent.AppImage')
     const env = deps.linuxAutostartEnv()
     expect(env).toEqual({
       home: expect.any(String),
-      configHome: undefined,
+      configHome: '/custom/config-home',
       executablePath: process.execPath,
-      appImagePath: undefined,
+      appImagePath: '/opt/HOMEPOT Agent/homepot-agent.AppImage',
     })
 
     mocks.app.setLoginItemSettings.mockImplementationOnce(() => {
