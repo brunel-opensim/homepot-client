@@ -9,8 +9,6 @@ on:
       - 'mkdocs.yml'
       - 'docs/requirements.txt'
   pull_request:
-    branches:
-      - main
     paths:
       - 'docs/**'
       - 'mkdocs.yml'

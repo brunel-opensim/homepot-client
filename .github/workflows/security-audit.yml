@@ -13,7 +13,6 @@ on:
       - 'backend/**/*.py'
       - '.github/workflows/security-audit.yml'
   pull_request:
-    branches: [ main ]
     paths:
       - 'backend/pyproject.toml'
       - 'backend/requirements*.txt'
