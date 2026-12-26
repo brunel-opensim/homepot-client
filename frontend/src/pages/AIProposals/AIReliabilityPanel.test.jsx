@@ -229,4 +229,30 @@ describe('AIReliabilityPanel (Phase E: reliability + task aggregation)', () => {
     expect(screen.getByText('plan-latest')).toBeInTheDocument();
     expect(screen.queryByText('Executing')).not.toBeInTheDocument();
   });
+
+  it('removes its plan-updated listener on unmount', async () => {
+    api.ai.getPlanSummary.mockResolvedValue({
+      total: 0,
+      period_days: 30,
+      by_status: {},
+      recent: [],
+    });
+    api.ai.getReliability.mockResolvedValue(reliabilityFixture);
+    api.ai.getAutonomy.mockResolvedValue({});
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    try {
+      const view = renderWithRouter(<AIReliabilityPanel />);
+      await screen.findByText(/AI Reliability/i);
+      const planUpdatedListener = addSpy.mock.calls.find(([type]) => type === 'ai:plan-updated');
+      expect(planUpdatedListener).toBeTruthy();
+
+      view.unmount();
+
+      expect(removeSpy).toHaveBeenCalledWith('ai:plan-updated', planUpdatedListener[1]);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+  });
 });

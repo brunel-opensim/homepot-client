@@ -276,4 +276,35 @@ describe('Logs', () => {
       await screen.findByText(/grant Monitor access to this device/i),
     ).toBeInTheDocument()
   })
+
+  it('clears polling intervals and visibility listener on unmount', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const removeSpy = vi.spyOn(document, 'removeEventListener')
+    try {
+      const view = renderWithProviders(<Logs />)
+      expect(await screen.findByText('Application Logs')).toBeInTheDocument()
+      const intervalIds = setIntervalSpy.mock.results
+        .filter((result) => result.type === 'return')
+        .map((result) => result.value)
+      const visibilityListener = addSpy.mock.calls.find(
+        ([type]) => type === 'visibilitychange',
+      )
+      expect(intervalIds.length).toBeGreaterThanOrEqual(2)
+      expect(visibilityListener).toBeTruthy()
+
+      view.unmount()
+
+      for (const id of intervalIds) {
+        expect(clearIntervalSpy).toHaveBeenCalledWith(id)
+      }
+      expect(removeSpy).toHaveBeenCalledWith('visibilitychange', visibilityListener![1])
+    } finally {
+      setIntervalSpy.mockRestore()
+      clearIntervalSpy.mockRestore()
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
+  })
 })

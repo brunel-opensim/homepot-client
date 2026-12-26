@@ -249,6 +249,7 @@ nav:
       - Deployment: deployment-guide.md
       - CI/CD Pipelines: frontend-ci-cd.md
       - CI/CD Test Inventory: ci-cd-test-inventory.md
+      - Memory Guardrails: memory-guardrails.md
       - Monorepo Structure: monorepo-migration.md
       - Repository Health: repository-health.md
       - Collaboration: collaboration-guide.md

@@ -138,4 +138,33 @@ describe('Sidebar', () => {
     expect(screen.getByText('Grace')).toBeInTheDocument();
     expect(screen.getByText('Admin')).toBeInTheDocument();
   });
+
+  it('clears the pending polling interval and proposal listener on unmount', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    try {
+      const view = renderSidebar();
+      await waitFor(() => expect(mocks.getPlanSummary).toHaveBeenCalled());
+      const intervalIds = setIntervalSpy.mock.results
+        .filter((result) => result.type === 'return')
+        .map((result) => result.value);
+      const proposalListener = addSpy.mock.calls.find(([type]) => type === 'ai:proposal-created');
+      expect(intervalIds.length).toBeGreaterThan(0);
+      expect(proposalListener).toBeTruthy();
+
+      view.unmount();
+
+      for (const id of intervalIds) {
+        expect(clearIntervalSpy).toHaveBeenCalledWith(id);
+      }
+      expect(removeSpy).toHaveBeenCalledWith('ai:proposal-created', proposalListener[1]);
+    } finally {
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
+  });
 });

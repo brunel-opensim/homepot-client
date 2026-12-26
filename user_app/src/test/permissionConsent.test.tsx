@@ -237,6 +237,30 @@ describe('PermissionConsentPrompt', () => {
     })
   })
 
+  it('clears its polling interval on unmount', () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
+    mockFetch.mockImplementation((url: string) =>
+      String(url).includes('/pending') ? ok([]) : permissionsOk(),
+    )
+    try {
+      const view = render(<PermissionConsentPrompt />)
+      const intervalIds = setIntervalSpy.mock.results
+        .filter((result) => result.type === 'return')
+        .map((result) => result.value)
+      expect(intervalIds.length).toBeGreaterThan(0)
+
+      view.unmount()
+
+      for (const id of intervalIds) {
+        expect(clearIntervalSpy).toHaveBeenCalledWith(id)
+      }
+    } finally {
+      setIntervalSpy.mockRestore()
+      clearIntervalSpy.mockRestore()
+    }
+  })
+
   describe('managed (root_access) elevation lifecycle', () => {
     let events: string[]
 

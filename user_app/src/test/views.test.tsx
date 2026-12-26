@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AppProvider } from '../context/AppProvider'
 import { clearAllCachedTelemetry, setCachedTelemetry } from '../services/telemetryCache'
+import { emitPermissionsChanged } from '../services/permissionsEvents'
 import HomeDashboard from '../views/HomeDashboard'
 import DeviceInfo from '../views/DeviceInfo'
 import Permissions from '../views/Permissions'
@@ -347,6 +348,46 @@ it('shows unknown state when fetch fails', async () => {
 
     fireEvent(window, new Event('offline'))
     expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
+  })
+
+  it('clears polling timers, network listeners, and permission subscriptions on unmount', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
+    const addSpy = vi.spyOn(window, 'addEventListener')
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+    try {
+      routeDeviceApi(statusOk())
+      const view = renderWithProviders(<HomeDashboard />)
+      expect(await screen.findByText('SECURE — ONLINE')).toBeInTheDocument()
+      const intervalIds = setIntervalSpy.mock.results
+        .filter((result) => result.type === 'return')
+        .map((result) => result.value)
+      const onlineListener = addSpy.mock.calls.find(([type]) => type === 'online')
+      const offlineListener = addSpy.mock.calls.find(([type]) => type === 'offline')
+      expect(intervalIds.length).toBeGreaterThan(0)
+      expect(onlineListener).toBeTruthy()
+      expect(offlineListener).toBeTruthy()
+
+      view.unmount()
+
+      for (const id of intervalIds) {
+        expect(clearIntervalSpy).toHaveBeenCalledWith(id)
+      }
+      expect(removeSpy).toHaveBeenCalledWith('online', onlineListener![1])
+      expect(removeSpy).toHaveBeenCalledWith('offline', offlineListener![1])
+
+      const callsBefore = mockFetch.mock.calls.length
+      await act(async () => {
+        emitPermissionsChanged()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      expect(mockFetch.mock.calls.length).toBe(callsBefore)
+    } finally {
+      setIntervalSpy.mockRestore()
+      clearIntervalSpy.mockRestore()
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 })
 
@@ -833,11 +874,13 @@ describe('DeviceInfo', () => {
       }
     }).electronAPI
     let pushStatus: ((payload: unknown) => void) | undefined
+    const unsubscribe = vi.fn()
     api.updates.onStatus.mockImplementation((callback: (payload: unknown) => void) => {
       pushStatus = callback
-      return () => {}
+      return unsubscribe
     })
     const intervalSpy = vi.spyOn(window, 'setInterval')
+    const clearIntervalSpy = vi.spyOn(window, 'clearInterval')
     routeDeviceApi({ device_id: 'test-device', name: 'Test Device', device_type: 'pos_terminal', os_details: 'linux', lifecycle_state: 'active' })
     const view = renderWithProviders(<DeviceInfo />)
     expect(await screen.findByText('HOMEPOT Agent')).toBeInTheDocument()
@@ -851,20 +894,28 @@ describe('DeviceInfo', () => {
     })
     expect(await screen.findByText('Up to date')).toBeInTheDocument()
 
-    const intervalCall = intervalSpy.mock.calls.find(([, ms]) => ms === 60_000)
-    expect(intervalCall).toBeTruthy()
+    const intervalIndex = intervalSpy.mock.calls.findIndex(([, ms]) => ms === 60_000)
+    expect(intervalIndex).toBeGreaterThanOrEqual(0)
+    const intervalCall = intervalSpy.mock.calls[intervalIndex]
+    const intervalId = intervalSpy.mock.results[intervalIndex].value
     checkForUpdates.mockClear()
     await act(async () => {
-      ;(intervalCall![0] as () => void)()
+      ;(intervalCall[0] as () => void)()
       await Promise.resolve()
     })
     await waitFor(() => expect(checkForUpdates).toHaveBeenCalled())
 
     view.unmount()
+    expect(clearIntervalSpy).toHaveBeenCalledWith(intervalId)
+    expect(unsubscribe).toHaveBeenCalled()
+    checkForUpdates.mockClear()
     await act(async () => {
-      ;(intervalCall![0] as () => void)()
+      ;(intervalCall[0] as () => void)()
+      await Promise.resolve()
     })
+    expect(checkForUpdates).not.toHaveBeenCalled()
     intervalSpy.mockRestore()
+    clearIntervalSpy.mockRestore()
   })
 
   it('does not refresh while a download is in progress', async () => {
