@@ -112,7 +112,7 @@ export default function DeviceList() {
               </span>
             ) : (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
-                REAL
+                REAL{device.agent_version ? ` v${device.agent_version}` : ''}
               </span>
             )}
           </div>

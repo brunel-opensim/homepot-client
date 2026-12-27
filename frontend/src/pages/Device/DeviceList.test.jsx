@@ -55,6 +55,7 @@ const DEVICES = [
     site_id: null,
     device_role: '',
     device_type: 'printer',
+    agent_version: '0.3.67',
   },
 ];
 
@@ -90,7 +91,7 @@ describe('DeviceList', () => {
     expect(screen.getAllByText('POS Terminal')).toHaveLength(2);
     expect(screen.getByText('EMU')).toBeInTheDocument();
     expect(screen.getByText('SIM')).toBeInTheDocument();
-    expect(screen.getByText('REAL')).toBeInTheDocument();
+    expect(screen.getByText('REAL v0.3.67')).toBeInTheDocument();
     expect(screen.getByText('ACTIVE')).toBeInTheDocument();
     expect(screen.getByText('SUSPENDED')).toBeInTheDocument();
     expect(screen.getByText('UNKNOWN')).toBeInTheDocument();
