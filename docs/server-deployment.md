@@ -146,6 +146,17 @@ chmod 664 /var/www/homepot.cabera.com/backend/.env.local
 echo 'OPENAI_API_KEY=sk-proj-...' >> /var/www/homepot.cabera.com/backend/.env.local
 echo 'ANTHROPIC_API_KEY=sk-ant-...' >> /var/www/homepot.cabera.com/backend/.env.local
 
+# Optional: SMTP for emailing Site ID and bootstrap key to device owners
+cat >> /var/www/homepot.cabera.com/backend/.env.local <<'EOF'
+EMAIL__ENABLED=true
+EMAIL__SMTP_HOST=smtp.example.com
+EMAIL__SMTP_PORT=587
+EMAIL__SMTP_USERNAME=your-account@example.com
+EMAIL__SMTP_PASSWORD=your-app-password
+EMAIL__SMTP_FROM=your-account@example.com
+EMAIL__DASHBOARD_BASE_URL=https://homepot.cabera.com
+EOF
+
 # Restart the backend to pick up the new env vars
 sudo /usr/bin/systemctl stop homepot-api
 sudo /usr/bin/systemctl start homepot-api

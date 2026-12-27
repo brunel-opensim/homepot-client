@@ -192,6 +192,7 @@ nav:
   - Layer 5 - Edge Layer:
       - Device Management:
           - Onboarding a Device (Technician): device-onboarding-technician.md
+          - Bootstrap Key Email Workflow: site-bootstrap-email-workflow.md
           - Lifecycle & Ownership: device-lifecycle-and-ownership.md
           - Site & Device Lifecycle Matrix: site-device-lifecycle-matrix.md
           - Enrolment Intents: enrolment-intents.md

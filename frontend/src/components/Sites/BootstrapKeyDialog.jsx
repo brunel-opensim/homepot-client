@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, KeyRound, Copy, Check, Loader2, AlertTriangle, Trash2 } from 'lucide-react';
+import { X, KeyRound, Copy, Check, Loader2, AlertTriangle, Trash2, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/services/api';
+import EmailBootstrapKeyDialog from './EmailBootstrapKeyDialog';
 
 export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }) {
   const [loading, setLoading] = useState(false);
@@ -9,6 +10,7 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
   const [key, setKey] = useState(null);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
 
   const reset = () => {
     setLoading(false);
@@ -16,6 +18,7 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
     setKey(null);
     setError(null);
     setCopied(false);
+    setEmailOpen(false);
   };
 
   function handleKeyLoadError(err) {
@@ -158,7 +161,7 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
           </p>
         )}
 
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap justify-end gap-3">
           {key ? (
             <>
               <Button
@@ -178,6 +181,14 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
                 className="border-[#1f2735] bg-transparent text-gray-300 hover:bg-[#1f2735] hover:text-white"
               >
                 Regenerate
+              </Button>
+              <Button
+                onClick={() => setEmailOpen(true)}
+                disabled={loading}
+                className="bg-teal-600 hover:bg-teal-700 text-white"
+              >
+                <Mail className="h-4 w-4 mr-2" />
+                Email enrolment details
               </Button>
               <Button
                 variant="outline"
@@ -208,6 +219,14 @@ export default function BootstrapKeyDialog({ isOpen, onClose, siteId, siteName }
           )}
         </div>
       </div>
+
+      <EmailBootstrapKeyDialog
+        isOpen={emailOpen}
+        onClose={() => setEmailOpen(false)}
+        siteId={siteId}
+        siteName={siteName}
+        bootstrapKey={key}
+      />
     </div>
   );
 }

@@ -270,6 +270,15 @@ const api = {
       const response = await apiClient.delete(`/sites/${siteId}/bootstrap-key`);
       return response.data;
     },
+
+    /**
+     * Email the site's current Site ID and bootstrap key plus a selected
+     * installer download link to a device owner.
+     */
+    emailBootstrapKey: async (siteId, payload) => {
+      const response = await apiClient.post(`/sites/${siteId}/bootstrap-key/email`, payload);
+      return response.data;
+    },
   },
 
   // ==================== Devices ====================

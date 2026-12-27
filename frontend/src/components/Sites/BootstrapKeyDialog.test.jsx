@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
   getBootstrapKey: vi.fn(),
   generateBootstrapKey: vi.fn(),
   revokeBootstrapKey: vi.fn(),
+  emailBootstrapKey: vi.fn(),
 }));
 
 vi.mock('@/services/api', () => ({
@@ -13,6 +14,7 @@ vi.mock('@/services/api', () => ({
       getBootstrapKey: (...args) => mocks.getBootstrapKey(...args),
       generateBootstrapKey: (...args) => mocks.generateBootstrapKey(...args),
       revokeBootstrapKey: (...args) => mocks.revokeBootstrapKey(...args),
+      emailBootstrapKey: (...args) => mocks.emailBootstrapKey(...args),
     },
   },
 }));
@@ -30,11 +32,16 @@ beforeEach(() => {
   mocks.getBootstrapKey.mockReset();
   mocks.generateBootstrapKey.mockReset();
   mocks.revokeBootstrapKey.mockReset();
+  mocks.emailBootstrapKey.mockReset();
   mocks.getBootstrapKey.mockRejectedValue({ response: { status: 404 } });
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     configurable: true,
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const baseProps = {
@@ -151,5 +158,23 @@ describe('BootstrapKeyDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the email enrolment dialog when a key exists', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 404, text: async () => '' }))
+    );
+    mocks.getBootstrapKey.mockResolvedValue({ data: { bootstrap_key: 'KEY-1' } });
+    render(<BootstrapKeyDialog {...baseProps} />);
+    await screen.findByText('KEY-1');
+
+    fireEvent.click(screen.getByRole('button', { name: /Email enrolment details/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /Email Enrolment Details/i })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Device owner email/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send Enrolment Email/i })).toBeDisabled();
   });
 });

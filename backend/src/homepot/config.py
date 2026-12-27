@@ -183,6 +183,48 @@ class PushNotificationSettings(BaseSettings):
     )
 
 
+class EmailSettings(BaseSettings):
+    """SMTP configuration for outbound onboarding emails."""
+
+    enabled: bool = Field(default=False, description="Enable outbound email delivery")
+    smtp_host: Optional[str] = Field(default=None, description="SMTP server hostname")
+    smtp_port: int = Field(default=587, ge=1, le=65535, description="SMTP server port")
+    smtp_username: Optional[str] = Field(
+        default=None, description="SMTP authentication username"
+    )
+    smtp_password: Optional[str] = Field(
+        default=None, description="SMTP authentication password"
+    )
+    smtp_from: Optional[str] = Field(
+        default=None,
+        description="Sender email address (falls back to smtp_username when unset)",
+    )
+    smtp_from_name: str = Field(
+        default="HOMEPOT", description="Display name for the sender address"
+    )
+    use_starttls: bool = Field(
+        default=True,
+        description="Upgrade a plaintext SMTP connection with STARTTLS",
+    )
+    use_ssl: bool = Field(
+        default=False,
+        description="Use SMTP over SSL (typically port 465)",
+    )
+    timeout_seconds: int = Field(
+        default=10,
+        ge=1,
+        le=60,
+        description="SMTP connection timeout in seconds",
+    )
+    dashboard_base_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public dashboard origin used in email download links. When unset, "
+            "the origin of the incoming request is used."
+        ),
+    )
+
+
 class DeviceSettings(BaseSettings):
     """Device management configuration."""
 
@@ -407,6 +449,7 @@ class Settings(BaseSettings):
     auth: AuthSettings = Field(default_factory=AuthSettings)
     redis: RedisSettings = Field(default_factory=RedisSettings)
     push: PushNotificationSettings = Field(default_factory=PushNotificationSettings)
+    email: EmailSettings = Field(default_factory=EmailSettings)
     devices: DeviceSettings = Field(default_factory=DeviceSettings)
     websocket: WebSocketSettings = Field(default_factory=WebSocketSettings)
     api: ApiSettings = Field(default_factory=ApiSettings)

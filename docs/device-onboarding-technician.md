@@ -73,6 +73,31 @@ for devices not yet enrolled** — do not regenerate once devices are live.
 > Anyone holding the bootstrap key can enrol devices into that site. Treat it as
 > a secret.
 
+### Email the enrolment details to the device owner
+
+From the same **Bootstrap Key** dialog, click **Email enrolment details**:
+
+1. Enter the device owner's email address.
+2. Choose the installer to include. The dropdown is populated from the same
+   published `/downloads` feeds as the Downloads page, with the preferred
+   installer for each platform listed first.
+3. Optionally add a device or owner label and a short message for the owner.
+4. Review the preview and click **Send Enrolment Email**.
+
+The email carries the site's current **Site ID**, **bootstrap key**, the selected
+installer link, and setup steps. For now the package is intended for one device
+and one User App installation, but the bootstrap key itself is site-wide and
+reusable until it is regenerated or revoked. Treat the email as confidential.
+
+Sending requires SMTP to be configured on the backend (the `EMAIL__*` settings
+in `.env.example`, for example `EMAIL__ENABLED=true`, `EMAIL__SMTP_HOST`,
+`EMAIL__SMTP_USERNAME`, `EMAIL__SMTP_PASSWORD`, and `EMAIL__SMTP_FROM`). If SMTP
+is not configured, the dialog reports **Email delivery is not configured**.
+
+For the full request contract, security controls, SMTP settings, and
+troubleshooting table, see
+[Bootstrap Key Email Workflow](site-bootstrap-email-workflow.md).
+
 Current state of the demo server: **no bootstrap keys exist yet** for any site,
 so every site will show "Generate Bootstrap Key".
 
@@ -215,6 +240,8 @@ open **Devices**.
 | No SHA-256 shown on the Downloads page | `checksums.json` is missing from `/downloads`. Downloads still work, but verify against the feed's SHA-512 in `latest.yml` instead, and tell a maintainer to re-publish the manifest (see `docs/server-deployment.md` §9). |
 | Sites list is empty | The account holds a tenant or site membership, which scopes it. Ask for the interim fleet visibility to be confirmed, or use an account with no memberships. |
 | Bootstrap Key dialog shows "No bootstrap key configured" | Expected on a fresh site — click **Generate Bootstrap Key**. |
+| Email enrolment dialog says "Email delivery is not configured" | SMTP is not configured on the backend; set the `EMAIL__*` settings (see §3). |
+| Email enrolment dialog says "No installers are published yet" | No installer feeds are readable under `/downloads`; check the **Downloads** page and the release mirror. |
 | Enrolment fails | Check the device reaches `https://homepot.cabera.com/api/v1/health`, and that the Site ID and bootstrap key were copied exactly. |
 | Device does not appear after enrolling | The device list refreshes on load; reopen **Devices**. |
 
@@ -226,7 +253,7 @@ open **Devices**.
 | --- | --- | --- |
 | See all sites | Yes | Yes |
 | See all devices | Yes | Yes |
-| Generate / reveal a bootstrap key | Yes | Yes |
+| Generate / reveal / email a bootstrap key | Yes | Yes |
 | Enrol devices, provision, command devices | Yes | Yes |
 | Manage enrolment intents | Yes | Yes |
 | Assign roles (`PUT /auth/users/{email}/role`) | No 403 | Yes |
