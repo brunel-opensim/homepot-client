@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,18 @@ export interface LinuxAutostartEnvironment {
   appImagePath?: string
 }
 
+export interface MacLaunchAgentEnvironment {
+  home?: string
+  uid?: number
+  executablePath?: string
+  launchdManaged?: boolean
+  runLaunchctl?: (args: string[]) => boolean
+}
+
 const LINUX_AUTOSTART_FILENAME = 'homepot-agent.desktop'
+const MAC_LAUNCH_AGENT_LABEL = 'com.homepot.agent'
+const MAC_LAUNCH_AGENT_ENV = 'HOMEPOT_LAUNCH_AGENT'
+const MAC_LAUNCH_AGENT_FILENAME = `${MAC_LAUNCH_AGENT_LABEL}.plist`
 
 /** Directory holding XDG `~/.config/autostart` entries. */
 function linuxAutostartDir(env: LinuxAutostartEnvironment = {}): string {
@@ -99,12 +111,10 @@ export function setLinuxAutostart(
  * AppImage self-updates can replace the versioned AppImage path, so the login
  * entry is refreshed on startup while the owner still has it enabled.
  */
-export function syncLinuxAutostartExecutable(
-  env: LinuxAutostartEnvironment = {},
+function syncEntryFile(
+  file: string,
+  rendered: string,
 ): { updated: boolean; error?: string } {
-  if (!isLinuxAutostartEnabled(env)) return { updated: false }
-  const file = linuxAutostartPath(env)
-  const rendered = renderLinuxAutostartEntry(linuxAutostartExecutable(env))
   try {
     if (fs.readFileSync(file, 'utf8') === rendered) return { updated: false }
     fs.writeFileSync(file, rendered, { mode: 0o644 })
@@ -113,4 +123,145 @@ export function syncLinuxAutostartExecutable(
   } catch (error) {
     return { updated: false, error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+export function syncLinuxAutostartExecutable(
+  env: LinuxAutostartEnvironment = {},
+): { updated: boolean; error?: string } {
+  if (!isLinuxAutostartEnabled(env)) return { updated: false }
+  const file = linuxAutostartPath(env)
+  const rendered = renderLinuxAutostartEntry(linuxAutostartExecutable(env))
+  return syncEntryFile(file, rendered)
+}
+
+/** Directory holding per-user macOS LaunchAgents. */
+function macLaunchAgentDir(env: MacLaunchAgentEnvironment = {}): string {
+  const home = env.home || os.homedir()
+  return path.join(home, 'Library', 'LaunchAgents')
+}
+
+/** Path of the per-user macOS LaunchAgent plist for HOMEPOT Agent. */
+export function macLaunchAgentPath(env: MacLaunchAgentEnvironment = {}): string {
+  return path.join(macLaunchAgentDir(env), MAC_LAUNCH_AGENT_FILENAME)
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+/**
+ * Render a per-user LaunchAgent that starts HOMEPOT Agent hidden at login and
+ * asks launchd to relaunch it after abnormal exits (crash, SIGKILL). Clean
+ * exits (normal Quit) are not restarted because SuccessfulExit is false.
+ */
+export function renderMacLaunchAgentPlist(executable: string): string {
+  const safeExecutable = escapeXml(executable)
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    `  <key>Label</key><string>${MAC_LAUNCH_AGENT_LABEL}</string>`,
+    '  <key>ProgramArguments</key>',
+    '  <array>',
+    `    <string>${safeExecutable}</string>`,
+    '    <string>--hidden</string>',
+    '  </array>',
+    '  <key>EnvironmentVariables</key>',
+    '  <dict>',
+    `    <key>${MAC_LAUNCH_AGENT_ENV}</key><string>1</string>`,
+    '  </dict>',
+    '  <key>RunAtLoad</key><true/>',
+    '  <key>KeepAlive</key>',
+    '  <dict>',
+    '    <key>SuccessfulExit</key><false/>',
+    '  </dict>',
+    '  <key>ProcessType</key><string>Interactive</string>',
+    '  <key>ThrottleInterval</key><integer>10</integer>',
+    '  <key>LimitLoadToSessionType</key><string>Aqua</string>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n')
+}
+
+/** Whether the per-user macOS LaunchAgent plist is installed. */
+export function isMacLaunchAgentEnabled(env: MacLaunchAgentEnvironment = {}): boolean {
+  try {
+    const file = macLaunchAgentPath(env)
+    if (!fs.existsSync(file)) return false
+    const text = fs.readFileSync(file, 'utf8')
+    return text.includes(`<key>Label</key><string>${MAC_LAUNCH_AGENT_LABEL}</string>`)
+  } catch {
+    return false
+  }
+}
+
+function runLaunchctl(args: string[]): boolean {
+  try {
+    execFileSync('launchctl', args, { encoding: 'utf8', stdio: 'pipe', timeout: 5000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Install or remove the per-user macOS LaunchAgent plist.
+ *
+ * `launchctl bootstrap` is not run while the app is already running: launchd
+ * would start a second instance that immediately exits on the single-instance
+ * lock and the job would then stop supervising the live process. The plist is
+ * picked up automatically by launchd at the next login. When the app is already
+ * launchd-managed (HOMEPOT_LAUNCH_AGENT=1), disabling removes the plist without
+ * booting out the current session's job so the running app is not killed.
+ */
+export function setMacLaunchAgent(
+  enabled: boolean,
+  env: MacLaunchAgentEnvironment = {},
+): { ok: boolean; enabled: boolean; path: string; error?: string } {
+  const file = macLaunchAgentPath(env)
+  const launchctl = env.runLaunchctl ?? runLaunchctl
+  const uid = env.uid ?? process.getuid?.() ?? 0
+  const launchdManaged = env.launchdManaged ?? process.env[MAC_LAUNCH_AGENT_ENV] === '1'
+  try {
+    if (!enabled) {
+      fs.rmSync(file, { force: true })
+      if (!launchdManaged) {
+        launchctl(['bootout', `gui/${uid}/${MAC_LAUNCH_AGENT_LABEL}`])
+      }
+      return { ok: true, enabled: false, path: file }
+    }
+
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o755 })
+    const executable = env.executablePath || process.execPath
+    fs.writeFileSync(file, renderMacLaunchAgentPlist(executable), { mode: 0o644 })
+    fs.chmodSync(file, 0o644)
+    // Clear any previous launchctl disable state; bootstrap is deferred to the
+    // next login when the app is already running.
+    launchctl(['enable', `gui/${uid}/${MAC_LAUNCH_AGENT_LABEL}`])
+    return { ok: true, enabled: true, path: file }
+  } catch (error) {
+    return {
+      ok: false,
+      enabled: isMacLaunchAgentEnabled(env),
+      path: file,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+/** Keep an installed macOS LaunchAgent pointed at the current executable. */
+export function syncMacLaunchAgentExecutable(
+  env: MacLaunchAgentEnvironment = {},
+): { updated: boolean; error?: string } {
+  if (!isMacLaunchAgentEnabled(env)) return { updated: false }
+  const file = macLaunchAgentPath(env)
+  const rendered = renderMacLaunchAgentPlist(env.executablePath || process.execPath)
+  return syncEntryFile(file, rendered)
 }

@@ -112,6 +112,9 @@ interface AutoStartDeps {
   linuxAutostartEnv: ReturnType<typeof vi.fn>
   linuxAutostartSupported: ReturnType<typeof vi.fn>
   isLinuxAutostartEnabled: ReturnType<typeof vi.fn>
+  macLaunchAgentEnv: ReturnType<typeof vi.fn>
+  macLaunchAgentSupported: ReturnType<typeof vi.fn>
+  isMacLaunchAgentEnabled: ReturnType<typeof vi.fn>
   setLaunchAtLogin: ReturnType<typeof vi.fn>
 }
 
@@ -157,6 +160,9 @@ function createAutoStartDeps(): AutoStartDeps {
     linuxAutostartEnv: vi.fn(() => ({ home: '/home/test' })),
     linuxAutostartSupported: vi.fn(() => true),
     isLinuxAutostartEnabled: vi.fn(() => true),
+    macLaunchAgentEnv: vi.fn(() => ({ home: '/Users/test' })),
+    macLaunchAgentSupported: vi.fn(() => false),
+    isMacLaunchAgentEnabled: vi.fn(() => true),
     setLaunchAtLogin: vi.fn(() => true),
   }
 }
@@ -277,6 +283,29 @@ describe('launch-at-login IPC handlers', () => {
       'settings',
       'Launch at login disabled',
     )
+  })
+
+  it('uses the macOS LaunchAgent dependency on macOS', async () => {
+    setPlatform('darwin')
+    deps.macLaunchAgentSupported.mockReturnValue(true)
+    deps.isMacLaunchAgentEnabled.mockReturnValue(true)
+
+    expect(await invoke('app:getLoginItemSettings')).toEqual({
+      enabled: true,
+      supported: true,
+    })
+    expect(deps.macLaunchAgentEnv).toHaveBeenCalled()
+
+    deps.setLaunchAtLogin.mockReturnValue(true)
+    expect(await invoke('app:setLoginItemSettings', true)).toEqual({
+      enabled: true,
+      ok: true,
+    })
+    deps.isMacLaunchAgentEnabled.mockReturnValue(false)
+    expect(await invoke('app:setLoginItemSettings', false)).toEqual({
+      enabled: false,
+      ok: true,
+    })
   })
 
   it('uses the Linux autostart dependency on Linux', async () => {

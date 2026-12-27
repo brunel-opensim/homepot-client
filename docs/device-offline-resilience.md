@@ -40,7 +40,7 @@ These protections are real and should be preserved and built on:
 | Fail-closed command permissions | `command_poller.py` `fetch_device_permissions` / `_check_permission` | Backend unreachable → `None` → privileged commands refused; cached grants only after a prior successful fetch |
 | Graceful offline signal + server-side sweep | `send_final_offline_heartbeat`; `main.py` `_run_stale_device_detection_loop`; `_compute_connectivity` | Immediate OFFLINE on clean stop; otherwise `device_offline_threshold` (default 300s) |
 | Backend command expiry | `main.py` `_run_command_expiry_loop`; `database.py` `expire_stale_commands` | Stale `PENDING`/`SENT` commands expire after TTL (default 300s), so queues for dead devices drain |
-| Launch-at-login (packaged builds) | `user_app/electron/main.ts` `whenReady` | A reboot re-launches the app, but only **after a user logs in** — macOS login item / Linux XDG autostart / Windows startup entry, not a boot-time service |
+| Launch-at-login (packaged builds) | `user_app/electron/main.ts` `whenReady` | A reboot re-launches the app, but only **after a user logs in** — macOS LaunchAgent with `KeepAlive` crash relaunch / Linux XDG autostart / Windows startup service entry |
 | Renderer timeouts + cache | `api.ts` `fetchWithTimeout`; `telemetryCache.ts` | 15s abort; in-memory last-known snapshot for instant render |
 
 ## Stale devices (both directions)

@@ -26,9 +26,13 @@ import { adoptExistingEmulatorDevice, killEmulator, resumePersistedEmulator } fr
 import { registerIpcHandlers } from './ipcHandlers'
 import {
   isLinuxAutostartEnabled,
+  isMacLaunchAgentEnabled,
   setLinuxAutostart,
+  setMacLaunchAgent,
   syncLinuxAutostartExecutable,
+  syncMacLaunchAgentExecutable,
   type LinuxAutostartEnvironment,
+  type MacLaunchAgentEnvironment,
 } from './launchAtLogin'
 import { repairStaleElevationOnStartup } from './managedElevation'
 import {
@@ -93,6 +97,32 @@ function setLinuxLaunchAtLogin(openAtLogin: boolean): boolean {
   return result.ok
 }
 
+function macLaunchAgentEnv(): MacLaunchAgentEnvironment {
+  return {
+    home: os.homedir(),
+    uid: process.getuid?.(),
+    executablePath: process.execPath,
+    launchdManaged: process.env.HOMEPOT_LAUNCH_AGENT === '1',
+  }
+}
+
+function macLaunchAgentSupported(): boolean {
+  return process.platform === 'darwin' && app.isPackaged
+}
+
+function setMacLaunchAtLogin(openAtLogin: boolean): boolean {
+  if (!macLaunchAgentSupported()) return false
+  const result = setMacLaunchAgent(Boolean(openAtLogin), macLaunchAgentEnv())
+  if (!result.ok) {
+    recordAppEvent(
+      'error',
+      'settings',
+      `Failed to update launch-at-login setting: ${result.error ?? 'unknown error'}`,
+    )
+  }
+  return result.ok
+}
+
 function setDesktopLaunchAtLogin(openAtLogin: boolean): boolean {
   try {
     const settings: Electron.Settings = { openAtLogin: Boolean(openAtLogin) }
@@ -111,6 +141,9 @@ function setDesktopLaunchAtLogin(openAtLogin: boolean): boolean {
 function setLaunchAtLogin(openAtLogin: boolean): boolean {
   if (process.platform === 'linux') {
     return setLinuxLaunchAtLogin(openAtLogin)
+  }
+  if (macLaunchAgentSupported()) {
+    return setMacLaunchAtLogin(openAtLogin)
   }
   return setDesktopLaunchAtLogin(openAtLogin)
 }
@@ -356,12 +389,23 @@ function syncLinuxAutostartOnStartup(): void {
   }
 }
 
+function syncMacLaunchAgentOnStartup(): void {
+  if (!macLaunchAgentSupported()) return
+  const sync = syncMacLaunchAgentExecutable(macLaunchAgentEnv())
+  if (sync.error) {
+    recordAppEvent('warning', 'settings', `Failed to refresh macOS LaunchAgent: ${sync.error}`)
+  } else if (sync.updated) {
+    recordAppEvent('info', 'settings', 'Updated macOS LaunchAgent for the current executable')
+  }
+}
+
 function configurePlatformStartup(): void {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.homepot.agent')
   }
   applySourceAppIcon()
   syncLinuxAutostartOnStartup()
+  syncMacLaunchAgentOnStartup()
 }
 
 function enableLaunchAtLoginOnFirstLaunch(): void {
@@ -380,13 +424,13 @@ function enableLaunchAtLoginOnFirstLaunch(): void {
 }
 
 function hiddenLoginLaunchEnabled(): boolean {
-  // macOS launches the app already in its hidden state when it is a hidden
-  // login item. On Linux the XDG autostart entry passes --hidden so the same
-  // tray-first startup applies; the window is revealed from the tray.
+  // macOS login items launch hidden via wasOpenedAtLogin; the LaunchAgent (and
+  // Linux XDG autostart) pass --hidden so the same tray-first startup applies.
+  if (process.argv.includes('--hidden')) return true
   if (process.platform === 'darwin') {
     return app.getLoginItemSettings().wasOpenedAtLogin
   }
-  return process.platform === 'linux' && process.argv.includes('--hidden')
+  return false
 }
 
 function onAppReady(): void {
@@ -399,6 +443,9 @@ function onAppReady(): void {
     linuxAutostartEnv,
     linuxAutostartSupported,
     isLinuxAutostartEnabled,
+    macLaunchAgentEnv,
+    macLaunchAgentSupported,
+    isMacLaunchAgentEnabled,
     setLaunchAtLogin,
   })
   adoptExistingEmulatorDevice()
