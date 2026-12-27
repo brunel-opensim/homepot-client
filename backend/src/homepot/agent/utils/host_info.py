@@ -42,14 +42,16 @@ def _bios_version_from_windows() -> str:
 def _os_version_fallback() -> str:
     """Return the OS build/kernel version as a portable fallback."""
     if is_android():
-        return detect_os_details()
+        return detect_os_details()[:_FIRMWARE_VERSION_MAX_LENGTH]
     try:
         version = platform.version()
         if version and version.strip():
-            return version.strip()
+            return version.strip()[:_FIRMWARE_VERSION_MAX_LENGTH]
     except Exception:  # noqa: BLE001 - best-effort host detail
         pass
-    return f"{platform.system()} {platform.release()}".strip()
+    return f"{platform.system()} {platform.release()}".strip()[
+        :_FIRMWARE_VERSION_MAX_LENGTH
+    ]
 
 
 @lru_cache(maxsize=1)

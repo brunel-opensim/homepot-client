@@ -644,7 +644,11 @@ async def get_device(
                 or (device.config.get("mac_address") if device.config else "N/A"),
                 "local_ip": device.local_ip
                 or (device.config.get("local_ip") if device.config else "N/A"),
-                "hostname": (device.config.get("hostname") if device.config else "N/A"),
+                "hostname": (
+                    device.hostname
+                    or (device.config.get("hostname") if device.config else None)
+                    or "N/A"
+                ),
                 "hardware": (device.config.get("hardware") if device.config else None),
                 "wan_ip": device.wan_ip
                 or (device.config.get("wan_ip") if device.config else "N/A"),

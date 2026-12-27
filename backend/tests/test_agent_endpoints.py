@@ -186,6 +186,65 @@ def test_register_updates_authenticated_device(client: TestClient):
         db.close()
 
 
+def test_register_populates_device_info_and_clamps_long_firmware(
+    client: TestClient,
+):
+    """Registration stores device info and truncates overlong firmware safely."""
+    site = _create_site("site-agent-dna-info")
+    api_key = _create_device("agent-device-dna-info", int(site.id))
+    long_firmware = "Darwin Kernel Version " + "X" * 120
+    response = client.post(
+        "/api/v1/agent/device-dna",
+        json={
+            "device_id": "agent-device-dna-info",
+            "site_id": "site-agent-dna-info",
+            "device_name": "MacBook Test",
+            "device_type": "desktop",
+            "mac_address": "27:c4:f1:7c:64:b5",
+            "os_details": "macOS 27.3.1",
+            "local_ip": "192.168.1.218",
+            "wan_ip": "86.165.35.161",
+            "hostname": "Mac.lan",
+            "firmware_version": long_firmware,
+            "agent_version": "0.3.67",
+            "device_source": "physical",
+            "hardware": {"arch": "arm64", "cpu_count": 12},
+        },
+        headers=_device_headers("agent-device-dna-info", api_key),
+    )
+
+    assert response.status_code == 200, response.text
+    db = homepot.database.SessionLocal()
+    try:
+        device = (
+            db.query(Device).filter(Device.device_id == "agent-device-dna-info").first()
+        )
+        assert device is not None
+        assert device.hostname == "Mac.lan"
+        assert device.mac_address == "27:c4:f1:7c:64:b5"
+        assert device.local_ip == "192.168.1.218"
+        assert device.wan_ip == "86.165.35.161"
+        assert device.firmware_version == long_firmware[:50]
+        assert device.config["agent_version"] == "0.3.67"
+        assert device.config["device_source"] == "physical"
+        assert device.config["hostname"] == "Mac.lan"
+        assert device.config["hardware"] == {"arch": "arm64", "cpu_count": 12}
+    finally:
+        db.close()
+
+    detail = client.get(
+        "/api/v1/devices/device/agent-device-dna-info",
+        headers=_device_headers("agent-device-dna-info", api_key),
+    )
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data["hostname"] == "Mac.lan"
+    assert data["mac_address"] == "27:c4:f1:7c:64:b5"
+    assert data["local_ip"] == "192.168.1.218"
+    assert data["wan_ip"] == "86.165.35.161"
+    assert data["agent_version"] == "0.3.67"
+
+
 def test_register_syncs_config_os_with_device_dna(client: TestClient):
     """Device DNA updates replace a stale bootstrap config.os value."""
     site = _create_site("site-agent-config-os")
