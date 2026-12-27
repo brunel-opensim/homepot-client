@@ -164,7 +164,7 @@ afterEach(() => {
 
 describe('agentService windows service and token helpers', () => {
   it('queries and caches Windows service state and installation state', () => {
-    setPlatform('linux')
+    setPlatform('aix')
     expect(service.agentServiceRunning()).toBe(false)
     expect(service.agentServiceInstalled()).toBe(false)
 
@@ -527,10 +527,10 @@ describe('agentService command executor', () => {
 
 describe('agentService install, remove, and update hooks', () => {
   it('handles every ensureAgentService precondition and install outcome', async () => {
-    setPlatform('linux')
+    setPlatform('aix')
     expect(await service.ensureAgentService()).toEqual({
       installed: false,
-      reason: 'only available on Windows and macOS',
+      reason: 'only available on Windows, macOS, and Linux',
     })
 
     setPlatform('win32')
@@ -864,7 +864,7 @@ describe('agentService macOS LaunchDaemon mode', () => {
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
       'warning',
       'agent',
-      'Could not wake the LaunchDaemon agent: Error: sudo denied',
+      'Could not wake the service-owned agent: Error: sudo denied',
     )
 
     mocks.fs.writeFileSync.mockImplementationOnce(() => {
@@ -872,6 +872,146 @@ describe('agentService macOS LaunchDaemon mode', () => {
     })
     mocks.execFileSync.mockImplementation(() => {
       throw new Error('not loaded')
+    })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'disk full',
+    })
+  })
+})
+
+describe('agentService Linux systemd mode', () => {
+  const unitPath = '/etc/systemd/system/com.homepot.agent.service'
+
+  it('queries systemd unit state and unit installation state', () => {
+    setPlatform('linux')
+    mocks.fs.existsSync.mockImplementation((candidate: string) => candidate === unitPath)
+    expect(service.agentServiceInstalled()).toBe(true)
+
+    mocks.execFileSync.mockReturnValueOnce('active\n')
+    expect(service.agentServiceRunning(true)).toBe(true)
+    mocks.execFileSync.mockReturnValueOnce('inactive\n')
+    expect(service.agentServiceRunning(true)).toBe(false)
+    mocks.execFileSync.mockImplementationOnce(() => {
+      const error = Object.assign(new Error('inactive'), { stdout: 'failed\n' })
+      throw error
+    })
+    expect(service.agentServiceRunning(true)).toBe(false)
+    mocks.execFileSync.mockImplementationOnce(() => {
+      const error = Object.assign(new Error('missing'), { code: 'ENOENT' })
+      throw error
+    })
+    expect(service.agentServiceRunning(true)).toBe(false)
+    expect(mocks.execFileSync).toHaveBeenCalledWith(
+      'systemctl',
+      ['is-active', 'com.homepot.agent.service'],
+      expect.objectContaining({ encoding: 'utf8' }),
+    )
+    mocks.fs.existsSync.mockReturnValue(false)
+    expect(service.agentServiceInstalled()).toBe(false)
+  })
+
+  it('stages and installs the systemd unit, removes it, stops it, and wakes it', async () => {
+    setPlatform('linux')
+    mocks.fs.existsSync.mockImplementation((candidate: string) => candidate === unitPath)
+    let serviceActive = false
+    mocks.execFileSync.mockImplementation((command: string) => {
+      if (command === 'systemctl') {
+        if (!serviceActive) {
+          const error = Object.assign(new Error('inactive'), { stdout: 'inactive\n' })
+          throw error
+        }
+        return 'active\n'
+      }
+      return ''
+    })
+    mocks.packagedBinary.mockImplementation((name: string) =>
+      name === 'homepot-agent'
+        ? '/resources/bin/homepot-agent/homepot-agent'
+        : null,
+    )
+    const writeAgentConfig = vi.fn(() => '/home/tester/.homepot/agent/agent-config.json')
+    service.configureAgentService({
+      writeAgentConfig,
+      notifyDeviceUnpaired: vi.fn(),
+      resumeChildAgent: vi.fn(),
+    })
+
+    const writeFileSync = mocks.fs.writeFileSync
+    writeFileSync.mockClear()
+
+    expect(await service.ensureAgentService()).toEqual({ installed: true, reason: null })
+    const rendered = String(writeFileSync.mock.calls.at(-1)?.[1] ?? '')
+    expect(rendered).toContain('[Unit]')
+    expect(rendered).toContain(
+      'ExecStart=/usr/local/homepot/agent-bin/homepot-agent --service-supervisor',
+    )
+    expect(rendered).toContain(
+      `HOMEPOT_AGENT_CONFIG=${mocks.paths.AGENT_DIR}/agent-config.json`,
+    )
+    expect(rendered).toContain('Restart=on-failure')
+    expect(rendered).toContain('WantedBy=multi-user.target')
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('install-agent-service', [
+      `${mocks.paths.AGENT_DIR}/com.homepot.agent.service.unit`,
+      '/resources/bin/homepot-agent/homepot-agent',
+    ])
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Installed the HOMEPOT systemd service; the agent now starts at boot, before login',
+    )
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: true, stdout: '', stderr: '' })
+    expect(await service.removeAgentService()).toBe(true)
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('uninstall-agent-service')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Removed the HOMEPOT systemd service',
+    )
+
+    serviceActive = true
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: true, stdout: '', stderr: '' })
+    await service.stopAgentServiceForUpdate()
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('stop-agent-service')
+
+    expect(service.wakeServiceAgent()).toBe(true)
+    expect(mocks.execFileSync).toHaveBeenCalledWith(
+      'sudo',
+      ['-n', '/usr/local/homepot/homepot-ctl', 'wake-agent-service'],
+      expect.objectContaining({ stdio: 'pipe' }),
+    )
+  })
+
+  it('reports Linux systemd install and staging failures', async () => {
+    setPlatform('linux')
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.execFileSync.mockImplementation(() => {
+      const error = Object.assign(new Error('inactive'), { stdout: 'inactive\n' })
+      throw error
+    })
+    mocks.packagedBinary.mockImplementation((name: string) =>
+      name === 'homepot-agent'
+        ? '/resources/bin/homepot-agent/homepot-agent'
+        : null,
+    )
+    service.configureAgentService({
+      writeAgentConfig: vi.fn(() => '/config.json'),
+      notifyDeviceUnpaired: vi.fn(),
+      resumeChildAgent: vi.fn(),
+    })
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: false, stderr: 'denied', stdout: '' })
+    expect(await service.ensureAgentService()).toMatchObject({
+      installed: false,
+      reason: 'denied',
+    })
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: true, stdout: '', stderr: '' })
+    expect(await service.removeAgentService()).toBe(true)
+
+    mocks.fs.writeFileSync.mockImplementationOnce(() => {
+      throw new Error('disk full')
     })
     expect(await service.ensureAgentService()).toEqual({
       installed: false,

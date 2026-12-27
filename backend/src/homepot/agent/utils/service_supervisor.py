@@ -24,6 +24,7 @@ LaunchDaemon runtime.
 
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess  # noqa: S404 - fixed argv list, no shell
 import sys
@@ -43,6 +44,12 @@ _POSIX_IDENTITY_DIR = Path("/var/lib/homepot")
 _MACOS_LAUNCH_DAEMON_PLIST = Path(
     "/Library/LaunchDaemons/com.homepot.agent.service.plist"
 )
+# Linux systemd unit and enablement symlink installed by homepot-ctl.
+_LINUX_SYSTEMD_UNIT = Path("/etc/systemd/system/com.homepot.agent.service")
+_LINUX_SYSTEMD_WANTS_LINK = Path(
+    "/etc/systemd/system/multi-user.target.wants/com.homepot.agent.service"
+)
+_LINUX_AGENT_BIN_DIR = Path("/usr/local/homepot/agent-bin")
 
 
 class _HeartbeatState:
@@ -113,8 +120,30 @@ def _identity_files_to_clear(config_path: Optional[Path]) -> List[Path]:
     return files
 
 
+def _remove_linux_systemd_unit() -> None:
+    """Remove the Linux systemd unit and copied agent on unpair (best effort)."""
+    for target in (_LINUX_SYSTEMD_UNIT, _LINUX_SYSTEMD_WANTS_LINK):
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            print(
+                f"homepot-agent-service: could not remove {target}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+    try:
+        if _LINUX_AGENT_BIN_DIR.exists():
+            shutil.rmtree(_LINUX_AGENT_BIN_DIR)
+    except OSError as exc:
+        print(
+            f"homepot-agent-service: could not remove {_LINUX_AGENT_BIN_DIR}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _clear_identity_files(config_path: Optional[Path]) -> None:
-    """Remove known identity files after a remote unpair (best effort)."""
+    """Remove known identity files and service registration after unpair."""
     for target in _identity_files_to_clear(config_path):
         try:
             target.unlink(missing_ok=True)
@@ -124,6 +153,7 @@ def _clear_identity_files(config_path: Optional[Path]) -> None:
                 file=sys.stderr,
                 flush=True,
             )
+    _remove_linux_systemd_unit()
 
 
 def _remove_launch_daemon_plist() -> None:

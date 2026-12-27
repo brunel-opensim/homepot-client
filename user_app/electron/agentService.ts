@@ -25,6 +25,13 @@ import {
   stageMacLaunchDaemonPlist,
 } from './launchDaemon'
 import {
+  LINUX_SERVICE_AGENT_BINARY,
+  LINUX_SERVICE_LOG_PATH,
+  LINUX_SERVICE_UNIT_NAME,
+  LINUX_SERVICE_UNIT_PATH,
+  stageLinuxSystemdUnit,
+} from './linuxService'
+import {
   extractPendingCommands,
   pendingCommandId,
   planServiceCommand,
@@ -42,6 +49,7 @@ const AGENT_IPC_POLL_INTERVAL_MS = 5000
 const AGENT_SERVICE_STATE_TTL_MS = 15000
 const MAC_SERVICE_LABEL = MAC_LAUNCH_DAEMON_LABEL
 const MAC_SERVICE_STAGING_NAME = `${MAC_LAUNCH_DAEMON_LABEL}.plist`
+const LINUX_SERVICE_STAGING_NAME = `${LINUX_SERVICE_UNIT_NAME}.unit`
 
 interface AgentServiceHooks {
   writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
@@ -79,10 +87,54 @@ let serviceUpdateInProgress = false
 let serviceStopExpected = false
 let serviceUnpairHandled = false
 
+function queryWindowsAgentService(): 'running' | 'stopped' | 'absent' {
+  try {
+    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
+  } catch {
+    return 'absent'
+  }
+}
+
+function queryMacAgentService(): 'running' | 'stopped' | 'absent' {
+  try {
+    const output = execFileSync('launchctl', ['print', `system/${MAC_SERVICE_LABEL}`], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    if (/\bpid = \d+/.test(output)) return 'running'
+    return /\bstate = not running\b/.test(output) ? 'stopped' : 'running'
+  } catch {
+    return 'absent'
+  }
+}
+
+function queryLinuxAgentService(): 'running' | 'stopped' | 'absent' {
+  try {
+    const output = execFileSync('systemctl', ['is-active', LINUX_SERVICE_UNIT_NAME], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    return /\b(active|activating|reloading)\b/.test(output) ? 'running' : 'stopped'
+  } catch (error) {
+    const failure = error as { code?: string; stdout?: string | Buffer }
+    if (failure.code === 'ENOENT') return 'absent'
+    const output = String(failure.stdout ?? '')
+    if (/\b(active|activating|reloading)\b/.test(output)) return 'running'
+    return /\b(inactive|failed|deactivating)\b/.test(output) ? 'stopped' : 'absent'
+  }
+}
+
 /**
  * Query the OS supervisor for the boot-time agent service: Windows SCM
- * (`sc query HomepotAgent`) or the macOS system launchd job
- * (`com.homepot.agent.service`).
+ * (`sc query HomepotAgent`), macOS system launchd
+ * (`com.homepot.agent.service`), or the Linux systemd unit.
  *
  * Returns `absent` when the query fails, so callers can distinguish "not
  * installed" from "installed but stopped". On macOS a loaded launchd job in
@@ -90,31 +142,9 @@ let serviceUnpairHandled = false
  * launchd will relaunch it; a clean exit (`state = not running`) is stopped.
  */
 function queryAgentService(): 'running' | 'stopped' | 'absent' {
-  if (process.platform === 'win32') {
-    try {
-      const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
-        encoding: 'utf8',
-        stdio: 'pipe',
-        timeout: 5000,
-      })
-      return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
-    } catch {
-      return 'absent'
-    }
-  }
-  if (process.platform === 'darwin') {
-    try {
-      const output = execFileSync('launchctl', ['print', `system/${MAC_SERVICE_LABEL}`], {
-        encoding: 'utf8',
-        stdio: 'pipe',
-        timeout: 5000,
-      })
-      if (/\bpid = \d+/.test(output)) return 'running'
-      return /\bstate = not running\b/.test(output) ? 'stopped' : 'running'
-    } catch {
-      return 'absent'
-    }
-  }
+  if (process.platform === 'win32') return queryWindowsAgentService()
+  if (process.platform === 'darwin') return queryMacAgentService()
+  if (process.platform === 'linux') return queryLinuxAgentService()
   return 'absent'
 }
 
@@ -127,7 +157,13 @@ function queryAgentService(): 'running' | 'stopped' | 'absent' {
  * child-process model instead of ending up with no agent at all.
  */
 export function agentServiceRunning(force = false): boolean {
-  if (process.platform !== 'win32' && process.platform !== 'darwin') return false
+  if (
+    process.platform !== 'win32' &&
+    process.platform !== 'darwin' &&
+    process.platform !== 'linux'
+  ) {
+    return false
+  }
   const now = Date.now()
   if (!force && agentServiceState && now - agentServiceState.checkedAt < AGENT_SERVICE_STATE_TTL_MS) {
     return agentServiceState.running
@@ -141,6 +177,9 @@ export function agentServiceRunning(force = false): boolean {
 export function agentServiceInstalled(): boolean {
   if (process.platform === 'darwin') {
     return fs.existsSync(MAC_LAUNCH_DAEMON_PLIST_PATH)
+  }
+  if (process.platform === 'linux') {
+    return fs.existsSync(LINUX_SERVICE_UNIT_PATH)
   }
   return queryAgentService() !== 'absent'
 }
@@ -485,7 +524,8 @@ function stopServiceCommandExecutor(): void {
  *
  * Windows needs the frozen pywin32 service wrapper plus the agent binary.
  * macOS runs the frozen agent binary directly in `--service-supervisor` mode
- * from the LaunchDaemon plist.
+ * from the LaunchDaemon plist. Linux copies the frozen agent directory out of
+ * the AppImage into a persistent machine path for the systemd unit.
  */
 function agentServiceBinaries(): { agent_binary: string; service_binary?: string } | null {
   if (process.platform === 'win32') {
@@ -494,7 +534,7 @@ function agentServiceBinaries(): { agent_binary: string; service_binary?: string
     if (!agentBinary || !serviceBinary) return null
     return { agent_binary: agentBinary, service_binary: serviceBinary }
   }
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' || process.platform === 'linux') {
     const agentBinary = packagedBinary('homepot-agent')
     return agentBinary ? { agent_binary: agentBinary } : null
   }
@@ -507,26 +547,25 @@ function elevationFailureDetail(
   return result.error || result.stderr || result.stdout || 'unknown error'
 }
 
-async function ensureMacLaunchDaemon(
-  agentBinary: string,
+async function installPosixAgentService(
+  stagingName: string,
+  stage: (stagingPath: string) => void,
+  helperArgs: (stagingPath: string) => string[],
+  installedMessage: string,
 ): Promise<{ installed: boolean; reason: string | null }> {
-  const stagingPath = path.join(AGENT_DIR, MAC_SERVICE_STAGING_NAME)
+  const stagingPath = path.join(AGENT_DIR, stagingName)
   try {
-    stageMacLaunchDaemonPlist(stagingPath, {
-      agentBinary,
-      configPath: AGENT_CONFIG_FILE,
-      logPath: MAC_LAUNCH_DAEMON_LOG_PATH,
-    })
+    stage(stagingPath)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
     return { installed: false, reason: detail }
   }
-  const result = await runPosixElevationOp('install-agent-service', [stagingPath])
+  const result = await runPosixElevationOp('install-agent-service', helperArgs(stagingPath))
   try {
     fs.rmSync(stagingPath, { force: true })
   } catch {
-    // Best effort: the next install overwrites the staging plist.
+    // Best effort: the next install overwrites the staged service file.
   }
   agentServiceState = null
   if (!result.ok) {
@@ -534,8 +573,40 @@ async function ensureMacLaunchDaemon(
     recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
     return { installed: false, reason: detail }
   }
-  recordAppEvent('info', 'agent', 'Installed the HOMEPOT LaunchDaemon; the agent now starts at boot, before login')
+  recordAppEvent('info', 'agent', installedMessage)
   return { installed: true, reason: null }
+}
+
+async function ensureMacLaunchDaemon(
+  agentBinary: string,
+): Promise<{ installed: boolean; reason: string | null }> {
+  return installPosixAgentService(
+    MAC_SERVICE_STAGING_NAME,
+    (stagingPath) =>
+      stageMacLaunchDaemonPlist(stagingPath, {
+        agentBinary,
+        configPath: AGENT_CONFIG_FILE,
+        logPath: MAC_LAUNCH_DAEMON_LOG_PATH,
+      }),
+    (stagingPath) => [stagingPath],
+    'Installed the HOMEPOT LaunchDaemon; the agent now starts at boot, before login',
+  )
+}
+
+async function ensureLinuxSystemdService(
+  sourceAgentBinary: string,
+): Promise<{ installed: boolean; reason: string | null }> {
+  return installPosixAgentService(
+    LINUX_SERVICE_STAGING_NAME,
+    (stagingPath) =>
+      stageLinuxSystemdUnit(stagingPath, {
+        agentBinary: LINUX_SERVICE_AGENT_BINARY,
+        configPath: AGENT_CONFIG_FILE,
+        logPath: LINUX_SERVICE_LOG_PATH,
+      }),
+    (stagingPath) => [stagingPath, sourceAgentBinary],
+    'Installed the HOMEPOT systemd service; the agent now starts at boot, before login',
+  )
 }
 
 async function installWindowsAgentService(
@@ -561,8 +632,12 @@ async function installWindowsAgentService(
  * device without the service still comes online at login.
  */
 export async function ensureAgentService(): Promise<{ installed: boolean; reason: string | null }> {
-  if (process.platform !== 'win32' && process.platform !== 'darwin') {
-    return { installed: false, reason: 'only available on Windows and macOS' }
+  if (
+    process.platform !== 'win32' &&
+    process.platform !== 'darwin' &&
+    process.platform !== 'linux'
+  ) {
+    return { installed: false, reason: 'only available on Windows, macOS, and Linux' }
   }
   if (agentServiceRunning(true)) return { installed: true, reason: null }
   if (!app.isPackaged) return { installed: false, reason: 'only packaged builds ship the service binary' }
@@ -579,6 +654,9 @@ export async function ensureAgentService(): Promise<{ installed: boolean; reason
   if (process.platform === 'darwin') {
     return ensureMacLaunchDaemon(binaries.agent_binary)
   }
+  if (process.platform === 'linux') {
+    return ensureLinuxSystemdService(binaries.agent_binary)
+  }
   return installWindowsAgentService(binaries)
 }
 
@@ -590,7 +668,9 @@ export async function ensureAgentService(): Promise<{ installed: boolean; reason
  */
 export async function removeAgentService(): Promise<boolean> {
   if (
-    (process.platform !== 'win32' && process.platform !== 'darwin') ||
+    (process.platform !== 'win32' &&
+      process.platform !== 'darwin' &&
+      process.platform !== 'linux') ||
     !agentServiceInstalled()
   ) {
     return false
@@ -602,9 +682,9 @@ export async function removeAgentService(): Promise<boolean> {
     const binaries = agentServiceBinaries()
     const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
     const result =
-      process.platform === 'darwin'
-        ? await runPosixElevationOp('uninstall-agent-service')
-        : await runWindowsElevationOp('uninstall-agent-service', script)
+      process.platform === 'win32'
+        ? await runWindowsElevationOp('uninstall-agent-service', script)
+        : await runPosixElevationOp('uninstall-agent-service')
     agentServiceState = null
     if (!result.ok) {
       const detail = elevationFailureDetail(result)
@@ -615,7 +695,11 @@ export async function removeAgentService(): Promise<boolean> {
     recordAppEvent(
       'info',
       'agent',
-      process.platform === 'darwin' ? 'Removed the HOMEPOT LaunchDaemon' : 'Removed the HomepotAgent service',
+      process.platform === 'darwin'
+        ? 'Removed the HOMEPOT LaunchDaemon'
+        : process.platform === 'linux'
+          ? 'Removed the HOMEPOT systemd service'
+          : 'Removed the HomepotAgent service',
     )
     return true
   } finally {
@@ -677,7 +761,12 @@ async function handleServiceStopped(): Promise<void> {
  * installed elevation helper resolves the launchd PID and sends SIGUSR1.
  */
 export function wakeServiceAgent(): boolean {
-  if (process.platform !== 'darwin' || !agentServiceRunning()) return false
+  if (
+    (process.platform !== 'darwin' && process.platform !== 'linux') ||
+    !agentServiceRunning()
+  ) {
+    return false
+  }
   try {
     execFileSync('sudo', ['-n', installedCtlPath(), 'wake-agent-service'], {
       stdio: 'pipe',
@@ -688,7 +777,7 @@ export function wakeServiceAgent(): boolean {
     recordAppEvent(
       'warning',
       'agent',
-      `Could not wake the LaunchDaemon agent: ${String(error)}`,
+      `Could not wake the service-owned agent: ${String(error)}`,
     )
     return false
   }
@@ -703,16 +792,18 @@ export function wakeServiceAgent(): boolean {
  */
 export async function stopAgentServiceForUpdate(): Promise<void> {
   if (
-    (process.platform !== 'win32' && process.platform !== 'darwin') ||
+    (process.platform !== 'win32' &&
+      process.platform !== 'darwin' &&
+      process.platform !== 'linux') ||
     !agentServiceRunning(true)
   ) {
     return
   }
   try {
     const result =
-      process.platform === 'darwin'
-        ? await runPosixElevationOp('stop-agent-service')
-        : await runWindowsElevationOp('stop-agent-service', '{}')
+      process.platform === 'win32'
+        ? await runWindowsElevationOp('stop-agent-service', '{}')
+        : await runPosixElevationOp('stop-agent-service')
     if (!result.ok) {
       recordAppEvent(
         'warning',
