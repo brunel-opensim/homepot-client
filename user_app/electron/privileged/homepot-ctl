@@ -116,6 +116,13 @@ cmd_ensure_allowlist() {
 cmd_deprovision() {
   require_root
   rm -f "$DROPIN" "$ALLOWLIST"
+  # On macOS the Manage grant also owns the root LaunchDaemon. Removing the
+  # plist before bootout ensures teardown completes even if the running job
+  # (which may be invoking this helper) is terminated by launchctl.
+  if [ "$(uname -s)" = "Darwin" ]; then
+    rm -f "$SERVICE_PLIST"
+    launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  fi
 }
 
 cmd_install_agent_service() {

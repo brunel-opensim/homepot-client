@@ -10,6 +10,7 @@ import {
   AGENT_DIR,
   AGENT_IPC_TOKEN_FILE,
   CREDENTIALS_DIR,
+  readCredentialsFile,
 } from './credentials'
 import {
   installedCtlPath,
@@ -45,11 +46,13 @@ const MAC_SERVICE_STAGING_NAME = `${MAC_LAUNCH_DAEMON_LABEL}.plist`
 interface AgentServiceHooks {
   writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
   notifyDeviceUnpaired: () => void
+  resumeChildAgent: () => void
 }
 
 let agentServiceHooks: AgentServiceHooks = {
   writeAgentConfig: () => null,
   notifyDeviceUnpaired: () => {},
+  resumeChildAgent: () => {},
 }
 
 export function configureAgentService(hooks: AgentServiceHooks): void {
@@ -629,6 +632,29 @@ async function handleServiceStopped(): Promise<void> {
   if (serviceUnpairHandled || serviceStopExpected) return
   serviceUnpairHandled = true
   serviceWasRunning = false
+  stopServiceCommandExecutor()
+  try {
+    const credentials = readCredentialsFile()
+    if (
+      credentials.device_id &&
+      credentials.api_key &&
+      credentials.enrollment_method !== 'emulated'
+    ) {
+      // The service stopped while the device is still enrolled: most likely
+      // Manage was revoked remotely (deprovision removes the macOS LaunchDaemon)
+      // or the service was stopped by the OS. Resume the unprivileged child
+      // agent in Monitor-only mode instead of wiping the enrolment.
+      recordAppEvent(
+        'info',
+        'agent',
+        'Agent service stopped but device credentials remain; resuming child agent',
+      )
+      agentServiceHooks.resumeChildAgent()
+      return
+    }
+  } catch {
+    // Fall through to unpair cleanup if credentials cannot be read.
+  }
   recordAppEvent('info', 'agent', 'HomepotAgent service stopped; running unpair cleanup')
   // Best-effort local teardown, mirroring agent:cleanup.
   try {

@@ -16,7 +16,9 @@ import {
   handleSystemSuspend,
   killAgent,
   migrateAgentConfigToMachineRoot,
+  resetAgentCrashLoop,
   startAgentHangWatcher,
+  startAgentProcess,
   startDeviceAgentIfProvisioned,
   wakeAgent,
   writeAgentConfig,
@@ -399,6 +401,10 @@ configureUpdater({
 configureAgentService({
   writeAgentConfig,
   notifyDeviceUnpaired,
+  resumeChildAgent: () => {
+    resetAgentCrashLoop()
+    startAgentProcess()
+  },
 })
 configureAgentRuntime({ notifyDeviceUnpaired })
 

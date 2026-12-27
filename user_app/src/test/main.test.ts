@@ -82,7 +82,9 @@ const mocks = vi.hoisted(() => {
     handleSystemSuspend: vi.fn(),
     killAgent: vi.fn(),
     migrateAgentConfigToMachineRoot: vi.fn(),
+    resetAgentCrashLoop: vi.fn(),
     startAgentHangWatcher: vi.fn(),
+    startAgentProcess: vi.fn(),
     startDeviceAgentIfProvisioned: vi.fn(async () => {}),
     wakeAgent: vi.fn(),
     writeAgentConfig: vi.fn(() => '/config.json'),
@@ -225,7 +227,9 @@ vi.mock('../../electron/agentRuntime', () => ({
   handleSystemSuspend: mocks.handleSystemSuspend,
   killAgent: mocks.killAgent,
   migrateAgentConfigToMachineRoot: mocks.migrateAgentConfigToMachineRoot,
+  resetAgentCrashLoop: mocks.resetAgentCrashLoop,
   startAgentHangWatcher: mocks.startAgentHangWatcher,
+  startAgentProcess: mocks.startAgentProcess,
   startDeviceAgentIfProvisioned: mocks.startDeviceAgentIfProvisioned,
   wakeAgent: mocks.wakeAgent,
   writeAgentConfig: mocks.writeAgentConfig,
@@ -768,6 +772,7 @@ describe('electron main startup', () => {
     const agentHooks = mocks.configureAgentService.mock.calls[0][0] as {
       notifyDeviceUnpaired: () => void
       writeAgentConfig: unknown
+      resumeChildAgent: () => void
     }
     const runtimeHooks = mocks.configureAgentRuntime.mock.calls[0][0] as {
       notifyDeviceUnpaired: () => void
@@ -776,6 +781,9 @@ describe('electron main startup', () => {
     runtimeHooks.notifyDeviceUnpaired()
     expect(mocks.windows[0].webContents.send).toHaveBeenCalledWith('device:unpaired')
     expect(agentHooks.writeAgentConfig).toBeTypeOf('function')
+    agentHooks.resumeChildAgent()
+    expect(mocks.resetAgentCrashLoop).toHaveBeenCalledTimes(1)
+    expect(mocks.startAgentProcess).toHaveBeenCalledTimes(1)
   })
 
   it('quits and skips ready startup without the single-instance lock', async () => {
