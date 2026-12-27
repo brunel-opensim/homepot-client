@@ -270,7 +270,9 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   after the existing backend permission gate.
 - On resume from sleep or a network change, the app wakes the root agent with
   `sudo -n homepot-ctl wake-agent-service` (the helper resolves the launchd PID
-  and sends `SIGUSR1`), exercising the same keep-alive reset as child mode.
+  and sends `SIGUSR1`). The POSIX supervisor receives that signal and forwards
+  it to the real agent child, exercising the same keep-alive reset and loop
+  wake as child mode.
 - Launchd output for the service is written to
   `/Library/Logs/Homepot/agent-service.log`.
 
