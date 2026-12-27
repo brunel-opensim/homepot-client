@@ -164,11 +164,12 @@ class AgentService:
 
                 if payload.hostname:
                     updated_obj = cast(Any, updated)
-                    updated_obj.hostname = payload.hostname
+                    hostname = payload.hostname[:255]
+                    updated_obj.hostname = hostname
                     existing_config = dict(
                         cast(Dict[str, Any], updated_obj.config or {})
                     )
-                    existing_config["hostname"] = payload.hostname
+                    existing_config["hostname"] = hostname
                     updated_obj.config = existing_config
                     self.repository.save_device(updated)
 

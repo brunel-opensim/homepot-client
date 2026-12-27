@@ -18,6 +18,20 @@ from homepot.models import (
     Site,
 )
 
+# Column limits for DNA fields. Truncate defensively so older/newer agents
+# cannot fail registration with a database StringDataRightTruncation error.
+_MAC_ADDRESS_MAX_LEN = 17
+_OS_DETAILS_MAX_LEN = 255
+_IP_MAX_LEN = 45
+_FIRMWARE_VERSION_MAX_LEN = 50
+
+
+def _clamp(value: Optional[str], max_length: int) -> Optional[str]:
+    """Return ``value`` truncated to ``max_length`` characters."""
+    if value is None:
+        return None
+    return value[:max_length]
+
 
 class AgentRepository:
     """Repository class encapsulating SQLAlchemy operations for agent workflows."""
@@ -114,12 +128,12 @@ class AgentRepository:
             os_family=family,
             management_mode=mode,
             site_id=site_pk,
-            mac_address=mac_address,
-            os_details=os_details,
-            local_ip=local_ip,
-            wan_ip=wan_ip,
-            ip_address=ip_address,
-            firmware_version=firmware_version,
+            mac_address=_clamp(mac_address, _MAC_ADDRESS_MAX_LEN),
+            os_details=_clamp(os_details, _OS_DETAILS_MAX_LEN),
+            local_ip=_clamp(local_ip, _IP_MAX_LEN),
+            wan_ip=_clamp(wan_ip, _IP_MAX_LEN),
+            ip_address=_clamp(ip_address, _IP_MAX_LEN),
+            firmware_version=_clamp(firmware_version, _FIRMWARE_VERSION_MAX_LEN),
             is_active=True,
             lifecycle_state=lifecycle_state,
             enrollment_method=enrollment_method,
@@ -144,8 +158,8 @@ class AgentRepository:
     ) -> Device:
         """Update device DNA fields during registration."""
         device_obj = cast(Any, device)
-        device_obj.mac_address = mac_address
-        device_obj.os_details = os_details
+        device_obj.mac_address = _clamp(mac_address, _MAC_ADDRESS_MAX_LEN)
+        device_obj.os_details = _clamp(os_details, _OS_DETAILS_MAX_LEN)
         device_obj.capabilities = derive_capabilities(os_details)
         role, family, mode = resolve_device_taxonomy(
             str(device_obj.device_type or "other"),
@@ -155,12 +169,14 @@ class AgentRepository:
         device_obj.device_role = role
         device_obj.os_family = family
         device_obj.management_mode = mode
-        device_obj.local_ip = local_ip
-        device_obj.wan_ip = wan_ip
+        device_obj.local_ip = _clamp(local_ip, _IP_MAX_LEN)
+        device_obj.wan_ip = _clamp(wan_ip, _IP_MAX_LEN)
         if ip_address is not None:
-            device_obj.ip_address = ip_address
+            device_obj.ip_address = _clamp(ip_address, _IP_MAX_LEN)
         if firmware_version is not None:
-            device_obj.firmware_version = firmware_version
+            device_obj.firmware_version = _clamp(
+                firmware_version, _FIRMWARE_VERSION_MAX_LEN
+            )
         if peripherals is not None:
             device_obj.peripherals = peripherals
         # Treat a successful registration as proof of connectivity: stamp the

@@ -68,3 +68,13 @@ def test_windows_bios_version_is_capped_for_the_db_column(monkeypatch) -> None:
     monkeypatch.setattr(host_info.platform, "system", lambda: "Windows")
     with patch.object(host_info.subprocess, "run", return_value=_completed("A" * 80)):
         assert host_info.get_firmware_version() == "A" * 50
+
+
+def test_non_windows_version_is_capped_for_the_db_column(monkeypatch) -> None:
+    """Long kernel version strings are truncated to the VARCHAR(50) size."""
+    monkeypatch.setattr(host_info.platform, "system", lambda: "Darwin")
+    long_version = "Darwin Kernel Version " + "B" * 100
+    monkeypatch.setattr(host_info.platform, "version", lambda: long_version)
+    with patch.object(host_info.subprocess, "run") as run:
+        assert host_info.get_firmware_version() == long_version[:50]
+    run.assert_not_called()

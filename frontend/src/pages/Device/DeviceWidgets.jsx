@@ -609,6 +609,11 @@ function DeviceNetworkSection({ device }) {
       <InfoRow label="MAC Address" valueClassName="text-slate-200 font-mono">
         {device?.mac_address || 'N/A'}
       </InfoRow>
+      {device?.wan_ip && device.wan_ip !== 'N/A' && (
+        <InfoRow label="WAN IP" valueClassName="text-slate-200 font-mono">
+          {device.wan_ip}
+        </InfoRow>
+      )}
       <InfoRow label="Firmware" valueClassName="text-slate-200">
         {device?.firmware_version || 'N/A'}
       </InfoRow>

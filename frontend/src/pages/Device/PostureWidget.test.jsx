@@ -132,6 +132,29 @@ describe('DeviceInfoWidget device-level signals', () => {
     expect(container.textContent).not.toContain('OS support');
   });
 
+  it('shows source version and network identity fields', () => {
+    const { container } = render(
+      <DeviceInfoWidget
+        device={{
+          enrollment_method: 'self-enrolled',
+          device_source: 'physical',
+          agent_version: '0.3.67',
+          local_ip: '192.168.1.218',
+          wan_ip: '86.165.35.161',
+          hostname: 'Mac.lan',
+          mac_address: '27:c4:f1:7c:64:b5',
+          firmware_version: 'Darwin Kernel Version 27.3.0',
+        }}
+      />
+    );
+
+    expect(container.textContent).toContain('REAL v0.3.67');
+    expect(container.textContent).toContain('192.168.1.218');
+    expect(container.textContent).toContain('86.165.35.161');
+    expect(container.textContent).toContain('Mac.lan');
+    expect(container.textContent).toContain('27:c4:f1:7c:64:b5');
+  });
+
   it('surfaces push channel status from the device record', () => {
     const { container, rerender } = render(
       <DeviceInfoWidget device={{ push_channel: 'fcm', push_token: 'token-abc' }} />

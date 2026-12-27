@@ -292,6 +292,13 @@ When auto-detection is unavailable, the fallback returns "macOS" (capitalized).
 The backend's `os_family()` classifies all macOS variants as "macos" for
 capability derivation.
 
+Device DNA registration (`POST /api/v1/agent/device-dna`) also populates the
+Dashboard **DEVICE INFO** panel with the hostname, local IP, WAN IP, MAC
+address, hardware summary, agent version (shown as `REAL vX.Y.Z` under
+**Source**), and firmware/OS build. Firmware strings are capped to the
+`VARCHAR(50)` column size on both the agent and the backend, so a long Darwin
+kernel version string cannot block registration.
+
 ## Summary
 
 macOS device management in HOMEPOT is polling-based by design:
