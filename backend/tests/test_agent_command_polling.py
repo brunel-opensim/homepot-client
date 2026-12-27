@@ -743,10 +743,9 @@ def test_collect_support_bundle_includes_macos_service_log(tmp_path):
         with zipfile.ZipFile(zip_path) as archive:
             names = set(archive.namelist())
             assert "homepot_data/logs/agent-service.log" in names
-            assert (
-                archive.read("homepot_data/logs/agent-service.log").decode("utf-8")
-                == "launchd supervisor log\n"
-            )
+            assert archive.read("homepot_data/logs/agent-service.log").decode(
+                "utf-8"
+            ).splitlines() == ["launchd supervisor log"]
     finally:
         try:
             os.remove(zip_path)
