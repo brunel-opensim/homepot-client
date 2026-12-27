@@ -79,6 +79,7 @@ let agentUnpaired = false
 // and never resurrects it after an intentional stop (unpair / re-enrol / quit).
 const agentSupervisor = new AgentSupervisor()
 let lastAgentHeartbeat = 0
+let systemSuspended = false
 
 interface AgentRuntimeHooks {
   notifyDeviceUnpaired: () => void
@@ -448,12 +449,61 @@ export async function startDeviceAgentIfProvisioned(): Promise<void> {
   startAgentProcess()
 }
 
+/**
+ * Wake the running child agent after a host resume or network change.
+ *
+ * On macOS/Linux the agent registers a SIGUSR1 handler that runs its wake
+ * callback (resetting stale HTTP keep-alive connections) and wakes heartbeat,
+ * command-poll, and retry-flush loops immediately. Windows has no SIGUSR1;
+ * its service model handles local recovery separately.
+ */
+export function wakeAgent(reason: string): boolean {
+  if (agentServiceRunning()) return false
+  if (!agentProcess) return false
+  lastAgentHeartbeat = Date.now()
+  if (process.platform === 'win32') return false
+  try {
+    const signalled = agentProcess.kill('SIGUSR1')
+    if (signalled) {
+      recordAppEvent('info', 'agent', `Device agent wake signal sent after ${reason}`)
+      return true
+    }
+  } catch (error) {
+    recordAppEvent('warning', 'agent', `Device agent wake signal failed after ${reason}: ${String(error)}`)
+    return false
+  }
+  recordAppEvent('warning', 'agent', `Device agent wake signal unavailable after ${reason}`)
+  return false
+}
+
+/**
+ * Pause the hang watchdog during system sleep and reset its deadline on resume
+ * before signalling the agent, so a long sleep is never mistaken for a hang.
+ */
+export function handleSystemSuspend(): void {
+  systemSuspended = true
+  recordAppEvent('info', 'agent', 'System suspend detected; pausing agent hang watchdog')
+}
+
+export function handleSystemResume(): void {
+  systemSuspended = false
+  lastAgentHeartbeat = Date.now()
+  recordAppEvent('info', 'agent', 'System resumed; checking device agent')
+  if (!wakeAgent('system-resume')) {
+    const credentials = readCredentialsFile()
+    if (credentials.device_id && credentials.api_key && credentials.enrollment_method !== 'emulated') {
+      startAgentProcess()
+    }
+  }
+}
+
 // Watchdog for the agent child process: a crashed agent is caught by the exit
 // handler, but a hung agent never exits. This timer SIGKILLs it after the
 // heartbeat has been silent for AGENT_HANG_TIMEOUT_MS, and the exit handler
 // then restarts it through the crash-loop supervisor.
 export function startAgentHangWatcher(): void {
   setInterval(() => {
+    if (systemSuspended) return
     if (!agentProcess) return
     if (Date.now() - lastAgentHeartbeat <= AGENT_HANG_TIMEOUT_MS) return
     recordAppEvent('error', 'agent', 'Device agent appears hung (no heartbeat); force-restarting')

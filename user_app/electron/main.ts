@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Tray, Menu, nativeImage } from 'electron'
+import { app, BrowserWindow, Tray, Menu, nativeImage, powerMonitor } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,12 +12,16 @@ import {
 } from './agentService'
 import {
   configureAgentRuntime,
+  handleSystemResume,
+  handleSystemSuspend,
   killAgent,
   migrateAgentConfigToMachineRoot,
   startAgentHangWatcher,
   startDeviceAgentIfProvisioned,
+  wakeAgent,
   writeAgentConfig,
 } from './agentRuntime'
+import { startNetworkChangeWatcher } from './networkMonitor'
 import { adoptExistingEmulatorDevice, killEmulator, resumePersistedEmulator } from './emulator'
 import { registerIpcHandlers } from './ipcHandlers'
 import {
@@ -122,6 +126,23 @@ app.on('second-instance', () => {
 })
 
 let hiddenLoginLaunch = false
+let stopNetworkWatcher: (() => void) | null = null
+
+function startResilienceWatchers(): void {
+  powerMonitor.on('suspend', () => {
+    handleSystemSuspend()
+  })
+  powerMonitor.on('resume', () => {
+    handleSystemResume()
+  })
+  powerMonitor.on('unlock-screen', () => {
+    wakeAgent('unlock-screen')
+  })
+  stopNetworkWatcher = startNetworkChangeWatcher(() => {
+    recordAppEvent('info', 'agent', 'Network interface changed; waking device agent')
+    wakeAgent('network-change')
+  })
+}
 
 function sourceWindowIcon(): string | null {
   if (app.isPackaged) return null
@@ -387,6 +408,7 @@ function onAppReady(): void {
   // decides between the service and the child-process model.
   void startDeviceAgentIfProvisioned()
   startAgentHangWatcher()
+  startResilienceWatchers()
   createWindow()
   createTray()
   // Repair a stale elevation task in the background so a UAC prompt never
@@ -412,6 +434,8 @@ app.whenReady().then(onAppReady)
 app.on('before-quit', () => {
   isQuitting = true
   recordAppEvent('info', 'application', 'HOMEPOT Agent is stopping')
+  stopNetworkWatcher?.()
+  stopNetworkWatcher = null
   killEmulator()
   killAgent()
 })
