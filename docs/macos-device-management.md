@@ -195,6 +195,10 @@ Packaged builds of the User App install a per-user **macOS LaunchAgent**
   Quit (exit 0) is not restarted
 - Source/dev checkouts are exempt (only when `app.isPackaged` is true)
 - The plist is refreshed on startup if the executable path changes
+- On upgrade from an older release, an existing Electron login item is
+  migrated automatically to the LaunchAgent and the legacy login item is
+  removed, so KeepAlive applies and the Start at login toggle reflects the real
+  state
 - Operator control via Device Info → Launch Settings → Start at login; the
   toggle reflects the real plist state
 - When enabled from an already-running manual launch, the plist is installed

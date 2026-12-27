@@ -102,7 +102,10 @@ entry (`user_app/electron/main.ts`):
     abnormal exits/crashes while still allowing a normal Quit. The app owns the
     hidden behavior (`show: false`) so a login launch stays in the tray until
     the operator opens it. The LaunchAgent is refreshed on startup if the
-    executable path changes. When the owner grants Manage device, packaged
+    executable path changes. Existing installs that registered the old
+    Electron login item are migrated to the LaunchAgent on startup and the
+    legacy login item is removed; toggling Start at login clears any stale
+    legacy entry too. When the owner grants Manage device, packaged
     builds also install a root LaunchDaemon
     (`/Library/LaunchDaemons/com.homepot.agent.service.plist`) through the
     elevation helper. It runs the bundled agent with `--service-supervisor`
