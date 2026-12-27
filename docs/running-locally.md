@@ -315,11 +315,10 @@ MQTT_PORT=1883
 - See [API Documentation](http://localhost:8000/docs) when server is running
 - Read [Monorepo Migration Guide](monorepo-migration.md) for architecture details
 
-## Questions?
+## Troubleshooting
 
 If you encounter issues not covered here:
 
 1. Check the [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues)
 2. Review recent commits for changes
-3. Ask the team in Slack/Discord
-4. Consult the [Collaboration Guide](collaboration-guide.md)
+3. Consult the [Collaboration Guide](collaboration-guide.md)

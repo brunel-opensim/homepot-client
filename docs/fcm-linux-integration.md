@@ -302,7 +302,7 @@ await fcm_provider.send_topic_notification(
 
 ## Error Handling
 
-FCM can fail for several reasons. Here's how to handle them:
+FCM can fail for several reasons. Handle them as follows:
 
 ```python
 result = await fcm_provider.send_notification(device_token, notification)
@@ -483,7 +483,7 @@ Error: AUTHENTICATION_ERROR - Failed to authenticate with FCM
 
 ## Complete Example
 
-Here's a full working example:
+Full working example:
 
 ```python
 import asyncio
@@ -560,7 +560,7 @@ if __name__ == "__main__":
 5. Send a test notification
 6. Monitor and optimize
 
-**Need Help?**
+**References**
 - Firebase Documentation: https://firebase.google.com/docs/cloud-messaging
 - HOMEPOT Issues: https://github.com/brunel-opensim/homepot-client/issues
 

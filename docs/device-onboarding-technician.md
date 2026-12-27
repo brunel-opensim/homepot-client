@@ -13,9 +13,9 @@ Dashboard: `https://homepot.cabera.com` (same host)
 The login page has two tabs, **Engineer** and **Client**. Log in using the
 **Client** tab.
 
-This is not obvious, so here is why. The Engineer tab requires the login
-response to report `is_admin: true`, and technician accounts report
-`is_admin: false`. Logging in through the Engineer tab returns:
+The Engineer tab requires the login response to report `is_admin: true`,
+and technician accounts report `is_admin: false`. Logging in through the
+Engineer tab returns:
 
 > This account does not have Engineer access. Please use the Client tab to login.
 

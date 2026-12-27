@@ -275,9 +275,9 @@ The AI uses this data to:
 - **Optimize scheduling**: "Deploy at 9 AM (85% success rate) instead of 6 PM (45% success)"
 - **Recommend actions**: "High CPU + frequent errors → restart recommended"
 
-## Support
+## Diagnostics
 
-**Issues?** Contact the backend team or check:
+Check these resources when validation fails:
 - Backend logs: `backend/backend.log`
 - Database logs: `docker logs postgres` (if using Docker)
 - Validation report: `python -W ignore::DeprecationWarning backend/utils/validate_data_collection.py`
@@ -295,4 +295,4 @@ All checks passed! Data collection is healthy.
 **Storage needed:** ~500MB per day (varies by activity)
 **CPU usage:** 5-10% (background collection)
 
-If you hit any roadblocks, please reach out for assistance or preferably create a GitHub Issue!
+Report persistent failures through [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues).

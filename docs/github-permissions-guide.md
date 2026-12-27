@@ -2,7 +2,7 @@
 
 ## GitHub Repository Permissions Overview
 
-GitHub provides several permission levels for repository collaborators. Here's what each level allows:
+GitHub provides several permission levels for repository collaborators. Each level allows:
 
 ### 1. **Read** (Most Restrictive)
 **What they can do:**

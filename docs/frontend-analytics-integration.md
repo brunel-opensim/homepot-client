@@ -315,4 +315,4 @@ curl -X GET "http://localhost:8000/api/v1/metrics/user-activity?hours=1" \
 
 - **Documentation**: `docs/backend-analytics.md` (backend API details)
 - **API Endpoints**: Already deployed and tested
-- **Questions**: Contact Maziar (Brunel University)
+- **Contact**: Maziar (Brunel University)

@@ -456,7 +456,7 @@ python -m homepot.main
 - **Documentation**: Check the docs/ directory
 - **Issues**: [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/brunel-opensim/homepot-client/discussions)
-- **Contact**: Reach out to maintainers
+- **Collaboration**: See the [Collaboration Guide](collaboration-guide.md)
 
 ---
 

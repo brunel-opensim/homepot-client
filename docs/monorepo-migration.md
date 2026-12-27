@@ -94,6 +94,6 @@ GitHub Actions workflows updated to reflect new paths:
 - Frontend tests now run from `frontend/`
 - Scripts updated to work with new structure
 
-## Questions?
+## Further Reading
 
-See the main [README.md](https://github.com/brunel-opensim/homepot-client/blob/main/README.md) or contact the development team.
+See the main [README.md](https://github.com/brunel-opensim/homepot-client/blob/main/README.md) for setup and project links.

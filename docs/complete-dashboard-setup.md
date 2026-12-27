@@ -431,9 +431,9 @@ For production deployment, see:
 - **Running Locally**: `docs/running-locally.md`
 - **API Documentation**: `http://localhost:8000/docs` (when backend is running)
 
-## Support
+## Troubleshooting
 
-For issues or questions:
+Check these resources when setup issues occur:
 1. Check the troubleshooting section above
 2. Review the existing documentation in `/docs`
 3. Check GitHub issues

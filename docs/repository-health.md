@@ -253,7 +253,7 @@ If the health check flags legitimate files:
 1. Run local health check: `./scripts/check-repo-health.sh`
 2. Check workflow logs: `gh run view --log`
 3. Review this documentation
-4. Ask in team chat or create an issue
+4. Create an issue in the project repository
 
 ## Maintenance
 
@@ -293,4 +293,4 @@ git ls-files --ignored --exclude-standard
 
 ---
 
-*The repository health check system helps maintain HOMEPOT's code quality standards automatically. For questions or issues, see the troubleshooting section above or contact the team.*
+*The repository health check system enforces these checks automatically. See [Common Issues and Fixes](#common-issues-and-fixes) above.*

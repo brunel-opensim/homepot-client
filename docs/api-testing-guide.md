@@ -32,7 +32,7 @@ Before starting API testing:
 
 ## Testing Approach
 
-We'll test endpoints in this order:
+This guide tests endpoints in this order:
 1. **Health & Status** - Verify server is running
 2. **Sites Management** - List and manage sites
 3. **Agents** - Check POS simulators
@@ -997,7 +997,7 @@ After completing API testing:
 - [Database Guide](database-guide.md) - Database schema and queries
 - [Agent Simulation](agent-simulation.md) - POS agent simulator details
 
-## Questions or Issues?
+## Troubleshooting API Tests
 
 If you encounter problems during API testing:
 
@@ -1005,8 +1005,3 @@ If you encounter problems during API testing:
 2. Review server logs for errors
 3. Verify database is initialized
 4. Check [GitHub Issues](https://github.com/brunel-opensim/homepot-client/issues)
-5. Ask the team for help
-
----
-
-**Happy Testing!**

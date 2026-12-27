@@ -247,7 +247,7 @@ When reporting issues:
 
 ## Contact
 
-For questions about contributing, contact the project maintainers through GitHub or consortium communication channels.
+Contribution questions are handled through GitHub Discussions or consortium communication channels.
 
 ## Review System Test
 

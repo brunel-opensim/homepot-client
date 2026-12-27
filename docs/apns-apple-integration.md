@@ -409,7 +409,7 @@ for result in results:
 
 ## Error Handling
 
-APNs returns specific error codes. Here's how to handle them:
+APNs returns specific error codes. Handle them as follows:
 
 ### Common Error Codes
 
@@ -835,7 +835,7 @@ echo "*.pem" >> .gitignore
 
 ## Real-World Example
 
-Here's a complete example for a POS payment notification system:
+Complete example for a POS payment notification system:
 
 ```python
 import asyncio
@@ -999,7 +999,7 @@ Test your integration
 | **Silent notification** | `platform_data={"content_available": True}` |
 | **Badge update** | `platform_data={"badge": 5}` |
 
-### Need Help?
+### References
 
 - **APNs Documentation**: <https://developer.apple.com/documentation/usernotifications>
 - **Device Token Issues**: Check app permissions and environment

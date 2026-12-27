@@ -203,6 +203,6 @@ Potential additions for the future:
 - **License checking** - Verify dependency licenses
 - **E2E tests** - Playwright/Cypress integration
 
-## Questions?
+## Further Reading
 
-See the main workflow documentation at `.github/WORKFLOWS.md`
+See the main workflow documentation at `.github/WORKFLOWS.md`.

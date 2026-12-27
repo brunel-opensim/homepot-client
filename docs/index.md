@@ -149,4 +149,4 @@ Out of the box, HOMEPOT provides:
 
 ---
 
-*Ready to get started? Begin with the [Getting Started Guide](getting-started.md) for a 5-minute setup.*
+*Start with the [Getting Started Guide](getting-started.md) for a 5-minute setup.*
