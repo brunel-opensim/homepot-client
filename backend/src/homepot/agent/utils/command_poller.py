@@ -2084,6 +2084,27 @@ def _homepot_data_dir() -> str:
     return os.path.join(os.path.expanduser("~"), "Homepot")
 
 
+# Root LaunchDaemon supervisor/agent stdout log on macOS.
+_MACOS_SERVICE_LOG_PATH = Path("/Library/Logs/Homepot/agent-service.log")
+_MAX_SUPPORT_BUNDLE_FILE_BYTES = 5 * 1024 * 1024
+
+
+def _collect_macos_service_log(tmp_dir: str) -> None:
+    """Copy the macOS LaunchDaemon supervisor log into a support bundle."""
+    if not _MACOS_SERVICE_LOG_PATH.is_file():
+        return
+    try:
+        if _MACOS_SERVICE_LOG_PATH.stat().st_size > _MAX_SUPPORT_BUNDLE_FILE_BYTES:
+            return
+        dest_dir = os.path.join(tmp_dir, "homepot_data", "logs")
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.copy2(
+            _MACOS_SERVICE_LOG_PATH, os.path.join(dest_dir, "agent-service.log")
+        )
+    except (OSError, shutil.Error):
+        return
+
+
 # --- notify_user ------------------------------------------------------------
 
 
@@ -2245,6 +2266,9 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
                             shutil.copy2(src, os.path.join(dest_root, fname))
                         except (OSError, shutil.Error):
                             continue
+
+            if _is_macos_platform():
+                _collect_macos_service_log(tmp_dir)
 
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             zip_base = os.path.join(tempfile.gettempdir(), f"homepot-support-{stamp}")
