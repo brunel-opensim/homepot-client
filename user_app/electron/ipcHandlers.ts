@@ -38,12 +38,15 @@ import {
   managedElevationStatus,
 } from './managedElevation'
 import { getUpdateSnapshot, performUpdateCheck, runOneShotUpdate } from './updater'
-import type { LinuxAutostartEnvironment } from './launchAtLogin'
+import type { LinuxAutostartEnvironment, MacLaunchAgentEnvironment } from './launchAtLogin'
 
 interface IpcHandlerDeps {
   linuxAutostartEnv: () => LinuxAutostartEnvironment
   linuxAutostartSupported: () => boolean
   isLinuxAutostartEnabled: (env: LinuxAutostartEnvironment) => boolean
+  macLaunchAgentEnv: () => MacLaunchAgentEnvironment
+  macLaunchAgentSupported: () => boolean
+  isMacLaunchAgentEnabled: (env: MacLaunchAgentEnvironment) => boolean
   setLaunchAtLogin: (openAtLogin: boolean) => boolean
 }
 
@@ -150,6 +153,12 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
         supported,
       }
     }
+    if (process.platform === 'darwin' && deps.macLaunchAgentSupported()) {
+      return {
+        enabled: deps.isMacLaunchAgentEnabled(deps.macLaunchAgentEnv()),
+        supported: true,
+      }
+    }
     try {
       const settings = app.getLoginItemSettings()
       return { enabled: Boolean(settings.openAtLogin), supported: app.isPackaged }
@@ -161,10 +170,12 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
 
   ipcMain.handle('app:setLoginItemSettings', (_event, openAtLogin: boolean) => {
     const ok = deps.setLaunchAtLogin(Boolean(openAtLogin))
-    const enabled =
-      process.platform === 'linux'
-        ? deps.linuxAutostartSupported() && deps.isLinuxAutostartEnabled(deps.linuxAutostartEnv())
-        : Boolean(openAtLogin)
+    let enabled = Boolean(openAtLogin)
+    if (process.platform === 'linux') {
+      enabled = deps.linuxAutostartSupported() && deps.isLinuxAutostartEnabled(deps.linuxAutostartEnv())
+    } else if (process.platform === 'darwin' && deps.macLaunchAgentSupported()) {
+      enabled = deps.isMacLaunchAgentEnabled(deps.macLaunchAgentEnv())
+    }
     recordAppEvent('info', 'settings', `Launch at login ${enabled ? 'enabled' : 'disabled'}`)
     return { enabled, ok }
   })

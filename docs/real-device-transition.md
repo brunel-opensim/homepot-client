@@ -95,11 +95,16 @@ opens it.
 To close that gap, packaged builds of the User App register an OS launch-at-login
 entry (`user_app/electron/main.ts`):
 
-*   **macOS login item.** Packaged macOS builds use
-    `app.setLoginItemSettings`. macOS ignores the deprecated `openAsHidden`
-    flag on macOS 13+ (removed entirely in Electron 44), so the app owns the
-    hidden behavior: the window is created hidden (`show: false`) and a login
-    launch (`wasOpenedAtLogin`) stays in the tray until the operator opens it.
+*   **macOS LaunchAgent.** Packaged macOS builds write a per-user LaunchAgent
+    at `~/Library/LaunchAgents/com.homepot.agent.plist` with `RunAtLoad=true`
+    and `KeepAlive` (`SuccessfulExit=false`) so launchd starts the app hidden
+    at login (`--hidden`) and relaunches it after abnormal exits/crashes while
+    still allowing a normal Quit. The app owns the hidden behavior (`show:
+    false`) so a login launch stays in the tray until the operator opens it.
+    The LaunchAgent is refreshed on startup if the executable path changes.
+    When enabled from an already-running manual launch, the plist is installed
+    immediately and launchd begins supervising it at the next login (avoiding
+    a duplicate-instance launch while the current app is running).
 *   **Linux XDG autostart.** Packaged Linux builds write
     `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`)
     with `Exec="<AppImage or installed executable>" --hidden`. AppImage runs
@@ -113,15 +118,17 @@ entry (`user_app/electron/main.ts`):
     when `app.isPackaged` is true, so a development run never binds the raw
     `electron` binary as a startup entry.
 *   **Operator control.** Device Info → **Launch Settings → Start at login**
-    shows a toggle backed by the real OS state (macOS/Windows login item or the
-    Linux autostart entry), not a locally cached flag. Turning it off removes
-    the entry and the device returns to requiring a manual app launch after
-    reboot.
+    shows a toggle backed by the real OS state (macOS LaunchAgent, Windows
+    login item, or the Linux autostart entry), not a locally cached flag.
+    Turning it off removes the entry and the device returns to requiring a
+    manual app launch after reboot. Disabling from a launchd-managed macOS
+    session removes the plist without booting out the currently running app.
 
 **Recovery sequence after a reboot:**
 
-1. macOS runs the login item, or Linux starts the XDG autostart entry with
-   `--hidden` → the User App starts hidden in the tray.
+1. macOS launchd loads the LaunchAgent, or Linux starts the XDG autostart
+   entry with `--hidden` → the User App starts hidden in the tray. If the app
+   exits abnormally on macOS, launchd relaunches it with `ThrottleInterval=10`.
 2. `startDeviceAgentIfProvisioned` (`main.ts`) finds the stored device credentials
    under the user home directory (`~/.homepot/credentials`) and starts the agent.
 3. The agent re-registers / authenticates with the stored API key and resumes its

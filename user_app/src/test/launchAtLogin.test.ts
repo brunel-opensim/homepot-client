@@ -1,14 +1,19 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
   isLinuxAutostartEnabled,
+  isMacLaunchAgentEnabled,
   linuxAutostartExecutable,
   linuxAutostartPath,
+  macLaunchAgentPath,
   renderLinuxAutostartEntry,
+  renderMacLaunchAgentPlist,
   setLinuxAutostart,
+  setMacLaunchAgent,
   syncLinuxAutostartExecutable,
+  syncMacLaunchAgentExecutable,
 } from '../../electron/launchAtLogin'
 
 let root: string
@@ -91,5 +96,90 @@ describe('Linux XDG autostart', () => {
     const result = syncLinuxAutostartExecutable(env)
     expect(result).toEqual({ updated: false })
     expect(fs.existsSync(linuxAutostartPath(env))).toBe(false)
+  })
+})
+
+describe('macOS LaunchAgent KeepAlive', () => {
+  const executable = '/Applications/HOMEPOT Agent.app/Contents/MacOS/HOMEPOT Agent'
+
+  function macEnv(overrides: Record<string, unknown> = {}) {
+    return {
+      home: path.join(root, 'home'),
+      uid: 501,
+      executablePath: executable,
+      launchdManaged: false,
+      runLaunchctl: vi.fn(() => true),
+      ...overrides,
+    }
+  }
+
+  it('renders a hidden RunAtLoad KeepAlive plist with XML escaping', () => {
+    const plist = renderMacLaunchAgentPlist('/Applications/A & B "Agent"/bin')
+    expect(plist).toContain('<key>Label</key><string>com.homepot.agent</string>')
+    expect(plist).toContain('<string>/Applications/A &amp; B &quot;Agent&quot;/bin</string>')
+    expect(plist).toContain('<string>--hidden</string>')
+    expect(plist).toContain('<key>RunAtLoad</key><true/>')
+    expect(plist).toContain('<key>KeepAlive</key>')
+    expect(plist).toContain('<key>SuccessfulExit</key><false/>')
+    expect(plist).toContain('<key>HOMEPOT_LAUNCH_AGENT</key><string>1</string>')
+  })
+
+  it('installs the plist and enables the launchctl job', () => {
+    const env = macEnv()
+    const result = setMacLaunchAgent(true, env)
+    expect(result.ok).toBe(true)
+    expect(result.enabled).toBe(true)
+    expect(result.path).toBe(
+      path.join(root, 'home', 'Library', 'LaunchAgents', 'com.homepot.agent.plist'),
+    )
+    expect(macLaunchAgentPath(env)).toBe(result.path)
+    expect(isMacLaunchAgentEnabled(env)).toBe(true)
+    expect(fs.statSync(result.path).mode & 0o777).toBe(0o644)
+    expect(fs.readFileSync(result.path, 'utf8')).toContain(executable)
+    expect(env.runLaunchctl).toHaveBeenCalledWith(['enable', 'gui/501/com.homepot.agent'])
+  })
+
+  it('removes the plist and boots out non-launchd-managed jobs on disable', () => {
+    const env = macEnv()
+    setMacLaunchAgent(true, env)
+    const result = setMacLaunchAgent(false, env)
+    expect(result).toEqual({ ok: true, enabled: false, path: macLaunchAgentPath(env) })
+    expect(isMacLaunchAgentEnabled(env)).toBe(false)
+    expect(env.runLaunchctl).toHaveBeenCalledWith(['bootout', 'gui/501/com.homepot.agent'])
+  })
+
+  it('does not boot out the live job when disabling from a launchd-managed app', () => {
+    const env = macEnv({ launchdManaged: true })
+    setMacLaunchAgent(true, env)
+    env.runLaunchctl.mockClear()
+    const result = setMacLaunchAgent(false, env)
+    expect(result.ok).toBe(true)
+    expect(isMacLaunchAgentEnabled(env)).toBe(false)
+    expect(env.runLaunchctl).not.toHaveBeenCalled()
+  })
+
+  it('reports failures when writing the plist fails', () => {
+    const env = macEnv({ home: '/dev/null/not-a-directory' })
+    const result = setMacLaunchAgent(true, env)
+    expect(result.ok).toBe(false)
+    expect(result.error).toBeTruthy()
+  })
+
+  it('refreshes the executable path on startup while enabled', () => {
+    const env = macEnv()
+    setMacLaunchAgent(true, env)
+    const updated = syncMacLaunchAgentExecutable({
+      ...env,
+      executablePath: '/Applications/HOMEPOT Agent.app/Contents/MacOS/HOMEPOT Agent',
+    })
+    expect(updated).toEqual({ updated: false })
+    // Simulate a newer executable at another path.
+    fs.writeFileSync(macLaunchAgentPath(env), renderMacLaunchAgentPlist('/old/path'))
+    const refreshed = syncMacLaunchAgentExecutable(env)
+    expect(refreshed).toEqual({ updated: true })
+    expect(fs.readFileSync(macLaunchAgentPath(env), 'utf8')).toContain(executable)
+    expect(syncMacLaunchAgentExecutable({ ...env, home: path.join(root, 'other') })).toEqual({
+      updated: false,
+    })
   })
 })

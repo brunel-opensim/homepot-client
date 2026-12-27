@@ -185,13 +185,23 @@ macOS updates manually from the Downloads page.
 
 ### Device Recovery and Resilience
 
-Packaged builds of the User App register a **macOS login item**
-(`real-device-transition.md`):
+Packaged builds of the User App install a per-user **macOS LaunchAgent**
+(`~/Library/LaunchAgents/com.homepot.agent.plist`) with `RunAtLoad=true` and
+`KeepAlive` (`SuccessfulExit=false`):
 
 - Auto-enabled on first launch
-- Starts hidden in the tray
+- Starts hidden in the tray (`--hidden`)
+- Relaunches after abnormal exits/crashes with a 10-second throttle; a normal
+  Quit (exit 0) is not restarted
 - Source/dev checkouts are exempt (only when `app.isPackaged` is true)
-- Operator control via Device Info → Launch Settings → Start at login
+- The plist is refreshed on startup if the executable path changes
+- Operator control via Device Info → Launch Settings → Start at login; the
+  toggle reflects the real plist state
+- When enabled from an already-running manual launch, the plist is installed
+  immediately and launchd starts supervising at the next login rather than
+  spawning a duplicate instance
+- Disabling from a launchd-managed session removes the plist without killing
+  the running app; the change takes effect at the next login
 - Packaged app events live under `~/Homepot/app-events.json` alongside the
   agent data and are included in `collect_support_bundle`; dev runs keep
   Electron's userData directory
@@ -210,11 +220,11 @@ Additional resilience for the User App and agent on macOS:
 - **Graceful shutdown:** intentional stop writes the clean-shutdown marker and
   gives the agent the 35 s shutdown grace window so the final OFFLINE
   heartbeat can land.
-- **Remaining limitation:** the login item still starts only after a user logs
-  in. Pre-login boot resilience would require a root `LaunchDaemon` or a
-  login-session `LaunchAgent` with `KeepAlive`; that remains a separate
-  follow-up because it changes the privilege and quit semantics of the
-  desktop app.
+- **Remaining limitation:** the per-user LaunchAgent starts only after a user
+  logs in. Pre-login boot resilience would require a root
+  `/Library/LaunchDaemons` service running the agent before any GUI session;
+  that remains a separate follow-up because it changes the privilege and
+  install semantics of the agent.
 
 ---
 

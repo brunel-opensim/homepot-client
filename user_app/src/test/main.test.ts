@@ -99,6 +99,15 @@ const mocks = vi.hoisted(() => {
     syncLinuxAutostartExecutable: vi.fn((): { updated?: boolean; error?: string } => ({
       updated: false,
     })),
+    isMacLaunchAgentEnabled: vi.fn(() => true),
+    setMacLaunchAgent: vi.fn((): { ok: boolean; enabled: boolean; path: string; error?: string } => ({
+      ok: true,
+      enabled: true,
+      path: '/plist',
+    })),
+    syncMacLaunchAgentExecutable: vi.fn((): { updated?: boolean; error?: string } => ({
+      updated: false,
+    })),
     repairStaleElevationOnStartup: vi.fn(async () => {}),
     configureUpdater: vi.fn(),
     getAvailableUpdateVersion: vi.fn((): string | null => null),
@@ -236,8 +245,11 @@ vi.mock('../../electron/ipcHandlers', () => ({
 
 vi.mock('../../electron/launchAtLogin', () => ({
   isLinuxAutostartEnabled: mocks.isLinuxAutostartEnabled,
+  isMacLaunchAgentEnabled: mocks.isMacLaunchAgentEnabled,
   setLinuxAutostart: mocks.setLinuxAutostart,
+  setMacLaunchAgent: mocks.setMacLaunchAgent,
   syncLinuxAutostartExecutable: mocks.syncLinuxAutostartExecutable,
+  syncMacLaunchAgentExecutable: mocks.syncMacLaunchAgentExecutable,
 }))
 
 vi.mock('../../electron/managedElevation', () => ({
@@ -289,6 +301,8 @@ beforeEach(() => {
   mocks.getSourceResourcePath.mockReturnValue('/source/resources/icon.png')
   mocks.setLinuxAutostart.mockReturnValue({ ok: true })
   mocks.syncLinuxAutostartExecutable.mockReturnValue({ updated: false })
+  mocks.setMacLaunchAgent.mockReturnValue({ ok: true, enabled: true, path: '/plist' })
+  mocks.syncMacLaunchAgentExecutable.mockReturnValue({ updated: false })
   mocks.nativeImage.createFromPath.mockReturnValue({ resize: vi.fn(() => ({ resized: true })) })
   mocks.nativeImage.createEmpty.mockReturnValue({ empty: true })
   setPlatform(originalPlatform)
@@ -447,7 +461,11 @@ describe('electron main startup', () => {
       'installation',
       'Installation completed; HOMEPOT Agent launched for the first time',
     )
-    expect(mocks.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: true })
+    expect(mocks.setMacLaunchAgent).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ executablePath: process.execPath }),
+    )
+    expect(mocks.app.setLoginItemSettings).not.toHaveBeenCalled()
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
       'info',
       'settings',
