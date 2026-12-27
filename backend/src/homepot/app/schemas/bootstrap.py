@@ -1,9 +1,10 @@
 """Pydantic schemas for device bootstrap provisioning."""
 
 from datetime import datetime
+import re
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class BootstrapProvisionRequest(BaseModel):
@@ -64,6 +65,61 @@ class BootstrapKeyResponse(BaseModel):
 
     bootstrap_key: str
     message: str
+
+
+class BootstrapKeyEmailRequest(BaseModel):
+    """Request schema for emailing site enrolment details to a device owner."""
+
+    recipient_email: EmailStr = Field(
+        ..., description="Email address of the device owner"
+    )
+    download_path: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Relative installer path under /downloads/",
+    )
+    device_label: Optional[str] = Field(
+        default=None,
+        max_length=100,
+        description="Optional owner or device label included in the email",
+    )
+    custom_message: Optional[str] = Field(
+        default=None,
+        max_length=1000,
+        description="Optional short message from the technician",
+    )
+
+    @field_validator("download_path")
+    @classmethod
+    def validate_download_path(cls, value: str) -> str:
+        """Require one safe relative file path under /downloads/."""
+        path = value.strip()
+        if (
+            not re.fullmatch(r"/downloads/[A-Za-z0-9][A-Za-z0-9._+-]*", path)
+            or ".." in path
+        ):
+            raise ValueError(
+                "download_path must be a relative file path under /downloads/"
+            )
+        return path
+
+    @field_validator("device_label", "custom_message")
+    @classmethod
+    def trim_optional_text(cls, value: Optional[str]) -> Optional[str]:
+        """Trim optional text fields and treat blank values as absent."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class BootstrapKeyEmailResponse(BaseModel):
+    """Response schema after sending enrolment details by email."""
+
+    recipient_email: EmailStr
+    download_path: str
+    device_label: Optional[str] = None
 
 
 class BootstrapVerificationRequest(BaseModel):

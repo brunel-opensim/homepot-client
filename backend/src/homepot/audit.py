@@ -28,6 +28,7 @@ class AuditEventType(str, Enum):
     SITE_CREATED = "site_created"
     SITE_UPDATED = "site_updated"
     SITE_DELETED = "site_deleted"
+    BOOTSTRAP_KEY_EMAILED = "bootstrap_key_emailed"
 
     # Device management
     DEVICE_CREATED = "device_created"
