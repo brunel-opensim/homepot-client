@@ -8,8 +8,11 @@ The launchd job runs the frozen ``homepot-agent`` binary with
   relaunches the job,
 * treats a clean exit (0) and remote unpair (43) as terminal so launchd's
   ``KeepAlive``/``SuccessfulExit=false`` does not restart them,
-* clears the local identity files on remote unpair so the device does not keep
-  retrying revoked credentials before any user logs in.
+* clears the local identity files and removes the LaunchDaemon plist on remote
+  unpair so the device does not keep retrying revoked credentials before any
+  user logs in,
+* waits without crash-looping if the agent config is missing/not readable yet
+  (for example before the app regenerates it after login).
 
 The supervisor mirrors the Windows service wrapper
 (``backend/utils/homepot_agent_service_frozen.py``) for the macOS native
@@ -33,6 +36,10 @@ _SHUTDOWN_GRACE_S = 30
 # POSIX identity directory used by the agent when running as root
 # (``identity.py`` prefers /var/lib/homepot when writable).
 _POSIX_IDENTITY_DIR = Path("/var/lib/homepot")
+# macOS system LaunchDaemon plist installed by homepot-ctl.
+_MACOS_LAUNCH_DAEMON_PLIST = Path(
+    "/Library/LaunchDaemons/com.homepot.agent.service.plist"
+)
 
 
 class _HeartbeatState:
@@ -114,6 +121,18 @@ def _clear_identity_files(config_path: Optional[Path]) -> None:
                 file=sys.stderr,
                 flush=True,
             )
+
+
+def _remove_launch_daemon_plist() -> None:
+    """Remove the installed macOS LaunchDaemon plist after remote unpair."""
+    try:
+        _MACOS_LAUNCH_DAEMON_PLIST.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"homepot-agent-service: could not remove LaunchDaemon plist: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def _resolve_config_path(config_path: Optional[Path]) -> Optional[Path]:
@@ -220,6 +239,16 @@ def run_service_supervisor(
     should relaunch the job (crash, ``restart_agent`` or hang).
     """
     resolved_config = _resolve_config_path(config_path)
+    if resolved_config is not None and not resolved_config.exists():
+        # The app regenerates the config on login. Exit cleanly instead of
+        # launch-looping with a missing config (launchd KeepAlive only
+        # restarts non-zero exits); the next app launch re-installs and starts
+        # the job.
+        print(
+            "homepot-agent-service: agent config missing; waiting for the app",
+            flush=True,
+        )
+        return 0
     marker_path = clean_marker_path or _clean_shutdown_marker_path()
     env: Dict[str, str] = dict(os.environ)
     env["HOMEPOT_AGENT_HEARTBEAT"] = "1"
@@ -275,8 +304,9 @@ def run_service_supervisor(
         return 0
     if code == _UNPAIRED_EXIT_CODE:
         _clear_identity_files(resolved_config)
+        _remove_launch_daemon_plist()
         print(
-            "homepot-agent-service: agent unpaired; identity files removed",
+            "homepot-agent-service: agent unpaired; identity files and LaunchDaemon removed",
             flush=True,
         )
         return 0

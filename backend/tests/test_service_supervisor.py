@@ -112,6 +112,9 @@ def test_unpaired_exit_clears_identity_and_exits_cleanly(monkeypatch, tmp_path):
     for file_path in machine_files:
         file_path.write_text("x", encoding="utf-8")
     monkeypatch.setattr(service_supervisor, "_POSIX_IDENTITY_DIR", identity_dir)
+    plist_path = tmp_path / "com.homepot.agent.service.plist"
+    plist_path.write_text("<plist/>", encoding="utf-8")
+    monkeypatch.setattr(service_supervisor, "_MACOS_LAUNCH_DAEMON_PLIST", plist_path)
 
     child = FakePopen(code=43)
     _patch_popen(monkeypatch, child)
@@ -126,6 +129,25 @@ def test_unpaired_exit_clears_identity_and_exits_cleanly(monkeypatch, tmp_path):
     )
     for file_path in files + machine_files:
         assert not file_path.exists()
+    assert not plist_path.exists()
+
+
+def test_missing_config_exits_cleanly_without_spawning(monkeypatch, tmp_path):
+    """A missing config waits for the app instead of crash-looping launchd."""
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("supervisor should not spawn without a config")
+
+    monkeypatch.setattr(service_supervisor.subprocess, "Popen", fail_if_called)
+
+    assert (
+        service_supervisor.run_service_supervisor(
+            agent_command=["/fake/agent"],
+            config_path=tmp_path / "missing" / "agent-config.json",
+            clean_marker_path=tmp_path / "marker",
+        )
+        == 0
+    )
 
 
 def test_stop_event_marks_clean_shutdown_and_terminates_child(monkeypatch, tmp_path):
