@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { escapeXml } from './xmlEscape'
 
 export interface LinuxAutostartEnvironment {
   home?: string
@@ -143,15 +144,6 @@ function macLaunchAgentDir(env: MacLaunchAgentEnvironment = {}): string {
 /** Path of the per-user macOS LaunchAgent plist for HOMEPOT Agent. */
 export function macLaunchAgentPath(env: MacLaunchAgentEnvironment = {}): string {
   return path.join(macLaunchAgentDir(env), MAC_LAUNCH_AGENT_FILENAME)
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
 }
 
 /**

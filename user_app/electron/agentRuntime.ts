@@ -14,6 +14,7 @@ import {
   AGENT_IPC_PORT,
   readOrCreateAgentIpcToken,
   startServiceCommandExecutor,
+  wakeServiceAgent,
 } from './agentService'
 import {
   AGENT_CONFIG_FILE,
@@ -458,7 +459,15 @@ export async function startDeviceAgentIfProvisioned(): Promise<void> {
  * its service model handles local recovery separately.
  */
 export function wakeAgent(reason: string): boolean {
-  if (agentServiceRunning()) return false
+  if (agentServiceRunning()) {
+    if (process.platform !== 'darwin') return false
+    if (wakeServiceAgent()) {
+      recordAppEvent('info', 'agent', `Device agent wake signal sent after ${reason}`)
+      return true
+    }
+    recordAppEvent('warning', 'agent', `Device agent wake signal failed after ${reason}`)
+    return false
+  }
   if (!agentProcess) return false
   lastAgentHeartbeat = Date.now()
   if (process.platform === 'win32') return false

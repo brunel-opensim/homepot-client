@@ -19,8 +19,9 @@ Complements [Offline Resilience](device-offline-resilience.md) and the
 ## Non-goals (for now)
 
 - Linux (the packaged User App uses an XDG autostart login entry; a systemd
-  user/system service remains future work) and macOS (login item today; future
-  LaunchDaemon) — this doc is Windows-first.
+  user/system service remains future work). macOS pre-login boot resilience is
+  implemented with a native LaunchDaemon (see below); this doc remains
+  Windows-first for the service protocol details.
 - Retiring the Electron child-process model entirely: it remains the fallback
   for source/dev checkouts and for devices without the service.
 
@@ -226,6 +227,58 @@ Concretely:
 This supersedes the earlier "app-action queue" idea: `update_app`/`rollback_app`/
 `notify_user` already flow through the existing command IPC pending queue, so no
 new queue is needed.
+
+## macOS LaunchDaemon (pre-login resilience)
+
+macOS uses the same service-mode command protocol without pywin32: a root
+`launchd` job runs the bundled frozen `homepot-agent` binary directly with
+`--service-supervisor`.
+
+- **Plist and install:** packaged builds stage a plist rendered by
+  `user_app/electron/launchDaemon.ts` and install it through the existing
+  managed-elevation helper:
+  `sudo -n homepot-ctl install-agent-service <staged-plist>` (requires the
+  owner's Manage device grant; the plist lands at
+  `/Library/LaunchDaemons/com.homepot.agent.service.plist`).
+- **Supervisor:** `backend/src/homepot/agent/utils/service_supervisor.py`
+  starts the real agent child with `HOMEPOT_AGENT_HEARTBEAT=1`, tracks
+  `__HOMEPOT_AGENT_ALIVE__`, and returns non-zero to launchd on crash,
+  `restart_agent` (42), or a 60 s heartbeat stall. Clean exit (0) and remote
+  unpair (43) exit 0 so `KeepAlive` (`SuccessfulExit=false`) does not restart
+  them; unpair clears the known local identity files first.
+- **Identity and IPC:** the plist points `HOMEPOT_AGENT_CONFIG` at the app's
+  service-mode config (`~/.homepot/agent/agent-config.json`, `0o600`) with
+  `ipc_enabled: true`, `command_consumer: "app"`, and the stable `ipc_token`.
+  The app detects the loaded job with
+  `launchctl print system/com.homepot.agent.service`, skips spawning its own
+  child agent, and drains the same IPC pending queue for app-executed commands.
+  The app executor adds macOS handling for `lock_screen` and POSIX
+  `stop_program`.
+- **Lifecycle:** the job is installed when Manage is granted (and re-checked at
+  app launch), removed first on unpair or Manage revoke, stopped before
+  updates, and woken after sleep/network changes through
+  `sudo -n homepot-ctl wake-agent-service` (launchd PID → `SIGUSR1`).
+- **Clean stop:** launchd sends `SIGTERM`; the supervisor writes the
+  clean-shutdown marker, terminates the child gracefully (plist
+  `ExitTimeOut=45`), and exits 0.
+
+### macOS LaunchDaemon test plan
+
+1. Grant Manage device, relaunch the app, and confirm
+   `launchctl print system/com.homepot.agent.service` shows the running job.
+2. Reboot and do not log in (disk unlocked); the device reports online from the
+   pre-login agent.
+3. `sudo kill -9 <agent pid>`; launchd relaunches the supervisor/agent within
+   the throttle interval and the device returns online.
+4. Launch the app after login; confirm it uses service mode and only one agent
+   process/heartbeat stream exists.
+5. Issue `notify_user`, `lock_screen`, `start_program`, `stop_program`,
+   `update_app`; the app executor handles them over IPC.
+6. Revoke Manage or unpair; confirm the plist and job are removed before the
+   elevation helper is uninstalled and the child agent/model resumes as
+   appropriate.
+7. On a source checkout (no packaged helper) the child-process model still
+   works.
 
 ## Build order
 

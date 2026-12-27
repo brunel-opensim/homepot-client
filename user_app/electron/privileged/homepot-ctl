@@ -10,27 +10,39 @@
 # The agent invokes operations via non-interactive sudo:
 #     sudo -n /usr/local/homepot/homepot-ctl run restart
 #     sudo -n /usr/local/homepot/homepot-ctl run exec < script.sh
+# macOS LaunchDaemon lifecycle (fixed verbs, no free-form arguments):
+#     sudo -n /usr/local/homepot/homepot-ctl install-agent-service <staged-plist>
+#     sudo -n /usr/local/homepot/homepot-ctl stop-agent-service
+#     sudo -n /usr/local/homepot/homepot-ctl uninstall-agent-service
+#     sudo -n /usr/local/homepot/homepot-ctl wake-agent-service
 # Provisioning / teardown of the sudoers drop-in is done by the same helper:
 #     sudo -n /usr/local/homepot/homepot-ctl deprovision
 #
 # HOMEPOT_ELEVATION_ROOT redirects all paths (used by tests and packaging).
 set -eu
 
+SERVICE_LABEL="com.homepot.agent.service"
+
 if [ -n "${HOMEPOT_ELEVATION_ROOT:-}" ]; then
   BASE="$HOMEPOT_ELEVATION_ROOT"
   SUDOERS_DIR="$BASE/sudoers.d"
   ALLOWLIST="$BASE/allowlist.json"
+  PLIST_DIR="$BASE/LaunchDaemons"
+  LOG_DIR="$BASE/Logs"
 else
   BASE="/usr/local/homepot"
   SUDOERS_DIR="/etc/sudoers.d"
   ALLOWLIST="/etc/homepot/allowlist.json"
+  PLIST_DIR="/Library/LaunchDaemons"
+  LOG_DIR="/Library/Logs/Homepot"
 fi
 
 CTL="$BASE/homepot-ctl"
 DROPIN="$SUDOERS_DIR/homepot"
+SERVICE_PLIST="$PLIST_DIR/$SERVICE_LABEL.plist"
 
 usage() {
-  echo "usage: $0 {status|ensure-allowlist|run <op>|deprovision}" >&2
+  echo "usage: $0 {status|ensure-allowlist|run <op>|deprovision|install-agent-service <plist>|stop-agent-service|uninstall-agent-service|wake-agent-service}" >&2
   exit 2
 }
 
@@ -106,6 +118,66 @@ cmd_deprovision() {
   rm -f "$DROPIN" "$ALLOWLIST"
 }
 
+cmd_install_agent_service() {
+  require_root
+  [ "$#" -eq 1 ] || usage
+  src="$1"
+  [ -f "$src" ] || {
+    echo "homepot-ctl: staged plist not found: $src" >&2
+    exit 2
+  }
+  if command -v plutil >/dev/null 2>&1; then
+    if ! plutil -lint "$src" >/dev/null 2>&1; then
+      echo "homepot-ctl: staged plist is not valid: $src" >&2
+      exit 2
+    fi
+  fi
+  if ! grep -q "<key>Label</key><string>$SERVICE_LABEL</string>" "$src"; then
+    echo "homepot-ctl: staged plist has the wrong Label (expected $SERVICE_LABEL)" >&2
+    exit 2
+  fi
+  mkdir -p "$PLIST_DIR" "$LOG_DIR"
+  install -m 0644 "$src" "$SERVICE_PLIST"
+  chown root:wheel "$SERVICE_PLIST" 2>/dev/null || chown root:root "$SERVICE_PLIST" 2>/dev/null || true
+  chmod 0644 "$SERVICE_PLIST"
+  chown root:wheel "$LOG_DIR" 2>/dev/null || chown root:root "$LOG_DIR" 2>/dev/null || true
+  chmod 0755 "$LOG_DIR"
+  launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  attempt=1
+  while ! launchctl bootstrap system "$SERVICE_PLIST" >/dev/null 2>&1; do
+    if [ "$attempt" -ge 5 ]; then
+      echo "homepot-ctl: could not load LaunchDaemon $SERVICE_PLIST" >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+  launchctl enable "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  echo "agent service installed and started"
+}
+
+cmd_stop_agent_service() {
+  require_root
+  launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  echo "agent service stopped"
+}
+
+cmd_uninstall_agent_service() {
+  require_root
+  launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  rm -f "$SERVICE_PLIST"
+  echo "agent service removed"
+}
+
+cmd_wake_agent_service() {
+  require_root
+  pid="$(launchctl print "system/$SERVICE_LABEL" 2>/dev/null | awk '/pid = / { print $3; exit }')"
+  if [ -n "$pid" ]; then
+    kill -USR1 "$pid" 2>/dev/null || true
+  fi
+  echo "agent wake signal sent"
+}
+
 [ "$#" -ge 1 ] || usage
 verb="$1"
 shift
@@ -114,5 +186,9 @@ case "$verb" in
   ensure-allowlist) cmd_ensure_allowlist ;;
   run) cmd_run "$@" ;;
   deprovision) cmd_deprovision ;;
+  install-agent-service) cmd_install_agent_service "$@" ;;
+  stop-agent-service) cmd_stop_agent_service ;;
+  uninstall-agent-service) cmd_uninstall_agent_service ;;
+  wake-agent-service) cmd_wake_agent_service ;;
   *) usage ;;
 esac

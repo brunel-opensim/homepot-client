@@ -48,6 +48,7 @@ import {
   installManagedElevation,
   managedElevationStatus,
   repairStaleElevationOnStartup,
+  runPosixElevationOp,
   runWindowsElevationOp,
 } from '../../electron/managedElevation'
 
@@ -732,5 +733,48 @@ describe('repairStaleElevationOnStartup', () => {
       'Elevation repaired automatically',
     )
     fs.rmSync(cooldownFile, { recursive: true, force: true })
+  })
+})
+
+describe('runPosixElevationOp', () => {
+  it('runs a fixed helper op with sudo -n and returns stdout', async () => {
+    setPlatform('darwin')
+    createInstalledFiles()
+    setExecFile((command, args, callback) => {
+      expect(command).toBe('sudo')
+      expect(args).toEqual(['-n', installedCtl(), 'wake-agent-service'])
+      callback(null, 'done', '')
+    })
+
+    await expect(runPosixElevationOp('wake-agent-service')).resolves.toEqual({
+      ok: true,
+      stdout: 'done',
+      stderr: '',
+    })
+  })
+
+  it('reports missing helper, Windows, and helper error output', async () => {
+    setPlatform('win32')
+    expect(await runPosixElevationOp('wake-agent-service')).toMatchObject({
+      ok: false,
+      error: 'POSIX elevation is not available on Windows',
+    })
+
+    setPlatform('linux')
+    expect(await runPosixElevationOp('wake-agent-service')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('homepot-ctl is not installed'),
+    })
+
+    createInstalledFiles()
+    setExecFile((_command, _args, callback) => {
+      callback(Object.assign(new Error('exit 1'), { stderr: 'denied\n' }), '', 'denied\n')
+    })
+    await expect(runPosixElevationOp('install-agent-service', ['/tmp/x.plist'])).resolves.toEqual({
+      ok: false,
+      stdout: '',
+      stderr: 'denied\n',
+      error: 'denied',
+    })
   })
 })

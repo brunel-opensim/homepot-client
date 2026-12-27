@@ -220,11 +220,56 @@ Additional resilience for the User App and agent on macOS:
 - **Graceful shutdown:** intentional stop writes the clean-shutdown marker and
   gives the agent the 35 s shutdown grace window so the final OFFLINE
   heartbeat can land.
-- **Remaining limitation:** the per-user LaunchAgent starts only after a user
-  logs in. Pre-login boot resilience would require a root
-  `/Library/LaunchDaemons` service running the agent before any GUI session;
-  that remains a separate follow-up because it changes the privilege and
-  install semantics of the agent.
+
+### Pre-login LaunchDaemon (Manage-gated)
+
+With the owner's **Manage device** grant (`root_access`) and the managed
+elevation helper installed, packaged macOS builds also install a root
+LaunchDaemon at `/Library/LaunchDaemons/com.homepot.agent.service.plist`
+through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
+
+- The LaunchDaemon runs the bundled frozen `homepot-agent` binary with
+  `--service-supervisor` at boot, before any user logs in, and loads the
+  service-mode config (`ipc_enabled: true`, `command_consumer: app`, stable IPC
+  token) written by the app to `~/.homepot/agent/agent-config.json`.
+- The POSIX supervisor mirrors the Windows service host: it tracks the agent's
+  `__HOMEPOT_AGENT_ALIVE__` heartbeat (60 s timeout), exits non-zero on crashes,
+  `restart_agent` (42), or hangs so launchd `KeepAlive`
+  (`SuccessfulExit=false`) relaunches it; a clean exit (0) and remote unpair
+  (43) stop cleanly. On remote unpair it removes the known local identity files
+  so the device does not keep retrying revoked credentials before login.
+- The LaunchDaemon is installed as soon as Manage is granted (and re-checked at
+  app launch), then removed first on unpair or when Manage is revoked (before
+  the elevation helper is uninstalled). Install failures are logged and the app
+  keeps the child-process agent model.
+- The LaunchDaemon and the per-user LaunchAgent have distinct roles: the
+  LaunchDaemon owns the agent process pre-login, while the LaunchAgent starts
+  the Electron tray UI hidden at login. When the app starts it checks
+  `launchctl print system/com.homepot.agent.service`; if the job is loaded it
+  skips spawning its own child agent, writes the service-mode config, and
+  drains the local IPC command queue for app-executed commands (`update_app`,
+  `rollback_app`, `notify_user`, `lock_screen`, `start_program`,
+  `stop_program`). Every other command is executed locally by the root agent
+  after the existing backend permission gate.
+- On resume from sleep or a network change, the app wakes the root agent with
+  `sudo -n homepot-ctl wake-agent-service` (the helper resolves the launchd PID
+  and sends `SIGUSR1`), exercising the same keep-alive reset as child mode.
+- Launchd output for the service is written to
+  `/Library/Logs/Homepot/agent-service.log`.
+
+**Pros and cons of the root LaunchDaemon**
+
+- Pros: the device heartbeats and polls commands at the boot/login screen
+  before any user session exists; crash/hang recovery is launchd-driven and
+  independent of the UI.
+- Cons: the agent process runs as root rather than as the logged-in user. The
+  owner's Monitor/Manage toggles and backend `device_permissions` still gate
+  every command, and installation requires the existing one-time managed
+  elevation prompt, but a device-local admin sees a privileged daemon they did
+  not install by hand. Revoking Manage or unpairing removes it.
+- Limitation: macOS cannot start any file-backed daemon until the boot volume
+  is available (and, with FileVault, until a user unlocks the disk at preboot),
+  so the LaunchDaemon is not a pre-unlock firmware agent.
 
 ---
 

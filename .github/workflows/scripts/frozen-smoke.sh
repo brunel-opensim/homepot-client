@@ -37,6 +37,25 @@ else
   exit 1
 fi
 
+if [ "${os}" != "windows-latest" ]; then
+  # The macOS LaunchDaemon runs the frozen binary in supervisor mode; make sure
+  # that entry point is bundled and can spawn the real agent child.
+  "${agent}" --service-supervisor >/tmp/homepot-agent-supervisor-smoke.log 2>&1 &
+  supervisor_pid=$!
+  sleep 6
+  if kill -0 "${supervisor_pid}" 2>/dev/null; then
+    kill -TERM "${supervisor_pid}" 2>/dev/null || true
+    wait "${supervisor_pid}" 2>/dev/null || true
+    echo "frozen homepot-agent supervisor smoke OK"
+  else
+    wait "${supervisor_pid}" || true
+    echo "frozen homepot-agent supervisor crashed during boot" >&2
+    echo "--- homepot-agent supervisor log ---" >&2
+    cat /tmp/homepot-agent-supervisor-smoke.log >&2
+    exit 1
+  fi
+fi
+
 "${emulator}" --help >/dev/null
 echo "frozen homepot-emulator smoke OK"
 
