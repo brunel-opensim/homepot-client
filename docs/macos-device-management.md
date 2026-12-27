@@ -245,7 +245,11 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   `restart_agent` (42), or hangs so launchd `KeepAlive`
   (`SuccessfulExit=false`) relaunches it; a clean exit (0) and remote unpair
   (43) stop cleanly. On remote unpair it removes the known local identity files
-  so the device does not keep retrying revoked credentials before login.
+  and the installed LaunchDaemon plist so the device does not keep retrying
+  revoked credentials or crash-loop at the next boot before login. If the
+  agent config is missing or not yet readable (for example before the app
+  regenerates it after login), the supervisor exits cleanly and waits for the
+  app to start it again instead of launch-looping.
 - The LaunchDaemon is installed as soon as Manage is granted (and re-checked at
   app launch), then removed first on unpair or when Manage is revoked (before
   the elevation helper is uninstalled). The `homepot-ctl deprovision` helper

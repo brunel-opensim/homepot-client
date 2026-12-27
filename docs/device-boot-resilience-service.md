@@ -245,7 +245,9 @@ macOS uses the same service-mode command protocol without pywin32: a root
   `__HOMEPOT_AGENT_ALIVE__`, and returns non-zero to launchd on crash,
   `restart_agent` (42), or a 60 s heartbeat stall. Clean exit (0) and remote
   unpair (43) exit 0 so `KeepAlive` (`SuccessfulExit=false`) does not restart
-  them; unpair clears the known local identity files first.
+  them; unpair clears the known local identity files and removes the installed
+  LaunchDaemon plist first. A missing config exits cleanly and waits for the
+  app to regenerate it rather than launch-looping.
 - **Identity and IPC:** the plist points `HOMEPOT_AGENT_CONFIG` at the app's
   service-mode config (`~/.homepot/agent/agent-config.json`, `0o600`) with
   `ipc_enabled: true`, `command_consumer: "app"`, and the stable `ipc_token`.
