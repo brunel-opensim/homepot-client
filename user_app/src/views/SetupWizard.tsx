@@ -37,23 +37,13 @@ async function detectOS(): Promise<string> {
   try {
     const dna = await window.electronAPI?.device.dna()
     if (dna?.platform) {
-      const detected = nativeOSDetails(dna.platform, dna.release || '')
+      const detected = nativeOSDetails(dna.platform, dna.release || '', dna.productVersion)
       if (detected) return detected
     }
   } catch {
     // Fall back to browser detection if the native bridge is unavailable.
   }
   return browserOSDetails()
-}
-
-// A sensible device type default for the host OS (used when the user leaves
-// the Device Type unset). Desktop OSes map to a desktop; Android POS to a POS
-// terminal; iOS to a tablet.
-function defaultDeviceTypeFor(os: string): string {
-  const lower = os.toLowerCase()
-  if (lower.includes('android')) return 'pos'
-  if (lower.includes('ios')) return 'tablet'
-  return 'desktop'
 }
 
 interface ThemeSelectOption {
@@ -286,8 +276,23 @@ function Step1() {
     return () => { cancelled = true }
   }, [])
 
-  const family = deviceOs === 'auto' || deviceOs === 'web' ? null : osFamilyFromDetails(deviceOs)
+  // Filter role choices by the OS that will actually be submitted. While the
+  // selector is on Auto-detect, use the detected OS so macOS/Windows/Linux/
+  // Android all present the same taxonomy-driven list instead of every role.
+  const effectiveOs =
+    deviceOs === 'auto' ? detectedOs : deviceOs === 'web' ? null : deviceOs
+  const family = osFamilyFromDetails(effectiveOs)
   const roles = rolesForFamily(catalog, family)
+  const roleKeys = roles.map((role) => role.key)
+
+  const handleOsChange = (nextOs: string) => {
+    setDeviceOs(nextOs)
+    const nextFamily = osFamilyFromDetails(nextOs === 'auto' ? detectedOs : nextOs)
+    const nextRoles = rolesForFamily(catalog, nextFamily)
+    if (deviceType && !nextRoles.some((role) => role.key === deviceType)) {
+      setDeviceType('')
+    }
+  }
 
   useEffect(() => {
     if (!siteId.trim() || !bootstrapKey.trim()) return
@@ -334,7 +339,11 @@ function Step1() {
 
   const handleNext = async () => {
     const resolvedOs = deviceOs === 'auto' ? await detectOS() : deviceOs
-    const resolvedType = deviceType || defaultDeviceTypeFor(resolvedOs)
+    const allowedRoles = rolesForFamily(catalog, osFamilyFromDetails(resolvedOs))
+    const resolvedType = allowedRoles.some((role) => role.key === deviceType)
+      ? deviceType
+      : ''
+    if (!resolvedType) return
     setSetupState({ siteId, deviceName, deviceType: resolvedType, deviceOs: resolvedOs, bootstrapKey, backendUrl: setupState.backendUrl })
     navigate('/method')
   }
@@ -409,13 +418,19 @@ function Step1() {
 
       <ThemeSelect
         id="setup-device-type"
-        label="Device Type"
+        label="Device Role"
+        required
         value={deviceType}
         onChange={setDeviceType}
         options={[
-          { value: '', label: '-' },
+          { value: '', label: 'Select a role' },
           ...roles.map(role => ({ value: role.key, label: role.label })),
         ]}
+        hint={
+          family
+            ? 'Roles are filtered for the selected or detected operating system.'
+            : 'Choose a role for this device.'
+        }
       />
 
       <ThemeSelect
@@ -423,14 +438,19 @@ function Step1() {
         label="Operating System"
         required
         value={deviceOs}
-        onChange={setDeviceOs}
+        onChange={handleOsChange}
         options={setupOsOptions(deviceOs)}
         hint={setupOsHint(deviceOs, detectedOs)}
       />
 
       <button
         onClick={handleNext}
-        disabled={credentialStatus !== 'verified' || nameStatus !== 'available'}
+        disabled={
+          credentialStatus !== 'verified'
+          || nameStatus !== 'available'
+          || !deviceType
+          || !roleKeys.includes(deviceType)
+        }
         className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors"
       >
         Next →
@@ -444,14 +464,14 @@ function ReviewSummary({
   emulatorLabel,
   siteId,
   deviceName,
-  deviceType,
+  deviceRoleLabel,
   deviceOs,
 }: {
   useEmulator: boolean | null
   emulatorLabel: string
   siteId: string
   deviceName: string
-  deviceType: string
+  deviceRoleLabel: string
   deviceOs: string
 }) {
   return (
@@ -477,8 +497,8 @@ function ReviewSummary({
         <span className="text-slate-200 font-medium">{deviceName || '—'}</span>
       </div>
       <div className="flex justify-between">
-        <span className="text-slate-400">Device Type</span>
-        <span className="text-slate-200 font-medium capitalize">{formatDeviceType(deviceType)}</span>
+        <span className="text-slate-400">Device Role</span>
+        <span className="text-slate-200 font-medium">{deviceRoleLabel}</span>
       </div>
       <div className="flex justify-between">
         <span className="text-slate-400">Operating System</span>
@@ -543,6 +563,9 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
   const androidShell = isAndroidAppShell()
 
   const legacyType = roleToLegacyType(deviceType, catalog)
+  const deviceRoleLabel =
+    catalog?.roles?.find((role) => role.key === deviceType)?.label
+    || formatDeviceType(deviceType)
 
   function markCredentialsSaved() {
     setProvisionedLocally(true)
@@ -627,6 +650,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
       bootstrap_key: bootstrapKey,
       device_name: deviceName || 'My Device',
       device_type: legacyType,
+      device_role: deviceType,
       os_details: deviceOs,
     }
     const d = await bootstrapProvision(reqBody)
@@ -694,7 +718,7 @@ function ReviewStep({ onBack }: { onBack: () => void }) {
         emulatorLabel={selectedEmulator?.label ?? emulatorType}
         siteId={siteId}
         deviceName={deviceName}
-        deviceType={deviceType}
+        deviceRoleLabel={deviceRoleLabel}
         deviceOs={deviceOs}
       />
 

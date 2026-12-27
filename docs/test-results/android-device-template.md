@@ -71,7 +71,7 @@ filled report. Copy this file to
 |---|------|----------|-----------|-------|
 | 3.1 | App installs and launches on Android | App opens without crash | | |
 | 3.2 | SetupWizard detects Android OS | OS field shows Android | | |
-| 3.3 | Default device type for Android | POS terminal | | |
+| 3.3 | Device Role options for Android | Filtered list (POS Terminal, Tablet, Phone) with explicit selection required | | |
 | 3.4 | Provisioning with Site ID and Bootstrap Key | Device created and provisioned | | |
 | 3.5 | Home dashboard shows status and telemetry | Status ring and gauges populated | | |
 | 3.6 | Device Info shows OS and version | Android version and app version | | |

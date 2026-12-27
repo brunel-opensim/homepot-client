@@ -31,7 +31,7 @@ export default function ClaimDevice() {
       try {
         const dna = await window.electronAPI?.device?.dna?.()
         if (dna?.platform) {
-          detected = nativeOSDetails(dna.platform, dna.release || '')
+          detected = nativeOSDetails(dna.platform, dna.release || '', dna.productVersion)
         }
       } catch {
         // Fall back to browser detection if the native bridge is unavailable.

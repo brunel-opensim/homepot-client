@@ -595,6 +595,61 @@ class TestDevEmulatorBootstrapKey:
         assert resp.json()["data"]["available"] is True
 
 
+class TestBootstrapProvisionTaxonomy:
+    """Bootstrap provisioning accepts explicit taxonomy roles and validates them."""
+
+    def test_bootstrap_provision_accepts_explicit_device_role(
+        self, client: TestClient, seeded_db: Any
+    ) -> None:
+        """An explicit role wins over the legacy device_type mapping."""
+        key = _generate_bootstrap_key(client)
+        resp = client.post(
+            "/api/v1/devices/bootstrap-provision",
+            json={
+                "site_id": "smoke-site-001",
+                "bootstrap_key": key,
+                "device_name": "MacBook Role Test",
+                "device_type": "desktop",
+                "device_role": "laptop",
+                "os_details": "macOS 27.3.1",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        device_id = resp.json()["data"]["device_id"]
+
+        db = homepot.database.SessionLocal()
+        try:
+            from homepot.models import Device
+
+            device = db.query(Device).filter(Device.device_id == device_id).first()
+            assert device is not None
+            assert device.device_type == "desktop"
+            assert device.device_role == "laptop"
+            assert device.os_family == "macos"
+            assert device.management_mode == "agent"
+        finally:
+            db.close()
+
+    def test_bootstrap_provision_rejects_invalid_role_for_os(
+        self, client: TestClient, seeded_db: Any
+    ) -> None:
+        """An explicit role unsupported on the reported OS returns 422."""
+        key = _generate_bootstrap_key(client)
+        resp = client.post(
+            "/api/v1/devices/bootstrap-provision",
+            json={
+                "site_id": "smoke-site-001",
+                "bootstrap_key": key,
+                "device_name": "Invalid Role Test",
+                "device_type": "pos_terminal",
+                "device_role": "phone",
+                "os_details": "macOS 27.3.1",
+            },
+        )
+        assert resp.status_code == 422, resp.text
+        assert "role_not_supported_on_os" in resp.text
+
+
 class TestBootstrapKeyRetrieval:
     """Site bootstrap keys are stored encrypted and can be re-displayed."""
 

@@ -1,4 +1,5 @@
 import { app, ipcMain } from 'electron'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import { MAX_APP_LOG_ENTRIES, readAppLog, recordAppEvent } from './appLog'
@@ -46,13 +47,28 @@ interface IpcHandlerDeps {
   setLaunchAtLogin: (openAtLogin: boolean) => boolean
 }
 
+function readMacProductVersion(): string | undefined {
+  if (process.platform !== 'darwin') return undefined
+  try {
+    const version = execFileSync('/usr/bin/sw_vers', ['-productVersion'], {
+      encoding: 'utf8',
+      timeout: 2000,
+    }).trim()
+    return /^\d+(?:\.\d+)*$/.test(version) ? version : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function readDeviceDna(): {
   hostname: string
   platform: NodeJS.Platform
   release: string
   mac: string
   ip: string
+  productVersion?: string
 } {
+  const productVersion = readMacProductVersion()
   const interfaces = os.networkInterfaces()
   let mac = '00:00:00:00:00:00'
   let ip = '127.0.0.1'
@@ -73,6 +89,7 @@ function readDeviceDna(): {
     release: os.release(),
     mac,
     ip,
+    ...(productVersion ? { productVersion } : {}),
   }
 }
 

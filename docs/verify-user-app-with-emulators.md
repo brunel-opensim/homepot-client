@@ -328,6 +328,7 @@ the platform/release to a human-readable string:
 | win32 | 6.0.x | Windows Vista |
 | win32 | 5.x | Windows XP |
 | win32 | (no build number) | Windows |
+| darwin (any with `sw_vers`) | current | `macOS <ProductVersion>` from `/usr/bin/sw_vers -productVersion` |
 | darwin | 24.x | macOS 15 (Sequoia) |
 | darwin | 23.x | macOS 14 (Sonoma) |
 | darwin | 22.x | macOS 13 (Ventura) |

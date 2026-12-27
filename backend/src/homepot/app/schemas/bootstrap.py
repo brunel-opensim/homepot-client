@@ -4,7 +4,17 @@ from datetime import datetime
 import re
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+from homepot.app.schemas.device_taxonomy import ROLE_LABELS, validate_role_os
+from homepot.app.schemas.os_capabilities import os_family
 
 
 class BootstrapProvisionRequest(BaseModel):
@@ -18,6 +28,10 @@ class BootstrapProvisionRequest(BaseModel):
     device_type: str = Field(
         default="pos_terminal", description="Device type for provisioning"
     )
+    device_role: Optional[str] = Field(
+        None,
+        description="Explicit taxonomy role (for example pos, laptop, tablet)",
+    )
     os_details: Optional[str] = Field(
         None, description="Operating system name and version reported by the device"
     )
@@ -25,6 +39,18 @@ class BootstrapProvisionRequest(BaseModel):
         "physical",
         description="Source of the device: 'physical' for real hardware, 'emulator' for emulated devices",
     )
+
+    @model_validator(mode="after")
+    def validate_device_role_for_os(self) -> "BootstrapProvisionRequest":
+        """Reject an explicit role that is not valid for the reported OS."""
+        if not self.device_role:
+            return self
+        family = os_family(self.os_details)
+        if family:
+            validate_role_os(self.device_role, family)
+        elif self.device_role not in ROLE_LABELS:
+            raise ValueError("unknown_role")
+        return self
 
     model_config = ConfigDict(
         json_schema_extra={

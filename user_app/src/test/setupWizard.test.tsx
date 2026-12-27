@@ -78,7 +78,7 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByPlaceholderText('Enter your Site ID'), { target: { value: 'site-001' } })
   fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
   fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-  selectThemeOption(/Device Type/, 'POS Terminal')
+  selectThemeOption(/Device Role/, 'POS Terminal')
 }
 
 async function proceedToMethod() {
@@ -126,19 +126,60 @@ describe('SetupWizard Step 1', () => {
     expect(screen.queryByText('Hostname')).not.toBeInTheDocument()
   })
 
-  it('shows a neutral "-" option first in the themed Device Type list', () => {
+  it('shows a Select a role placeholder first in the themed Device Role list', () => {
     renderSetup()
-    const deviceType = screen.getByRole('button', { name: /Device Type/ })
-    expect(deviceType).toHaveTextContent('-')
-    fireEvent.click(deviceType)
-    expect(screen.getAllByRole('option')[0]).toHaveTextContent('-')
+    const deviceRole = screen.getByRole('button', { name: /Device Role/ })
+    expect(deviceRole).toHaveTextContent('Select a role')
+    fireEvent.click(deviceRole)
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Select a role')
   })
 
-  it('offers Phone as an Android device type', () => {
+  it('offers Phone as an Android device role', () => {
     renderSetup()
     selectThemeOption(/Operating System/, 'Android')
-    fireEvent.click(screen.getByRole('button', { name: /Device Type/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Device Role/ }))
     expect(screen.getByRole('option', { name: 'Phone' })).toBeInTheDocument()
+  })
+
+  it('requires an explicit device role before Next is enabled', async () => {
+    renderSetup()
+    fireEvent.change(screen.getByPlaceholderText('Enter your Site ID'), { target: { value: 'site-001' } })
+    fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
+    expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
+    expect(await screen.findByText('Name available')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+  })
+
+  it('clears an invalid role when the operating system changes', async () => {
+    renderSetup()
+    selectThemeOption(/Operating System/, 'Android')
+    selectThemeOption(/Device Role/, 'Phone')
+    expect(screen.getByRole('button', { name: /Device Role/ })).toHaveTextContent('Phone')
+    selectThemeOption(/Operating System/, 'macOS')
+    expect(screen.getByRole('button', { name: /Device Role/ })).toHaveTextContent('Select a role')
+  })
+
+  it('filters device roles using the auto-detected macOS family', async () => {
+    window.electronAPI = {
+      device: {
+        dna: vi.fn().mockResolvedValue({
+          hostname: 'macbook',
+          platform: 'darwin',
+          release: '27.3.0',
+          productVersion: '27.3.1',
+          mac: '00:00:00:00:00:00',
+          ip: '127.0.0.1',
+        }),
+      },
+    } as unknown as NonNullable<Window['electronAPI']>
+    renderSetup()
+    expect(await screen.findByText('Detected: macOS 27.3.1')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Device Role/ }))
+    expect(screen.getByRole('option', { name: 'Laptop' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Desktop' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Phone' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Tablet' })).not.toBeInTheDocument()
   })
 
   it('defaults Operating System to Auto-detect', () => {
@@ -168,7 +209,7 @@ describe('SetupWizard Step 1', () => {
     expect(screen.getByPlaceholderText('e.g. Device-001')).toBeEnabled()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
     expect(next).toBeDisabled()
-    selectThemeOption(/Device Type/, 'POS Terminal')
+    selectThemeOption(/Device Role/, 'POS Terminal')
     expect(next).toBeDisabled()
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     expect(next).toBeEnabled()
@@ -196,7 +237,7 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    selectThemeOption(/Device Type/, 'POS Terminal')
+    selectThemeOption(/Device Role/, 'POS Terminal')
     expect(next).toBeDisabled()
     expect(await screen.findByText(/already in use/)).toBeInTheDocument()
     expect(next).toBeDisabled()
@@ -238,7 +279,7 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    selectThemeOption(/Device Type/, 'POS Terminal')
+    selectThemeOption(/Device Role/, 'POS Terminal')
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     expect(
       await screen.findByText(/Detected: Android/i),
@@ -270,7 +311,7 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    selectThemeOption(/Device Type/, 'POS Terminal')
+    selectThemeOption(/Device Role/, 'POS Terminal')
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
@@ -296,7 +337,7 @@ describe('SetupWizard Step 1', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your Bootstrap Key'), { target: { value: 'bk-abc123' } })
     expect(await screen.findByText('Site credentials verified')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('e.g. Device-001'), { target: { value: 'Device-001' } })
-    selectThemeOption(/Device Type/, 'POS Terminal')
+    selectThemeOption(/Device Role/, 'POS Terminal')
     expect(await screen.findByText('Name available')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /next/i }))
     expect(await screen.findByText('Setup Method')).toBeInTheDocument()
@@ -485,6 +526,8 @@ describe('SetupWizard Emulator Review', () => {
         site_id: 'site-001',
         bootstrap_key: 'bk-abc123',
         device_name: 'Device-001',
+        device_type: 'pos_terminal',
+        device_role: 'pos',
       })
       expect(localStorage.getItem('homepot_device_id')).toBe('DEVICE-REAL-1')
     } finally {
@@ -582,7 +625,7 @@ describe('SetupWizard Emulator Review', () => {
     const addSpy = vi.spyOn(document, 'addEventListener')
     const removeSpy = vi.spyOn(document, 'removeEventListener')
     try {
-      fireEvent.click(screen.getByRole('button', { name: /Device Type/ }))
+      fireEvent.click(screen.getByRole('button', { name: /Device Role/ }))
       const pointerListener = addSpy.mock.calls.find(([type]) => type === 'pointerdown')
       const keyListener = addSpy.mock.calls.find(([type]) => type === 'keydown')
       expect(pointerListener).toBeTruthy()
