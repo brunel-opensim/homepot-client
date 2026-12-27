@@ -248,8 +248,13 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   so the device does not keep retrying revoked credentials before login.
 - The LaunchDaemon is installed as soon as Manage is granted (and re-checked at
   app launch), then removed first on unpair or when Manage is revoked (before
-  the elevation helper is uninstalled). Install failures are logged and the app
-  keeps the child-process agent model.
+  the elevation helper is uninstalled). The `homepot-ctl deprovision` helper
+  also removes the LaunchDaemon plist and boots out the system job on Darwin,
+  covering remote Manage revocations where the root agent reconciles the OS
+  elevation itself. When the app observes the service stop while device
+  credentials are still present, it resumes the unprivileged child agent in
+  Monitor-only mode instead of wiping the enrolment. Install failures are
+  logged and the app keeps the child-process agent model.
 - The LaunchDaemon and the per-user LaunchAgent have distinct roles: the
   LaunchDaemon owns the agent process pre-login, while the LaunchAgent starts
   the Electron tray UI hidden at login. When the app starts it checks

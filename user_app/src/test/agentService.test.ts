@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     AGENT_IPC_TOKEN_FILE: '/machine/homepot/agent/ipc-token',
     CREDENTIALS_DIR: '/home/tester/.homepot',
   },
+  readCredentialsFile: vi.fn(),
   managedElevationStatus: vi.fn(),
   runWindowsElevationOp: vi.fn(),
   runPosixElevationOp: vi.fn(),
@@ -80,6 +81,7 @@ vi.mock('../../electron/credentials', () => ({
   get CREDENTIALS_DIR() {
     return mocks.paths.CREDENTIALS_DIR
   },
+  readCredentialsFile: (...args: unknown[]) => mocks.readCredentialsFile(...args),
 }))
 
 vi.mock('../../electron/managedElevation', () => ({
@@ -100,6 +102,7 @@ interface ServiceModule {
   configureAgentService: (hooks: {
     writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
     notifyDeviceUnpaired: () => void
+    resumeChildAgent?: () => void
   }) => void
   agentServiceRunning: (force?: boolean) => boolean
   agentServiceInstalled: () => boolean
@@ -473,6 +476,37 @@ describe('agentService command executor', () => {
       { force: true },
     )
     expect(notifyDeviceUnpaired).toHaveBeenCalledTimes(1)
+  })
+
+  it('resumes the child agent when the service stops but credentials remain', async () => {
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('stopped')
+    })
+    mocks.fetch.mockRejectedValue(new Error('ipc down'))
+    mocks.readCredentialsFile.mockReturnValue({
+      device_id: 'dev-1',
+      api_key: 'key-1',
+      enrollment_method: 'self-enrolled',
+    })
+    const resumeChildAgent = vi.fn()
+    const notifyDeviceUnpaired = vi.fn()
+    service.configureAgentService({ writeAgentConfig: vi.fn(), notifyDeviceUnpaired, resumeChildAgent })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+    }
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Agent service stopped but device credentials remain; resuming child agent',
+    )
+    expect(resumeChildAgent).toHaveBeenCalledTimes(1)
+    expect(notifyDeviceUnpaired).not.toHaveBeenCalled()
+    expect(mocks.fs.rmSync).not.toHaveBeenCalledWith(mocks.paths.AGENT_DIR, expect.anything())
   })
 
   it('mints a token and sets the abort header when calling agent IPC', async () => {

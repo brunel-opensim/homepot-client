@@ -258,6 +258,9 @@ macOS uses the same service-mode command protocol without pywin32: a root
   app launch), removed first on unpair or Manage revoke, stopped before
   updates, and woken after sleep/network changes through
   `sudo -n homepot-ctl wake-agent-service` (launchd PID → `SIGUSR1`).
+  `homepot-ctl deprovision` removes the Darwin plist and boots out the job as
+  part of elevation teardown so remote Manage revocation also stops the root
+  daemon; the app then resumes the child agent because credentials remain.
 - **Clean stop:** launchd sends `SIGTERM`; the supervisor writes the
   clean-shutdown marker, terminates the child gracefully (plist
   `ExitTimeOut=45`), and exits 0.
