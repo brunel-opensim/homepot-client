@@ -220,7 +220,11 @@ Additional resilience for the User App and agent on macOS:
   sleep, then sends `SIGUSR1` to the child agent on resume. A
   network-interface watcher also sends `SIGUSR1` on Wi-Fi/Ethernet/VPN/DHCP
   changes. The agent handles `SIGUSR1` by resetting its HTTP keep-alive pool
-  and waking heartbeat, command-poll, and retry-flush loops immediately.
+  and waking heartbeat, command-poll, and retry-flush loops immediately. In
+  addition, the agent watchdog detects a wall-clock jump after a host
+  sleep/hibernate and triggers the same connection reset and loop wake even
+  when no Electron power monitor is running (for example, the pre-login
+  LaunchDaemon or a standalone agent).
 - **Graceful shutdown:** intentional stop writes the clean-shutdown marker and
   gives the agent the 35 s shutdown grace window so the final OFFLINE
   heartbeat can land.

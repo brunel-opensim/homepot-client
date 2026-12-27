@@ -1,6 +1,7 @@
 """Tests for Android network-change wake and HTTP connection reset."""
 
 import asyncio
+import logging
 import signal
 from typing import Any, Dict, List
 from unittest.mock import AsyncMock, patch
@@ -339,3 +340,103 @@ def test_request_push_wake_still_works_without_callback() -> None:
 
     asyncio.run(run())
     reset_push_wake_state()
+
+
+def test_watchdog_detects_sleep_gap_and_requests_wake(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A wall-clock jump across sleep wakes the runtime without Electron."""
+    caplog.set_level(logging.INFO)
+    wakes: List[bool] = []
+
+    async def run() -> None:
+        shutdown = asyncio.Event()
+        clock = {"now": 100.0}
+        waits = {"count": 0}
+
+        async def fake_wait(_interval: float, event: asyncio.Event) -> None:
+            waits["count"] += 1
+            if waits["count"] == 1:
+                clock["now"] += 30.0
+            else:
+                event.set()
+
+        monkeypatch.setattr(rda, "_wait_with_shutdown", fake_wait)
+        monkeypatch.setattr(rda, "emit_agent_event", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(
+            rda, "request_push_wake", lambda: wakes.append(True) or True
+        )
+        await rda._watchdog_loop(
+            shutdown,
+            interval=10,
+            _now=lambda: clock["now"],
+        )
+
+    asyncio.run(run())
+    assert wakes == [True]
+    assert "System sleep/resume detected" in caplog.text
+
+
+def test_watchdog_skips_wake_for_normal_ticks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Normal interval waits do not trigger the sleep/resume wake path."""
+    wakes: List[bool] = []
+
+    async def run() -> None:
+        shutdown = asyncio.Event()
+        clock = {"now": 100.0}
+        waits = {"count": 0}
+
+        async def fake_wait(interval: float, event: asyncio.Event) -> None:
+            waits["count"] += 1
+            if waits["count"] == 1:
+                clock["now"] += interval
+            else:
+                event.set()
+
+        monkeypatch.setattr(rda, "_wait_with_shutdown", fake_wait)
+        monkeypatch.setattr(rda, "emit_agent_event", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(
+            rda, "request_push_wake", lambda: wakes.append(True) or True
+        )
+        await rda._watchdog_loop(
+            shutdown,
+            interval=10,
+            _now=lambda: clock["now"],
+        )
+
+    asyncio.run(run())
+    assert wakes == []
+
+
+def test_watchdog_tolerates_sleep_wake_signal_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing wake callback is logged and the watchdog loop continues."""
+
+    async def run() -> None:
+        shutdown = asyncio.Event()
+        clock = {"now": 100.0}
+        waits = {"count": 0}
+
+        async def fake_wait(_interval: float, event: asyncio.Event) -> None:
+            waits["count"] += 1
+            if waits["count"] == 1:
+                clock["now"] += 30.0
+            else:
+                event.set()
+
+        def broken_wake() -> bool:
+            raise RuntimeError("wake broke")
+
+        monkeypatch.setattr(rda, "_wait_with_shutdown", fake_wait)
+        monkeypatch.setattr(rda, "emit_agent_event", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(rda, "request_push_wake", broken_wake)
+        await rda._watchdog_loop(
+            shutdown,
+            interval=10,
+            _now=lambda: clock["now"],
+        )
+
+    asyncio.run(run())

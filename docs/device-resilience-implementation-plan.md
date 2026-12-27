@@ -181,7 +181,10 @@ highest-value change and the natural first PR.
   heartbeat, command-poll, and retry-flush loops. `powerMonitor` suspend pauses
   the hang watchdog and resume resets its deadline so sleep is not treated as a
   hang. A network-interface fingerprint watcher catches Wi-Fi/Ethernet/VPN/DHCP
-  changes. Windows continues to use its service/push path.
+  changes. The agent watchdog also detects a wall-clock jump across host
+  sleep/hibernate and triggers the same reset/wake without Electron, covering
+  the macOS pre-login LaunchDaemon and standalone runs. Windows continues to
+  use its service/push path.
 - **Files:** `user_app/electron/main.ts`, `user_app/electron/agentRuntime.ts`,
   `user_app/electron/networkMonitor.ts`,
   `backend/src/homepot/agent/real_device_agent.py`.
