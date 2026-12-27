@@ -55,7 +55,9 @@ const mocks = vi.hoisted(() => {
     isPackaged: true,
     getAppPath: vi.fn(() => '/app'),
     setLoginItemSettings: vi.fn(),
-    getLoginItemSettings: vi.fn(() => ({ wasOpenedAtLogin: false })),
+    getLoginItemSettings: vi.fn(
+      (): { wasOpenedAtLogin?: boolean; openAtLogin?: boolean } => ({ wasOpenedAtLogin: false }),
+    ),
     getVersion: vi.fn(() => '0.3.66'),
     setAppUserModelId: vi.fn(),
     dock: { setBadge: vi.fn() } as { setBadge: (badge: string) => void } | null,
@@ -433,6 +435,132 @@ describe('electron main startup', () => {
     setPlatform('win32')
     mocks.appHandlers['window-all-closed']!()
     expect(mocks.app.quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('migrates a legacy macOS login item to the LaunchAgent and clears the old item', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.isMacLaunchAgentEnabled.mockReturnValueOnce(false)
+    mocks.app.getLoginItemSettings.mockReturnValue({
+      wasOpenedAtLogin: false,
+      openAtLogin: true,
+    })
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.setMacLaunchAgent).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ executablePath: process.execPath }),
+    )
+    expect(mocks.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: false })
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'settings',
+      'Migrated macOS start-at-login from login item to LaunchAgent',
+    )
+  })
+
+  it('keeps the legacy login item when LaunchAgent migration fails', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.isMacLaunchAgentEnabled.mockReturnValueOnce(false)
+    mocks.setMacLaunchAgent.mockReturnValueOnce({
+      ok: false,
+      enabled: false,
+      path: '/plist',
+      error: 'disk full',
+    })
+    mocks.app.getLoginItemSettings.mockReturnValue({
+      wasOpenedAtLogin: false,
+      openAtLogin: true,
+    })
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'settings',
+      'Failed to migrate macOS login item to LaunchAgent: disk full',
+    )
+    expect(mocks.app.setLoginItemSettings).not.toHaveBeenCalled()
+  })
+
+  it('removes a stale legacy login item when the LaunchAgent is already installed', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.isMacLaunchAgentEnabled.mockReturnValue(true)
+    mocks.app.getLoginItemSettings.mockReturnValue({
+      wasOpenedAtLogin: false,
+      openAtLogin: true,
+    })
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.setMacLaunchAgent).not.toHaveBeenCalled()
+    expect(mocks.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: false })
+  })
+
+  it('clears a legacy login item when toggling macOS start at login', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    await importMain()
+    mocks.readyCallback!()
+
+    const deps = mocks.registerIpcHandlers.mock.calls[0][0] as {
+      setLaunchAtLogin: (openAtLogin: boolean) => boolean
+    }
+    mocks.setMacLaunchAgent.mockClear()
+    mocks.app.setLoginItemSettings.mockClear()
+    mocks.app.getLoginItemSettings.mockReturnValue({
+      wasOpenedAtLogin: false,
+      openAtLogin: true,
+    })
+    expect(deps.setLaunchAtLogin(false)).toBe(true)
+    expect(mocks.setMacLaunchAgent).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ executablePath: process.execPath }),
+    )
+    expect(mocks.app.setLoginItemSettings).toHaveBeenCalledWith({ openAtLogin: false })
+  })
+
+  it('logs legacy macOS login item read and clear failures without throwing', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.isMacLaunchAgentEnabled.mockReturnValue(true)
+    await importMain()
+    mocks.readyCallback!()
+
+    const deps = mocks.registerIpcHandlers.mock.calls[0][0] as {
+      setLaunchAtLogin: (openAtLogin: boolean) => boolean
+    }
+    mocks.app.getLoginItemSettings.mockImplementationOnce(() => {
+      throw new Error('read failed')
+    })
+    expect(deps.setLaunchAtLogin(true)).toBe(true)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'settings',
+      'Failed to read legacy macOS login item: Error: read failed',
+    )
+
+    mocks.app.getLoginItemSettings.mockReturnValue({
+      wasOpenedAtLogin: false,
+      openAtLogin: true,
+    })
+    mocks.app.setLoginItemSettings.mockImplementationOnce(() => {
+      throw new Error('clear failed')
+    })
+    expect(deps.setLaunchAtLogin(false)).toBe(true)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'settings',
+      'Failed to remove legacy macOS login item: Error: clear failed',
+    )
   })
 
   it('uses dev server URL and source icon in development windows', async () => {

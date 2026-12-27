@@ -110,6 +110,23 @@ function macLaunchAgentSupported(): boolean {
   return process.platform === 'darwin' && app.isPackaged
 }
 
+function legacyMacLoginItemEnabled(): boolean | null {
+  try {
+    return Boolean(app.getLoginItemSettings().openAtLogin)
+  } catch (error) {
+    recordAppEvent('warning', 'settings', `Failed to read legacy macOS login item: ${String(error)}`)
+    return null
+  }
+}
+
+function clearLegacyMacLoginItem(): void {
+  try {
+    app.setLoginItemSettings({ openAtLogin: false })
+  } catch (error) {
+    recordAppEvent('warning', 'settings', `Failed to remove legacy macOS login item: ${String(error)}`)
+  }
+}
+
 function setMacLaunchAtLogin(openAtLogin: boolean): boolean {
   if (!macLaunchAgentSupported()) return false
   const result = setMacLaunchAgent(Boolean(openAtLogin), macLaunchAgentEnv())
@@ -119,8 +136,14 @@ function setMacLaunchAtLogin(openAtLogin: boolean): boolean {
       'settings',
       `Failed to update launch-at-login setting: ${result.error ?? 'unknown error'}`,
     )
+    return false
   }
-  return result.ok
+  // Older releases registered an Electron login item; the LaunchAgent is now
+  // the source of truth for Start at login, so clear any stale legacy entry.
+  if (legacyMacLoginItemEnabled() === true) {
+    clearLegacyMacLoginItem()
+  }
+  return true
 }
 
 function setDesktopLaunchAtLogin(openAtLogin: boolean): boolean {
@@ -399,6 +422,25 @@ function syncMacLaunchAgentOnStartup(): void {
   }
 }
 
+function migrateMacLoginItemOnStartup(): void {
+  if (!macLaunchAgentSupported()) return
+  if (legacyMacLoginItemEnabled() !== true) return
+  const env = macLaunchAgentEnv()
+  if (!isMacLaunchAgentEnabled(env)) {
+    const result = setMacLaunchAgent(true, env)
+    if (!result.ok) {
+      recordAppEvent(
+        'warning',
+        'settings',
+        `Failed to migrate macOS login item to LaunchAgent: ${result.error ?? 'unknown error'}`,
+      )
+      return
+    }
+    recordAppEvent('info', 'settings', 'Migrated macOS start-at-login from login item to LaunchAgent')
+  }
+  clearLegacyMacLoginItem()
+}
+
 function configurePlatformStartup(): void {
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.homepot.agent')
@@ -406,6 +448,7 @@ function configurePlatformStartup(): void {
   applySourceAppIcon()
   syncLinuxAutostartOnStartup()
   syncMacLaunchAgentOnStartup()
+  migrateMacLoginItemOnStartup()
 }
 
 function enableLaunchAtLoginOnFirstLaunch(): void {
