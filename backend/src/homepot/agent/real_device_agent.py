@@ -20,7 +20,7 @@ import ssl
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, Optional, cast
 
 import httpx
 
@@ -1703,6 +1703,7 @@ async def _watchdog_loop(
     _sd_notify: Any = None,  # injected by tests
     client: Optional[httpx.AsyncClient] = None,
     config: Optional[Dict[str, Any]] = None,
+    _now: Optional[Callable[[], float]] = None,  # injected by tests
 ) -> None:
     """Periodically notify systemd that the agent is alive (``WATCHDOG=1``).
 
@@ -1722,8 +1723,28 @@ async def _watchdog_loop(
             pass
 
     _reported_stale: set = set()
+    # Detect a wall-clock jump across a host sleep/hibernate even when no
+    # Electron powerMonitor is attached (macOS pre-login LaunchDaemon or
+    # standalone/Linux runs). A normal tick returns after ~interval seconds;
+    # a much larger gap means the process was suspended (or the event loop was
+    # stalled), so reset stale HTTP connections and wake the runtime loops.
+    now_fn = _now or time.time
+    last_tick_wall = now_fn()
+    sleep_wake_gap_seconds = 5.0
 
     while not shutdown_event.is_set():
+        now_wall = now_fn()
+        if (now_wall - last_tick_wall) > (interval + sleep_wake_gap_seconds):
+            logger.info(
+                "System sleep/resume detected during watchdog wait; waking agent loops"
+            )
+            try:
+                request_push_wake()
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 - wake failure must not kill watchdog
+                logger.warning("Sleep/resume wake signal failed: %s", exc)
+        last_tick_wall = now_wall
         try:
             if sd_notify is not None:
                 sd_notify("WATCHDOG=1")
