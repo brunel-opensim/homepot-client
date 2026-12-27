@@ -174,6 +174,9 @@ interface RuntimeModule {
   killAgent: () => void
   startDeviceAgentIfProvisioned: () => Promise<void>
   startAgentHangWatcher: () => void
+  wakeAgent: (reason: string) => boolean
+  handleSystemSuspend: () => void
+  handleSystemResume: () => void
 }
 
 let createdChildren: FakeChild[] = []
@@ -188,6 +191,7 @@ function createChild(options: { killed?: boolean; killThrows?: boolean } = {}): 
     killed: options.killed ?? false,
     kill: vi.fn(() => {
       if (options.killThrows) throw new Error('kill failed')
+      return true
     }),
     unref: vi.fn(),
     stdoutHandlers,
@@ -713,5 +717,75 @@ describe('agent child lifecycle', () => {
       'agent',
       'Device agent appears hung (no heartbeat); force-restarting',
     )
+  })
+
+  it('wakes the agent with SIGUSR1 and ignores unsupported/service modes', () => {
+    const originalPlatform = process.platform
+    try {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+      setCreds({ device_id: 'dev-1', api_key: 'key-1', device_name: 'POS' })
+      mocks.fs.existsSync.mockReturnValue(true)
+      runtime.startAgentProcess()
+      const child = createdChildren[0]
+      mocks.recordAppEvent.mockClear()
+
+      expect(runtime.wakeAgent('system-resume')).toBe(true)
+      expect(child.kill).toHaveBeenCalledWith('SIGUSR1')
+      expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+        'info',
+        'agent',
+        'Device agent wake signal sent after system-resume',
+      )
+
+      mocks.agentServiceRunning.mockReturnValue(true)
+      expect(runtime.wakeAgent('network-change')).toBe(false)
+
+      mocks.agentServiceRunning.mockReturnValue(false)
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+      expect(runtime.wakeAgent('network-change')).toBe(false)
+      expect(child.kill).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+    }
+  })
+
+  it('pauses the hang watchdog during sleep and wakes the agent on resume', () => {
+    setCreds({ device_id: 'dev-1', api_key: 'key-1', device_name: 'POS' })
+    mocks.fs.existsSync.mockReturnValue(true)
+    runtime.startAgentHangWatcher()
+    runtime.startAgentProcess()
+    const child = createdChildren[0]
+    mocks.recordAppEvent.mockClear()
+    child.kill.mockClear()
+
+    runtime.handleSystemSuspend()
+    vi.advanceTimersByTime(120000)
+    expect(child.kill).not.toHaveBeenCalledWith('SIGKILL')
+
+    runtime.handleSystemResume()
+    expect(child.kill).toHaveBeenCalledWith('SIGUSR1')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'System suspend detected; pausing agent hang watchdog',
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'System resumed; checking device agent',
+    )
+  })
+
+  it('starts a provisioned agent on resume when none is running', () => {
+    const originalPlatform = process.platform
+    try {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+      setCreds({ device_id: 'dev-1', api_key: 'key-1', device_name: 'POS' })
+      mocks.fs.existsSync.mockReturnValue(true)
+      runtime.handleSystemResume()
+      expect(mocks.spawn).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+    }
   })
 })

@@ -215,20 +215,27 @@ both render as "offline".
   render a three-way state: *online / server-unreachable-but-agent-up /
   agent-down*.
 
-### 9. Windows sleep / hibernate / network change
+### 9. Desktop sleep / hibernate / network change — Done
 
-On wake: (a) httpx keep-alive connections are stale and the agent client has no
-`pool_pre_ping` (the `pool_pre_ping` hardening was applied to the *backend*
-engine, not the agent client); (b) the WNS push channel may be stale; (c) the
-heartbeat gap makes the device briefly look offline. Electron has
-`powerMonitor`, but the agent has no wake/network-change awareness.
+On wake: (a) httpx keep-alive connections may be stale; (b) the push channel may
+be stale; (c) the heartbeat gap makes the device briefly look offline. Electron
+previously used `powerMonitor` only for update checks and the agent had no
+wake/network-change awareness.
 
-- **Consequence:** resume from sleep shows a transient offline blip (up to one
-  failed heartbeat + retry backoff), and WNS-pushed commands during/after sleep
-  may be delayed or missed.
-- **Recommendation:** on `powerMonitor` resume and/or network-interface change,
-  signal the agent to reset its HTTP client and immediately heartbeat; refresh
-  the WNS channel.
+Implemented for desktop child agents (macOS/Linux, and POSIX loops):
+
+- Electron `powerMonitor` `suspend` pauses the agent hang watchdog so a long
+  sleep is not mistaken for a hang; `resume` resets the watchdog deadline and
+  sends `SIGUSR1` to the child agent; `unlock-screen` also wakes it.
+- A lightweight network-interface watcher (`user_app/electron/networkMonitor.ts`)
+  detects address changes (Wi-Fi/Ethernet handoff, VPN, DHCP, wake) and sends
+  the same wake signal.
+- The Python agent registers a `SIGUSR1` handler that calls
+  `request_push_wake()`, running the existing wake callback
+  (`ResettableAsyncClient.reset_connections`) and waking heartbeat,
+  command-poll, and retry-flush loops immediately.
+- Windows has no `SIGUSR1`; the service model and its push channel continue on
+  the existing path.
 
 ## Recommended resilience layers
 

@@ -33,6 +33,12 @@ interface FakeTray {
 
 const mocks = vi.hoisted(() => {
   const appHandlers: Record<string, (...args: unknown[]) => void> = {}
+  const powerHandlers: Record<string, () => void> = {}
+  const powerMonitor = {
+    on: vi.fn((event: string, handler: () => void) => {
+      powerHandlers[event] = handler
+    }),
+  }
   const app = {
     requestSingleInstanceLock: vi.fn(() => true),
     quit: vi.fn(),
@@ -56,6 +62,8 @@ const mocks = vi.hoisted(() => {
   }
   return {
     appHandlers,
+    powerHandlers,
+    powerMonitor,
     readyCallback: undefined as (() => void) | undefined,
     app,
     fs: { existsSync: vi.fn() },
@@ -68,11 +76,20 @@ const mocks = vi.hoisted(() => {
     markServiceUpdateInProgress: vi.fn(),
     stopAgentServiceForUpdate: vi.fn(async () => {}),
     configureAgentRuntime: vi.fn(),
+    handleSystemResume: vi.fn(),
+    handleSystemSuspend: vi.fn(),
     killAgent: vi.fn(),
     migrateAgentConfigToMachineRoot: vi.fn(),
     startAgentHangWatcher: vi.fn(),
     startDeviceAgentIfProvisioned: vi.fn(async () => {}),
+    wakeAgent: vi.fn(),
     writeAgentConfig: vi.fn(() => '/config.json'),
+    startNetworkChangeWatcher: vi.fn((onChange: (next: string, previous: string) => void) => {
+      mocks.networkOnChange = onChange
+      return mocks.stopNetworkWatcher
+    }),
+    networkOnChange: null as ((next: string, previous: string) => void) | null,
+    stopNetworkWatcher: vi.fn(),
     adoptExistingEmulatorDevice: vi.fn(),
     killEmulator: vi.fn(),
     resumePersistedEmulator: vi.fn(),
@@ -149,6 +166,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: mocks.app,
+  powerMonitor: mocks.powerMonitor,
   BrowserWindow: class {
     constructor(options: Record<string, unknown>) {
       return mocks.createWindowObject(options)
@@ -192,11 +210,18 @@ vi.mock('../../electron/agentService', () => ({
 
 vi.mock('../../electron/agentRuntime', () => ({
   configureAgentRuntime: mocks.configureAgentRuntime,
+  handleSystemResume: mocks.handleSystemResume,
+  handleSystemSuspend: mocks.handleSystemSuspend,
   killAgent: mocks.killAgent,
   migrateAgentConfigToMachineRoot: mocks.migrateAgentConfigToMachineRoot,
   startAgentHangWatcher: mocks.startAgentHangWatcher,
   startDeviceAgentIfProvisioned: mocks.startDeviceAgentIfProvisioned,
+  wakeAgent: mocks.wakeAgent,
   writeAgentConfig: mocks.writeAgentConfig,
+}))
+
+vi.mock('../../electron/networkMonitor', () => ({
+  startNetworkChangeWatcher: mocks.startNetworkChangeWatcher,
 }))
 
 vi.mock('../../electron/emulator', () => ({
@@ -247,6 +272,8 @@ async function flushPromises(rounds = 20): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const key of Object.keys(mocks.appHandlers)) delete mocks.appHandlers[key]
+  for (const key of Object.keys(mocks.powerHandlers)) delete mocks.powerHandlers[key]
+  mocks.networkOnChange = null
   mocks.readyCallback = undefined
   mocks.windows = []
   mocks.nextWindows = null
@@ -305,6 +332,23 @@ describe('electron main startup', () => {
     expect(mocks.migrateAgentConfigToMachineRoot).toHaveBeenCalled()
     expect(mocks.startDeviceAgentIfProvisioned).toHaveBeenCalled()
     expect(mocks.startAgentHangWatcher).toHaveBeenCalled()
+    expect(mocks.startNetworkChangeWatcher).toHaveBeenCalled()
+    expect(mocks.powerHandlers['suspend']).toBeTypeOf('function')
+    expect(mocks.powerHandlers['resume']).toBeTypeOf('function')
+    expect(mocks.powerHandlers['unlock-screen']).toBeTypeOf('function')
+    mocks.powerHandlers['suspend']!()
+    expect(mocks.handleSystemSuspend).toHaveBeenCalled()
+    mocks.powerHandlers['resume']!()
+    expect(mocks.handleSystemResume).toHaveBeenCalled()
+    mocks.powerHandlers['unlock-screen']!()
+    expect(mocks.wakeAgent).toHaveBeenCalledWith('unlock-screen')
+    mocks.networkOnChange!('next', 'previous')
+    expect(mocks.wakeAgent).toHaveBeenCalledWith('network-change')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Network interface changed; waking device agent',
+    )
     expect(mocks.repairStaleElevationOnStartup).toHaveBeenCalled()
     expect(mocks.scheduleAutoUpdateChecks).toHaveBeenCalled()
 
@@ -365,6 +409,7 @@ describe('electron main startup', () => {
       'application',
       'HOMEPOT Agent is stopping',
     )
+    expect(mocks.stopNetworkWatcher).toHaveBeenCalled()
     expect(mocks.killEmulator).toHaveBeenCalled()
     expect(mocks.killAgent).toHaveBeenCalled()
 

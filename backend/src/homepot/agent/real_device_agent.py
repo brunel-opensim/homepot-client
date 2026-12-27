@@ -86,7 +86,7 @@ from homepot.agent.utils.os_identity import (
     looks_like_android,
 )
 from homepot.agent.utils.proxy_settings import build_httpx_proxy_kwargs
-from homepot.agent.utils.push_listener import create_push_listener
+from homepot.agent.utils.push_listener import create_push_listener, request_push_wake
 from homepot.agent.utils.real_device_discovery import get_connected_peripherals
 from homepot.agent.utils.retry_queue import RetryQueue
 from homepot.agent.utils.security_checks import collect_security_posture
@@ -398,6 +398,25 @@ def _consume_restart_request() -> bool:
     requested = _restart_requested
     _restart_requested = False
     return requested
+
+
+def install_wake_signal_handler(loop: asyncio.AbstractEventLoop) -> bool:
+    """Install a SIGUSR1 handler that wakes heartbeat/command loops.
+
+    The Electron User App sends SIGUSR1 after the host resumes from sleep or a
+    network interface changes. The wake callback resets stale HTTP connections
+    and wakes heartbeat, command-poll, and retry-flush loops immediately on
+    desktop POSIX hosts (macOS/Linux). Returns False on platforms without
+    SIGUSR1 support or when the loop cannot register the handler (Windows).
+    """
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is None:
+        return False
+    try:
+        loop.add_signal_handler(sigusr1, request_push_wake)
+    except (NotImplementedError, RuntimeError, ValueError):
+        return False
+    return True
 
 
 def _resolve_lifecycle_result() -> AgentLifecycleResult:
@@ -2866,6 +2885,8 @@ async def run_agent(
                 loop.add_signal_handler(signal.SIGINT, _handle_signal)
             except (NotImplementedError, RuntimeError, ValueError):
                 logger.warning("Signal handlers not supported on this platform")
+            if install_wake_signal_handler(loop):
+                logger.info("Wake signal handler installed (SIGUSR1)")
     else:
         loop = asyncio.get_running_loop()
 

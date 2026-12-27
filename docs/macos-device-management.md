@@ -183,7 +183,7 @@ notarization. Until those are configured and verified,
 `electron-updater` / Squirrel.Mac self-updates remain unverified: install
 macOS updates manually from the Downloads page.
 
-### Device Recovery (Start at Login)
+### Device Recovery and Resilience
 
 Packaged builds of the User App register a **macOS login item**
 (`real-device-transition.md`):
@@ -195,6 +195,26 @@ Packaged builds of the User App register a **macOS login item**
 - Packaged app events live under `~/Homepot/app-events.json` alongside the
   agent data and are included in `collect_support_bundle`; dev runs keep
   Electron's userData directory
+
+Additional resilience for the User App and agent on macOS:
+
+- **Agent supervision:** the Electron supervisor restarts the bundled agent on
+  unexpected exit with a crash-loop limit and 10-minute cooldown retry, and
+  force-restarts a hung agent after 60 s without its liveness marker.
+- **Sleep / wake and network change:** Electron listens to `powerMonitor`
+  `suspend`, `resume`, and `unlock-screen`, pauses the hang watchdog during
+  sleep, then sends `SIGUSR1` to the child agent on resume. A
+  network-interface watcher also sends `SIGUSR1` on Wi-Fi/Ethernet/VPN/DHCP
+  changes. The agent handles `SIGUSR1` by resetting its HTTP keep-alive pool
+  and waking heartbeat, command-poll, and retry-flush loops immediately.
+- **Graceful shutdown:** intentional stop writes the clean-shutdown marker and
+  gives the agent the 35 s shutdown grace window so the final OFFLINE
+  heartbeat can land.
+- **Remaining limitation:** the login item still starts only after a user logs
+  in. Pre-login boot resilience would require a root `LaunchDaemon` or a
+  login-session `LaunchAgent` with `KeepAlive`; that remains a separate
+  follow-up because it changes the privilege and quit semantics of the
+  desktop app.
 
 ---
 

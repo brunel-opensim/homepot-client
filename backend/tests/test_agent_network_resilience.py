@@ -1,6 +1,7 @@
 """Tests for Android network-change wake and HTTP connection reset."""
 
 import asyncio
+import signal
 from typing import Any, Dict, List
 from unittest.mock import AsyncMock, patch
 
@@ -139,6 +140,35 @@ def test_android_wake_triggers_connection_reset_and_both_events(
 
     asyncio.run(run())
     reset_push_wake_state()
+
+
+def test_install_wake_signal_handler_registers_sigusr1() -> None:
+    """Desktop POSIX hosts register SIGUSR1 to wake the active listener."""
+    if not hasattr(signal, "SIGUSR1"):
+        pytest.skip("SIGUSR1 is not available on this platform")
+
+    calls: List[tuple[int, Any]] = []
+
+    class FakeLoop:
+        """Capture signal handler registrations."""
+
+        def add_signal_handler(self, sig: int, callback: Any) -> None:
+            calls.append((sig, callback))
+
+    assert rda.install_wake_signal_handler(FakeLoop()) is True  # type: ignore[arg-type]
+    assert calls == [(signal.SIGUSR1, request_push_wake)]
+
+
+def test_install_wake_signal_handler_tolerates_unsupported_loop() -> None:
+    """Windows-style loops that reject signal handlers degrade cleanly."""
+
+    class UnsupportedLoop:
+        """Raise NotImplementedError like the Windows event loop."""
+
+        def add_signal_handler(self, sig: int, callback: Any) -> None:
+            raise NotImplementedError("not supported")
+
+    assert rda.install_wake_signal_handler(UnsupportedLoop()) is False  # type: ignore[arg-type]
 
 
 def test_heartbeat_loop_wakes_before_long_interval() -> None:

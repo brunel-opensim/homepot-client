@@ -173,14 +173,21 @@ highest-value change and the natural first PR.
 - **Acceptance criteria:** during a server outage the app distinguishes
   "agent healthy, server unreachable" from "agent crashed".
 
-### W9 — Wake / network-change reconnection (gap 9)
+### W9 — Wake / network-change reconnection (gap 9) — Done
 
-- **Change:** on `powerMonitor` resume and/or network-interface change, signal the
-  agent to reset its HTTP client and immediately heartbeat, and refresh the WNS
-  channel.
-- **Files:** `user_app/electron/main.ts` (`powerMonitor`), the agent client.
-- **Acceptance criteria:** resume from sleep produces at most one heartbeat gap;
-  no stale keep-alive connection errors.
+- **Change:** on `powerMonitor` resume/unlock and/or network-interface change,
+  the Electron app sends `SIGUSR1` to the child agent. The agent's wake handler
+  runs `ResettableAsyncClient.reset_connections` and immediately wakes
+  heartbeat, command-poll, and retry-flush loops. `powerMonitor` suspend pauses
+  the hang watchdog and resume resets its deadline so sleep is not treated as a
+  hang. A network-interface fingerprint watcher catches Wi-Fi/Ethernet/VPN/DHCP
+  changes. Windows continues to use its service/push path.
+- **Files:** `user_app/electron/main.ts`, `user_app/electron/agentRuntime.ts`,
+  `user_app/electron/networkMonitor.ts`,
+  `backend/src/homepot/agent/real_device_agent.py`.
+- **Acceptance criteria:** resume from sleep or a network change wakes the agent
+  without waiting out the heartbeat/command poll interval, resets stale HTTP
+  keep-alive connections, and does not trigger a false hang restart after sleep.
 
 ## Suggested first PR — W1 detail
 
