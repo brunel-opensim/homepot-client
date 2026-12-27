@@ -53,8 +53,9 @@ real device using `docs/test-results/android-device-template.md`.
   UI with app id `com.homepot.agent`; the Gradle project is in `user_app/android/`.
   The React UI detects Android in `SetupWizard.tsx` and `ClaimDevice.tsx` using
   the native Electron bridge when present and otherwise the user agent (with the
-  Android version parsed from `Android <version>`), defaults the device type to
-  a POS terminal for Android, and includes an `Android POS` emulator profile.
+  Android version parsed from `Android <version>`), filters the Device Role list
+  to Android-valid roles such as POS Terminal, Tablet, and Phone, and includes
+  an `Android POS` emulator profile.
 - **Released-build CI coverage:** the `android-tests-release` job signs a
   release-variant APK with an ephemeral test certificate and runs black-box
   release smoke instrumentation (`-PhomepotTestBuildType=release`) on an API
@@ -373,8 +374,9 @@ without hardware. It does not replace the User App shell or Android OS APIs.
 
 Optional UI check on the laptop: run the User App dev server and use the
 browser device toolbar with an Android user agent to confirm the SetupWizard
-pre-selects Android and the POS device type. This checks the same renderer that
-the Capacitor APK loads, but not the native WebView or Android OS APIs.
+detects Android and offers the Android Device Role list (POS Terminal, Tablet,
+Phone). This checks the same renderer that the Capacitor APK loads, but not the
+native WebView or Android OS APIs.
 
 ## 5. Device-side checks to record tomorrow
 
@@ -384,7 +386,8 @@ value checks are:
 1. Device Details shows `Android <version>` and the dashboard derives the
    Android capability map (`root_access` unsupported, `manage_access`
    supported).
-2. SetupWizard detects Android and selects the POS device type.
+2. SetupWizard detects Android and offers Android-valid Device Roles (POS
+   Terminal, Tablet, Phone) for explicit selection.
 3. Enrollment succeeds; the embedded agent starts and heartbeat, telemetry,
    and Live Logs are checked. Record whether the device becomes online and the
    Dashboard Device Details runtime fields (heartbeat, uptime, restarts, push

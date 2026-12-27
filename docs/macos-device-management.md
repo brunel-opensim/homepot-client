@@ -264,9 +264,11 @@ To test command execution on a real macOS device:
 
 ## OS version detection
 
-The User App's **Auto-detect** uses `os.platform()` and `os.release()` to
-determine the macOS version. The Darwin kernel version is mapped to the
-marketing version:
+The User App's **Auto-detect** reads the macOS marketing version from
+`/usr/bin/sw_vers -productVersion` when the Electron bridge is available, so
+new releases such as macOS 27.3.1 report their real product version instead of
+a Darwin-derived guess. When that probe is unavailable, the Darwin kernel
+version from `os.release()` is mapped as a fallback:
 
 | Darwin version | macOS version |
 |---------------|---------------|

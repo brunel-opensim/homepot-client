@@ -4,28 +4,108 @@ import type { DeviceCatalog, DeviceCatalogRole } from '../services/api'
 // first-run enrolment before the backend is reachable). Mirrors the backend's
 // ROLE_LABELS so the setup wizard always offers a choice instead of an empty
 // list.
+const PLATFORM_AGENT = { mode: 'agent' }
+const PLATFORM_INVENTORY = { mode: 'inventory' }
+
 const FALLBACK_ROLES: DeviceCatalogRole[] = [
-  { key: 'pos', label: 'POS Terminal', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'self_service_kiosk', label: 'Self-Service Kiosk', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'kitchen_display', label: 'Kitchen Display System', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'printer', label: 'Printer', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'desktop', label: 'Desktop', kind: 'form_factor', platforms: {}, capabilities: {} },
-  { key: 'laptop', label: 'Laptop', kind: 'form_factor', platforms: {}, capabilities: {} },
-  { key: 'tablet', label: 'Tablet', kind: 'form_factor', platforms: {}, capabilities: {} },
-  { key: 'phone', label: 'Phone', kind: 'form_factor', platforms: {}, capabilities: {} },
-  { key: 'scanner', label: 'Barcode Scanner', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'sensor', label: 'IoT Sensor', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'controller', label: 'Industrial Controller', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'gateway', label: 'Gateway', kind: 'function', platforms: {}, capabilities: {} },
-  { key: 'other', label: 'Other', kind: 'other', platforms: {}, capabilities: {} },
+  {
+    key: 'pos',
+    label: 'POS Terminal',
+    kind: 'function',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'self_service_kiosk',
+    label: 'Self-Service Kiosk',
+    kind: 'function',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'kitchen_display',
+    label: 'Kitchen Display System',
+    kind: 'function',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'printer',
+    label: 'Printer',
+    kind: 'function',
+    platforms: { windows: PLATFORM_INVENTORY, macos: PLATFORM_INVENTORY, linux: PLATFORM_INVENTORY, android: PLATFORM_INVENTORY, ios: PLATFORM_INVENTORY },
+    capabilities: {},
+  },
+  {
+    key: 'desktop',
+    label: 'Desktop',
+    kind: 'form_factor',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'laptop',
+    label: 'Laptop',
+    kind: 'form_factor',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'tablet',
+    label: 'Tablet',
+    kind: 'form_factor',
+    platforms: { windows: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'phone',
+    label: 'Phone',
+    kind: 'form_factor',
+    platforms: { android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'scanner',
+    label: 'Barcode Scanner',
+    kind: 'function',
+    platforms: { windows: PLATFORM_AGENT, linux: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
+  {
+    key: 'sensor',
+    label: 'IoT Sensor',
+    kind: 'function',
+    platforms: { windows: PLATFORM_INVENTORY, macos: PLATFORM_INVENTORY, linux: PLATFORM_AGENT, android: PLATFORM_INVENTORY },
+    capabilities: {},
+  },
+  {
+    key: 'controller',
+    label: 'Industrial Controller',
+    kind: 'function',
+    platforms: { windows: PLATFORM_INVENTORY, macos: PLATFORM_INVENTORY, linux: PLATFORM_AGENT, android: PLATFORM_INVENTORY },
+    capabilities: {},
+  },
+  {
+    key: 'gateway',
+    label: 'Gateway',
+    kind: 'function',
+    platforms: { windows: PLATFORM_INVENTORY, macos: PLATFORM_INVENTORY, linux: PLATFORM_AGENT, android: PLATFORM_INVENTORY },
+    capabilities: {},
+  },
+  {
+    key: 'other',
+    label: 'Other',
+    kind: 'other',
+    platforms: { windows: PLATFORM_AGENT, macos: PLATFORM_AGENT, linux: PLATFORM_AGENT, android: PLATFORM_AGENT },
+    capabilities: {},
+  },
 ]
 
 // Roles valid on an OS family; an empty family returns every role.
 export function rolesForFamily(catalog: DeviceCatalog | null, family: string | null) {
   const roles = catalog?.roles?.length ? catalog.roles : FALLBACK_ROLES
   if (!family) return roles
-  const filtered = roles.filter((r) => Object.prototype.hasOwnProperty.call(r.platforms ?? {}, family))
-  return filtered.length ? filtered : roles
+  return roles.filter((r) => Object.prototype.hasOwnProperty.call(r.platforms ?? {}, family))
 }
 
 // Canonical legacy device_type for a role, derived from the catalog's

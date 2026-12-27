@@ -116,14 +116,15 @@ the rollback equivalent).
      `Site credentials verified`.
    - **Device Name**: a unique, recognisable name such as `Store-12-POS-01`.
      The wizard checks whether the name is already taken in the site.
-   - **Device Type**: choose the POS terminal role offered for Android (the
-     wizard defaults Android to POS terminal when left unset).
+   - **Device Role**: choose the role offered for Android (for example POS
+     Terminal, Tablet, or Phone). The list is filtered by the detected or
+     selected operating system and requires an explicit choice.
    - **Operating System**: leave **Auto-detect**; the wizard detects `Android`
      (not `Linux`).
 3. Select **Next**.
 4. On **Setup Method** choose **Set up a real device**. Do not choose the
    desktop simulated-device option.
-5. On **Review Settings** confirm the site, name, device type, and Android OS,
+5. On **Review Settings** confirm the site, name, device role, and Android OS,
    then select **Complete Setup**. The app provisions the device, stores the
    credentials in Android Keystore-backed storage, and starts the embedded
    agent.

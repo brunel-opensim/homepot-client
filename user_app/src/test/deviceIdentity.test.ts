@@ -73,6 +73,8 @@ describe('Android browser detection', () => {
     expect(nativeOSDetails('win32', '')).toBe('Windows')
     expect(nativeOSDetails('darwin', '24.0.0')).toBe('macOS 15')
     expect(nativeOSDetails('darwin', '19.6.0')).toBe('macOS 10.15')
+    expect(nativeOSDetails('darwin', '27.3.0', '27.3.1')).toBe('macOS 27.3.1')
+    expect(nativeOSDetails('darwin', '24.0.0', 'not-a-version')).toBe('macOS 15')
     expect(nativeOSDetails('darwin', '')).toBe('macOS')
   })
 })

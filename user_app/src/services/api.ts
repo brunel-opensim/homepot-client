@@ -23,6 +23,7 @@ export interface DeviceRecord {
   device_id: string
   name: string
   device_type: string
+  device_role?: string
   lifecycle_state: string
   connectivity_state: string
   health_state: string
@@ -304,6 +305,7 @@ export async function bootstrapProvision(body: {
   site_id: string
   device_name: string
   device_type: string
+  device_role?: string
   os_details: string
   bootstrap_key: string
 }): Promise<{ device_id: string; api_key: string; site_id: string }> {

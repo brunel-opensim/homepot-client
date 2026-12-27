@@ -100,9 +100,12 @@ class AgentRepository:
         lifecycle_state: str = LifecycleState.ACTIVE.value,
         enrollment_method: Optional[str] = None,
         is_simulated: bool = False,
+        device_role: Optional[str] = None,
     ) -> Device:
         """Create and persist a new device record."""
-        role, family, mode = resolve_device_taxonomy(device_type, os_details)
+        role, family, mode = resolve_device_taxonomy(
+            device_type, os_details, device_role
+        )
         device = Device(
             device_id=device_id,
             name=name,

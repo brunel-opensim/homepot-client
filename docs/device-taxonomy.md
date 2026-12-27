@@ -180,10 +180,16 @@ GET /api/v1/device-catalog
 1. On mount, resolve `nativeOSDetails(DNA)` and the family for display.
 2. Show the OS read-only: "Detected: Windows 11".
 3. Offer only roles with a matrix cell for that family; show the others
-   disabled with a reason.
-4. No default role; submission requires an explicit choice.
-5. Submit `device_role` and raw `os_details`; the server re-derives and
-   validates.
+   disabled with a reason. While the OS selector is on Auto-detect, use the
+   detected OS family to filter the role list so macOS, Windows, Linux, and
+   Android offer the same taxonomy-driven choices.
+4. No default role; submission requires an explicit choice. If the selected OS
+   changes to a family where the chosen role is invalid, clear the role and
+   require a new selection.
+5. Submit both the explicit `device_role` and the legacy-compatible
+   `device_type` plus raw `os_details`; the server re-derives and validates.
+   Bootstrap provisioning accepts `device_role` and rejects a role/OS pair that
+   is absent from the support matrix.
 6. If detection fails, offer a family selector limited to
    `windows | macos | linux`.
 

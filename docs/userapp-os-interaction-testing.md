@@ -56,9 +56,11 @@ ack → result reporting, with the emulator standing in for the OS.
 ## Path 2 — Real agent (the new code)
 
 In Setup, **do not** pick an emulator — choose **"Set up a real device"**
-(self-enrolled). The wizard auto-detects the host: on a Mac it fills the OS
-(macOS) and defaults the **Device Type to Desktop** (Laptop / POS Terminal etc.
-are available if you override). The app writes
+(self-enrolled). The wizard auto-detects the host and shows the detected OS
+(for example macOS 27.3.1). The **Device Role** list is filtered to roles valid
+for that OS family and requires an explicit choice (for example Laptop or
+Desktop on macOS; POS Terminal, Laptop, or Desktop on Windows; POS Terminal,
+Tablet, or Phone on Android). The app writes
 `enrollment_method: 'self-enrolled'`, so the Electron main process spawns the
 **real Python agent** (`python -m homepot.agent.real_device_agent`) instead of
 an emulator.

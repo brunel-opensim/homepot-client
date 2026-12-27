@@ -10,7 +10,14 @@ export interface ElectronAPI {
   }
   device: {
     identity(): Promise<{ deviceId: string; machineId: string }>
-    dna(): Promise<{ hostname: string; platform: string; release: string; mac: string; ip: string }>
+    dna(): Promise<{
+      hostname: string
+      platform: string
+      release: string
+      mac: string
+      ip: string
+      productVersion?: string
+    }>
     onUnpaired(callback: () => void): () => void
   }
   app: {

@@ -31,16 +31,32 @@ function windowsVersion(release: string): string {
   return WINDOWS_KERNEL_VERSIONS[`${major}.${minor}`] || 'Windows'
 }
 
+function isVersionString(value: string): boolean {
+  return /^\d+(?:\.\d+)*$/.test(value)
+}
+
+function macOSDetails(release: string, productVersion?: string): string {
+  const cleanVersion = (productVersion || '').trim()
+  if (cleanVersion && isVersionString(cleanVersion)) {
+    return `macOS ${cleanVersion}`
+  }
+  const major = parseInt(release.split('.')[0] || '0', 10)
+  return darwinToMacOS(major)
+}
+
 // Build a human-readable, versioned OS details string from a native DNA
 // payload (platform + kernel release). Returns a coarse family label when no
 // version information is available. os_family() in the backend recognises
 // both short tokens and versioned strings, so sending "Windows 11" is safe.
-export function nativeOSDetails(platform: string, release: string): string {
+export function nativeOSDetails(
+  platform: string,
+  release: string,
+  productVersion?: string,
+): string {
   const p = platform.toLowerCase()
   const r = release || ''
   if (p.includes('darwin') || p.includes('mac')) {
-    const major = parseInt(r.split('.')[0] || '0', 10)
-    return darwinToMacOS(major)
+    return macOSDetails(r, productVersion)
   }
   if (p.includes('win')) return windowsVersion(r)
   if (p.includes('linux')) return r ? `Linux ${r.split('-')[0]}` : 'Linux'

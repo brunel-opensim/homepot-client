@@ -127,9 +127,9 @@ function buildDnaRows({
     { label: 'Hostname', value: identity.hostname },
     { label: 'Site ID', value: backend?.site_id || siteId || '—' },
     {
-      label: 'Device Type',
-      value: backend?.device_type
-        ? formatDeviceType(backend.device_type)
+      label: 'Device Role',
+      value: backend?.device_role || backend?.device_type
+        ? formatDeviceType((backend?.device_role || backend?.device_type) as string)
         : deviceType
           ? formatDeviceType(deviceType)
           : 'POS Terminal',
