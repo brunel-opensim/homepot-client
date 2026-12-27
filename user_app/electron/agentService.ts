@@ -6,11 +6,23 @@ import { randomBytes } from 'node:crypto'
 import { recordAppEvent } from './appLog'
 import { packagedBinary } from './appPaths'
 import {
+  AGENT_CONFIG_FILE,
   AGENT_DIR,
   AGENT_IPC_TOKEN_FILE,
   CREDENTIALS_DIR,
 } from './credentials'
-import { runWindowsElevationOp, managedElevationStatus } from './managedElevation'
+import {
+  installedCtlPath,
+  managedElevationStatus,
+  runPosixElevationOp,
+  runWindowsElevationOp,
+} from './managedElevation'
+import {
+  MAC_LAUNCH_DAEMON_LABEL,
+  MAC_LAUNCH_DAEMON_LOG_PATH,
+  MAC_LAUNCH_DAEMON_PLIST_PATH,
+  stageMacLaunchDaemonPlist,
+} from './launchDaemon'
 import {
   extractPendingCommands,
   pendingCommandId,
@@ -27,6 +39,8 @@ const AGENT_IPC_POLL_INTERVAL_MS = 5000
 // How long a service state query is reused, so the executor's frequent checks
 // do not spawn a process every cycle.
 const AGENT_SERVICE_STATE_TTL_MS = 15000
+const MAC_SERVICE_LABEL = MAC_LAUNCH_DAEMON_LABEL
+const MAC_SERVICE_STAGING_NAME = `${MAC_LAUNCH_DAEMON_LABEL}.plist`
 
 interface AgentServiceHooks {
   writeAgentConfig: (options?: { serviceMode?: boolean }) => string | null
@@ -63,36 +77,54 @@ let serviceStopExpected = false
 let serviceUnpairHandled = false
 
 /**
- * Query the service control manager for the HomepotAgent service.
+ * Query the OS supervisor for the boot-time agent service: Windows SCM
+ * (`sc query HomepotAgent`) or the macOS system launchd job
+ * (`com.homepot.agent.service`).
  *
- * Returns `absent` when the query fails (Windows always answers `sc query` for
- * an existing service, even when it is stopped), so callers can distinguish
- * "not installed" from "installed but stopped".
+ * Returns `absent` when the query fails, so callers can distinguish "not
+ * installed" from "installed but stopped". On macOS a loaded launchd job in
+ * its restart throttle (`state = spawn scheduled`) counts as running because
+ * launchd will relaunch it; a clean exit (`state = not running`) is stopped.
  */
 function queryAgentService(): 'running' | 'stopped' | 'absent' {
-  if (process.platform !== 'win32') return 'absent'
-  try {
-    const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
-      encoding: 'utf8',
-      stdio: 'pipe',
-      timeout: 5000,
-    })
-    return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
-  } catch {
-    return 'absent'
+  if (process.platform === 'win32') {
+    try {
+      const output = execFileSync('sc.exe', ['query', AGENT_SERVICE_NAME], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: 5000,
+      })
+      return /\b(RUNNING|START_PENDING)\b/.test(output) ? 'running' : 'stopped'
+    } catch {
+      return 'absent'
+    }
   }
+  if (process.platform === 'darwin') {
+    try {
+      const output = execFileSync('launchctl', ['print', `system/${MAC_SERVICE_LABEL}`], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+        timeout: 5000,
+      })
+      if (/\bpid = \d+/.test(output)) return 'running'
+      return /\bstate = not running\b/.test(output) ? 'stopped' : 'running'
+    } catch {
+      return 'absent'
+    }
+  }
+  return 'absent'
 }
 
 /**
- * Whether the HomepotAgent Windows service is running (or starting).
+ * Whether the boot-time agent service is running (or starting).
  *
- * Fail-closed by design: only a positive `RUNNING`/`START_PENDING` answer from
- * the service control manager suppresses the child spawn. Any failure (no
- * service, `sc` missing, unexpected output) returns `false` so the app keeps
- * the child-process model instead of ending up with no agent at all.
+ * Fail-closed by design: only a positive answer from the OS supervisor
+ * suppresses the child spawn. Any failure (no service, missing supervisor
+ * command, unexpected output) returns `false` so the app keeps the
+ * child-process model instead of ending up with no agent at all.
  */
 export function agentServiceRunning(force = false): boolean {
-  if (process.platform !== 'win32') return false
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return false
   const now = Date.now()
   if (!force && agentServiceState && now - agentServiceState.checkedAt < AGENT_SERVICE_STATE_TTL_MS) {
     return agentServiceState.running
@@ -102,8 +134,11 @@ export function agentServiceRunning(force = false): boolean {
   return running
 }
 
-/** Whether the HomepotAgent Windows service is registered, running or not. */
+/** Whether the boot-time agent service is registered/loaded, running or not. */
 export function agentServiceInstalled(): boolean {
+  if (process.platform === 'darwin') {
+    return fs.existsSync(MAC_LAUNCH_DAEMON_PLIST_PATH)
+  }
   return queryAgentService() !== 'absent'
 }
 
@@ -167,8 +202,18 @@ async function submitServiceCommandResult(
 type ServiceCommandPlan = ReturnType<typeof planServiceCommand>
 
 async function executeLockCommand(commandId: string): Promise<void> {
+  const command =
+    process.platform === 'darwin'
+      ? {
+          file: 'osascript',
+          args: [
+            '-e',
+            'tell application "System Events" to keystroke "q" using {command down, control down}',
+          ],
+        }
+      : { file: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] }
   try {
-    execFileSync('rundll32.exe', ['user32.dll,LockWorkStation'], { stdio: 'ignore', timeout: 5000 })
+    execFileSync(command.file, command.args, { stdio: 'ignore', timeout: 5000 })
   } catch (error) {
     recordAppEvent('warning', 'agent', `Lock screen failed: ${String(error)}`)
     await submitServiceCommandResult(commandId, 'failed', { error: String(error) })
@@ -205,13 +250,34 @@ function tryTaskkill(args: string[]): boolean {
   }
 }
 
+function tryStopPosixPid(pid: number, force: boolean): boolean {
+  try {
+    process.kill(pid, force ? 'SIGKILL' : 'SIGTERM')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function tryStopPosixName(name: string, force: boolean): boolean {
+  try {
+    execFileSync('pkill', [force ? '-9' : '-15', name], { stdio: 'ignore', timeout: 10000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function executeStopProgramCommand(
   plan: Extract<ServiceCommandPlan, { kind: 'stop_program' }>,
   commandId: string,
 ): Promise<void> {
   try {
     if (plan.pid !== null) {
-      const killed = tryTaskkill(['/PID', String(plan.pid), '/F', '/T'])
+      const killed =
+        process.platform === 'win32'
+          ? tryTaskkill(['/PID', String(plan.pid), '/F', '/T'])
+          : tryStopPosixPid(plan.pid, plan.force)
       await submitServiceCommandResult(commandId, 'completed', {
         message: killed ? 'program stopped' : 'process not running',
         pid: plan.pid,
@@ -220,7 +286,10 @@ async function executeStopProgramCommand(
       return
     }
     if (plan.name) {
-      const killed = tryTaskkill(['/IM', plan.name, '/F', '/T'])
+      const killed =
+        process.platform === 'win32'
+          ? tryTaskkill(['/IM', plan.name, '/F', '/T'])
+          : tryStopPosixName(plan.name, plan.force)
       await submitServiceCommandResult(commandId, 'completed', {
         message: killed ? 'program stopped' : 'process not running',
         killed: killed ? 1 : 0,
@@ -408,25 +477,90 @@ function stopServiceCommandExecutor(): void {
   serviceIpcAuthFailureLogged = false
 }
 
-/** Paths the packaged app ships for the service wrapper and the agent binary. */
-function agentServiceBinaries(): { agent_binary: string; service_binary: string } | null {
-  if (process.platform !== 'win32') return null
-  const agentBinary = packagedBinary('homepot-agent')
-  const serviceBinary = packagedBinary('homepot-agent-service')
-  if (!agentBinary || !serviceBinary) return null
-  return { agent_binary: agentBinary, service_binary: serviceBinary }
+/**
+ * Paths the packaged app ships for the service wrapper and the agent binary.
+ *
+ * Windows needs the frozen pywin32 service wrapper plus the agent binary.
+ * macOS runs the frozen agent binary directly in `--service-supervisor` mode
+ * from the LaunchDaemon plist.
+ */
+function agentServiceBinaries(): { agent_binary: string; service_binary?: string } | null {
+  if (process.platform === 'win32') {
+    const agentBinary = packagedBinary('homepot-agent')
+    const serviceBinary = packagedBinary('homepot-agent-service')
+    if (!agentBinary || !serviceBinary) return null
+    return { agent_binary: agentBinary, service_binary: serviceBinary }
+  }
+  if (process.platform === 'darwin') {
+    const agentBinary = packagedBinary('homepot-agent')
+    return agentBinary ? { agent_binary: agentBinary } : null
+  }
+  return null
+}
+
+function elevationFailureDetail(
+  result: { error?: string; stderr?: string; stdout?: string },
+): string {
+  return result.error || result.stderr || result.stdout || 'unknown error'
+}
+
+async function ensureMacLaunchDaemon(
+  agentBinary: string,
+): Promise<{ installed: boolean; reason: string | null }> {
+  const stagingPath = path.join(AGENT_DIR, MAC_SERVICE_STAGING_NAME)
+  try {
+    stageMacLaunchDaemonPlist(stagingPath, {
+      agentBinary,
+      configPath: AGENT_CONFIG_FILE,
+      logPath: MAC_LAUNCH_DAEMON_LOG_PATH,
+    })
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
+    return { installed: false, reason: detail }
+  }
+  const result = await runPosixElevationOp('install-agent-service', [stagingPath])
+  try {
+    fs.rmSync(stagingPath, { force: true })
+  } catch {
+    // Best effort: the next install overwrites the staging plist.
+  }
+  agentServiceState = null
+  if (!result.ok) {
+    const detail = elevationFailureDetail(result)
+    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
+    return { installed: false, reason: detail }
+  }
+  recordAppEvent('info', 'agent', 'Installed the HOMEPOT LaunchDaemon; the agent now starts at boot, before login')
+  return { installed: true, reason: null }
+}
+
+async function installWindowsAgentService(
+  binaries: { agent_binary: string; service_binary?: string },
+): Promise<{ installed: boolean; reason: string | null }> {
+  const result = await runWindowsElevationOp('install-agent-service', JSON.stringify(binaries))
+  agentServiceState = null
+  if (!result.ok) {
+    const detail = elevationFailureDetail(result)
+    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
+    return { installed: false, reason: detail }
+  }
+  recordAppEvent('info', 'agent', 'Installed the HomepotAgent service; the agent now starts at boot, before login')
+  return { installed: true, reason: null }
 }
 
 /**
  * Install and start the boot-time agent service when it is missing.
  *
  * Requires the owner's "Manage device" grant: the service is registered by the
- * SYSTEM elevation helper, so without managed elevation there is nothing to
- * call. Failures are reported and the caller keeps the child-process model, so
- * a device without the service still comes online at login.
+ * elevation helper, so without managed elevation there is nothing to call.
+ * Failures are reported and the caller keeps the child-process model, so a
+ * device without the service still comes online at login.
  */
 export async function ensureAgentService(): Promise<{ installed: boolean; reason: string | null }> {
-  if (process.platform !== 'win32') return { installed: false, reason: 'only available on Windows' }
+  if (process.platform !== 'win32' && process.platform !== 'darwin') {
+    return { installed: false, reason: 'only available on Windows and macOS' }
+  }
   if (agentServiceRunning(true)) return { installed: true, reason: null }
   if (!app.isPackaged) return { installed: false, reason: 'only packaged builds ship the service binary' }
   const binaries = agentServiceBinaries()
@@ -439,40 +573,47 @@ export async function ensureAgentService(): Promise<{ installed: boolean; reason
   if (!agentServiceHooks.writeAgentConfig({ serviceMode: true })) {
     return { installed: false, reason: 'the agent config could not be written' }
   }
-  const result = await runWindowsElevationOp('install-agent-service', JSON.stringify(binaries))
-  agentServiceState = null
-  if (!result.ok) {
-    const detail = result.error || result.stderr || result.stdout || 'unknown error'
-    recordAppEvent('error', 'agent', `Agent service install failed: ${detail}`)
-    return { installed: false, reason: detail }
+  if (process.platform === 'darwin') {
+    return ensureMacLaunchDaemon(binaries.agent_binary)
   }
-  recordAppEvent('info', 'agent', 'Installed the HomepotAgent service; the agent now starts at boot, before login')
-  return { installed: true, reason: null }
+  return installWindowsAgentService(binaries)
 }
 
 /**
  * Remove the boot-time agent service (unpair, or "Manage device" revoked).
  *
  * Must run while managed elevation is still provisioned: the request is
- * executed by the same SYSTEM task that installs the service.
+ * executed by the same elevation helper that installs the service.
  */
 export async function removeAgentService(): Promise<boolean> {
-  if (process.platform !== 'win32' || !agentServiceInstalled()) return false
-  const binaries = agentServiceBinaries()
-  const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
+  if (
+    (process.platform !== 'win32' && process.platform !== 'darwin') ||
+    !agentServiceInstalled()
+  ) {
+    return false
+  }
   // This stop is intentional (Manage revoked or unpair cleanup); do not let
   // the IPC failure watcher misclassify it as a remote unpair and wipe the UI.
   serviceStopExpected = true
   try {
-    const result = await runWindowsElevationOp('uninstall-agent-service', script)
+    const binaries = agentServiceBinaries()
+    const script = JSON.stringify({ service_binary: binaries?.service_binary ?? '' })
+    const result =
+      process.platform === 'darwin'
+        ? await runPosixElevationOp('uninstall-agent-service')
+        : await runWindowsElevationOp('uninstall-agent-service', script)
     agentServiceState = null
     if (!result.ok) {
-      const detail = result.error || result.stderr || result.stdout || 'unknown error'
+      const detail = elevationFailureDetail(result)
       recordAppEvent('warning', 'agent', `Agent service removal failed: ${detail}`)
       return false
     }
     stopServiceCommandExecutor()
-    recordAppEvent('info', 'agent', 'Removed the HomepotAgent service')
+    recordAppEvent(
+      'info',
+      'agent',
+      process.platform === 'darwin' ? 'Removed the HOMEPOT LaunchDaemon' : 'Removed the HomepotAgent service',
+    )
     return true
   } finally {
     serviceStopExpected = false
@@ -494,23 +635,58 @@ async function handleServiceStopped(): Promise<void> {
     if (fs.existsSync(AGENT_DIR)) fs.rmSync(AGENT_DIR, { recursive: true, force: true })
   } catch { /* ignore */ }
   try {
-    const credsPath = path.join(CREDENTIALS_DIR, 'credentials.json')
+    const credsPath = path.join(CREDENTIALS_DIR, 'credentials')
     if (fs.existsSync(credsPath)) fs.rmSync(credsPath, { force: true })
+  } catch { /* ignore */ }
+  try {
+    const legacyCredsPath = path.join(CREDENTIALS_DIR, 'credentials.json')
+    if (fs.existsSync(legacyCredsPath)) fs.rmSync(legacyCredsPath, { force: true })
   } catch { /* ignore */ }
   agentServiceHooks.notifyDeviceUnpaired()
 }
 
 /**
+ * Wake a root LaunchDaemon-owned macOS agent after resume from sleep or a
+ * network change. The app cannot signal the root process directly, so the
+ * installed elevation helper resolves the launchd PID and sends SIGUSR1.
+ */
+export function wakeServiceAgent(): boolean {
+  if (process.platform !== 'darwin' || !agentServiceRunning()) return false
+  try {
+    execFileSync('sudo', ['-n', installedCtlPath(), 'wake-agent-service'], {
+      stdio: 'pipe',
+      timeout: 5000,
+    })
+    return true
+  } catch (error) {
+    recordAppEvent(
+      'warning',
+      'agent',
+      `Could not wake the LaunchDaemon agent: ${String(error)}`,
+    )
+    return false
+  }
+}
+
+/**
  * Stop the boot-time agent service so its binary can be replaced during an
- * update. Unlike `removeAgentService`, this leaves the service registered and
- * AUTO_START, so it comes back on the next boot or app launch. Used before
+ * update. Unlike `removeAgentService`, this leaves the service registered, so
+ * it comes back on the next boot or app launch. Used before
  * `autoUpdater.quitAndInstall()` so the NSIS installer never hits a locked
  * `homepot-agent-service.exe` and prompts "HOMEPOT Agent cannot be closed".
  */
 export async function stopAgentServiceForUpdate(): Promise<void> {
-  if (process.platform !== 'win32' || !agentServiceRunning(true)) return
+  if (
+    (process.platform !== 'win32' && process.platform !== 'darwin') ||
+    !agentServiceRunning(true)
+  ) {
+    return
+  }
   try {
-    const result = await runWindowsElevationOp('stop-agent-service', '{}')
+    const result =
+      process.platform === 'darwin'
+        ? await runPosixElevationOp('stop-agent-service')
+        : await runWindowsElevationOp('stop-agent-service', '{}')
     if (!result.ok) {
       recordAppEvent(
         'warning',
@@ -523,8 +699,10 @@ export async function stopAgentServiceForUpdate(): Promise<void> {
   } catch (error) {
     recordAppEvent('warning', 'agent', `Could not stop the HomepotAgent service before update: ${String(error)}`)
   }
-  // Give the SCM a moment to release the binary lock.
-  await new Promise((resolve) => setTimeout(resolve, 1500))
+  if (process.platform === 'win32') {
+    // Give the SCM a moment to release the binary lock.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+  }
 }
 
 export function markServiceUpdateInProgress(): void {

@@ -3152,4 +3152,8 @@ async def run_agent(
 
 
 if __name__ == "__main__":
+    if "--service-supervisor" in sys.argv[1:]:
+        from homepot.agent.utils.service_supervisor import run_service_supervisor
+
+        sys.exit(run_service_supervisor())
     asyncio.run(run_agent())

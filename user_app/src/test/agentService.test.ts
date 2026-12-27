@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   },
   managedElevationStatus: vi.fn(),
   runWindowsElevationOp: vi.fn(),
+  runPosixElevationOp: vi.fn(),
+  installedCtlPath: vi.fn(),
   runOneShotUpdate: vi.fn(),
   runRollback: vi.fn(),
   fetch: vi.fn(),
@@ -66,6 +68,9 @@ vi.mock('../../electron/appPaths', () => ({
 }))
 
 vi.mock('../../electron/credentials', () => ({
+  get AGENT_CONFIG_FILE() {
+    return `${mocks.paths.AGENT_DIR}/agent-config.json`
+  },
   get AGENT_DIR() {
     return mocks.paths.AGENT_DIR
   },
@@ -80,6 +85,8 @@ vi.mock('../../electron/credentials', () => ({
 vi.mock('../../electron/managedElevation', () => ({
   managedElevationStatus: (...args: unknown[]) => mocks.managedElevationStatus(...args),
   runWindowsElevationOp: (...args: unknown[]) => mocks.runWindowsElevationOp(...args),
+  runPosixElevationOp: (...args: unknown[]) => mocks.runPosixElevationOp(...args),
+  installedCtlPath: () => mocks.installedCtlPath(),
 }))
 
 vi.mock('../../electron/updater', () => ({
@@ -98,6 +105,7 @@ interface ServiceModule {
   agentServiceInstalled: () => boolean
   readOrCreateAgentIpcToken: () => string
   startServiceCommandExecutor: () => void
+  wakeServiceAgent: () => boolean
   ensureAgentService: () => Promise<{ installed: boolean; reason: string | null }>
   removeAgentService: () => Promise<boolean>
   stopAgentServiceForUpdate: () => Promise<void>
@@ -129,6 +137,8 @@ beforeEach(async () => {
   mocks.packagedBinary.mockReturnValue(null)
   mocks.managedElevationStatus.mockReturnValue({ provisioned: true })
   mocks.runWindowsElevationOp.mockResolvedValue({ ok: true, stdout: '', stderr: '' })
+  mocks.runPosixElevationOp.mockResolvedValue({ ok: true, stdout: '', stderr: '' })
+  mocks.installedCtlPath.mockReturnValue('/usr/local/homepot/homepot-ctl')
   mocks.fetch.mockImplementation((url: string) => {
     if (String(url).endsWith('/ipc/commands/pending')) {
       return Promise.resolve({ ok: true, status: 200, json: async () => [] })
@@ -151,6 +161,7 @@ afterEach(() => {
 
 describe('agentService windows service and token helpers', () => {
   it('queries and caches Windows service state and installation state', () => {
+    setPlatform('linux')
     expect(service.agentServiceRunning()).toBe(false)
     expect(service.agentServiceInstalled()).toBe(false)
 
@@ -211,6 +222,7 @@ describe('agentService windows service and token helpers', () => {
 
 describe('agentService command executor', () => {
   it('drains pending app commands and posts their results', async () => {
+    setPlatform('win32')
     const commands = [
       { command_id: 'lock-1', command_type: 'lock_screen', payload: {} },
       {
@@ -481,9 +493,10 @@ describe('agentService command executor', () => {
 
 describe('agentService install, remove, and update hooks', () => {
   it('handles every ensureAgentService precondition and install outcome', async () => {
+    setPlatform('linux')
     expect(await service.ensureAgentService()).toEqual({
       installed: false,
-      reason: 'only available on Windows',
+      reason: 'only available on Windows and macOS',
     })
 
     setPlatform('win32')
@@ -651,5 +664,184 @@ describe('agentService install, remove, and update hooks', () => {
       await flushPromises()
     }
     expect(notifyDeviceUnpaired).not.toHaveBeenCalled()
+  })
+
+  it('uses macOS app commands for lock and POSIX process stop', async () => {
+    setPlatform('darwin')
+    const killSpy = vi.spyOn(process, 'kill').mockReturnValue(true)
+    try {
+      mocks.fetch.mockImplementationOnce(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => [
+            { command_id: 'lock-mac', command_type: 'lock_screen', payload: {} },
+            { command_id: 'stop-mac', command_type: 'stop_program', payload: { pid: 55 } },
+            { command_id: 'stop-name-mac', command_type: 'stop_program', payload: { name: 'app' } },
+          ],
+        }),
+      )
+      mocks.execFileSync.mockImplementation((command: string) => {
+        if (command === 'pkill') throw new Error('no process')
+        return ''
+      })
+      service.startServiceCommandExecutor()
+      await flushPromises()
+      expect(mocks.execFileSync).toHaveBeenCalledWith(
+        'osascript',
+        ['-e', expect.stringContaining('command down, control down')],
+        expect.objectContaining({ stdio: 'ignore' }),
+      )
+      expect(killSpy).toHaveBeenCalledWith(55, 'SIGTERM')
+      expect(mocks.execFileSync).toHaveBeenCalledWith(
+        'pkill',
+        ['-15', 'app'],
+        expect.objectContaining({ stdio: 'ignore' }),
+      )
+    } finally {
+      killSpy.mockRestore()
+    }
+  })
+})
+
+describe('agentService macOS LaunchDaemon mode', () => {
+  const plistPath = '/Library/LaunchDaemons/com.homepot.agent.service.plist'
+
+  it('queries launchd job state and plist installation state', () => {
+    setPlatform('darwin')
+    mocks.fs.existsSync.mockImplementation((candidate: string) => candidate === plistPath)
+    expect(service.agentServiceInstalled()).toBe(true)
+
+    mocks.execFileSync.mockReturnValueOnce('state = running\npid = 321\n')
+    expect(service.agentServiceRunning(true)).toBe(true)
+    mocks.execFileSync.mockReturnValueOnce('state = not running\nlast exit code = 0\n')
+    expect(service.agentServiceRunning(true)).toBe(false)
+    mocks.execFileSync.mockReturnValueOnce('state = spawn scheduled\nlast exit code = 43\n')
+    expect(service.agentServiceRunning(true)).toBe(true)
+    mocks.execFileSync.mockImplementationOnce(() => {
+      throw new Error('not loaded')
+    })
+    expect(service.agentServiceRunning(true)).toBe(false)
+    expect(mocks.execFileSync).toHaveBeenCalledWith(
+      'launchctl',
+      ['print', 'system/com.homepot.agent.service'],
+      expect.objectContaining({ encoding: 'utf8' }),
+    )
+    mocks.fs.existsSync.mockReturnValue(false)
+    expect(service.agentServiceInstalled()).toBe(false)
+  })
+
+  it('stages and installs the LaunchDaemon, removes it, stops it, and wakes it', async () => {
+    setPlatform('darwin')
+    mocks.fs.existsSync.mockImplementation((candidate: string) => candidate === plistPath)
+    let daemonLoaded = false
+    mocks.execFileSync.mockImplementation((command: string, args: string[]) => {
+      if (command === 'launchctl' && args[0] === 'print') {
+        if (!daemonLoaded) throw new Error('not loaded')
+        return 'state = running\npid = 44\n'
+      }
+      return ''
+    })
+    mocks.packagedBinary.mockImplementation((name: string) =>
+      name === 'homepot-agent'
+        ? '/Applications/HOMEPOT Agent.app/Contents/Resources/bin/homepot-agent/homepot-agent'
+        : null,
+    )
+    const writeAgentConfig = vi.fn(() => '/Users/test/.homepot/agent/agent-config.json')
+    service.configureAgentService({ writeAgentConfig, notifyDeviceUnpaired: vi.fn() })
+
+    const writeFileSync = mocks.fs.writeFileSync
+    writeFileSync.mockClear()
+
+    expect(await service.ensureAgentService()).toEqual({ installed: true, reason: null })
+    expect(writeAgentConfig).toHaveBeenCalledWith({ serviceMode: true })
+    const rendered = String(writeFileSync.mock.calls.at(-1)?.[1] ?? '')
+    expect(rendered).toContain('<string>--service-supervisor</string>')
+    expect(rendered).toContain(`${mocks.paths.AGENT_DIR}/agent-config.json`)
+    expect(rendered).toContain('<key>KeepAlive</key>')
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('install-agent-service', [
+      `${mocks.paths.AGENT_DIR}/com.homepot.agent.service.plist`,
+    ])
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'Installed the HOMEPOT LaunchDaemon; the agent now starts at boot, before login',
+    )
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: true, stdout: '', stderr: '' })
+    expect(await service.removeAgentService()).toBe(true)
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('uninstall-agent-service')
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith('info', 'agent', 'Removed the HOMEPOT LaunchDaemon')
+
+    daemonLoaded = true
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: true, stdout: '', stderr: '' })
+    await service.stopAgentServiceForUpdate()
+    expect(mocks.runPosixElevationOp).toHaveBeenCalledWith('stop-agent-service')
+
+    expect(service.wakeServiceAgent()).toBe(true)
+    expect(mocks.execFileSync).toHaveBeenCalledWith(
+      'sudo',
+      ['-n', '/usr/local/homepot/homepot-ctl', 'wake-agent-service'],
+      expect.objectContaining({ stdio: 'pipe' }),
+    )
+  })
+
+  it('reports LaunchDaemon install, removal, wake, and staging failures', async () => {
+    setPlatform('darwin')
+    mocks.fs.existsSync.mockReturnValue(true)
+    let daemonLoaded = false
+    mocks.execFileSync.mockImplementation((command: string) => {
+      if (command === 'launchctl' && !daemonLoaded) throw new Error('not loaded')
+      return 'state = running\npid = 44\n'
+    })
+    mocks.packagedBinary.mockImplementation((name: string) =>
+      name === 'homepot-agent'
+        ? '/Applications/HOMEPOT Agent.app/Contents/Resources/bin/homepot-agent/homepot-agent'
+        : null,
+    )
+    service.configureAgentService({
+      writeAgentConfig: vi.fn(() => '/config.json'),
+      notifyDeviceUnpaired: vi.fn(),
+    })
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: false, stderr: 'denied', stdout: '' })
+    expect(await service.ensureAgentService()).toMatchObject({
+      installed: false,
+      reason: 'denied',
+    })
+
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: false, stderr: 'busy', stdout: '' })
+    expect(await service.removeAgentService()).toBe(false)
+
+    daemonLoaded = true
+    mocks.runPosixElevationOp.mockResolvedValueOnce({ ok: false, error: 'stop denied' })
+    await service.stopAgentServiceForUpdate()
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not stop the HomepotAgent service before update: stop denied',
+    )
+
+    mocks.execFileSync.mockImplementation((command: string) => {
+      if (command === 'sudo') throw new Error('sudo denied')
+      return 'state = running\npid = 44\n'
+    })
+    expect(service.wakeServiceAgent()).toBe(false)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not wake the LaunchDaemon agent: Error: sudo denied',
+    )
+
+    mocks.fs.writeFileSync.mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('not loaded')
+    })
+    expect(await service.ensureAgentService()).toEqual({
+      installed: false,
+      reason: 'disk full',
+    })
   })
 })

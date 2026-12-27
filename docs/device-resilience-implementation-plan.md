@@ -264,9 +264,12 @@ restart-on-failure); the User App model does not.
   `device_permissions` **before** routing, so the app only receives owner-granted
   commands.
 
-- **D5 — macOS / Linux.** Same boot-time concern: macOS needs a
-  `/Library/LaunchDaemons` plist (root-at-boot, not a login `LaunchAgent`);
-  Linux already has the systemd unit. Stage Windows first.
+- **D5 — macOS / Linux.** macOS now has the root `/Library/LaunchDaemons`
+  equivalent (`com.homepot.agent.service`, Manage-gated through the existing
+  elevation helper): the bundled frozen agent runs in `--service-supervisor`
+  mode at boot, uses the same `command_consumer: "app"` IPC routing, and
+  shares the app's service detection/executor. Linux still has the systemd
+  unit as future work.
 
 ### Risks (documented pros/cons)
 
@@ -298,8 +301,12 @@ restart-on-failure); the User App model does not.
 5. **Packaging + service installation** — `homepot-agent-service.exe` is built
    by the Windows CI job, shipped in `resources/bin`, and installed by
    `ensureAgentService()` through the SYSTEM elevation helper at launch, removed
-   on unpair and on "Manage device" revoked. (This PR.)
-6. **MacOS LaunchDaemon** + docs, if the fleet grows beyond Windows.
+   on unpair and on "Manage device" revoked. (Done.)
+6. **macOS LaunchDaemon** — `com.homepot.agent.service` plist rendered by
+   `launchDaemon.ts`, installed/uninstalled through the POSIX `homepot-ctl`
+   helper, supervised by the frozen agent's `--service-supervisor` mode, and
+   wired into the same service detection and IPC app-command executor. (Done;
+   requires the owner's Manage grant.)
 
 ### Service installation: pros and cons
 

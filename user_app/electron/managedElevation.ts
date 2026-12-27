@@ -63,6 +63,41 @@ async function waitForElevationResult(
 }
 
 /**
+ * Run one fixed privileged operation through the installed POSIX helper
+ * (`sudo -n <homepot-ctl> <op> [args]`) and return its result. Used on macOS
+ * for the LaunchDaemon lifecycle; the helper itself validates its operands.
+ */
+export async function runPosixElevationOp(
+  op: string,
+  args: string[] = [],
+  timeoutMs = 60_000,
+): Promise<{ ok: boolean; stdout: string; stderr: string; error?: string }> {
+  if (process.platform === 'win32') {
+    return { ok: false, stdout: '', stderr: '', error: 'POSIX elevation is not available on Windows' }
+  }
+  const ctl = installedCtlPath()
+  if (!fs.existsSync(ctl)) {
+    return { ok: false, stdout: '', stderr: '', error: `homepot-ctl is not installed (${ctl})` }
+  }
+  try {
+    const { stdout, stderr } = await execFileAsync('sudo', ['-n', ctl, op, ...args], {
+      timeout: timeoutMs,
+    })
+    return { ok: true, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; message?: string }
+    const stdout = String(failure.stdout ?? '')
+    const stderr = String(failure.stderr ?? '')
+    return {
+      ok: false,
+      stdout,
+      stderr,
+      error: stderr.trim() || failure.message || String(error),
+    }
+  }
+}
+
+/**
  * Run one privileged operation through the SYSTEM scheduled task and return its
  * result. Windows only; every caller already checks the platform.
  */
@@ -122,7 +157,7 @@ function elevationPaths(): { privilegedDir: string; ctlSrc: string; installer: s
   }
 }
 
-function installedCtlPath(): string {
+export function installedCtlPath(): string {
   if (process.platform === 'win32') {
     const programData = process.env.PROGRAMDATA || 'C:\\ProgramData'
     return process.env.HOMEPOT_CTL_PATH

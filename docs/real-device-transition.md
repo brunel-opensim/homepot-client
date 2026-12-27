@@ -95,16 +95,20 @@ opens it.
 To close that gap, packaged builds of the User App register an OS launch-at-login
 entry (`user_app/electron/main.ts`):
 
-*   **macOS LaunchAgent.** Packaged macOS builds write a per-user LaunchAgent
-    at `~/Library/LaunchAgents/com.homepot.agent.plist` with `RunAtLoad=true`
-    and `KeepAlive` (`SuccessfulExit=false`) so launchd starts the app hidden
-    at login (`--hidden`) and relaunches it after abnormal exits/crashes while
-    still allowing a normal Quit. The app owns the hidden behavior (`show:
-    false`) so a login launch stays in the tray until the operator opens it.
-    The LaunchAgent is refreshed on startup if the executable path changes.
-    When enabled from an already-running manual launch, the plist is installed
-    immediately and launchd begins supervising it at the next login (avoiding
-    a duplicate-instance launch while the current app is running).
+*   **macOS LaunchAgent and LaunchDaemon.** Packaged macOS builds write a
+    per-user LaunchAgent at `~/Library/LaunchAgents/com.homepot.agent.plist`
+    with `RunAtLoad=true` and `KeepAlive` (`SuccessfulExit=false`) so launchd
+    starts the app hidden at login (`--hidden`) and relaunches it after
+    abnormal exits/crashes while still allowing a normal Quit. The app owns the
+    hidden behavior (`show: false`) so a login launch stays in the tray until
+    the operator opens it. The LaunchAgent is refreshed on startup if the
+    executable path changes. When the owner grants Manage device, packaged
+    builds also install a root LaunchDaemon
+    (`/Library/LaunchDaemons/com.homepot.agent.service.plist`) through the
+    elevation helper. It runs the bundled agent with `--service-supervisor`
+    before login, relaunches on crash/hang, and lets the app attach in service
+    mode over IPC when it starts. Removing Manage or unpairing removes the
+    LaunchDaemon first.
 *   **Linux XDG autostart.** Packaged Linux builds write
     `~/.config/autostart/homepot-agent.desktop` (honoring `XDG_CONFIG_HOME`)
     with `Exec="<AppImage or installed executable>" --hidden`. AppImage runs
@@ -126,9 +130,13 @@ entry (`user_app/electron/main.ts`):
 
 **Recovery sequence after a reboot:**
 
-1. macOS launchd loads the LaunchAgent, or Linux starts the XDG autostart
-   entry with `--hidden` → the User App starts hidden in the tray. If the app
-   exits abnormally on macOS, launchd relaunches it with `ThrottleInterval=10`.
+1. On macOS with Manage granted, launchd starts the root LaunchDaemon
+   (`com.homepot.agent.service`) before login so the agent reconnects without a
+   GUI session. After login launchd loads the LaunchAgent, or Linux starts the
+   XDG autostart entry with `--hidden` → the User App starts hidden in the
+   tray. If the app exits abnormally on macOS, launchd relaunches it with
+   `ThrottleInterval=10`. The app attaches to the running LaunchDaemon agent
+   over IPC instead of spawning a second agent.
 2. `startDeviceAgentIfProvisioned` (`main.ts`) finds the stored device credentials
    under the user home directory (`~/.homepot/credentials`) and starts the agent.
 3. The agent re-registers / authenticates with the stored API key and resumes its

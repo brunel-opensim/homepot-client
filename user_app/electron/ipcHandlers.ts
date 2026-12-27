@@ -22,7 +22,9 @@ import {
 import {
   agentServiceInstalled,
   agentServiceRunning,
+  ensureAgentService,
   removeAgentService,
+  startServiceCommandExecutor,
 } from './agentService'
 import {
   getAgentProcessPid,
@@ -30,6 +32,7 @@ import {
   killAgent,
   resetAgentCrashLoop,
   startAgentProcess,
+  writeAgentConfig,
 } from './agentRuntime'
 import {
   deprovisionManagedElevation,
@@ -288,7 +291,19 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
   ipcMain.handle('elevation:status', () => managedElevationStatus())
 
   ipcMain.handle('elevation:install', async () => {
-    return installManagedElevation()
+    const result = await installManagedElevation()
+    if (result.installed) {
+      // Manage was just granted: install/start the boot-time service right away
+      // instead of waiting for the next app launch, then hand the running agent
+      // over to service mode so no second agent is spawned.
+      const service = await ensureAgentService()
+      if (service.installed && agentServiceRunning(true)) {
+        killAgent()
+        writeAgentConfig({ serviceMode: true })
+        startServiceCommandExecutor()
+      }
+    }
+    return result
   })
 
   ipcMain.handle('elevation:deprovision', async () => {

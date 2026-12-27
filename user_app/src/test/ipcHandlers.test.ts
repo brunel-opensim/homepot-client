@@ -25,12 +25,15 @@ const mocks = vi.hoisted(() => ({
   stopEmulator: vi.fn(),
   agentServiceInstalled: vi.fn(),
   agentServiceRunning: vi.fn(),
+  ensureAgentService: vi.fn(),
   removeAgentService: vi.fn(),
+  startServiceCommandExecutor: vi.fn(),
   getAgentProcessPid: vi.fn(),
   isAgentChildRunning: vi.fn(),
   killAgent: vi.fn(),
   resetAgentCrashLoop: vi.fn(),
   startAgentProcess: vi.fn(),
+  writeAgentConfig: vi.fn(),
   deprovisionManagedElevation: vi.fn(),
   elevationSupported: vi.fn(),
   installManagedElevation: vi.fn(),
@@ -82,7 +85,9 @@ vi.mock('../../electron/emulator', () => ({
 vi.mock('../../electron/agentService', () => ({
   agentServiceInstalled: (...args: unknown[]) => mocks.agentServiceInstalled(...args),
   agentServiceRunning: (...args: unknown[]) => mocks.agentServiceRunning(...args),
+  ensureAgentService: (...args: unknown[]) => mocks.ensureAgentService(...args),
   removeAgentService: (...args: unknown[]) => mocks.removeAgentService(...args),
+  startServiceCommandExecutor: (...args: unknown[]) => mocks.startServiceCommandExecutor(...args),
 }))
 
 vi.mock('../../electron/agentRuntime', () => ({
@@ -91,6 +96,7 @@ vi.mock('../../electron/agentRuntime', () => ({
   killAgent: (...args: unknown[]) => mocks.killAgent(...args),
   resetAgentCrashLoop: (...args: unknown[]) => mocks.resetAgentCrashLoop(...args),
   startAgentProcess: (...args: unknown[]) => mocks.startAgentProcess(...args),
+  writeAgentConfig: (...args: unknown[]) => mocks.writeAgentConfig(...args),
 }))
 
 vi.mock('../../electron/managedElevation', () => ({
@@ -466,6 +472,7 @@ describe('elevation IPC handlers', () => {
     mocks.elevationSupported.mockReturnValue(true)
     mocks.managedElevationStatus.mockReturnValue({ supported: true, provisioned: true })
     mocks.installManagedElevation.mockResolvedValue({ installed: true, reason: null })
+    mocks.ensureAgentService.mockResolvedValue({ installed: false, reason: null })
 
     expect(await invoke('elevation:supported')).toBe(true)
     expect(await invoke('elevation:status')).toEqual({
@@ -476,6 +483,26 @@ describe('elevation IPC handlers', () => {
       installed: true,
       reason: null,
     })
+    expect(mocks.killAgent).not.toHaveBeenCalled()
+  })
+
+  it('starts the boot service and hands the running agent over after Manage is granted', async () => {
+    mocks.installManagedElevation.mockResolvedValue({ installed: true, reason: null })
+    mocks.ensureAgentService.mockResolvedValue({ installed: true, reason: null })
+    mocks.agentServiceRunning.mockReturnValue(true)
+
+    await invoke('elevation:install')
+    expect(mocks.ensureAgentService).toHaveBeenCalledTimes(1)
+    expect(mocks.killAgent).toHaveBeenCalledTimes(1)
+    expect(mocks.writeAgentConfig).toHaveBeenCalledWith({ serviceMode: true })
+    expect(mocks.startServiceCommandExecutor).toHaveBeenCalledTimes(1)
+
+    mocks.killAgent.mockClear()
+    mocks.startServiceCommandExecutor.mockClear()
+    mocks.ensureAgentService.mockResolvedValue({ installed: false, reason: 'failed' })
+    await invoke('elevation:install')
+    expect(mocks.killAgent).not.toHaveBeenCalled()
+    expect(mocks.startServiceCommandExecutor).not.toHaveBeenCalled()
   })
 
   it('deprovisions elevation and resumes the unprivileged agent for real devices', async () => {

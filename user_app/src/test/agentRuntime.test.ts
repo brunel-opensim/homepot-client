@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   ensureAgentService: vi.fn(),
   readOrCreateAgentIpcToken: vi.fn(),
   startServiceCommandExecutor: vi.fn(),
+  wakeServiceAgent: vi.fn(),
   readCredentialsFile: vi.fn(),
   ensureCredentialsDir: vi.fn(),
   resolveBackendUrl: vi.fn(),
@@ -112,6 +113,7 @@ vi.mock('../../electron/agentService', () => ({
   AGENT_IPC_PORT: 8765,
   readOrCreateAgentIpcToken: (...args: unknown[]) => mocks.readOrCreateAgentIpcToken(...args),
   startServiceCommandExecutor: (...args: unknown[]) => mocks.startServiceCommandExecutor(...args),
+  wakeServiceAgent: () => mocks.wakeServiceAgent(),
 }))
 
 vi.mock('../../electron/credentials', () => ({
@@ -739,6 +741,9 @@ describe('agent child lifecycle', () => {
 
       mocks.agentServiceRunning.mockReturnValue(true)
       expect(runtime.wakeAgent('network-change')).toBe(false)
+      mocks.wakeServiceAgent.mockReturnValueOnce(true)
+      expect(runtime.wakeAgent('network-change')).toBe(true)
+      expect(mocks.wakeServiceAgent).toHaveBeenCalled()
 
       mocks.agentServiceRunning.mockReturnValue(false)
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
