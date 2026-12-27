@@ -13,7 +13,7 @@ import { parseChecksums, parseUpdateFeed } from '@/lib/updateFeed';
 const SITE_ORIGIN = apiSiteOrigin();
 export const DOWNLOADS_BASE = `${SITE_ORIGIN}/downloads`;
 
-export const PLATFORMS = [
+const PLATFORMS = [
   {
     id: 'windows',
     label: 'Windows',

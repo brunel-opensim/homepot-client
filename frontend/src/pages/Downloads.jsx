@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Download, AlertTriangle, CheckCircle2, Check, Copy, Package, Info } from 'lucide-react';
 import PageShell from '@/components/common/PageShell';
 import { formatBytes, verifyCommand } from '@/lib/updateFeed';
-import { DOWNLOADS_BASE, PLATFORMS, loadPublishedPlatforms } from '@/lib/downloads';
+import { DOWNLOADS_BASE, loadPublishedPlatforms } from '@/lib/downloads';
 
 /**
  * Downloads page.

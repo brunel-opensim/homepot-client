@@ -94,6 +94,10 @@ in `.env.example`, for example `EMAIL__ENABLED=true`, `EMAIL__SMTP_HOST`,
 `EMAIL__SMTP_USERNAME`, `EMAIL__SMTP_PASSWORD`, and `EMAIL__SMTP_FROM`). If SMTP
 is not configured, the dialog reports **Email delivery is not configured**.
 
+For the full request contract, security controls, SMTP settings, and
+troubleshooting table, see
+[Bootstrap Key Email Workflow](site-bootstrap-email-workflow.md).
+
 Current state of the demo server: **no bootstrap keys exist yet** for any site,
 so every site will show "Generate Bootstrap Key".
 
