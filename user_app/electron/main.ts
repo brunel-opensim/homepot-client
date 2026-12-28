@@ -32,10 +32,12 @@ import { registerIpcHandlers } from './ipcHandlers'
 import {
   isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled,
+  readLaunchAtLoginPreference,
   setLinuxAutostart,
   setMacLaunchAgent,
   syncLinuxAutostartExecutable,
   syncMacLaunchAgentExecutable,
+  writeLaunchAtLoginPreference,
   type LinuxAutostartEnvironment,
   type MacLaunchAgentEnvironment,
 } from './launchAtLogin'
@@ -174,6 +176,32 @@ function setLaunchAtLogin(openAtLogin: boolean): boolean {
     return setMacLaunchAtLogin(openAtLogin)
   }
   return setDesktopLaunchAtLogin(openAtLogin)
+}
+
+function isLaunchAtLoginEnabled(): boolean {
+  if (linuxAutostartSupported()) {
+    return isLinuxAutostartEnabled(linuxAutostartEnv())
+  }
+  if (macLaunchAgentSupported()) {
+    return isMacLaunchAgentEnabled(macLaunchAgentEnv())
+  }
+  try {
+    return Boolean(app.getLoginItemSettings().openAtLogin)
+  } catch (error) {
+    recordAppEvent('warning', 'settings', `Failed to read launch-at-login setting: ${String(error)}`)
+    return false
+  }
+}
+
+function persistLaunchAtLoginPreference(enabled: boolean): void {
+  const result = writeLaunchAtLoginPreference(enabled)
+  if (!result.ok) {
+    recordAppEvent(
+      'warning',
+      'settings',
+      `Could not save launch-at-login preference: ${result.error ?? 'unknown error'}`,
+    )
+  }
 }
 
 if (!hasSingleInstanceLock) {
@@ -477,18 +505,23 @@ function configurePlatformStartup(): void {
   migrateMacLoginItemOnStartup()
 }
 
-function enableLaunchAtLoginOnFirstLaunch(): void {
+function ensureDefaultLaunchAtLogin(): void {
   const isFirstLaunch = !fs.existsSync(getAppLogFile())
   if (isFirstLaunch) {
     recordAppEvent('info', 'installation', 'Installation completed; HOMEPOT Agent launched for the first time')
-    // New packaged installs resume automatically after a reboot — a host
-    // restart must not leave the device offline until the app is reopened.
-    // Source/dev checkouts are left untouched so the raw electron binary is
-    // never registered as a login item.
-    if (app.isPackaged) {
-      setLaunchAtLogin(true)
-      recordAppEvent('info', 'settings', 'Launch at login enabled automatically for the packaged install')
-    }
+  }
+  // Packaged installs default to Start at login enabled unless the operator
+  // explicitly turned it off in Settings. Respect an explicit opt-out, and
+  // enable it for fresh installs, upgrades, and repaired macOS LaunchAgents.
+  // Source/dev checkouts are left untouched so the raw electron binary is
+  // never registered as a login item.
+  if (!app.isPackaged) return
+  if (readLaunchAtLoginPreference() === false) return
+  if (isLaunchAtLoginEnabled()) return
+  if (setLaunchAtLogin(true)) {
+    recordAppEvent('info', 'settings', 'Launch at login enabled automatically for the packaged install')
+  } else {
+    recordAppEvent('warning', 'settings', 'Could not enable launch at login by default')
   }
 }
 
@@ -505,7 +538,7 @@ function hiddenLoginLaunchEnabled(): boolean {
 function onAppReady(): void {
   if (!hasSingleInstanceLock) return
   configurePlatformStartup()
-  enableLaunchAtLoginOnFirstLaunch()
+  ensureDefaultLaunchAtLogin()
   recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
   hiddenLoginLaunch = hiddenLoginLaunchEnabled()
   registerIpcHandlers({
@@ -516,6 +549,7 @@ function onAppReady(): void {
     macLaunchAgentSupported,
     isMacLaunchAgentEnabled,
     setLaunchAtLogin,
+    recordLaunchAtLoginPreference: persistLaunchAtLoginPreference,
   })
   adoptExistingEmulatorDevice()
   resumePersistedEmulator()

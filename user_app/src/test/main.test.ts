@@ -120,6 +120,11 @@ const mocks = vi.hoisted(() => {
     syncMacLaunchAgentExecutable: vi.fn((): { updated?: boolean; error?: string } => ({
       updated: false,
     })),
+    readLaunchAtLoginPreference: vi.fn((): boolean | null => null),
+    writeLaunchAtLoginPreference: vi.fn((): { ok: boolean; path: string; error?: string } => ({
+      ok: true,
+      path: '/preference',
+    })),
     repairStaleElevationOnStartup: vi.fn(async () => {}),
     configureUpdater: vi.fn(),
     getAvailableUpdateVersion: vi.fn((): string | null => null),
@@ -263,10 +268,12 @@ vi.mock('../../electron/ipcHandlers', () => ({
 vi.mock('../../electron/launchAtLogin', () => ({
   isLinuxAutostartEnabled: mocks.isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled: mocks.isMacLaunchAgentEnabled,
+  readLaunchAtLoginPreference: mocks.readLaunchAtLoginPreference,
   setLinuxAutostart: mocks.setLinuxAutostart,
   setMacLaunchAgent: mocks.setMacLaunchAgent,
   syncLinuxAutostartExecutable: mocks.syncLinuxAutostartExecutable,
   syncMacLaunchAgentExecutable: mocks.syncMacLaunchAgentExecutable,
+  writeLaunchAtLoginPreference: mocks.writeLaunchAtLoginPreference,
 }))
 
 vi.mock('../../electron/managedElevation', () => ({
@@ -320,6 +327,8 @@ beforeEach(() => {
   mocks.syncLinuxAutostartExecutable.mockReturnValue({ updated: false })
   mocks.setMacLaunchAgent.mockReturnValue({ ok: true, enabled: true, path: '/plist' })
   mocks.syncMacLaunchAgentExecutable.mockReturnValue({ updated: false })
+  mocks.readLaunchAtLoginPreference.mockReturnValue(null)
+  mocks.writeLaunchAtLoginPreference.mockReturnValue({ ok: true, path: '/preference' })
   mocks.nativeImage.createFromPath.mockReturnValue({ resize: vi.fn(() => ({ resized: true })) })
   mocks.nativeImage.createEmpty.mockReturnValue({ empty: true })
   setPlatform(originalPlatform)
@@ -592,11 +601,48 @@ describe('electron main startup', () => {
     expect(mocks.getSourceResourcePath).toHaveBeenCalledWith('resources', 'windows', 'icon.ico')
   })
 
+  it('enables launch at login by default for existing packaged installs', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.isMacLaunchAgentEnabled.mockReturnValueOnce(false)
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.setMacLaunchAgent).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ executablePath: process.execPath }),
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'settings',
+      'Launch at login enabled automatically for the packaged install',
+    )
+  })
+
+  it('respects an explicit user opt-out from Start at login', async () => {
+    setPlatform('darwin')
+    mocks.app.isPackaged = true
+    mocks.fs.existsSync.mockReturnValue(true)
+    mocks.readLaunchAtLoginPreference.mockReturnValue(false)
+    mocks.isMacLaunchAgentEnabled.mockReturnValue(false)
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.setMacLaunchAgent).not.toHaveBeenCalled()
+    expect(mocks.recordAppEvent).not.toHaveBeenCalledWith(
+      'info',
+      'settings',
+      'Launch at login enabled automatically for the packaged install',
+    )
+  })
+
   it('handles first launch, hidden login launch, and desktop login settings', async () => {
     setPlatform('darwin')
     mocks.app.isPackaged = true
     mocks.app.getLoginItemSettings.mockReturnValue({ wasOpenedAtLogin: true })
     mocks.fs.existsSync.mockReturnValue(false)
+    mocks.isMacLaunchAgentEnabled.mockReturnValueOnce(false)
     await importMain()
     mocks.readyCallback!()
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(

@@ -5,15 +5,18 @@ import path from 'node:path'
 import {
   isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled,
+  launchAtLoginPreferencePath,
   linuxAutostartExecutable,
   linuxAutostartPath,
   macLaunchAgentPath,
+  readLaunchAtLoginPreference,
   renderLinuxAutostartEntry,
   renderMacLaunchAgentPlist,
   setLinuxAutostart,
   setMacLaunchAgent,
   syncLinuxAutostartExecutable,
   syncMacLaunchAgentExecutable,
+  writeLaunchAtLoginPreference,
 } from '../../electron/launchAtLogin'
 
 let root: string
@@ -30,6 +33,35 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
+})
+
+describe('launch-at-login preference', () => {
+  it('stores an explicit true/false preference and defaults to null', () => {
+    expect(readLaunchAtLoginPreference({ home: env.home })).toBeNull()
+    expect(writeLaunchAtLoginPreference(false, { home: env.home })).toEqual({
+      ok: true,
+      path: launchAtLoginPreferencePath({ home: env.home }),
+    })
+    expect(readLaunchAtLoginPreference({ home: env.home })).toBe(false)
+    expect(fs.statSync(launchAtLoginPreferencePath({ home: env.home })).mode & 0o777).toBe(0o600)
+    expect(writeLaunchAtLoginPreference(true, { home: env.home }).ok).toBe(true)
+    expect(readLaunchAtLoginPreference({ home: env.home })).toBe(true)
+  })
+
+  it('returns null for an unrecognised preference file', () => {
+    const file = launchAtLoginPreferencePath({ home: env.home })
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, 'maybe')
+    expect(readLaunchAtLoginPreference({ home: env.home })).toBeNull()
+  })
+
+  it('reports write errors without throwing', () => {
+    const blocked = path.join(root, 'blocked')
+    fs.writeFileSync(blocked, 'not a directory')
+    const result = writeLaunchAtLoginPreference(true, { home: blocked })
+    expect(result.ok).toBe(false)
+    expect(result.error).toBeTruthy()
+  })
 })
 
 describe('Linux XDG autostart', () => {

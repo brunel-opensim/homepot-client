@@ -124,9 +124,11 @@ entry (`user_app/electron/main.ts`):
     with `--service-supervisor` at boot before login, with the app attaching
     in service mode over IPC after login. Manage revoke and unpair remove the
     unit and copied agent.
-*   **Auto-enabled on first launch.** A new packaged install enables the entry
-    during `app.whenReady`, so the agent resumes after every reboot without
-    operator action.
+*   **Enabled by default.** Packaged installs enable the entry during
+    `app.whenReady` when no explicit preference exists, so new installs and
+    upgrades resume after every reboot without operator action. Toggling Start
+    at login off in Settings persists an explicit opt-out; the startup default
+    then leaves it disabled.
 *   **Source/dev checkouts are exempt.** Launch-at-login is only registered
     when `app.isPackaged` is true, so a development run never binds the raw
     `electron` binary as a startup entry.

@@ -233,7 +233,8 @@ See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 
 Packaged builds of the User App register a **Windows startup entry**:
 
-- Auto-enabled on first launch
+- Enabled by default for packaged installs unless the operator turns it off in
+  Settings (explicit opt-out is persisted)
 - Starts hidden in the system tray
 - Source/dev checkouts are exempt (only when `app.isPackaged` is true)
 - Operator control via Device Info → Launch Settings → Start at login

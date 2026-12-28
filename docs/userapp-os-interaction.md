@@ -215,7 +215,9 @@ desktop targets) with Linux-specific runtime behavior:
   It launches the persistent AppImage path when running from an AppImage, or
   the installed executable otherwise, with `--hidden` so the window starts in
   the tray. The entry is refreshed on startup after an AppImage self-update
-  changes the filename. Source/dev runs are exempt.
+  changes the filename. Packaged installs enable it by default unless the
+  operator explicitly turns off Start at login in Settings. Source/dev runs are
+  exempt.
 - **Manage elevation.** Granting Manage (`root_access`) grants the backend flag
   first, then runs the bundled `homepot-ctl-install.sh` through `pkexec` to
   install `/usr/local/homepot/homepot-ctl`, the scoped sudoers drop-in
