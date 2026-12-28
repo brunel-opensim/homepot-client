@@ -87,12 +87,26 @@ function renderWithProviders(ui: React.ReactElement) {
   )
 }
 
+function setLocalAgentStatus(status: Record<string, unknown> | null): void {
+  const target = window as unknown as {
+    electronAPI?: Record<string, unknown>
+  }
+  if (status === null) {
+    delete target.electronAPI
+    return
+  }
+  target.electronAPI = {
+    agent: { status: vi.fn().mockResolvedValue(status) },
+  }
+}
+
 describe('HomeDashboard', () => {
   beforeEach(() => {
     mockFetch.mockReset()
   })
 
   afterEach(() => {
+    setLocalAgentStatus(null)
     vi.useRealTimers()
   })
 
@@ -288,6 +302,72 @@ it('shows unknown state when fetch fails', async () => {
     routeDeviceApi(statusOk(), metricsOk(), true)
     renderWithProviders(<HomeDashboard />)
     expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
+  })
+
+  it('shows server unreachable with local agent healthy during a server outage', async () => {
+    setLocalAgentStatus({
+      running: true,
+      pid: 123,
+      mode: 'child',
+      localHealth: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: new Date().toISOString(),
+    })
+    routeDeviceApi(statusOk(), metricsOk(), true)
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('SERVER UNREACHABLE — AGENT HEALTHY')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Local agent is healthy; the Dashboard server cannot be reached/i),
+    ).toBeInTheDocument()
+  })
+
+  it('shows offline and local-agent-stopped guidance when the agent is down', async () => {
+    setLocalAgentStatus({
+      running: false,
+      pid: null,
+      mode: 'child',
+      localHealth: 'stopped',
+      healthy: false,
+      lastHeartbeatAt: null,
+    })
+    routeDeviceApi(statusOk(), metricsOk(), true)
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Local agent is not running on this device/i),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps backend offline visible but notes a healthy local agent when heartbeat is missing', async () => {
+    setLocalAgentStatus({
+      running: true,
+      pid: 123,
+      mode: 'child',
+      localHealth: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: new Date().toISOString(),
+    })
+    routeDeviceApi(statusOk({ connectivity_state: 'offline', last_heartbeat_at: null }))
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('OFFLINE')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Local agent is healthy; waiting for the Dashboard/i),
+    ).toBeInTheDocument()
+  })
+
+  it('prefers online state when backend and local agent are both healthy', async () => {
+    setLocalAgentStatus({
+      running: true,
+      pid: 123,
+      mode: 'child',
+      localHealth: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: new Date().toISOString(),
+    })
+    routeDeviceApi(statusOk())
+    renderWithProviders(<HomeDashboard />)
+    expect(await screen.findByText('SECURE — ONLINE')).toBeInTheDocument()
+    expect(screen.queryByText(/Local agent is healthy/i)).not.toBeInTheDocument()
   })
 
   it('shows connecting when the status poll fails but the heartbeat is recent', async () => {

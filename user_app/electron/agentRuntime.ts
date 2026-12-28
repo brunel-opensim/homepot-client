@@ -80,7 +80,15 @@ let agentUnpaired = false
 // and never resurrects it after an intentional stop (unpair / re-enrol / quit).
 const agentSupervisor = new AgentSupervisor()
 let lastAgentHeartbeat = 0
+let agentHeartbeatSeen = false
 let systemSuspended = false
+
+interface AgentLocalHealth {
+  status: 'healthy' | 'starting' | 'restarting' | 'stopped'
+  healthy: boolean
+  lastHeartbeatAt: string | null
+  pid: number | null
+}
 
 interface AgentRuntimeHooks {
   notifyDeviceUnpaired: () => void
@@ -104,6 +112,43 @@ export function isAgentChildRunning(): boolean {
 
 export function resetAgentCrashLoop(): void {
   agentSupervisor.resetCrashLoop()
+}
+
+/**
+ * Local agent health independent of the Dashboard/backend connection.
+ *
+ * The renderer uses this to distinguish "agent healthy but server unreachable"
+ * from "agent stopped/crashed" during an outage (W8).
+ */
+export function getAgentLocalHealth(now = Date.now()): AgentLocalHealth {
+  if (!agentProcess) {
+    return { status: 'stopped', healthy: false, lastHeartbeatAt: null, pid: null }
+  }
+  const visited = lastAgentHeartbeat > 0
+  const age = now - lastAgentHeartbeat
+  const lastHeartbeatAt = visited ? new Date(lastAgentHeartbeat).toISOString() : null
+  if (age > AGENT_HANG_TIMEOUT_MS) {
+    return {
+      status: 'restarting',
+      healthy: false,
+      lastHeartbeatAt,
+      pid: agentProcess.pid ?? null,
+    }
+  }
+  if (!agentHeartbeatSeen) {
+    return {
+      status: 'starting',
+      healthy: false,
+      lastHeartbeatAt,
+      pid: agentProcess.pid ?? null,
+    }
+  }
+  return {
+    status: 'healthy',
+    healthy: true,
+    lastHeartbeatAt,
+    pid: agentProcess.pid ?? null,
+  }
 }
 
 // One-time migration: move a legacy per-user agent identity
@@ -177,8 +222,9 @@ function handleAgentMarker(parts: string[]): boolean {
   const marker = parts[0]
   if (marker === AGENT_ALIVE_MARKER) {
     // Periodic liveness heartbeat; never logged, only used to reset the
-    // hang timer below.
+    // hang timer and local-health status.
     lastAgentHeartbeat = Date.now()
+    agentHeartbeatSeen = true
     return true
   }
   if (marker === UPDATE_APP_MARKER) {
@@ -360,6 +406,7 @@ export function startAgentProcess(): boolean {
       })
   agentProcess = child
   lastAgentHeartbeat = Date.now()
+  agentHeartbeatSeen = false
 
   // A freshly-spawned agent is expected to keep running; if it exits without
   // an explicit stop, treat that as a crash and restart it.

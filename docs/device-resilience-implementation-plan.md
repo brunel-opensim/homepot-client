@@ -163,15 +163,19 @@ highest-value change and the natural first PR.
   reconnect burst (jitter verified); stale telemetry does not delay command
   traffic.
 
-### W8 — Local health signal (gap 8)
+### W8 — Local health signal (gap 8) — Done
 
-- **Change:** expose a minimal local health signal (re-enable localhost IPC, or a
-  small status file the agent maintains) so the renderer can render a three-way
-  state: *online / server-unreachable-but-agent-up / agent-down*.
-- **Files:** `user_app/electron/main.ts` (`ipc_enabled`), the agent IPC/status
-  writer, `user_app` status view.
+- **Change:** Electron `agent:status` now includes local agent health
+  (`localHealth`, `healthy`, `mode`, `lastHeartbeatAt`) from the supervised
+  child heartbeat or owning OS service. HomeDashboard polls it and renders
+  *online / server-unreachable-but-agent-healthy / agent-down* independently
+  of the backend status poll.
+- **Files:** `user_app/electron/agentRuntime.ts`,
+  `user_app/electron/ipcHandlers.ts`, `user_app/electron/preloadTypes.ts`,
+  `user_app/src/services/agentLocalHealth.ts`,
+  `user_app/src/views/HomeDashboard.tsx`.
 - **Acceptance criteria:** during a server outage the app distinguishes
-  "agent healthy, server unreachable" from "agent crashed".
+  "agent healthy, server unreachable" from "agent crashed/stopped".
 
 ### W9 — Wake / network-change reconnection (gap 9) — Done
 

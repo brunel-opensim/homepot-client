@@ -68,7 +68,14 @@ export interface ElectronAPI {
   }
   agent: {
     start(): Promise<{ started: boolean }>
-    status(): Promise<{ running: boolean; pid: number | null }>
+    status(): Promise<{
+      running: boolean
+      pid: number | null
+      mode?: 'service' | 'child'
+      localHealth?: string
+      healthy?: boolean
+      lastHeartbeatAt?: string | null
+    }>
     stop(): Promise<boolean>
     cleanup(): Promise<number>
   }

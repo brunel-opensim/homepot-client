@@ -200,20 +200,23 @@ was just hardened against.
   over stale telemetry/heartbeats on reconnect (telemetry is timestamped and
   superseded anyway).
 
-### 8. No local health signal during a server outage
+### 8. Local health signal during a server outage — Done
 
-The Electron-spawned agent runs with `ipc_enabled: false`, and the renderer only
-reads state via the backend. So when the server is down, the app **cannot
-distinguish "agent healthy locally, server unreachable" from "agent crashed"** —
-both render as "offline".
+Desktop local agent health is now exposed through Electron IPC (`agent:status`
+includes `localHealth`, `healthy`, `mode`, and `lastHeartbeatAt` derived from
+the supervised child heartbeat or the owning OS service). The HomeDashboard
+polls it every 5 seconds and renders the three-way state independently of the
+Dashboard connection:
 
-- **Consequence:** during a server outage the operator gets a generic red state
-  with no confidence signal, and cannot tell whether to wait for the server or
-  intervene on the device.
-- **Recommendation:** expose a minimal local health signal (re-enable a
-  localhost IPC, or a small status file the agent maintains) so the UI can
-  render a three-way state: *online / server-unreachable-but-agent-up /
-  agent-down*.
+- *SECURE — ONLINE* when both the backend and local agent are healthy
+- *SERVER UNREACHABLE — AGENT HEALTHY* when the backend cannot be reached but
+  the local agent is healthy/starting (with a local-health note explaining the
+  agent will report once connectivity returns)
+- *OFFLINE* with local-agent-stopped guidance when Electron reports the child
+  agent or OS service is down
+
+Android already exposes the same `localHealth` distinction through its native
+agent status bridge.
 
 ### 9. Desktop sleep / hibernate / network change — Done
 
