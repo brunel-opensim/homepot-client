@@ -720,15 +720,22 @@ function PlanDryRunResult({ result }) {
         </span>
       </div>
       {(result.steps || []).map((step, idx) => (
-        <div key={idx} className="flex flex-wrap gap-2 text-gray-300">
-          <span className="font-mono">{step.action}</span>
-          <span className="text-gray-500">→</span>
-          <span className="font-mono text-gray-400">{step.target_device_id}</span>
-          <span className={step.policy_allowed ? 'text-green-400' : 'text-red-400'}>
-            {step.policy_allowed ? 'allowed' : 'blocked'}
-          </span>
-          {step.predicted_change && (
-            <span className="text-gray-500">{JSON.stringify(step.predicted_change)}</span>
+        <div key={idx} className="space-y-0.5 text-gray-300">
+          <div className="flex flex-wrap gap-2">
+            <span className="font-mono">{step.action}</span>
+            <span className="text-gray-500">→</span>
+            <span className="font-mono text-gray-400">{step.target_device_id}</span>
+            <span className={step.policy_allowed ? 'text-green-400' : 'text-red-400'}>
+              {step.policy_allowed ? 'allowed' : 'blocked'}
+            </span>
+            {step.predicted_change && (
+              <span className="text-gray-500">{JSON.stringify(step.predicted_change)}</span>
+            )}
+          </div>
+          {step.command_preview && (
+            <div className="font-mono text-[11px] text-teal-300/80 break-all whitespace-pre-wrap">
+              Generated command: {step.command_preview}
+            </div>
           )}
         </div>
       ))}

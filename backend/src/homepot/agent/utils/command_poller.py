@@ -5583,30 +5583,33 @@ def _describe_executed_command(
     in-process (or as agent/app lifecycle acks) get a descriptive string.
     ``is_windows``/``os_family`` let the backend describe an older agent's
     command using the device's OS instead of the server's OS (where
-    ``_is_windows_platform`` would be wrong).
+    ``_is_windows_platform`` would be wrong). When ``os_family`` is supplied
+    it is authoritative, including for Android.
     """
     data = _command_data(command)
     family = os_family.strip().lower() if os_family else None
     if family is None and is_windows is None:
         family = _current_os_family()
-    windows = _is_windows_platform() if is_windows is None else is_windows
-    macos = (
-        family == "macos"
-        if family
-        else (is_windows is None and _is_macos_platform() and not is_android())
-    )
+    if family:
+        windows = family == "windows"
+        macos = family == "macos"
+        android = family == "android"
+    else:
+        windows = _is_windows_platform() if is_windows is None else is_windows
+        macos = False
+        android = is_android()
 
     if command_type in ("run_command", "run_script", "run_command_unprivileged"):
         return str(data.get("command") or data.get("script") or command_type)
 
     if command_type == "restart":
-        if is_android():
+        if android:
             return "DevicePolicyManager.reboot() (Android device owner)"
         return "shutdown /r /t 0" if windows else "shutdown -r now"
     if command_type == "shutdown":
         return "shutdown /s /t 0" if windows else "shutdown -h now"
     if command_type == "lock_screen":
-        if is_android():
+        if android:
             return "DevicePolicyManager.lockNow() (Android device admin)"
         return (
             "rundll32.exe user32.dll,LockWorkStation"
@@ -5632,19 +5635,19 @@ def _describe_executed_command(
         return _service_state_command(name, action, windows, macos=macos)
 
     if command_type == "update_config":
-        return _describe_config_update(data, windows, android=is_android())
+        return _describe_config_update(data, windows, android=android)
 
     if command_type == "set_app_policy":
-        if is_android():
+        if android:
             return "DevicePolicyManager.setApplicationHidden (Android device owner)"
     if command_type == "set_screen_lock_policy":
-        if is_android():
+        if android:
             return (
                 "DevicePolicyManager.setMaximumTimeToLock / "
                 "setRequiredPasswordComplexity (Android)"
             )
     if command_type == "restart_agent":
-        if is_android():
+        if android:
             return (
                 "AgentLifecycleResult.RESTART_REQUESTED (Android embedded supervisor)"
             )
@@ -5669,7 +5672,7 @@ def _describe_executed_command(
             or data.get("executable")
             or ""
         )
-        if is_android():
+        if android:
             return f"PackageManager launch intent (Android package '{path}')"
         args = data.get("args", data.get("arguments")) or []
         if isinstance(args, str):
@@ -5678,7 +5681,7 @@ def _describe_executed_command(
 
     if command_type == "stop_program":
         target = data.get("package") or data.get("name") or data.get("pid") or ""
-        if is_android():
+        if android:
             return (
                 "DevicePolicyManager.setPackagesSuspended "
                 f"(Android package '{target}')"
@@ -5687,7 +5690,7 @@ def _describe_executed_command(
         return f"{'kill' if force else 'terminate'} process '{target}'"
 
     if command_type == "list_installed_programs":
-        if is_android():
+        if android:
             return "PackageManager launcher apps (Android)"
         if windows:
             return "Get-ItemProperty (Add/Remove Programs registry keys)"
@@ -5700,6 +5703,31 @@ def _describe_executed_command(
         return "health check (" + ", ".join(tests) + ")"
 
     return _DESCRIPTIVE_COMMANDS.get(command_type, command_type)
+
+
+def preview_command(
+    command_type: str,
+    payload: Optional[Dict[str, Any]] = None,
+    *,
+    os_family: Optional[str] = None,
+) -> Optional[str]:
+    """Return the OS command a device would execute, without running it.
+
+    Uses the same mapping as the post-execution ``command_executed`` field so
+    the preview in the Compose page and AI dry-run cannot drift from the
+    command history. ``os_family`` is required: the caller knows the target
+    device OS, and returning ``None`` is safer than guessing from the server's
+    OS when it is missing or unsupported.
+    """
+    family = os_family.strip().lower() if os_family else None
+    if family not in ("windows", "macos", "linux", "android"):
+        return None
+    return _describe_executed_command(
+        command_type,
+        {"command_type": command_type, "payload": payload or {}},
+        is_windows=(family == "windows"),
+        os_family=family,
+    )
 
 
 def process_command(

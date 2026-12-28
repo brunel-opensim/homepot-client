@@ -357,6 +357,7 @@ describe('AIProposalsList', () => {
           target_device_id: 'sensor-temp-01',
           policy_allowed: true,
           predicted_change: { latency: 12 },
+          command_preview: 'shutdown /r /t 0',
         },
         {
           action: 'notify',
@@ -374,6 +375,7 @@ describe('AIProposalsList', () => {
     expect(screen.getByText('allowed')).toBeInTheDocument();
     expect(screen.getByText('blocked')).toBeInTheDocument();
     expect(screen.getByText('{"latency":12}')).toBeInTheDocument();
+    expect(screen.getByText('Generated command: shutdown /r /t 0')).toBeInTheDocument();
     expect(api.aiProposals.dryRun).toHaveBeenCalledWith(mockPlans[0].plan_id);
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

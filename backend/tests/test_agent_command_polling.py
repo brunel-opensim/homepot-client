@@ -377,6 +377,42 @@ def test_describe_executed_command_covers_remaining_commands():
     assert d("network_test", {}) == "test network connectivity to a host"
 
 
+def test_preview_command_uses_target_os_family_without_executing():
+    """Pre-execution preview reuses the audit mapping for the device's OS."""
+    from homepot.agent.utils.command_poller import preview_command
+
+    with patch("homepot.agent.utils.command_poller.subprocess.run") as run:
+        assert (
+            preview_command("restart", {"data": {}}, os_family="windows")
+            == "shutdown /r /t 0"
+        )
+        assert (
+            preview_command("restart", {"data": {}}, os_family="android")
+            == "DevicePolicyManager.reboot() (Android device owner)"
+        )
+        assert (
+            preview_command(
+                "restart_service",
+                {"data": {"service_name": "Spooler"}},
+                os_family="macos",
+            )
+            == "launchctl kickstart -k 'system/Spooler'"
+        )
+        assert (
+            preview_command(
+                "update_config",
+                {"data": {"volume": 50, "brightness": 75}},
+                os_family="android",
+            )
+            == "update_config: set volume to 50% (AudioManager.setStreamVolume); "
+            "set brightness to 75% "
+            "(DevicePolicyManager.setSystemSetting / Settings.System)"
+        )
+        assert preview_command("restart", {}, os_family="ios") is None
+        assert preview_command("restart", {}, os_family=None) is None
+    run.assert_not_called()
+
+
 def test_list_drives_returns_volume_usage():
     """list_drives enumerates mounted volumes with free space."""
     from homepot.agent.utils.command_poller import _run_list_drives

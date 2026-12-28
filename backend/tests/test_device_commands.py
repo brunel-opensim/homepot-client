@@ -475,6 +475,91 @@ def test_queue_command_accepts_command_supported_on_device_os(
     assert response.json()["command_type"] == command_type
 
 
+@pytest.mark.parametrize(
+    ("os_details", "command_type", "payload", "expected_family", "expected_preview"),
+    [
+        (
+            "Windows 11",
+            "restart",
+            {"data": {}},
+            "windows",
+            "shutdown /r /t 0",
+        ),
+        (
+            "Ubuntu 24.04",
+            "restart",
+            {"data": {}},
+            "linux",
+            "shutdown -r now",
+        ),
+        (
+            "macOS 14",
+            "restart_service",
+            {"data": {"service_name": "Spooler"}},
+            "macos",
+            "launchctl kickstart -k 'system/Spooler'",
+        ),
+        (
+            "Android 14",
+            "restart",
+            {"data": {}},
+            "android",
+            "DevicePolicyManager.reboot() (Android device owner)",
+        ),
+    ],
+)
+def test_preview_command_returns_generated_os_command_without_queueing(
+    client: TestClient,
+    os_details: str,
+    command_type: str,
+    payload: Dict[str, Any],
+    expected_family: str,
+    expected_preview: str,
+) -> None:
+    """Preview reports the target-OS command and never queues a command."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], os_details)
+    # No permissions granted: preview still works while queueing would 403.
+    _set_permissions(ctx["device_id"], {})
+
+    response = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands/preview",
+        json={"command_type": command_type, "payload": payload},
+        headers=ctx["auth_headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["command_type"] == command_type
+    assert body["os_family"] == expected_family
+    assert body["command_preview"] == expected_preview
+    assert _history_for(client, ctx) == []
+
+
+def test_preview_command_rejects_unsupported_os_and_unknown_command(
+    client: TestClient,
+) -> None:
+    """Preview shares the queue endpoint's OS and command-type validation."""
+    ctx = _setup_site_and_device(client)
+    _set_device_os(ctx["device_id"], "Ubuntu 24.04")
+
+    unsupported = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands/preview",
+        json={"command_type": "install_program", "payload": {"data": {}}},
+        headers=ctx["auth_headers"],
+    )
+    assert unsupported.status_code == 422
+    assert unsupported.json()["detail"]["code"] == "command_not_supported_on_os"
+
+    unknown = client.post(
+        f"/api/v1/devices/{ctx['device_id']}/commands/preview",
+        json={"command_type": "not_a_command", "payload": {}},
+        headers=ctx["auth_headers"],
+    )
+    assert unknown.status_code == 422
+    assert "Unsupported command type" in unknown.json()["detail"]
+
+
 def test_run_command_requires_root_grant(client: TestClient) -> None:
     """The API rejects command execution before the owner grants root."""
     ctx = _setup_site_and_device(client)

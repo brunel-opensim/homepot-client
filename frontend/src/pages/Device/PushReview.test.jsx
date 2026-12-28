@@ -8,6 +8,7 @@ vi.mock('@/services/api', () => ({
       getDeviceById: vi.fn(),
       getCommands: vi.fn(() => Promise.resolve([])),
       triggerAction: vi.fn(),
+      previewAction: vi.fn(() => Promise.resolve({ command_preview: null })),
       requestPermission: vi.fn(),
     },
     ai: {
@@ -234,6 +235,23 @@ describe('PushReview OS-oriented command catalog', () => {
     api.devices.getDeviceById.mockResolvedValue(WINDOWS_DEVICE);
     renderCompose('START_PROGRAM');
     expect(await screen.findByDisplayValue(/"path": "notepad\.exe"/)).toBeInTheDocument();
+  });
+
+  it('shows the generated OS command preview from the backend', async () => {
+    api.devices.getDeviceById.mockResolvedValue(WINDOWS_DEVICE);
+    api.devices.previewAction.mockResolvedValueOnce({
+      command_type: 'restart',
+      os_family: 'windows',
+      command_preview: 'shutdown /r /t 0',
+    });
+    renderCompose('REBOOT_SYSTEM');
+
+    expect(await screen.findByText('shutdown /r /t 0')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.devices.previewAction).toHaveBeenCalledWith('device-android-1', 'restart', {
+        data: {},
+      })
+    );
   });
 
   it('shows Linux-compatible commands and Linux defaults', async () => {
