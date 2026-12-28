@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url'
 import { getAppLogFile, recordAppEvent } from './appLog'
 import { applySourceAppIcon, getAssetPath, getSourceResourcePath } from './appPaths'
 import {
+  agentServiceInstalled,
+  clearServiceUpdateInProgress,
   configureAgentService,
+  ensureAgentService,
   markServiceUpdateInProgress,
   stopAgentServiceForUpdate,
 } from './agentService'
@@ -390,6 +393,22 @@ async function prepareAndQuitAndInstall(): Promise<void> {
   quitAndInstallUpdate()
 }
 
+async function resumeDeviceProcessesAfterUpdateFailure(): Promise<void> {
+  clearServiceUpdateInProgress()
+  recordAppEvent('info', 'agent', 'Resuming device processes after failed update')
+  if (agentServiceInstalled()) {
+    const result = await ensureAgentService()
+    if (result.installed) return
+    recordAppEvent(
+      'warning',
+      'agent',
+      `Could not restart the agent service after failed update: ${result.reason || 'unknown error'}`,
+    )
+  }
+  resetAgentCrashLoop()
+  startAgentProcess()
+}
+
 configureUpdater({
   refreshUpdateIndicators,
   prepareAndQuitAndInstall,
@@ -397,6 +416,7 @@ configureUpdater({
     killEmulator()
     killAgent()
   },
+  resumeAfterFailedInstall: resumeDeviceProcessesAfterUpdateFailure,
 })
 configureAgentService({
   writeAgentConfig,

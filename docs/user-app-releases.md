@@ -441,12 +441,26 @@ The packaging workflow now has two paths:
 
 - **No Developer ID credentials configured:** the macOS app is ad-hoc signed
   (`--config.mac.identity=- --config.mac.hardenedRuntime=false`) after
-  packaging, and CI fails unless `codesign --verify --deep --strict` passes.
-  This prevents the "damaged" error. First launch is still not notarized, so
-  Gatekeeper may require **System Settings > Privacy & Security > Open
-  Anyway** (or right-click Open). Users upgrading from an older build that
-  already reports "damaged" can remove the stale quarantine flag once:
+  packaging, then the main bundle is re-signed with a stable designated
+  requirement (`designated => identifier "com.homepot.agent"`), and CI fails
+  unless `codesign --verify --deep --strict` passes. This prevents the
+  "damaged" error. First launch is still not notarized, so Gatekeeper may
+  require **System Settings > Privacy & Security > Open Anyway** (or
+  right-click Open). Users upgrading from an older build that already reports
+  "damaged" can remove the stale quarantine flag once:
   `xattr -dr com.apple.quarantine "/Applications/HOMEPOT Agent.app"`.
+  - **Why the stable requirement:** an ad-hoc signature defaults to a
+    CDHash-based designated requirement, which changes on every build.
+    Squirrel.Mac validates the downloaded app against the running app's
+    requirement, so two ad-hoc builds cannot update each other without it.
+  - **Tradeoff:** with no Developer ID certificate the requirement pins the
+    bundle identifier rather than a Team ID; update integrity still relies on
+    the HTTPS feed and its SHA-512 digests. Configure Developer ID credentials
+    when available for stronger identity and Gatekeeper/notarization.
+  - **Upgrading older builds:** builds published before this fix (including
+    `v0.3.68` and `v0.3.69`) carry the default per-build requirement and must
+    be reinstalled once manually from the Downloads page. Builds produced after
+    the fix can auto-update each other on macOS.
 - **Developer ID credentials configured:** add repository secrets
   `MAC_CSC_LINK` (base64 `.p12` Developer ID Application certificate),
   `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
@@ -455,11 +469,6 @@ The packaging workflow now has two paths:
   then requires `Authority=Developer ID Application` in the verified
   signature. Pull-request builds never receive these secrets and use the
   ad-hoc fallback.
-
-`electron-updater` / Squirrel.Mac self-updates require a validly signed app
-and a clean first launch requires notarization. Until the Apple secrets are
-configured and verified, treat macOS updates as manual DMG/ZIP installs from
-the Downloads page and mark in-app auto-update on macOS as unverified.
 
 ### Android APK signing
 

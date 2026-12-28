@@ -76,7 +76,15 @@ const mocks = vi.hoisted(() => {
     getSourceResourcePath: vi.fn(() => '/source/resources/icon.png'),
     configureAgentService: vi.fn(),
     markServiceUpdateInProgress: vi.fn(),
+    clearServiceUpdateInProgress: vi.fn(),
     stopAgentServiceForUpdate: vi.fn(async () => {}),
+    agentServiceInstalled: vi.fn(() => true),
+    ensureAgentService: vi.fn(
+      async (): Promise<{ installed: boolean; reason: string | null }> => ({
+        installed: true,
+        reason: null,
+      }),
+    ),
     configureAgentRuntime: vi.fn(),
     handleSystemResume: vi.fn(),
     handleSystemSuspend: vi.fn(),
@@ -218,7 +226,10 @@ vi.mock('../../electron/appPaths', () => ({
 vi.mock('../../electron/agentService', () => ({
   configureAgentService: mocks.configureAgentService,
   markServiceUpdateInProgress: mocks.markServiceUpdateInProgress,
+  clearServiceUpdateInProgress: mocks.clearServiceUpdateInProgress,
   stopAgentServiceForUpdate: mocks.stopAgentServiceForUpdate,
+  agentServiceInstalled: mocks.agentServiceInstalled,
+  ensureAgentService: mocks.ensureAgentService,
 }))
 
 vi.mock('../../electron/agentRuntime', () => ({
@@ -784,6 +795,38 @@ describe('electron main startup', () => {
     agentHooks.resumeChildAgent()
     expect(mocks.resetAgentCrashLoop).toHaveBeenCalledTimes(1)
     expect(mocks.startAgentProcess).toHaveBeenCalledTimes(1)
+  })
+
+  it('resumes the device agent after a failed update install', async () => {
+    setPlatform('darwin')
+    await importMain()
+    mocks.readyCallback!()
+    const updaterHooks = mocks.configureUpdater.mock.calls[0][0] as {
+      resumeAfterFailedInstall: () => Promise<void>
+    }
+
+    await updaterHooks.resumeAfterFailedInstall()
+    expect(mocks.clearServiceUpdateInProgress).toHaveBeenCalledTimes(1)
+    expect(mocks.ensureAgentService).toHaveBeenCalledTimes(1)
+    expect(mocks.startAgentProcess).not.toHaveBeenCalled()
+
+    mocks.agentServiceInstalled.mockReturnValueOnce(false)
+    await updaterHooks.resumeAfterFailedInstall()
+    expect(mocks.resetAgentCrashLoop).toHaveBeenCalledTimes(1)
+    expect(mocks.startAgentProcess).toHaveBeenCalledTimes(1)
+
+    mocks.agentServiceInstalled.mockReturnValueOnce(true)
+    mocks.ensureAgentService.mockResolvedValueOnce({
+      installed: false,
+      reason: 'elevation unavailable',
+    })
+    await updaterHooks.resumeAfterFailedInstall()
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'agent',
+      'Could not restart the agent service after failed update: elevation unavailable',
+    )
+    expect(mocks.startAgentProcess).toHaveBeenCalledTimes(2)
   })
 
   it('quits and skips ready startup without the single-instance lock', async () => {

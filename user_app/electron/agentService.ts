@@ -937,3 +937,8 @@ export async function stopAgentServiceForUpdate(): Promise<void> {
 export function markServiceUpdateInProgress(): void {
   serviceUpdateInProgress = true
 }
+
+/** Re-enable remote-unpair detection after an update attempt failed safely. */
+export function clearServiceUpdateInProgress(): void {
+  serviceUpdateInProgress = false
+}
