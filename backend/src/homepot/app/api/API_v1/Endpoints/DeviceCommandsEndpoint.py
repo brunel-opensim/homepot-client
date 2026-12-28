@@ -1,6 +1,7 @@
 """API endpoints for managing device commands."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import logging
@@ -11,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session as SASession
 
-from homepot.agent.utils.command_poller import COMMAND_TYPES
+from homepot.agent.utils.command_poller import COMMAND_TYPES, preview_command
 from homepot.agent.utils.command_support import (
     command_os_support_error,
     required_permissions_for_command,
@@ -117,23 +118,40 @@ class CommandResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# 1. Queue Command (Requires user with operator access to the device's site)
-@router.post(
-    "/{device_id}/commands",
-    response_model=CommandResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-@limiter.limit("30/minute")
-async def queue_command(
+class CommandPreviewResponse(BaseModel):
+    """Non-destructive preview of the OS command a queued command would run."""
+
+    command_type: str
+    os_family: Optional[str] = None
+    command_preview: Optional[str] = None
+
+
+@dataclass
+class _CommandTarget:
+    """Validated device/command context shared by the queue and preview routes."""
+
+    device: Device
+    db_user: User
+    command_type: str
+    os_family: Optional[str]
+    required_permissions: List[str]
+    missing_permissions: List[str]
+
+
+async def _resolve_command_target(
     device_id: str,
     command_request: CreateCommandRequest,
-    request: Request,
-    sync_db: SASession = Depends(get_db),
-    current_user: UserDict = Depends(require_user()),
-) -> CommandResponse:
-    """Queue a command for a specific device (by device_id string).
+    sync_db: SASession,
+    current_user: UserDict,
+    *,
+    require_permissions: bool = True,
+) -> _CommandTarget:
+    """Validate device access, lifecycle, command type, OS and permissions.
 
-    Requires operator-level access on the device's site.
+    Shared by ``queue_command`` (which requires all permissions) and the
+    non-destructive preview endpoint (which still reports the would-be
+    command when a grant is missing). Raises the same HTTP errors as queueing
+    so an invalid preview cannot look queueable.
     """
     db_user = cast(
         User, sync_db.query(User).filter(User.email == current_user["email"]).first()
@@ -212,7 +230,7 @@ async def queue_command(
     missing_permissions = [
         key for key in required_permissions if not permissions.get(key, False)
     ]
-    if missing_permissions:
+    if require_permissions and missing_permissions:
         raise HTTPException(
             status_code=403,
             detail={
@@ -221,6 +239,42 @@ async def queue_command(
                 "missing_permissions": missing_permissions,
             },
         )
+
+    return _CommandTarget(
+        device=device,
+        db_user=db_user,
+        command_type=command_type,
+        os_family=device_family,
+        required_permissions=required_permissions,
+        missing_permissions=missing_permissions,
+    )
+
+
+# 1. Queue Command (Requires user with operator access to the device's site)
+@router.post(
+    "/{device_id}/commands",
+    response_model=CommandResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("30/minute")
+async def queue_command(
+    device_id: str,
+    command_request: CreateCommandRequest,
+    request: Request,
+    sync_db: SASession = Depends(get_db),
+    current_user: UserDict = Depends(require_user()),
+) -> CommandResponse:
+    """Queue a command for a specific device (by device_id string).
+
+    Requires operator-level access on the device's site.
+    """
+    target = await _resolve_command_target(
+        device_id, command_request, sync_db, current_user
+    )
+    db_user = target.db_user
+    device = target.device
+    command_type = target.command_type
+    db = await get_database_service()
 
     # Determine who is sending the command. Prefer the explicitly-provided
     # issued_by (from the frontend, which knows the logged-in user) but verify
@@ -269,6 +323,44 @@ async def queue_command(
         payload=command.payload,  # type: ignore
         status=command.status,  # type: ignore
         created_at=command.created_at.isoformat(),  # type: ignore
+    )
+
+
+# 1b. Preview Command (Requires operator access; does not queue anything)
+@router.post(
+    "/{device_id}/commands/preview",
+    response_model=CommandPreviewResponse,
+)
+@limiter.limit("120/minute")
+async def preview_command_endpoint(
+    device_id: str,
+    command_request: CreateCommandRequest,
+    request: Request,
+    sync_db: SASession = Depends(get_db),
+    current_user: UserDict = Depends(require_user()),
+) -> CommandPreviewResponse:
+    """Return the OS command a queued command would execute, without queueing.
+
+    Uses the same command/OS description mapping as the post-execution
+    ``command_executed`` audit field so the Compose preview cannot drift from
+    the command history. Missing permissions do not block the preview: the
+    technician can see what would run while the request-access flow is active.
+    """
+    target = await _resolve_command_target(
+        device_id,
+        command_request,
+        sync_db,
+        current_user,
+        require_permissions=False,
+    )
+    return CommandPreviewResponse(
+        command_type=target.command_type,
+        os_family=target.os_family,
+        command_preview=preview_command(
+            target.command_type,
+            command_request.payload,
+            os_family=target.os_family,
+        ),
     )
 
 

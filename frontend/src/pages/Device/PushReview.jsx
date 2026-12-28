@@ -1519,7 +1519,7 @@ function CommandConfigurationPanel({
   );
 }
 
-function PayloadPreviewPanel({ template, finalPayload }) {
+function PayloadPreviewPanel({ template, finalPayload, commandPreview, previewLoading }) {
   return (
     <div className="h-full min-h-0">
       <div className="bg-[#020817] border border-[#1e293b] rounded-xl overflow-hidden flex flex-col h-full">
@@ -1541,6 +1541,26 @@ function PayloadPreviewPanel({ template, finalPayload }) {
               2
             )}
           </pre>
+        </div>
+
+        <div
+          className="bg-[#06181c]/60 px-4 py-3 border-t border-[#1e293b] shrink-0"
+          data-testid="command-preview"
+        >
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">
+            Generated OS command (preview)
+          </div>
+          {previewLoading ? (
+            <span className="text-xs text-slate-500">Resolving...</span>
+          ) : commandPreview ? (
+            <code className="block font-mono text-xs text-teal-300 leading-relaxed break-all whitespace-pre-wrap">
+              {commandPreview}
+            </code>
+          ) : (
+            <span className="text-xs text-slate-500">
+              Preview unavailable for this command or device OS.
+            </span>
+          )}
         </div>
 
         <div className="bg-[#0f172a]/50 px-4 py-3 border-t border-[#1e293b] shrink-0">
@@ -1584,6 +1604,8 @@ export default function PushReview() {
   const [trackingCommandId, setTrackingCommandId] = useState(null);
   const [trackingCommandType, setTrackingCommandType] = useState(null);
   const [trackingData, setTrackingData] = useState(null);
+  const [commandPreview, setCommandPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   // Ref to track if we are initializing from reuse
   const isReuseInit = useRef(!!location.state?.initialData);
@@ -1704,6 +1726,40 @@ export default function PushReview() {
       setJsonError('Invalid JSON format');
     }
   };
+
+  const templateAction = template?.action || null;
+
+  // Fetch a non-destructive preview of the OS command the device agent would
+  // construct for the current action + parameters (debounced while typing).
+  useEffect(() => {
+    if (!id || !templateAction || jsonError) {
+      setCommandPreview(null);
+      setPreviewLoading(false);
+      return undefined;
+    }
+    const previewAction = api.devices.previewAction;
+    if (typeof previewAction !== 'function') {
+      setCommandPreview(null);
+      return undefined;
+    }
+    let active = true;
+    setPreviewLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const parsed = JSON.parse(commandData);
+        const response = await previewAction(id, templateAction, { data: parsed });
+        if (active) setCommandPreview(response?.command_preview || null);
+      } catch {
+        if (active) setCommandPreview(null);
+      } finally {
+        if (active) setPreviewLoading(false);
+      }
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [id, deviceFamily, templateAction, commandData, jsonError]);
 
   // Construct the live payload
   let parsedData = {};
@@ -1877,7 +1933,12 @@ export default function PushReview() {
             payloadConfig={payloadConfig}
             onConfigChange={setPayloadConfig}
           />
-          <PayloadPreviewPanel template={template} finalPayload={finalPayload} />
+          <PayloadPreviewPanel
+            template={template}
+            finalPayload={finalPayload}
+            commandPreview={commandPreview}
+            previewLoading={previewLoading}
+          />
         </div>
       </div>
     </div>

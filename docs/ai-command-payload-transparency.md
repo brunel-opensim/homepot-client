@@ -2,12 +2,12 @@
 
 This document captures a design discussion about the mismatch between the JSON
 payloads the AI proposes and the mixed Python/PowerShell execution that happens
-on the device. The two-layer model (Option A) remains in effect, and Option C
-(`result.command_executed`) is now implemented; see
+on the device. The two-layer model (Option A) remains in effect, and both
+Option C (`result.command_executed`) and Option D (pre-execution command
+preview) are now implemented; see
 [How a Compose template becomes an executed command](adding-a-device-command.md#how-a-compose-template-becomes-an-executed-command)
 for the full template-to-execution walkthrough, including a worked
-`REBOOT_SYSTEM` example. Option D (pre-execution command preview) remains a
-future enhancement.
+`REBOOT_SYSTEM` example.
 
 ## The observation
 
@@ -77,8 +77,8 @@ command*.
 |-------|----------|----------------------------|---------------------------|
 | Action name (e.g. `update_config`) | Yes | Yes | Yes |
 | JSON params (e.g. `{"brightness": 30}`) | Yes | Yes | Yes |
-| Device command type (e.g. `update_config`) | No (indirect) | No | Yes (in command history) |
-| OS command / script (e.g. PowerShell) | No | No | Yes (in result stdout/stderr) |
+| Device command type (e.g. `update_config`) | No (indirect) | Yes (dry-run/preview) | Yes (in command history) |
+| OS command / script (e.g. PowerShell) | No | Yes (`command_preview` in dry-run) | Yes (in result stdout/stderr) |
 | Final payload (title + data) | No | No | Yes (in command history) |
 
 ## Options
@@ -120,18 +120,30 @@ ran. Reuse still works on params.
 **Cons:** Post-hoc only — the technician can't preview the OS command before
 approval.
 
-### Option D — Hybrid: show generated command in dry-run
+### Option D — Hybrid: show generated command in dry-run (implemented)
 
-Extend the dry-run endpoint to call a "preview" function on the device agent
-(or simulate it server-side) that returns the OS command that *would* be
-executed, without running it. The technician sees both the params and the
-generated command before approving.
+`preview_command()` in `command_poller.py` reuses the same OS-command mapping
+as the post-execution `command_executed` field, parameterized by the target
+device's OS family so it never guesses from the server host. It never runs
+anything.
+
+- **Compose Command:** `POST /api/v1/devices/{device_id}/commands/preview`
+  validates access, lifecycle, command type, and OS support like queueing but
+  returns `{command_type, os_family, command_preview}` without creating a
+  command row. The payload preview panel shows the generated OS command before
+  the technician queues it (including when a required grant is still missing).
+- **AI action plan dry-run:** `POST /ai/action-plans/{plan_id}/dry-run` now
+  includes per-step `command_type` and `command_preview` (null when the target
+  OS is unknown or unsupported) alongside `predicted_change`; the proposals UI
+  renders the generated command before approval.
 
 **Pros:** Best of both — transparency before approval, no AI knowledge of OS
-details.
+details, and preview/history share one mapping so they cannot drift.
 
-**Cons:** Requires a preview capability in the device agent (or a server-side
-template engine that mirrors the agent's logic). Significant effort.
+**Cons:** The preview is the same descriptive string as `command_executed`,
+not a byte-for-byte argv trace. For example, Windows restart executes the
+elevation helper with `shutdown /r /t 5` while the audit/preview description is
+`shutdown /r /t 0`.
 
 ## Recommendation
 
@@ -150,15 +162,15 @@ result serialization.
 production-grade solution. It requires either a preview endpoint on the device
 agent or a server-side template engine that mirrors the agent's applier logic.
 
-## Action items (when ready)
+## Action items
 
-1. **Option C (quick win):** Modify `command_poller.py` appliers to include
-   `command_executed` in their result dict. Update `DeviceHistory.jsx` to
-   display it in the details modal.
-2. **Option D (production):** Design a preview endpoint that returns the OS
-   command without executing it. Wire it into the dry-run flow.
-3. **Security:** Add command-string sanitization for `run_command`/`run_script`
-   (reject shell metacharacters, allow-list known commands).
+1. **Option C (done):** `process_command()` annotates results with
+   `command_executed`; `DeviceHistory.jsx` displays it.
+2. **Option D (done):** `preview_command()` powers the Compose preview endpoint
+   and the AI dry-run per-step `command_preview`; both UIs display it.
+3. **Security (open):** Add command-string sanitization for
+   `run_command`/`run_script` (reject shell metacharacters, allow-list known
+   commands).
 
 ## Status
 
@@ -171,7 +183,10 @@ agent or a server-side template engine that mirrors the agent's applier logic.
   `DeviceHistory.jsx` / `DeviceWidgets.jsx` display the value. Parameterless
   Compose templates therefore show `{}` before execution while the executed OS
   command is visible in the command result/history after execution.
-- **Option D (pre-execution preview of the generated OS command):** still open.
-  A future dry-run/preview path could expose the would-be command before
-  queueing without duplicating handler logic on the server.
+- **Option D (pre-execution preview of the generated OS command):** implemented.
+  `preview_command()` in `command_poller.py` uses the target device's OS family
+  and the same mapping as `command_executed`. The Compose page fetches
+  `POST /api/v1/devices/{device_id}/commands/preview` and displays
+  `command_preview`; AI plan dry-runs return per-step `command_type` and
+  `command_preview`, rendered in the proposals UI before approval.
 

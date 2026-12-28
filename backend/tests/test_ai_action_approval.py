@@ -510,3 +510,89 @@ def test_step_approval_requires_an_approved_plan(client: TestClient):
     )
     assert resp.status_code == 409
     assert "can no longer be approved" in resp.json()["detail"]
+
+
+def test_dry_run_includes_generated_os_command_preview(client: TestClient):
+    """Dry-run shows the would-be OS command per step without queueing."""
+    db = homepot.database.SessionLocal()
+    try:
+        seed = _seed(db)
+        device = db.query(Device).filter(Device.device_id == "POS-A").first()
+        assert device is not None
+        device.os_details = "Windows 11"
+        device.device_permissions = {
+            "root_access": True,
+            "command_execution": True,
+        }
+        proposals = [
+            ActionProposal("restart", "POS-A", {}, "reboot", "T2", True),
+            ActionProposal(
+                "update_config",
+                "POS-A",
+                {"config": {"brightness": 30}},
+                "dim",
+                "T2",
+                True,
+            ),
+            ActionProposal(
+                "restart_service",
+                "POS-A",
+                {"service_name": "Spooler"},
+                "restart spooler",
+                "T3",
+                False,
+            ),
+        ]
+        plan = ai_action_repository.AIActionRepository(db).create_plan(
+            proposals,
+            risk_tier="T3",
+            reversible=False,
+            created_by="ai@deleg.test",
+            status="pending_approval",
+        )
+        plan_id = plan.plan_id
+        admin_email = seed["admin"].email
+    finally:
+        db.close()
+
+    resp = client.post(
+        f"/api/v1/ai/action-plans/{plan_id}/dry-run",
+        headers=_headers(admin_email),
+    )
+
+    assert resp.status_code == 200, resp.text
+    steps = resp.json()["steps"]
+    assert steps[0]["command_type"] == "restart"
+    assert steps[0]["command_preview"] == "shutdown /r /t 0"
+    assert steps[1]["command_type"] == "update_config"
+    assert "set brightness to 30% (Monitor Configuration API)" in (
+        steps[1]["command_preview"]
+    )
+    assert steps[2]["command_preview"] == "Restart-Service -Name 'Spooler'"
+
+
+def test_dry_run_omits_command_preview_when_device_os_is_unknown(
+    client: TestClient,
+) -> None:
+    """Unknown device OS yields no preview instead of guessing the server OS."""
+    db = homepot.database.SessionLocal()
+    try:
+        seed = _seed(db)
+        device = db.query(Device).filter(Device.device_id == "POS-A").first()
+        assert device is not None
+        device.os_details = None
+        plan = _make_plan(db, "POS-A")
+        plan_id = plan.plan_id
+        admin_email = seed["admin"].email
+    finally:
+        db.close()
+
+    resp = client.post(
+        f"/api/v1/ai/action-plans/{plan_id}/dry-run",
+        headers=_headers(admin_email),
+    )
+
+    assert resp.status_code == 200, resp.text
+    step = resp.json()["steps"][0]
+    assert step["command_type"] == "restart"
+    assert step["command_preview"] is None

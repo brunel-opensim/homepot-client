@@ -481,6 +481,17 @@ const api = {
       return response.data;
     },
 
+    /**
+     * Preview the OS command a queued command would execute, without queueing.
+     */
+    previewAction: async (deviceId, actionKey, actionData = {}) => {
+      const response = await apiClient.post(`/devices/${deviceId}/commands/preview`, {
+        command_type: actionKey,
+        payload: actionData,
+      });
+      return response.data;
+    },
+
     requestPermission: async (deviceId, permission, action = 'grant') => {
       const response = await apiClient.post(`/devices/${deviceId}/commands`, {
         command_type: 'request_permission',

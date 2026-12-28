@@ -752,18 +752,55 @@ async def dry_run_action_plan(
 
     _authorize_plan(db, db_user, plan)
 
-    from homepot.app.ai_ops.executor import applied_config
+    from homepot.agent.utils.command_poller import preview_command
+    from homepot.agent.utils.command_support import command_supported_on_os
+    from homepot.app.ai_ops.executor import applied_config, command_payload
     from homepot.app.ai_ops.policy import evaluate_plan, evaluate_step
+    from homepot.app.ai_ops.registry import get_action_spec
+    from homepot.app.schemas.os_capabilities import os_family as resolve_os_family
 
     policy = evaluate_plan(db, plan)
 
+    devices_by_id: Dict[str, Optional[Device]] = {}
     step_previews = []
     for step in plan.steps:
         step_policy = evaluate_step(db, step, plan=plan)
+        spec = get_action_spec(step.action)
+        command_type = spec.command_type if spec is not None else None
+
+        step_device: Optional[Device] = None
+        if step.target_device_id:
+            if step.target_device_id not in devices_by_id:
+                devices_by_id[step.target_device_id] = (
+                    db.query(Device)
+                    .filter(Device.device_id == step.target_device_id)
+                    .first()
+                )
+            step_device = devices_by_id[step.target_device_id]
+        device_family = (
+            resolve_os_family(cast(Optional[str], step_device.os_details))
+            if step_device is not None
+            else None
+        )
+
+        generated_command: Optional[str] = None
+        if (
+            spec is not None
+            and device_family
+            and command_supported_on_os(spec.command_type, device_family)
+        ):
+            generated_command = preview_command(
+                spec.command_type,
+                command_payload(step),
+                os_family=device_family,
+            )
+
         preview: Dict[str, Any] = {
             "seq": step.seq,
             "action": step.action,
             "target_device_id": step.target_device_id,
+            "command_type": command_type,
+            "command_preview": generated_command,
             "policy_allowed": step_policy.allowed,
             "policy_reasons": step_policy.reasons,
         }

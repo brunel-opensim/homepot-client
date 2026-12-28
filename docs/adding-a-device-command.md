@@ -183,12 +183,25 @@ include the actual script text in `defaultData.script`, which is visible in the
 textarea and payload preview; the agent still executes that script through its
 normal `run_script` handler.
 
+Before execution, the Compose page calls
+`POST /api/v1/devices/{device_id}/commands/preview` with the same
+`{command_type, payload}` request. The endpoint validates device access,
+lifecycle, command type, and OS support (mirroring queueing) but never creates
+a command row; it returns `{command_type, os_family, command_preview}` using
+`preview_command()` in `command_poller.py`. The payload preview panel displays
+`command_preview` as "Generated OS command (preview)". AI action-plan dry-runs
+include the same per-step `command_preview` so technicians see the generated
+command before approving. Preview works even when a required permission is
+still missing; queueing remains gated separately.
+
 After execution, `process_command()` wraps the handler result and records
-`result.command_executed` from `_describe_executed_command()`. The backend also
-enriches older agent results with the same field, and Device History displays
-it, so the actual OS command is auditable after the fact. The command result is
-written to the durable `CommandJournal` before ACK/status reporting; if the host
-reboots before a status POST lands, the next agent start flushes it.
+`result.command_executed` from `_describe_executed_command()`. Preview and
+audit share the same OS-command mapping, parameterized by the target device's
+OS family, so they cannot drift. The backend also enriches older agent results
+with the same field, and Device History displays it, so the actual OS command
+is auditable after the fact. The command result is written to the durable
+`CommandJournal` before ACK/status reporting; if the host reboots before a
+status POST lands, the next agent start flushes it.
 
 ### Worked example: `REBOOT_SYSTEM`
 
@@ -209,8 +222,9 @@ reboots before a status POST lands, the next agent start flushes it.
    template in `FALLBACK_COMMAND_TEMPLATES`.
 
 2. **Compose preview**: because `defaultData` and any Windows override are both
-   empty, the Command Parameters box shows `{}` and the Final Payload Preview
-   is:
+   empty, the Command Parameters box shows `{}`, the Generated OS command
+   preview resolves to the platform command (for example `shutdown /r /t 0` on
+   Windows), and the Final Payload Preview is:
    ```json
    {
      "command_type": "restart",
