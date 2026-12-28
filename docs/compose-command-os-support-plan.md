@@ -210,6 +210,10 @@ For a cross-platform command with OS-specific values:
 }
 ```
 
+For a worked template-to-execution trace (including why parameterless
+templates show `{}` and where the actual OS command is constructed), see
+[How a Compose template becomes an executed command](adding-a-device-command.md#how-a-compose-template-becomes-an-executed-command).
+
 ## 5. Proposed OS support matrix
 
 The table below is the proposed starting matrix for the 39 existing templates.
