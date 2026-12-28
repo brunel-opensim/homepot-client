@@ -27,6 +27,7 @@ import {
   startServiceCommandExecutor,
 } from './agentService'
 import {
+  getAgentLocalHealth,
   getAgentProcessPid,
   isAgentChildRunning,
   killAgent,
@@ -235,12 +236,16 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
 
   ipcMain.handle('agent:status', async () => {
     const serviceMode = agentServiceRunning(true)
+    const childHealth = getAgentLocalHealth()
     return {
       // A service-owned agent has no child pid, so `running` must reflect the
       // service too or the UI would report a healthy device as stopped.
       running: serviceMode || isAgentChildRunning(),
       pid: getAgentProcessPid(),
       mode: serviceMode ? 'service' : 'child',
+      localHealth: serviceMode ? 'healthy' : childHealth.status,
+      healthy: serviceMode ? true : childHealth.healthy,
+      lastHeartbeatAt: serviceMode ? null : childHealth.lastHeartbeatAt,
     }
   })
 

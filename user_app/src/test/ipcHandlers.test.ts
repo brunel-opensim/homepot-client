@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   removeAgentService: vi.fn(),
   startServiceCommandExecutor: vi.fn(),
   getAgentProcessPid: vi.fn(),
+  getAgentLocalHealth: vi.fn(),
   isAgentChildRunning: vi.fn(),
   killAgent: vi.fn(),
   resetAgentCrashLoop: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock('../../electron/agentService', () => ({
 
 vi.mock('../../electron/agentRuntime', () => ({
   getAgentProcessPid: (...args: unknown[]) => mocks.getAgentProcessPid(...args),
+  getAgentLocalHealth: (...args: unknown[]) => mocks.getAgentLocalHealth(...args),
   isAgentChildRunning: (...args: unknown[]) => mocks.isAgentChildRunning(...args),
   killAgent: (...args: unknown[]) => mocks.killAgent(...args),
   resetAgentCrashLoop: (...args: unknown[]) => mocks.resetAgentCrashLoop(...args),
@@ -419,10 +421,19 @@ describe('agent IPC handlers', () => {
     mocks.agentServiceRunning.mockReturnValue(false)
     mocks.isAgentChildRunning.mockReturnValue(true)
     mocks.getAgentProcessPid.mockReturnValue(123)
+    mocks.getAgentLocalHealth.mockReturnValue({
+      status: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: '2026-12-28T00:00:00.000Z',
+      pid: 123,
+    })
     expect(await invoke('agent:status')).toEqual({
       running: true,
       pid: 123,
       mode: 'child',
+      localHealth: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: '2026-12-28T00:00:00.000Z',
     })
 
     mocks.agentServiceRunning.mockReturnValue(true)
@@ -430,6 +441,9 @@ describe('agent IPC handlers', () => {
       running: true,
       pid: 123,
       mode: 'service',
+      localHealth: 'healthy',
+      healthy: true,
+      lastHeartbeatAt: null,
     })
     expect(await invoke('agent:stop')).toBe(false)
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
@@ -439,6 +453,21 @@ describe('agent IPC handlers', () => {
     )
 
     mocks.agentServiceRunning.mockReturnValue(false)
+    mocks.isAgentChildRunning.mockReturnValue(false)
+    mocks.getAgentLocalHealth.mockReturnValue({
+      status: 'stopped',
+      healthy: false,
+      lastHeartbeatAt: null,
+      pid: null,
+    })
+    expect(await invoke('agent:status')).toEqual({
+      running: false,
+      pid: 123,
+      mode: 'child',
+      localHealth: 'stopped',
+      healthy: false,
+      lastHeartbeatAt: null,
+    })
     expect(await invoke('agent:stop')).toBe(true)
     expect(mocks.killAgent).toHaveBeenCalledTimes(2)
   })

@@ -12,6 +12,8 @@ import { PERMISSIONS_POLL_MS } from '../config/polling'
 import { ANDROID_BROWSER_NO_AGENT_NOTE, ANDROID_SHELL_NOTE } from '../config/platformNotes'
 import { isAndroidAppShell } from '../utils/deviceOsDetection'
 import { isAndroidNativeAgentAvailable } from '../services/androidAgentAvailability'
+import type { DesktopAgentHealth } from '../services/agentLocalHealth'
+import { useDesktopAgentHealth } from '../hooks/useDesktopAgentHealth'
 
 function formatUptime(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—'
@@ -132,6 +134,13 @@ const STATUS_STYLES = {
     label: 'CONNECTING…',
     dot: 'bg-amber-400 animate-pulse',
   },
+  serverUnreachable: {
+    card: 'bg-amber-950 border border-amber-800',
+    circle: 'border-amber-400 bg-amber-900',
+    text: 'text-amber-400',
+    label: 'SERVER UNREACHABLE — AGENT HEALTHY',
+    dot: 'bg-amber-400 animate-pulse',
+  },
   offline: {
     card: 'bg-red-950 border border-red-800',
     circle: 'border-red-400 bg-red-900',
@@ -144,6 +153,35 @@ const STATUS_STYLES = {
 function statusStylesFor(isOnline: boolean, isConnecting: boolean) {
   if (isOnline) return STATUS_STYLES.online
   return isConnecting ? STATUS_STYLES.connecting : STATUS_STYLES.offline
+}
+
+function resolveHomeStatusPresentation({
+  backendOnline,
+  isConnecting,
+  serverUnreachable,
+  localAgent,
+}: {
+  backendOnline: boolean
+  isConnecting: boolean
+  serverUnreachable: boolean
+  localAgent: DesktopAgentHealth | null
+}) {
+  const localAgentHealthy = localAgent?.healthy === true
+  const localAgentDown =
+    localAgent !== null &&
+    (localAgent.status === 'stopped' || localAgent.status === 'unknown')
+  const isOnline = backendOnline && !localAgentDown
+  const showServerUnreachableAgentHealthy =
+    !isOnline && serverUnreachable && localAgentHealthy
+  const showOfflineAgentDown = !isOnline && localAgentDown
+  const showConnectingIndicator =
+    isConnecting && !showServerUnreachableAgentHealthy && !showOfflineAgentDown
+  const statusStyles = showServerUnreachableAgentHealthy
+    ? STATUS_STYLES.serverUnreachable
+    : showOfflineAgentDown
+      ? STATUS_STYLES.offline
+      : statusStylesFor(isOnline, isConnecting)
+  return { isOnline, statusStyles, showConnectingIndicator }
 }
 
 function isHeartbeatStale(status: DeviceStatus | null): boolean {
@@ -269,6 +307,32 @@ function StatusSummary({
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+function LocalAgentHealthNote({
+  localAgent,
+  serverUnreachable,
+}: {
+  localAgent: DesktopAgentHealth
+  serverUnreachable: boolean
+}) {
+  const message = localAgent.healthy
+    ? serverUnreachable
+      ? 'Local agent is healthy; the Dashboard server cannot be reached. It will report again when connectivity returns.'
+      : 'Local agent is healthy; waiting for the Dashboard to receive its next heartbeat.'
+    : localAgent.status === 'starting'
+      ? 'Local agent is starting.'
+      : localAgent.status === 'restarting'
+        ? 'Local agent is restarting.'
+        : 'Local agent is not running on this device. Check Settings or Logs, then restart the agent.'
+  const tone = localAgent.healthy
+    ? 'border-amber-900/60 bg-amber-950/40 text-amber-200'
+    : 'border-red-900/60 bg-red-950/40 text-red-200'
+  return (
+    <div className="px-5 pt-2">
+      <p className={`rounded-lg border p-3 text-xs ${tone}`}>{message}</p>
     </div>
   )
 }
@@ -402,6 +466,7 @@ export default function HomeDashboard() {
   const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   )
+  const localAgent = useDesktopAgentHealth()
   const deviceIdRef = useRef<string | null>(null)
   const apiKeyRef = useRef<string | null>(null)
   const prevLifecycleRef = useRef<string | null>(null)
@@ -577,7 +642,7 @@ export default function HomeDashboard() {
   const androidNote = isAndroidNativeAgentAvailable()
     ? ANDROID_SHELL_NOTE
     : ANDROID_BROWSER_NO_AGENT_NOTE
-  const { isOnline, isConnecting } = resolveDisplayState({
+  const { isOnline: backendOnline, isConnecting } = resolveDisplayState({
     browserOnline,
     connectivity,
     lifecycle,
@@ -585,8 +650,14 @@ export default function HomeDashboard() {
     statusCheckFailedAt,
     recentlyResumed,
   })
+  const serverUnreachable = statusCheckFailedAt !== null || !browserOnline
+  const { isOnline, statusStyles, showConnectingIndicator } = resolveHomeStatusPresentation({
+    backendOnline,
+    isConnecting,
+    serverUnreachable,
+    localAgent,
+  })
   const showAccessPrompt = shouldShowAccessPrompt(isOnline, devicePermissions, deviceCapabilities)
-  const statusStyles = statusStylesFor(isOnline, isConnecting)
 
   if (lifecycle === 'unpaired') {
     return (
@@ -615,11 +686,18 @@ export default function HomeDashboard() {
       <div className="flex-1 overflow-y-auto min-h-0 logs-scroll">
         <StatusSummary
           statusStyles={statusStyles}
-          isConnecting={isConnecting}
+          isConnecting={showConnectingIndicator}
           showAccessPrompt={showAccessPrompt}
         />
 
-        {isConnecting && (
+        {localAgent && !isOnline && (
+          <LocalAgentHealthNote
+            localAgent={localAgent}
+            serverUnreachable={serverUnreachable}
+          />
+        )}
+
+        {showConnectingIndicator && (
           <ConnectionChecklist deviceId={deviceId} status={status} connectivity={connectivity} />
         )}
 

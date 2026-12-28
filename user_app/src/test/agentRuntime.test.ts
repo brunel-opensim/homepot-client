@@ -168,6 +168,12 @@ interface FakeChild {
 interface RuntimeModule {
   configureAgentRuntime: (hooks: { notifyDeviceUnpaired: () => void }) => void
   getAgentProcessPid: () => number | null
+  getAgentLocalHealth: (now?: number) => {
+    status: string
+    healthy: boolean
+    lastHeartbeatAt: string | null
+    pid: number | null
+  }
   isAgentChildRunning: () => boolean
   resetAgentCrashLoop: () => void
   migrateAgentConfigToMachineRoot: () => void
@@ -373,12 +379,46 @@ describe('agentRuntime configuration', () => {
     runtime.configureAgentRuntime(hooks)
     expect(runtime.getAgentProcessPid()).toBeNull()
     expect(runtime.isAgentChildRunning()).toBe(false)
+    expect(runtime.getAgentLocalHealth()).toEqual({
+      status: 'stopped',
+      healthy: false,
+      lastHeartbeatAt: null,
+      pid: null,
+    })
     runtime.resetAgentCrashLoop()
     expect(mocks.supervisor.resetCrashLoop).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('agent child lifecycle', () => {
+  it('reports local agent health independently of backend connectivity', () => {
+    setCreds({ device_id: 'dev-1', api_key: 'key-1', device_name: 'POS' })
+    mocks.fs.existsSync.mockReturnValue(true)
+    runtime.startAgentProcess()
+    const child = createdChildren[0]
+    expect(runtime.getAgentLocalHealth()).toMatchObject({
+      status: 'starting',
+      healthy: false,
+      pid: 100,
+    })
+    child.emitStdout('__HOMEPOT_AGENT_ALIVE__')
+    expect(runtime.getAgentLocalHealth()).toMatchObject({
+      status: 'healthy',
+      healthy: true,
+      pid: 100,
+    })
+    expect(runtime.getAgentLocalHealth(Date.now() + 61_000)).toMatchObject({
+      status: 'restarting',
+      healthy: false,
+    })
+    child.emit('exit', 0)
+    expect(runtime.getAgentLocalHealth()).toMatchObject({
+      status: 'stopped',
+      healthy: false,
+      pid: null,
+    })
+  })
+
   it('spawns the Python agent and handles stdout, stderr, and process errors', () => {
     setCreds({ device_id: 'dev-1', api_key: 'key-1', device_name: 'POS' })
     mocks.fs.existsSync.mockReturnValue(true)
