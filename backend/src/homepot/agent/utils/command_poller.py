@@ -135,9 +135,12 @@ def _max_command_timeout() -> int:
     return int(agent_timeout("max_command_seconds"))
 
 
-# Command types the Electron app executes in service mode. The SYSTEM agent can
-# execute every OS command itself, but it cannot update the Electron app or show
-# a native toast — those are handed to the app over the local IPC pending queue.
+# Command types the Electron app executes in service mode. The SYSTEM/root
+# agent can execute OS commands itself, but it cannot update the Electron app,
+# show a native toast, or act as the logged-in device user — those are handed
+# to the app over the local IPC pending queue. `run_command_unprivileged` is
+# here so the unprivileged shell runs as the device user instead of the
+# privileged service account.
 APP_EXECUTED_COMMAND_TYPES = frozenset(
     {
         "update_app",
@@ -146,6 +149,7 @@ APP_EXECUTED_COMMAND_TYPES = frozenset(
         "lock_screen",
         "start_program",
         "stop_program",
+        "run_command_unprivileged",
     }
 )
 
@@ -160,8 +164,9 @@ def should_route_command_to_ipc(command_type: str, command_consumer: str) -> boo
 
     ``command_consumer`` is the agent config's routing mode:
 
-    - ``"app"`` (Windows service): only the app-dependent commands are routed
-      (self-update, rollback, notify); the SYSTEM agent executes the rest.
+    - ``"app"`` (service mode on Windows/macOS/Linux): app/session-dependent
+      commands are routed (self-update, rollback, notify, lock/start/stop, and
+      the unprivileged shell); the privileged service agent executes the rest.
     - ``"ipc"`` (default, standalone non-root agent): everything except the
       locally-executed types is routed to a privileged consumer.
     """
@@ -563,6 +568,16 @@ def _execute_local(command: Dict[str, Any], script: bool) -> Dict[str, Any]:
     }
 
 
+def _running_as_privileged_service_account() -> bool:
+    """Return True when the process runs as root/SYSTEM (service mode)."""
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is not None and geteuid() == 0:
+        return True
+    return (
+        os.name == "nt" and os.environ.get("USERNAME", "").strip().lower() == "system"
+    )
+
+
 def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
     """Run a command in the device's own (unprivileged) context.
 
@@ -571,12 +586,28 @@ def _run_command_unprivileged(data: Dict[str, Any]) -> Dict[str, Any]:
     Android), without elevation, and is part of the Manage grant
     (``root_access`` on desktop, ``manage_access`` on Android). The elevated
     side is ``run_command``.
+
+    In service mode the agent routes this command to the User App over IPC so
+    it executes as the logged-in user. If that route is unavailable and the
+    agent itself is root/SYSTEM, fail closed rather than silently running an
+    "unprivileged" shell with service privileges.
     """
     source = data.get("command")
     if not isinstance(source, str) or not source.strip():
         return {
             "status": "failed",
             "result": {"error": "A non-empty 'command' value is required"},
+        }
+    if not is_android() and _running_as_privileged_service_account():
+        return {
+            "status": "failed",
+            "result": {
+                "error": (
+                    "Unprivileged shell commands require the User App to be "
+                    "running so they can execute as the device user, not as "
+                    "the privileged service account"
+                )
+            },
         }
     timeout_value = data.get("timeout_seconds", agent_timeout("command_medium_seconds"))
     try:

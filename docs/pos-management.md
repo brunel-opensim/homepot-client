@@ -140,7 +140,10 @@ finishes.
 - **Remote commands**: Direct Connect is part of the **Manage** grant on all
   platforms. Desktop uses `run_command` / `run_script` (elevated) or
   `run_command_unprivileged` (unprivileged desktop); Android uses
-  `run_command_unprivileged` through the app-sandbox `/system/bin/sh`.
+  `run_command_unprivileged` through the app-sandbox `/system/bin/sh`. In
+  boot-time service mode (Windows service, macOS LaunchDaemon, Linux systemd),
+  `run_command_unprivileged` is routed to the User App over IPC so it executes
+  as the logged-in device user rather than the root/SYSTEM service account.
 - **Permission tiers**:
   - **Manage device** (`root_access` on desktop, `manage_access` on Android) -
     enables the remote shell. Desktop prompt shows `root@<device>:~#` for

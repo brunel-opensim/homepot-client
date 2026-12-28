@@ -2132,6 +2132,31 @@ class TestProgramInstallUninstall:
 
     @patch(
         "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
+    @patch(
+        "homepot.agent.utils.command_poller._running_as_privileged_service_account",
+        return_value=True,
+    )
+    @patch("homepot.agent.utils.command_poller.subprocess.run")
+    def test_run_command_unprivileged_refuses_to_run_as_root_service(
+        self, run, _privileged, _is_windows
+    ):
+        """An unrouted unprivileged shell fails closed under service mode."""
+        result = process_command(
+            {
+                "command_id": "c1",
+                "command_type": "run_command_unprivileged",
+                "payload": {"data": {"command": "id"}},
+            },
+            ALLOW_ALL,
+        )
+        assert result["status"] == "failed"
+        assert "User App" in result["result"]["error"]
+        run.assert_not_called()
+
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
         return_value=True,
     )
     @patch("homepot.agent.utils.command_poller.subprocess.run")
@@ -2521,6 +2546,7 @@ class TestCommandRouting:
             "lock_screen",
             "start_program",
             "stop_program",
+            "run_command_unprivileged",
         }
         for command_type in COMMAND_TYPES:
             routed = should_route_command_to_ipc(command_type, "app")
@@ -2539,6 +2565,7 @@ class TestCommandRouting:
             "install_program",
         ):
             assert not should_route_command_to_ipc(command_type, "app"), command_type
+        assert should_route_command_to_ipc("run_command_unprivileged", "app")
 
     def test_ipc_mode_routes_everything_but_local_types(self):
         """Default mode keeps the existing non-root routing behaviour."""

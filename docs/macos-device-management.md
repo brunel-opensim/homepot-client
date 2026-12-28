@@ -80,7 +80,7 @@ macOS is grouped with Linux and receives the full desktop capability set (`os_ca
 }
 ```
 
-This means macOS devices can execute privileged operations (restart, shutdown, script execution) through the scoped elevation layer. Direct Connect shell access is part of Manage on macOS as well: `run_command` / `run_script` use the elevated `homepot-ctl` helper and `run_command_unprivileged` runs `/bin/sh -c` as the device user, all gated on `root_access`.
+This means macOS devices can execute privileged operations (restart, shutdown, script execution) through the scoped elevation layer. Direct Connect shell access is part of Manage on macOS as well: `run_command` / `run_script` use the elevated `homepot-ctl` helper and `run_command_unprivileged` runs `/bin/sh -c` as the device user (in LaunchDaemon service mode it is routed to the User App over IPC rather than the root daemon), all gated on `root_access`.
 
 ---
 
@@ -159,8 +159,10 @@ have no shell access. Each entry is queued as `run_command`/`run_script`
 
 - `run_command` runs through the scoped `homepot-ctl run exec` helper
   (elevated).
-- `run_command_unprivileged` runs via `/bin/sh -c` in the agent's own
-  context and is also Manage-gated.
+- `run_command_unprivileged` runs via `/bin/sh -c` as the device user and is
+  also Manage-gated. In LaunchDaemon service mode the root agent routes it to
+  the User App over IPC so it does not inherit root; if the app is unavailable
+  the agent fails closed instead of running the shell as root.
 
 See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 `docs/pos-management.md` (Direct Connect) for tiers, limits and security.
@@ -266,8 +268,8 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   skips spawning its own child agent, writes the service-mode config, and
   drains the local IPC command queue for app-executed commands (`update_app`,
   `rollback_app`, `notify_user`, `lock_screen`, `start_program`,
-  `stop_program`). Every other command is executed locally by the root agent
-  after the existing backend permission gate.
+  `stop_program`, `run_command_unprivileged`). Every other command is executed
+  locally by the root agent after the existing backend permission gate.
 - On resume from sleep or a network change, the app wakes the root agent with
   `sudo -n homepot-ctl wake-agent-service` (the helper resolves the launchd PID
   and sends `SIGUSR1`). The POSIX supervisor receives that signal and forwards

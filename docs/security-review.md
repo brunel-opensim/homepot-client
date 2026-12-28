@@ -78,7 +78,8 @@ protection, and CI/CD security.
 - **Windows service**: agent runs as SYSTEM (boot-time) but only executes
   commands the owner has granted. The app-side executor (IPC) handles
   `update_app`, `rollback_app`, `notify_user`, `lock_screen`,
-  `start_program`, `stop_program`.
+  `start_program`, `stop_program`, and `run_command_unprivileged` so the
+  unprivileged shell runs as the logged-in device user rather than SYSTEM.
 - **Command timeouts**: `MAX_COMMAND_TIMEOUT = 300` seconds. Agent config
   supports per-command-type timeouts.
 - **Output truncation**: `MAX_COMMAND_OUTPUT = 64 KB`.
@@ -93,9 +94,10 @@ protection, and CI/CD security.
 - `run_command_unprivileged` runs without elevation but still executes
   arbitrary commands. Mitigated by Manage-gating it on desktop and Android,
   revalidating the current grant immediately before execution, and failing
-  closed when the agent cannot confirm Manage. On Android it is the
-  app-sandbox shell (`/system/bin/sh` as the HOMEPOT app UID); Monitor alone
-  does not enable Direct Connect.
+  closed when the agent cannot confirm Manage. In service mode the privileged
+  agent routes it to the User App over IPC, and refuses it locally if it would
+  run as root/SYSTEM. On Android it is the app-sandbox shell (`/system/bin/sh`
+  as the HOMEPOT app UID); Monitor alone does not enable Direct Connect.
 
 ## 4. Data Protection
 

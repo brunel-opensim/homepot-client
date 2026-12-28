@@ -220,7 +220,11 @@ have no shell access. Each entry is queued as `run_command`/`run_script`
 
 - `run_command` runs through the SYSTEM scheduled task (elevated).
 - `run_command_unprivileged` runs via `powershell -NoProfile -NonInteractive
-  -Command` in the agent's own context and is also Manage-gated.
+  -Command` as the device user in the standalone child agent, and is also
+  Manage-gated. In service mode the SYSTEM agent routes it to the User App over
+  IPC so it runs in the logged-in user context; if the route is unavailable
+  while running as SYSTEM, the agent fails closed instead of running the shell
+  as SYSTEM.
 
 See `docs/agent-permissions-trust-model.md` (Remote Access section) and
 `docs/pos-management.md` (Direct Connect) for tiers, limits and security.

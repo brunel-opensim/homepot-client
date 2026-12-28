@@ -345,6 +345,113 @@ async function executeStopProgramCommand(
   }
 }
 
+const MAX_UNPRIVILEGED_OUTPUT_BYTES = 64 * 1024
+
+function createOutputTail(maxBytes: number) {
+  const chunks: Buffer[] = []
+  let total = 0
+  let dropped = false
+  return {
+    push(chunk: Buffer) {
+      if (!chunk.length) return
+      chunks.push(chunk)
+      total += chunk.length
+      if (total > maxBytes) {
+        dropped = true
+        let excess = total - maxBytes
+        while (excess > 0 && chunks.length > 0) {
+          const head = chunks[0]
+          if (head.length <= excess) {
+            chunks.shift()
+            total -= head.length
+            excess -= head.length
+          } else {
+            chunks[0] = head.subarray(excess)
+            total -= excess
+            excess = 0
+          }
+        }
+      }
+    },
+    text() {
+      return Buffer.concat(chunks, total).toString('utf8')
+    },
+    truncated() {
+      return dropped
+    },
+  }
+}
+
+async function executeRunCommandUnprivilegedCommand(
+  plan: Extract<ServiceCommandPlan, { kind: 'run_command_unprivileged' }>,
+  commandId: string,
+): Promise<void> {
+  const argv =
+    process.platform === 'win32'
+      ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', plan.command]
+      : ['/bin/sh', '-c', plan.command]
+  await new Promise<void>((resolve) => {
+    let settled = false
+    let timer: NodeJS.Timeout | null = null
+    const stdout = createOutputTail(MAX_UNPRIVILEGED_OUTPUT_BYTES)
+    const stderr = createOutputTail(MAX_UNPRIVILEGED_OUTPUT_BYTES)
+    const finish = async (
+      status: 'completed' | 'failed',
+      result: Record<string, unknown>,
+    ) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      await submitServiceCommandResult(commandId, status, result)
+      resolve()
+    }
+
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(argv[0], argv.slice(1), {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      recordAppEvent('warning', 'agent', `Unprivileged command failed: ${String(error)}`)
+      void finish('failed', { error: String(error) })
+      return
+    }
+
+    const pushChunk = (target: ReturnType<typeof createOutputTail>) => {
+      return (chunk: Buffer | string) => {
+        target.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      }
+    }
+    child.stdout?.on('data', pushChunk(stdout))
+    child.stderr?.on('data', pushChunk(stderr))
+    child.on('error', (error) => {
+      recordAppEvent('warning', 'agent', `Unprivileged command failed: ${String(error)}`)
+      void finish('failed', { error: String(error) })
+    })
+    child.on('close', (code) => {
+      const result = {
+        exit_code: code ?? -1,
+        stdout: stdout.text(),
+        stderr: stderr.text(),
+        truncated: stdout.truncated() || stderr.truncated(),
+      }
+      void finish(code === 0 ? 'completed' : 'failed', result)
+    })
+    timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // Process may already have exited; finish() below still settles.
+      }
+      void finish('failed', {
+        error: `Command timed out after ${plan.timeoutSeconds} seconds`,
+      })
+    }, plan.timeoutSeconds * 1000)
+    timer.unref?.()
+  })
+}
+
 async function executeNotifyCommand(
   plan: Extract<ServiceCommandPlan, { kind: 'notify' }>,
   commandId: string,
@@ -388,6 +495,9 @@ async function executePlannedServiceCommand(
       return
     case 'stop_program':
       await executeStopProgramCommand(plan, commandId)
+      return
+    case 'run_command_unprivileged':
+      await executeRunCommandUnprivilegedCommand(plan, commandId)
       return
     case 'notify':
       await executeNotifyCommand(plan, commandId)

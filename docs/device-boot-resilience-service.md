@@ -46,8 +46,10 @@ Existing pieces to reuse or replace:
 - `backend/src/homepot/agent/utils/local_ipc.py` — token-authenticated FastAPI on
   `127.0.0.1:8765`. Its command-routing endpoints (`GET /ipc/commands/pending`,
   `POST /ipc/commands/{id}/result`) are exactly the channel the service model uses
-  to hand `update_app`/`rollback_app`/`notify_user` to the app; only the routing
-  set and the app-side consumer are new.
+  to hand app/session commands to the app (`update_app`, `rollback_app`,
+  `notify_user`, `lock_screen`, `start_program`, `stop_program`, and
+  `run_command_unprivileged`); only the routing set and the app-side consumer
+  are new.
 
 ## Architecture
 
@@ -206,12 +208,13 @@ Concretely:
    `command_consumer: "app"` set by the service registration) so the Windows
    service is distinguished from the standalone non-root agent (which routes all
    non-local commands to a privileged consumer over IPC).
-2. `pending_commands_loop` routes only `update_app` / `rollback_app` /
-   `notify_user` to the IPC pending queue in service mode; everything else is
-   processed locally.
-3. The app polls `GET /ipc/commands/pending`, executes those three command types
-   (self-update, rollback, toast) and posts results via
-   `POST /ipc/commands/{id}/result`.
+2. `pending_commands_loop` routes the app/session command types (`update_app`,
+   `rollback_app`, `notify_user`, `lock_screen`, `start_program`,
+   `stop_program`, and `run_command_unprivileged`) to the IPC pending queue in
+   service mode; everything else is processed locally.
+3. The app polls `GET /ipc/commands/pending`, executes those command types
+   (self-update, rollback, toast, session controls, and the device-user shell)
+   and posts results via `POST /ipc/commands/{id}/result`.
 4. `restart_agent` stays local: the agent exits 42, the service exits non-zero,
    and SCM restarts it.
 5. Unpair stays local: the agent exits 43, the service exits cleanly, and the app
@@ -329,7 +332,8 @@ Linux uses the same service-mode protocol with a root systemd unit:
 4. Launch the app after login; confirm it uses service mode and only one agent
    process/heartbeat stream exists.
 5. Issue `notify_user`, `lock_screen`, `start_program`, `stop_program`,
-   `update_app`; the app executor handles them over IPC.
+   `update_app`, and `run_command_unprivileged`; the app executor handles them
+   over IPC and the unprivileged shell runs as the logged-in user, not root.
 6. Revoke Manage or unpair; confirm the plist and job are removed before the
    elevation helper is uninstalled and the child agent/model resumes as
    appropriate.
@@ -341,8 +345,8 @@ Linux uses the same service-mode protocol with a root systemd unit:
 1. **Service wrapper + registration** — components 1 and 2 (build on Windows,
    validate the service starts and the agent heartbeats).
 2. **Command routing in service mode** — the config flag plus the
-   `pending_commands_loop` change so only `update_app`/`rollback_app`/`notify_user`
-   go to IPC (agent-side, testable).
+   `pending_commands_loop` change so the app/session command types go to IPC
+   (agent-side, testable).
 3. **App detection + command executor** — component 3 plus the app-side poller
    that executes the three app commands via IPC and posts results. Land together,
    otherwise the app loses self-update/toasts.

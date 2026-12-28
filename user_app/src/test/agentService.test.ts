@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -123,6 +125,31 @@ function setPlatform(platform: NodeJS.Platform): void {
 
 async function flushPromises(rounds = 100): Promise<void> {
   for (let index = 0; index < rounds; index += 1) await Promise.resolve()
+}
+
+function createFakeChild() {
+  const child = new EventEmitter() as EventEmitter & {
+    pid: number
+    stdout: PassThrough
+    stderr: PassThrough
+    unref: () => void
+    kill: ReturnType<typeof vi.fn>
+  }
+  child.pid = 6001
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
+  child.unref = vi.fn()
+  child.kill = vi.fn()
+  return child
+}
+
+function resultBodies(): Array<{ url: string; body: Record<string, unknown> }> {
+  return mocks.fetch.mock.calls
+    .filter(([url]) => String(url).includes('/result'))
+    .map(([url, init]) => ({
+      url: String(url),
+      body: JSON.parse(String((init as RequestInit).body)),
+    }))
 }
 
 let service: ServiceModule
@@ -353,6 +380,125 @@ describe('agentService command executor', () => {
       String(url).endsWith('/ipc/commands/pending'),
     ).length
     expect(pendingCallsAfter).toBe(pendingCallsBefore + 1)
+  })
+
+  it('runs run_command_unprivileged in the app user context and reports output', async () => {
+    setPlatform('linux')
+    const child = createFakeChild()
+    mocks.spawn.mockReturnValue(child)
+    const commands = [
+      {
+        command_id: 'unpriv-1',
+        command_type: 'run_command_unprivileged',
+        payload: { data: { command: 'id; whoami', timeout_seconds: 5 } },
+      },
+    ]
+    mocks.fetch.mockImplementation((url: string) => {
+      if (String(url).endsWith('/ipc/commands/pending')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => commands })
+      }
+      return Promise.resolve({ ok: true, status: 200 })
+    })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      '/bin/sh',
+      ['-c', 'id; whoami'],
+      expect.objectContaining({ stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }),
+    )
+    child.stdout.write('uid=1000(user) gid=1000(user)\n')
+    child.stderr.write('warn\n')
+    child.emit('close', 0)
+    await flushPromises()
+
+    expect(resultBodies()).toEqual([
+      {
+        url: expect.stringContaining('/ipc/commands/unpriv-1/result'),
+        body: {
+          status: 'completed',
+          result: {
+            exit_code: 0,
+            stdout: 'uid=1000(user) gid=1000(user)\n',
+            stderr: 'warn\n',
+            truncated: false,
+          },
+        },
+      },
+    ])
+  })
+
+  it('reports failed exit codes and truncated unprivileged shell output', async () => {
+    setPlatform('darwin')
+    const child = createFakeChild()
+    mocks.spawn.mockReturnValue(child)
+    const commands = [
+      {
+        command_id: 'unpriv-fail',
+        command_type: 'run_command_unprivileged',
+        payload: { command: 'false', timeout_seconds: 1 },
+      },
+    ]
+    mocks.fetch.mockImplementation((url: string) => {
+      if (String(url).endsWith('/ipc/commands/pending')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => commands })
+      }
+      return Promise.resolve({ ok: true, status: 200 })
+    })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    child.stdout.write(Buffer.alloc(70 * 1024, 'a'))
+    child.emit('close', 2)
+    await flushPromises()
+
+    const [entry] = resultBodies()
+    expect(entry.url).toContain('/ipc/commands/unpriv-fail/result')
+    expect(entry.body).toEqual({
+      status: 'failed',
+      result: {
+        exit_code: 2,
+        stdout: 'a'.repeat(64 * 1024),
+        stderr: '',
+        truncated: true,
+      },
+    })
+  })
+
+  it('times out a run_command_unprivileged child and reports failure', async () => {
+    setPlatform('linux')
+    const child = createFakeChild()
+    mocks.spawn.mockReturnValue(child)
+    const commands = [
+      {
+        command_id: 'unpriv-timeout',
+        command_type: 'run_command_unprivileged',
+        payload: { command: 'sleep 30', timeout_seconds: 2 },
+      },
+    ]
+    mocks.fetch.mockImplementation((url: string) => {
+      if (String(url).endsWith('/ipc/commands/pending')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => commands })
+      }
+      return Promise.resolve({ ok: true, status: 200 })
+    })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL')
+    expect(resultBodies()).toEqual([
+      {
+        url: expect.stringContaining('/ipc/commands/unpriv-timeout/result'),
+        body: {
+          status: 'failed',
+          result: { error: 'Command timed out after 2 seconds' },
+        },
+      },
+    ])
   })
 
   it('handles command failures and IPC response failure modes', async () => {
