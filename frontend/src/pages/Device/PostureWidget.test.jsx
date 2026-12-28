@@ -155,6 +155,53 @@ describe('DeviceInfoWidget device-level signals', () => {
     expect(container.textContent).toContain('27:c4:f1:7c:64:b5');
   });
 
+  it('uses one left-label and right-value row layout across OS families', () => {
+    const devices = [
+      {
+        os_family: 'macos',
+        os_details: 'macOS 27.3.1',
+        hardware: { cpu_count: 12, total_memory_gb: 24, arch: 'arm64' },
+        hostname: 'Mac.lan',
+        local_ip: '192.168.1.218',
+        firmware_version: 'Darwin Kernel Version 27.3.0',
+        agent_version: '0.3.68',
+      },
+      {
+        os_family: 'windows',
+        os_details: 'Windows 11',
+        hardware: { cpu_count: 12, total_memory_gb: 31.8, arch: 'AMD64' },
+        hostname: 'Workstation',
+        local_ip: '192.168.1.50',
+        firmware_version: '1.44.0',
+        agent_version: '0.3.67',
+      },
+      {
+        os_family: 'android',
+        os_details: 'Android 14',
+        hostname: 'localhost',
+        local_ip: '192.168.2.118',
+        firmware_version: 'Android 14',
+        push_channel: 'fcm',
+        push_token: 'token-abc',
+      },
+    ];
+    const { container, rerender } = render(<DeviceInfoWidget device={devices[0]} />);
+
+    for (const device of devices) {
+      rerender(<DeviceInfoWidget device={device} />);
+      const rows = container.querySelectorAll('[data-testid="device-info-row"]');
+      expect(rows.length).toBeGreaterThan(5);
+      for (const row of rows) {
+        expect(row.className).toContain('text-xs');
+        const [label, value] = row.children;
+        expect(label.className).toContain('text-left');
+        expect(value.className).toContain('text-right');
+        expect(label.className).not.toMatch(/text-(sm|base|lg|xl)/);
+        expect(value.className).not.toMatch(/text-(sm|base|lg|xl)/);
+      }
+    }
+  });
+
   it('surfaces push channel status from the device record', () => {
     const { container, rerender } = render(
       <DeviceInfoWidget device={{ push_channel: 'fcm', push_token: 'token-abc' }} />

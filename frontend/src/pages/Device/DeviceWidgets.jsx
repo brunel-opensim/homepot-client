@@ -469,11 +469,14 @@ const BADGE_STYLES = {
   },
 };
 
-function InfoRow({ label, children, valueClassName = '', align = 'justify-between' }) {
+function InfoRow({ label, children, valueClassName = '' }) {
   return (
-    <div className={`flex ${align}`}>
-      <span className="text-slate-400">{label}</span>
-      <span className={valueClassName}>{children}</span>
+    <div
+      className="flex items-start justify-between gap-3 text-xs leading-5"
+      data-testid="device-info-row"
+    >
+      <span className="shrink-0 whitespace-nowrap text-left text-slate-400">{label}</span>
+      <span className={`min-w-0 flex-1 text-right break-words ${valueClassName}`}>{children}</span>
     </div>
   );
 }
@@ -523,7 +526,7 @@ function DeviceStatusBadges({ device }) {
   const health = badgeStatus(device?.health_state, BADGE_STYLES.health, 'UNKNOWN');
   return (
     <>
-      <InfoRow label="Connectivity" align="justify-between items-center">
+      <InfoRow label="Connectivity">
         <InfoBadge value={connectivity.label} className={connectivity.className} />
       </InfoRow>
       <InfoRow label="Status">
@@ -578,7 +581,7 @@ function DeviceStateFlags({ device }) {
         <InfoBadge value={credential.label} className={credential.className} />
       </InfoRow>
       {device?.credential_expires_at && (
-        <InfoRow label="Credential expires" valueClassName="text-slate-200 text-xs mt-0.5">
+        <InfoRow label="Credential expires" valueClassName="text-slate-200">
           {new Date(device.credential_expires_at).toLocaleDateString()}
         </InfoRow>
       )}
@@ -593,13 +596,13 @@ function DeviceNetworkSection({ device }) {
         {device?.local_ip || device?.ip_address || 'N/A'}
       </InfoRow>
       {device?.wifi_band && (
-        <InfoRow label="Wi-Fi band" valueClassName="text-slate-200 text-xs mt-0.5">
+        <InfoRow label="Wi-Fi band" valueClassName="text-slate-200">
           {device.wifi_band}
           {device.wifi_channel ? ` (ch ${device.wifi_channel})` : ''}
         </InfoRow>
       )}
       {typeof device?.network_interface_errors === 'number' && (
-        <InfoRow label="Interface errors" valueClassName="text-slate-200 text-xs mt-0.5">
+        <InfoRow label="Interface errors" valueClassName="text-slate-200">
           {device.network_interface_errors}
         </InfoRow>
       )}
@@ -627,26 +630,24 @@ function DevicePlatformSection({ device, catalog }) {
   );
   return (
     <>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Role</span>
-        <span className="flex items-center gap-1.5 text-slate-200">
+      <InfoRow label="Role" valueClassName="text-slate-200">
+        <span className="inline-flex items-center justify-end gap-1.5">
           <RoleIcon
             role={resolveRoleKey(device, catalog)}
             size="w-3.5 h-3.5"
-            className="text-slate-400"
+            className="shrink-0 text-slate-400"
           />
           <span>{roleLabelFor(device, catalog) || 'N/A'}</span>
         </span>
-      </div>
-      <div className="flex justify-between">
-        <span className="text-slate-400">Operating System</span>
-        <span className="flex items-center gap-1.5 text-slate-200">
-          {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5" />}
+      </InfoRow>
+      <InfoRow label="Operating System" valueClassName="text-slate-200">
+        <span className="inline-flex items-center justify-end gap-1.5">
+          {device?.os_family && <OsIcon type={device.os_family} size="w-3.5 h-3.5 shrink-0" />}
           <span>{osDetails}</span>
         </span>
-      </div>
+      </InfoRow>
       {device?.hardware && (
-        <InfoRow label="Hardware" valueClassName="text-slate-200 text-xs text-right">
+        <InfoRow label="Hardware" valueClassName="text-slate-200">
           {formatHardware(device.hardware)}
         </InfoRow>
       )}
@@ -660,20 +661,20 @@ function DevicePlatformSection({ device, catalog }) {
 function DeviceRuntimeSection({ device }) {
   return (
     <>
-      <InfoRow label="Push" valueClassName="text-slate-200 text-xs mt-0.5">
+      <InfoRow label="Push" valueClassName="text-slate-200">
         {pushStatusLabel(device)}
       </InfoRow>
-      <InfoRow label="Heartbeat" valueClassName="text-slate-200 text-xs mt-0.5">
+      <InfoRow label="Heartbeat" valueClassName="text-slate-200">
         {device?.last_heartbeat_at ? new Date(device.last_heartbeat_at).toLocaleString() : 'N/A'}
       </InfoRow>
-      <InfoRow label="Agent Uptime" valueClassName="text-slate-200 text-xs mt-0.5">
+      <InfoRow label="Agent Uptime" valueClassName="text-slate-200">
         {formatAgentUptime(device?.agent_uptime_seconds)}
       </InfoRow>
-      <InfoRow label="Agent Restarts" valueClassName="text-slate-200 text-xs mt-0.5">
+      <InfoRow label="Agent Restarts" valueClassName="text-slate-200">
         {device?.agent_restart_count != null ? device.agent_restart_count : 'N/A'}
       </InfoRow>
       {device?.last_offline_reason && (
-        <InfoRow label="Last Offline Reason" valueClassName="text-slate-200 text-xs mt-0.5">
+        <InfoRow label="Last Offline Reason" valueClassName="text-slate-200">
           {device.last_offline_reason.replace(/_/g, ' ')}
         </InfoRow>
       )}
@@ -687,7 +688,7 @@ export const DeviceInfoWidget = ({ device }) => {
     <Card>
       <h3 className="text-sm text-slate-300 font-medium mb-3">DEVICE INFO</h3>
       <div className="border-t border-[#1f2735] mb-3"></div>
-      <div className="space-y-3 text-sm">
+      <div className="space-y-2.5 text-xs">
         <DeviceStatusBadges device={device} />
         <DeviceStateFlags device={device} />
         <DeviceNetworkSection device={device} />
