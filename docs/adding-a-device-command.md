@@ -130,6 +130,157 @@ shapes work. Field names are action-specific:
 
 `timeout_seconds` is clamped to `MAX_COMMAND_TIMEOUT` (300).
 
+## How a Compose template becomes an executed command
+
+A Compose template is a **request preset**, not the final OS command. There are
+three layers:
+
+1. **Template metadata** (`backend/src/homepot/app/ai_ops/compose_templates.py`,
+   fetched by the Dashboard from `GET /api/v1/ai/compose-templates`; the bundled
+   `FALLBACK_COMMAND_TEMPLATES` in `frontend/src/pages/Device/PushReview.jsx`
+   is only an offline fallback):
+   - `label`, `action` (the `command_type` sent to the agent), `group`,
+     `supportedOs`, `permission`, `permissionByOS`, `description`
+   - `defaultData` and optional `defaultDataByOS`: the **initial editable
+     parameters** shown in the Compose page's Command Parameters (JSON) box
+2. **Dashboard composer** (`frontend/src/pages/Device/PushReview.jsx`):
+   - `resolveDefaultData()` merges `defaultData` with `defaultDataByOS` for the
+     target device OS and writes that JSON into the textarea.
+   - `buildPayloadPreview()` wraps the edited `data` object in the notification
+     envelope (`title`, `body`, `data`, `priority`, `ttl_seconds`,
+     `collapse_key`).
+   - `buildFinalPayload()` adds `action`; the Final Payload Preview displays
+     `{ "command_type": template.action, "payload": finalPayload }`.
+   - `handleSend()` posts to `/api/v1/devices/{device_id}/commands` through
+     `api.devices.triggerAction()`.
+3. **Device agent** (`backend/src/homepot/agent/utils/command_poller.py`):
+   - The backend queue endpoint validates command type, OS support
+     (`command_support.py`), lifecycle state, and device permissions before
+     storing a `PENDING` command.
+   - `pending_commands_loop` re-checks OS support and permissions on-device,
+     executes locally (or routes app-only commands over IPC), then dispatches
+     by `command_type` in `_process_command_impl()` to a Python handler such as
+     `_system_control()`, `_run_list_drives()`, `_run_get_system_info()`,
+     `_run_lock_screen()`, or `_run_collect_support_bundle()`.
+   - Those handlers construct and run the platform-specific OS operation
+     (PowerShell, `winget`, `shutdown`, registry/WMI, `rundll32`, `launchctl`,
+     `systemctl`, etc.) at execution time.
+
+`defaultData` is **not** the OS command the device executes. An empty
+`defaultData: {}` means the command needs no parameters; the Python handler
+performs the fixed operation itself. For Windows-supported templates, the
+twelve commands with intentionally empty resolved payloads are:
+
+`REBOOT_SYSTEM`, `RESTART_AGENT`, `UPDATE_APP`, `ROLLBACK_APP`,
+`LIST_INSTALLED_PROGRAMS`, `LIST_DRIVES`, `LIST_SESSIONS`, `GET_SYSTEM_INFO`,
+`GET_BATTERY_STATUS`, `COLLECT_SUPPORT_BUNDLE`, `SHUT_DOWN`, `LOCK_SCREEN`.
+
+Commands that do take parameters carry their defaults in `defaultData` /
+`defaultDataByOS` (for example `RUN_COMMAND` uses `systeminfo` on Windows,
+`INSTALL_PROGRAM` uses `Notepad++.Notepad++`, and `RESTART_SERVICE` uses
+`Spooler`). Script-style templates (`RUN_SCRIPT`, `DIAGNOSE_AGENT_SERVICE`)
+include the actual script text in `defaultData.script`, which is visible in the
+textarea and payload preview; the agent still executes that script through its
+normal `run_script` handler.
+
+After execution, `process_command()` wraps the handler result and records
+`result.command_executed` from `_describe_executed_command()`. The backend also
+enriches older agent results with the same field, and Device History displays
+it, so the actual OS command is auditable after the fact. The command result is
+written to the durable `CommandJournal` before ACK/status reporting; if the host
+reboots before a status POST lands, the next agent start flushes it.
+
+### Worked example: `REBOOT_SYSTEM`
+
+1. **Template** (`compose_templates.py`):
+   ```python
+   "REBOOT_SYSTEM": {
+       "label": "Reboot System",
+       "action": "restart",
+       "supportedOs": ["windows", "macos", "linux", "android"],
+       "group": "System",
+       "permission": "root_access",
+       "defaultData": {},
+       "description": "...",
+   }
+   ```
+   `permissionByOS` is decorated at import time: `root_access` on
+   Windows/macOS/Linux and `manage_access` on Android. The frontend mirrors this
+   template in `FALLBACK_COMMAND_TEMPLATES`.
+
+2. **Compose preview**: because `defaultData` and any Windows override are both
+   empty, the Command Parameters box shows `{}` and the Final Payload Preview
+   is:
+   ```json
+   {
+     "command_type": "restart",
+     "payload": {
+       "title": "Reboot System",
+       "body": "Executing REBOOT_SYSTEM on <device>",
+       "data": {},
+       "priority": "high",
+       "ttl_seconds": 300,
+       "collapse_key": "reboot_system",
+       "action": "restart"
+     }
+   }
+   ```
+
+3. **Queue**: `POST /api/v1/devices/{device_id}/commands` validates `restart` is
+   a known command, supported on the device's OS, and that the device has the
+   required grant (`root_access` on desktop, `manage_access` on Android). It
+   persists a `PENDING` `DeviceCommand` with the payload above, writes an audit
+   event, and makes a best-effort push wake-up.
+
+4. **Agent dispatch**: `pending_commands_loop` checks the permission gate again,
+   confirms the command is not already in the command journal, executes it
+   locally, and calls:
+   ```python
+   process_command(command, cached_permissions)
+   -> _process_command_impl()
+   -> _system_control("restart")
+   ```
+
+5. **Windows execution path**:
+   - When Manage elevation is installed and provisioned,
+     `elevation_util.elevated_command_argv("restart")` resolves the helper and
+     `elevation_util.run_elevated("restart")` writes
+     `%PROGRAMDATA%\Homepot\elevation-request.json` with `op: "restart"`,
+     triggers the `HOMEPOT-Elevation` scheduled task via `schtasks /run`, and
+     polls for its result file.
+   - The SYSTEM task runs `homepot-ctl.ps1 execute-request`; the helper checks
+     the allowlist and runs:
+     ```powershell
+     "restart" {
+         $stdout = "restart initiated"
+         shutdown /r /t 5
+     }
+     ```
+     The 5-second delay gives the helper/result response time to return before
+     the host reboots.
+   - If the helper is not installed or the scheduled task is missing,
+     `_system_control()` returns a failed result with an actionable message
+     (grant Manage device to install/re-provision the elevation layer). The
+     direct `shutdown /r /t 0` fallback exists only for platforms where
+     elevation is unsupported; standard Windows installs use the Manage helper.
+   - `_system_control()` returns `{"status": "completed", "result": {"message":
+     "restart initiated"}}`.
+
+6. **POSIX/Android paths**:
+   - macOS/Linux: `_system_control("restart")` runs
+     `sudo -n /usr/local/homepot/homepot-ctl run restart`, whose helper executes
+     `shutdown -r now`.
+   - Android: `_run_android_device_action("reboot", "reboot")` (requires device
+     owner).
+
+7. **Result and audit**: `process_command()` adds `command_executed` via
+   `_describe_executed_command()`: `shutdown /r /t 0` on Windows,
+   `shutdown -r now` on POSIX, or `DevicePolicyManager.reboot() (Android device
+   owner)` on Android. (The Windows helper's execution uses `/t 5`; the stored
+   audit description is currently `/t 0`.) The journal entry is committed before
+   the ACK/status report, and Device History shows the result and
+   `command_executed`.
+
 ## Multi-line scripts
 
 Use `run_script` for anything with more than one statement. The agent pipes the

@@ -2,7 +2,12 @@
 
 This document captures a design discussion about the mismatch between the JSON
 payloads the AI proposes and the mixed Python/PowerShell execution that happens
-on the device. It is a design note only — no code changes.
+on the device. The two-layer model (Option A) remains in effect, and Option C
+(`result.command_executed`) is now implemented; see
+[How a Compose template becomes an executed command](adding-a-device-command.md#how-a-compose-template-becomes-an-executed-command)
+for the full template-to-execution walkthrough, including a worked
+`REBOOT_SYSTEM` example. Option D (pre-execution command preview) remains a
+future enhancement.
 
 ## The observation
 
@@ -157,6 +162,16 @@ agent or a server-side template engine that mirrors the agent's applier logic.
 
 ## Status
 
-**Design only.** No code changes. The two-layer model (Option A) remains in
-effect.
+- **Option A (two-layer model):** implemented and remains the architecture.
+  Templates and proposals carry parameters; the device agent builds the
+  platform-specific OS command in Python handlers.
+- **Option C (`command_executed`):** implemented. `process_command()` in
+  `backend/src/homepot/agent/utils/command_poller.py` annotates results with
+  `_describe_executed_command()`; the backend enriches older agent results, and
+  `DeviceHistory.jsx` / `DeviceWidgets.jsx` display the value. Parameterless
+  Compose templates therefore show `{}` before execution while the executed OS
+  command is visible in the command result/history after execution.
+- **Option D (pre-execution preview of the generated OS command):** still open.
+  A future dry-run/preview path could expose the would-be command before
+  queueing without duplicating handler logic on the server.
 
