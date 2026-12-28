@@ -25,7 +25,7 @@ const MAC_LAUNCH_AGENT_ENV = 'HOMEPOT_LAUNCH_AGENT'
 const MAC_LAUNCH_AGENT_FILENAME = `${MAC_LAUNCH_AGENT_LABEL}.plist`
 const LAUNCH_AT_LOGIN_PREFERENCE_FILENAME = 'launch-at-login-preference'
 
-export interface LaunchAtLoginPreferenceEnvironment {
+interface LaunchAtLoginPreferenceEnvironment {
   home?: string
 }
 
