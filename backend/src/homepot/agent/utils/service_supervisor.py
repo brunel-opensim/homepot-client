@@ -12,7 +12,10 @@ The launchd job runs the frozen ``homepot-agent`` binary with
   unpair so the device does not keep retrying revoked credentials before any
   user logs in,
 * waits without crash-looping if the agent config is missing/not readable yet
-  (for example before the app regenerates it after login).
+  (for example before the app regenerates it after login),
+* forwards wake signals (``SIGUSR1``) received by the supervisor to the agent
+  child so the app's LaunchDaemon wake path resets HTTP connections and wakes
+  runtime loops immediately.
 
 The supervisor mirrors the Windows service wrapper
 (``backend/utils/homepot_agent_service_frozen.py``) for the macOS native
@@ -196,13 +199,33 @@ def _terminate_child(proc: "subprocess.Popen[str]") -> None:
             pass
 
 
+def _forward_child_wake(proc: "subprocess.Popen[str]") -> None:
+    """Forward a supervisor wake signal to the running agent child."""
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is None or proc.poll() is not None:
+        return
+    try:
+        proc.send_signal(sigusr1)
+    except OSError as exc:
+        print(
+            f"homepot-agent-service: could not forward wake signal: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _install_stop_handlers(
     stop_event: threading.Event,
+    wake_event: Optional[threading.Event] = None,
 ) -> List[Tuple[int, Any]]:
-    """Install SIGTERM/SIGINT handlers that ask the loop to stop cleanly."""
+    """Install SIGTERM/SIGINT and wake (SIGUSR1) handlers."""
 
     def _handle_stop(_signum: int, _frame: Any) -> None:
         stop_event.set()
+
+    def _handle_wake(_signum: int, _frame: Any) -> None:
+        if wake_event is not None:
+            wake_event.set()
 
     previous: List[Tuple[int, Any]] = []
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -212,6 +235,13 @@ def _install_stop_handlers(
         except (ValueError, OSError):
             # Not in the main thread or signal unsupported; launchd shutdown
             # will still terminate the process.
+            pass
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is not None and wake_event is not None:
+        try:
+            previous.append((sigusr1, signal.getsignal(sigusr1)))
+            signal.signal(sigusr1, _handle_wake)
+        except (ValueError, OSError):
             pass
     return previous
 
@@ -232,6 +262,7 @@ def run_service_supervisor(
     clean_marker_path: Optional[Path] = None,
     heartbeat_timeout: float = _HEARTBEAT_TIMEOUT_S,
     stop_event: Optional[threading.Event] = None,
+    wake_event: Optional[threading.Event] = None,
 ) -> int:
     """Supervise the agent child for a launchd job.
 
@@ -279,9 +310,13 @@ def run_service_supervisor(
     reader.start()
 
     stop = stop_event or threading.Event()
-    previous_handlers = _install_stop_handlers(stop)
+    wake = wake_event or threading.Event()
+    previous_handlers = _install_stop_handlers(stop, wake)
     try:
         while proc.poll() is None:
+            if wake.is_set():
+                wake.clear()
+                _forward_child_wake(proc)
             if stop.is_set():
                 _write_clean_shutdown_marker(marker_path)
                 _terminate_child(proc)

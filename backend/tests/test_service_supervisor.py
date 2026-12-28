@@ -19,6 +19,11 @@ class FakePopen:
         self.stdout = io.StringIO(stdout)
         self.terminated = 0
         self.killed = 0
+        self.signals = []
+
+    def send_signal(self, sig):
+        """Record a signal sent to the child."""
+        self.signals.append(sig)
 
     def poll(self):
         """Return the current return code, or None while still running."""
@@ -167,6 +172,84 @@ def test_stop_event_marks_clean_shutdown_and_terminates_child(monkeypatch, tmp_p
         == 0
     )
     assert marker.exists()
+    assert child.terminated == 1
+
+
+def test_wake_event_forwards_sigusr1_to_child(monkeypatch, tmp_path):
+    """A supervisor wake forwards SIGUSR1 to the real agent child."""
+    import signal
+
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is None:
+        pytest.skip("SIGUSR1 is not available on this platform")
+    child = FakePopen(code=None)
+    _patch_popen(monkeypatch, child)
+    wake_event = threading.Event()
+    stop_event = threading.Event()
+    wake_event.set()
+    stop_event.set()
+
+    assert (
+        service_supervisor.run_service_supervisor(
+            agent_command=["/fake/agent"],
+            clean_marker_path=tmp_path / "marker",
+            stop_event=stop_event,
+            wake_event=wake_event,
+        )
+        == 0
+    )
+    assert child.signals == [sigusr1]
+    assert child.terminated == 1
+
+
+def test_signal_handlers_register_wake_signal():
+    """SIGUSR1 is installed to drive the wake event and then restored."""
+    import signal
+
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is None:
+        pytest.skip("SIGUSR1 is not available on this platform")
+    stop_event = threading.Event()
+    wake_event = threading.Event()
+    previous = service_supervisor._install_stop_handlers(stop_event, wake_event)
+    try:
+        handler = signal.getsignal(sigusr1)
+        assert callable(handler)
+        handler(sigusr1, None)
+        assert wake_event.is_set() is True
+        assert stop_event.is_set() is False
+    finally:
+        service_supervisor._restore_stop_handlers(previous)
+
+
+def test_wake_signal_forward_failure_is_logged(monkeypatch, tmp_path):
+    """A failed SIGUSR1 forward does not crash the supervisor loop."""
+    import signal
+
+    sigusr1 = getattr(signal, "SIGUSR1", None)
+    if sigusr1 is None:
+        pytest.skip("SIGUSR1 is not available on this platform")
+    child = FakePopen(code=None)
+
+    def fail_send(_sig):
+        raise OSError("gone")
+
+    child.send_signal = fail_send  # type: ignore[method-assign]
+    _patch_popen(monkeypatch, child)
+    wake_event = threading.Event()
+    stop_event = threading.Event()
+    wake_event.set()
+    stop_event.set()
+
+    assert (
+        service_supervisor.run_service_supervisor(
+            agent_command=["/fake/agent"],
+            clean_marker_path=tmp_path / "marker",
+            stop_event=stop_event,
+            wake_event=wake_event,
+        )
+        == 0
+    )
     assert child.terminated == 1
 
 
