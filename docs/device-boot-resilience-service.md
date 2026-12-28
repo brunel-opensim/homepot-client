@@ -299,7 +299,8 @@ Linux uses the same service-mode protocol with a root systemd unit:
   when Manage is revoked or the device is unpaired. The existing Linux XDG
   autostart entry still starts the Electron tray UI at login.
 - **Logs:** systemd appends supervisor/agent stdout to
-  `/var/log/homepot/agent-service.log`.
+  `/var/log/homepot/agent-service.log`; `collect_support_bundle` includes it at
+  `homepot_data/logs/agent-service.log` alongside the Homepot data directory.
 
 ### Linux systemd test plan
 
