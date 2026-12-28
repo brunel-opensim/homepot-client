@@ -689,9 +689,21 @@ def test_notify_user_in_command_types_and_permission():
 
 def test_collect_support_bundle_creates_zip():
     """collect_support_bundle writes a zip with the diagnostic snapshots."""
-    from homepot.agent.utils.command_poller import _run_collect_support_bundle
+    from homepot.agent.utils import command_poller
 
-    result = _run_collect_support_bundle({})
+    with (
+        patch.object(
+            command_poller,
+            "_MACOS_SERVICE_LOG_PATH",
+            command_poller.Path("/nonexistent/homepot-agent-service.log"),
+        ),
+        patch.object(
+            command_poller,
+            "_homepot_data_dir",
+            return_value="/nonexistent/homepot-data",
+        ),
+    ):
+        result = command_poller._run_collect_support_bundle({})
 
     assert result["status"] == "completed"
     info = result["result"]
@@ -704,6 +716,41 @@ def test_collect_support_bundle_creates_zip():
         os.remove(info["path"])
     except OSError:
         pass
+
+
+def test_collect_support_bundle_includes_macos_service_log(tmp_path):
+    """A macOS support bundle includes the LaunchDaemon supervisor log."""
+    import zipfile
+
+    from homepot.agent.utils import command_poller
+
+    service_log = tmp_path / "agent-service.log"
+    service_log.write_text("launchd supervisor log\n", encoding="utf-8")
+    with (
+        patch.object(command_poller, "_is_macos_platform", return_value=True),
+        patch.object(command_poller, "_MACOS_SERVICE_LOG_PATH", service_log),
+        patch.object(
+            command_poller,
+            "_homepot_data_dir",
+            return_value=str(tmp_path / "missing-homepot-data"),
+        ),
+    ):
+        result = command_poller._run_collect_support_bundle({})
+
+    assert result["status"] == "completed"
+    zip_path = result["result"]["path"]
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            names = set(archive.namelist())
+            assert "homepot_data/logs/agent-service.log" in names
+            assert archive.read("homepot_data/logs/agent-service.log").decode(
+                "utf-8"
+            ).splitlines() == ["launchd supervisor log"]
+    finally:
+        try:
+            os.remove(zip_path)
+        except OSError:
+            pass
 
 
 def test_collect_support_bundle_in_command_types_and_permission():

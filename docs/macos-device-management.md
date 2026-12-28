@@ -274,7 +274,8 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   it to the real agent child, exercising the same keep-alive reset and loop
   wake as child mode.
 - Launchd output for the service is written to
-  `/Library/Logs/Homepot/agent-service.log`.
+  `/Library/Logs/Homepot/agent-service.log`, and `collect_support_bundle`
+  includes that log alongside the Homepot data directory.
 
 **Pros and cons of the root LaunchDaemon**
 
