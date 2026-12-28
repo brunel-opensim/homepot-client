@@ -15,12 +15,14 @@ interface UpdaterHooks {
   refreshUpdateIndicators: () => void
   prepareAndQuitAndInstall: () => Promise<void>
   stopDeviceProcessesForUpdate: () => void
+  resumeAfterFailedInstall: () => void | Promise<void>
 }
 
 let updaterHooks: UpdaterHooks = {
   refreshUpdateIndicators: () => {},
   prepareAndQuitAndInstall: async () => {},
   stopDeviceProcessesForUpdate: () => {},
+  resumeAfterFailedInstall: () => {},
 }
 
 export function configureUpdater(hooks: UpdaterHooks): void {
@@ -61,12 +63,21 @@ let rollingBack = false
 // success/failure instead of the initial "initiated" acknowledgement.
 let pendingUpdateCommandId: string | undefined
 
+// Set right before calling quitAndInstall() so an error emitted by Squirrel
+// can restore the agent service the caller stopped to prepare the install.
+let installStarted = false
+
 export function getAvailableUpdateVersion(): string | null {
   return availableUpdateVersion
 }
 
 export function quitAndInstallUpdate(): void {
-  autoUpdater.quitAndInstall()
+  installStarted = true
+  try {
+    autoUpdater.quitAndInstall()
+  } catch (err) {
+    handleUpdaterError(err)
+  }
 }
 
 export function getUpdateSnapshot(): {
@@ -263,6 +274,8 @@ function handleUpdateDownloaded(info: { version: string }): void {
 }
 
 function handleUpdaterError(err: unknown): void {
+  const installAttemptFailed = installStarted
+  installStarted = false
   const cmdId = takePendingUpdateCommand()
   installOnDownload = false
   if (rollingBack) resetUpdaterChannel()
@@ -271,6 +284,9 @@ function handleUpdaterError(err: unknown): void {
   updateState = recoverFromDownloadError(message)
   sendUpdateStatus()
   recordAppEvent('error', 'updater', `Update error: ${raw}`)
+  if (installAttemptFailed) {
+    void updaterHooks.resumeAfterFailedInstall()
+  }
   if (cmdId) {
     void reportCommandResult(cmdId, 'failed', { message })
   }
@@ -311,6 +327,13 @@ function friendlyUpdateError(message: string): string {
   }
   if (['enotfound', 'econnrefused', 'etimedout', 'econnreset', 'network', 'timeout', 'socket hang up'].some((s) => m.includes(s))) {
     return 'Could not reach the update server. Check your network connection.'
+  }
+  if (
+    m.includes('code signature') ||
+    m.includes('did not pass validation') ||
+    m.includes('code failed to satisfy')
+  ) {
+    return 'Automatic update could not be installed because this macOS build is not Developer ID signed. Install the latest DMG or ZIP manually from the Downloads page.'
   }
   if (message.length > 200) {
     return `${message.slice(0, 197)}...`

@@ -107,6 +107,7 @@ interface UpdateModule {
     refreshUpdateIndicators: () => void
     prepareAndQuitAndInstall: () => Promise<void>
     stopDeviceProcessesForUpdate: () => void
+    resumeAfterFailedInstall: () => void | Promise<void>
   }) => void
   getAvailableUpdateVersion: () => string | null
   quitAndInstallUpdate: () => void
@@ -246,6 +247,7 @@ const updateStateHooks = {
   refreshUpdateIndicators: vi.fn(),
   prepareAndQuitAndInstall: vi.fn(async () => {}),
   stopDeviceProcessesForUpdate: vi.fn(),
+  resumeAfterFailedInstall: vi.fn(async () => {}),
 }
 
 beforeEach(async () => {
@@ -282,6 +284,7 @@ beforeEach(async () => {
   updateStateHooks.refreshUpdateIndicators.mockReset()
   updateStateHooks.prepareAndQuitAndInstall.mockReset().mockResolvedValue(undefined)
   updateStateHooks.stopDeviceProcessesForUpdate.mockReset()
+  updateStateHooks.resumeAfterFailedInstall.mockReset().mockResolvedValue(undefined)
   vi.stubGlobal('fetch', (...args: unknown[]) => mocks.fetch(...args))
   vi.resetModules()
   updater = (await import('../../electron/updater')) as UpdateModule
@@ -588,6 +591,49 @@ describe('updater event handlers and one-shot flows', () => {
 
     emit('error', new Error('boom'))
     expect(updater.getUpdateSnapshot().state).toEqual({ kind: 'error', message: 'boom' })
+  })
+
+  it('maps macOS signature validation failures to an actionable manual-update message', async () => {
+    mocks.app.isPackaged = true
+    await updater.performUpdateCheck()
+    const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
+
+    updater.quitAndInstallUpdate()
+    emit(
+      'error',
+      new Error(
+        'Code signature at URL file:///tmp/update/HOMEPOT%20Agent.app/ did not pass validation: code failed to satisfy specified code requirement(s)',
+      ),
+    )
+    await flushPromises()
+
+    expect(updater.getUpdateSnapshot().state).toEqual({
+      kind: 'error',
+      message:
+        'Automatic update could not be installed because this macOS build is not Developer ID signed. Install the latest DMG or ZIP manually from the Downloads page.',
+    })
+    expect(updateStateHooks.resumeAfterFailedInstall).toHaveBeenCalledTimes(1)
+
+    // A later check/download error must not trigger install-failure recovery.
+    emit('error', new Error('network timeout'))
+    expect(updateStateHooks.resumeAfterFailedInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('resumes device processes when quitAndInstall throws synchronously', async () => {
+    mocks.app.isPackaged = true
+    await updater.performUpdateCheck()
+    mocks.autoUpdater.quitAndInstall.mockImplementationOnce(() => {
+      throw new Error('installer rejected')
+    })
+
+    updater.quitAndInstallUpdate()
+    await flushPromises()
+
+    expect(updater.getUpdateSnapshot().state).toEqual({
+      kind: 'error',
+      message: 'installer rejected',
+    })
+    expect(updateStateHooks.resumeAfterFailedInstall).toHaveBeenCalledTimes(1)
   })
 
   it('handles rollback outcomes and optional restore-to-latest behavior', async () => {

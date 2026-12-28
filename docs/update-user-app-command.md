@@ -102,6 +102,10 @@ available" but never auto-restarts without an explicit action.
 
 ### 3. Electron changes (`user_app/electron/main.ts`)
 
+- Before `quitAndInstall()`, stop the boot-time agent service so the app bundle
+  can be replaced. If the installer reports an error instead of quitting, the
+  updater resumes the agent service (or the child agent) so a failed update
+  does not leave the device offline.
 - Add a module-level flag `let installOnDownload = false`.
 - **`update-available`** — when the flag is set, skip the notification and call
   `autoUpdater.downloadUpdate()` immediately.
