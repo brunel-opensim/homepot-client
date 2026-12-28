@@ -160,7 +160,9 @@ The app calls them the same way the agent calls the helper: write
   reads the right IPC token at boot.
 - **On "Manage device" revoked** (`elevation:deprovision`) the service is
   removed first — otherwise unregistering the elevation task would leave a
-  SYSTEM service nobody can stop.
+  SYSTEM service nobody can stop. Remote Manage revocation also removes the
+  service registration and stops it from the agent's elevation reconcile
+  (`deprovision_elevation`), so no SYSTEM service survives a revoke.
 - **On unpair** (`agent:cleanup`) the service is removed before the agent files
   are deleted, so it cannot restart an agent for a device that was just removed.
 

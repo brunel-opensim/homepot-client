@@ -196,6 +196,32 @@ class TestDeprovisionElevation:
         (env["ctl"]).unlink()
         assert elevation.deprovision_elevation() is True
 
+    def test_windows_removes_task_service_and_identity(self, monkeypatch, tmp_path):
+        """Windows deprovision removes the elevation task and agent service."""
+        root = _windows_env(monkeypatch, tmp_path)
+        marker = root / "elevation_installed.marker"
+        marker.write_text("installed")
+        calls = []
+
+        def fake_run(argv, **_kwargs):
+            calls.append(list(argv))
+            return _completed(argv, 0)
+
+        with (
+            patch("homepot.agent.utils.elevation.os.name", "nt"),
+            patch(
+                "homepot.agent.utils.elevation.platform.system",
+                return_value="Windows",
+            ),
+            patch("homepot.agent.utils.elevation.subprocess.run", side_effect=fake_run),
+        ):
+            assert elevation.deprovision_elevation() is True
+
+        assert ["schtasks", "/delete", "/tn", "HOMEPOT-Elevation", "/f"] in calls
+        assert ["sc.exe", "delete", "HomepotAgent"] in calls
+        assert ["sc.exe", "stop", "HomepotAgent"] in calls
+        assert not marker.exists()
+
 
 class TestElevatedCommandArgv:
     """The elevated argv is built only for installed, allowlisted ops."""
