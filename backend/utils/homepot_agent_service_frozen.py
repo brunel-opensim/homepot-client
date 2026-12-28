@@ -47,6 +47,13 @@ _SERVICE_CONFIG_PATH = (
     / "agent-service.json"
 )
 
+_AGENT_CONFIG_PATH = (
+    Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    / "Homepot"
+    / "agent"
+    / "agent-config.json"
+)
+
 _CLEAN_SHUTDOWN_MARKER = (
     Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
     / "Homepot"
@@ -114,6 +121,32 @@ def _load_agent_binary() -> Optional[str]:
     if isinstance(binary, str) and binary and Path(binary).exists():
         return binary
     return None
+
+
+def _agent_config_available() -> bool:
+    """Whether the agent config exists (avoid falling back to bundled defaults)."""
+    env_path = os.environ.get("HOMEPOT_AGENT_CONFIG")
+    if env_path:
+        return Path(env_path).is_file()
+    return _AGENT_CONFIG_PATH.is_file()
+
+
+def _remove_service_registration() -> None:
+    """Remove the service registration/config after a remote unpair (best effort)."""
+    try:
+        subprocess.run(  # noqa: S603, S607 - fixed argv list, no shell
+            ["sc.exe", "delete", "HomepotAgent"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("unpair cleanup: could not delete service registration: %s", exc)
+    try:
+        _SERVICE_CONFIG_PATH.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("unpair cleanup: could not remove service config: %s", exc)
 
 
 class HomepotAgentService(win32serviceutil.ServiceFramework):
@@ -214,6 +247,17 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
     _HEARTBEAT_GRACE_S = 30  # grace before enabling hang detection
 
     def _run_agent(self) -> None:
+        if not _agent_config_available():
+            # The app regenerates the machine config on login. Exit cleanly
+            # instead of spawning the agent with the bundled default config
+            # (which contains placeholder credentials) or crash-looping via SCM.
+            servicemanager.LogMsg(
+                servicemanager.EVENTLOG_INFORMATION_TYPE,
+                servicemanager.PYS_SERVICE_STOPPED,
+                (self._svc_name_, "agent config missing; waiting for the app"),
+            )
+            return
+
         binary = _load_agent_binary()
         if binary is None:
             servicemanager.LogErrorMsg(f"{self._svc_name_}: no agent binary configured")
@@ -259,12 +303,18 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 if code == 43:
                     # The owner revoked the device: remove the machine-wide
                     # identity so the next app launch starts unpaired instead of
-                    # retrying with dead credentials.
+                    # retrying with dead credentials, and remove the service
+                    # registration so the next boot does not restart a dead
+                    # service.
                     _clear_identity_files()
+                    _remove_service_registration()
                     servicemanager.LogMsg(
                         servicemanager.EVENTLOG_INFORMATION_TYPE,
                         servicemanager.PYS_SERVICE_STOPPED,
-                        (self._svc_name_, "agent unpaired; identity files removed"),
+                        (
+                            self._svc_name_,
+                            "agent unpaired; identity files removed and service unregistered",
+                        ),
                     )
                     return
                 if code == 0:

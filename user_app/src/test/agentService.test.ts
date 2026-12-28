@@ -489,6 +489,9 @@ describe('agentService command executor', () => {
       api_key: 'key-1',
       enrollment_method: 'self-enrolled',
     })
+    mocks.fs.existsSync.mockImplementation(
+      (candidate: string) => candidate === `${mocks.paths.AGENT_DIR}/agent-config.json`,
+    )
     const resumeChildAgent = vi.fn()
     const notifyDeviceUnpaired = vi.fn()
     service.configureAgentService({ writeAgentConfig: vi.fn(), notifyDeviceUnpaired, resumeChildAgent })
@@ -507,6 +510,47 @@ describe('agentService command executor', () => {
     expect(resumeChildAgent).toHaveBeenCalledTimes(1)
     expect(notifyDeviceUnpaired).not.toHaveBeenCalled()
     expect(mocks.fs.rmSync).not.toHaveBeenCalledWith(mocks.paths.AGENT_DIR, expect.anything())
+  })
+
+  it('runs unpair cleanup when credentials remain but the service config is gone', async () => {
+    setPlatform('win32')
+    mocks.execFileSync.mockImplementation(() => {
+      throw new Error('stopped')
+    })
+    mocks.fetch.mockRejectedValue(new Error('ipc down'))
+    mocks.readCredentialsFile.mockReturnValue({
+      device_id: 'dev-1',
+      api_key: 'key-1',
+      enrollment_method: 'self-enrolled',
+    })
+    mocks.fs.existsSync.mockImplementation(
+      (candidate: string) => candidate === mocks.paths.AGENT_DIR,
+    )
+    const resumeChildAgent = vi.fn()
+    const notifyDeviceUnpaired = vi.fn()
+    service.configureAgentService({
+      writeAgentConfig: vi.fn(),
+      notifyDeviceUnpaired,
+      resumeChildAgent,
+    })
+
+    service.startServiceCommandExecutor()
+    await flushPromises()
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+    }
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'agent',
+      'HomepotAgent service stopped; running unpair cleanup',
+    )
+    expect(resumeChildAgent).not.toHaveBeenCalled()
+    expect(notifyDeviceUnpaired).toHaveBeenCalledTimes(1)
+    expect(mocks.fs.rmSync).toHaveBeenCalledWith(mocks.paths.AGENT_DIR, {
+      recursive: true,
+      force: true,
+    })
   })
 
   it('mints a token and sets the abort header when calling agent IPC', async () => {

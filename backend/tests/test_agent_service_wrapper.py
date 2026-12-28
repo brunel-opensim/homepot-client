@@ -84,6 +84,30 @@ def test_unpair_removes_the_machine_wide_identity():
     assert "rmtree" not in source
 
 
+def test_missing_agent_config_exits_cleanly_without_spawning():
+    """A missing machine config waits for the app instead of using defaults."""
+    source = _wrapper_source()
+    assert "def _agent_config_available" in source
+    run_body = source[source.index("def _run_agent") :]
+    assert run_body.index("_agent_config_available()") < run_body.index(
+        "subprocess.Popen"
+    )
+    assert "agent config missing; waiting for the app" in source
+
+
+def test_unpair_removes_service_registration_and_config():
+    """Remote unpair must not leave an auto-start service for a dead device."""
+    source = _wrapper_source()
+    assert "def _remove_service_registration" in source
+    assert '"sc.exe", "delete", "HomepotAgent"' in source
+    assert "_SERVICE_CONFIG_PATH.unlink" in source
+    unpair_body = source[source.index("if code == 43:") : source.index("if code == 0:")]
+    assert "_remove_service_registration()" in unpair_body
+    assert unpair_body.index("_clear_identity_files()") < unpair_body.index(
+        "_remove_service_registration()"
+    )
+
+
 def test_manage_revoke_service_removal_is_not_treated_as_remote_unpair():
     """Revoking Manage stops the service intentionally and keeps enrolment.
 

@@ -722,12 +722,14 @@ async function handleServiceStopped(): Promise<void> {
     if (
       credentials.device_id &&
       credentials.api_key &&
-      credentials.enrollment_method !== 'emulated'
+      credentials.enrollment_method !== 'emulated' &&
+      fs.existsSync(AGENT_CONFIG_FILE)
     ) {
       // The service stopped while the device is still enrolled: most likely
-      // Manage was revoked remotely (deprovision removes the macOS LaunchDaemon)
-      // or the service was stopped by the OS. Resume the unprivileged child
-      // agent in Monitor-only mode instead of wiping the enrolment.
+      // Manage was revoked remotely (deprovision removes the root service) or
+      // the service was stopped by the OS. A remote unpair removes the service
+      // config as well, so keep the enrolment only when the config still exists
+      // and resume the unprivileged child agent in Monitor-only mode.
       recordAppEvent(
         'info',
         'agent',
