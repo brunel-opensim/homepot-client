@@ -699,6 +699,11 @@ def test_collect_support_bundle_creates_zip():
         ),
         patch.object(
             command_poller,
+            "_LINUX_SERVICE_LOG_PATH",
+            command_poller.Path("/nonexistent/homepot-linux-service.log"),
+        ),
+        patch.object(
+            command_poller,
             "_homepot_data_dir",
             return_value="/nonexistent/homepot-data",
         ),
@@ -716,6 +721,43 @@ def test_collect_support_bundle_creates_zip():
         os.remove(info["path"])
     except OSError:
         pass
+
+
+def test_collect_support_bundle_includes_linux_service_log(tmp_path):
+    """A Linux support bundle includes the systemd supervisor log."""
+    import zipfile
+
+    from homepot.agent.utils import command_poller
+
+    service_log = tmp_path / "agent-service.log"
+    service_log.write_text("systemd supervisor log\n", encoding="utf-8")
+    with (
+        patch.object(command_poller, "is_android", return_value=False),
+        patch.object(command_poller, "_is_macos_platform", return_value=False),
+        patch.object(command_poller.platform, "system", return_value="Linux"),
+        patch.object(command_poller, "_LINUX_SERVICE_LOG_PATH", service_log),
+        patch.object(
+            command_poller,
+            "_homepot_data_dir",
+            return_value=str(tmp_path / "missing-homepot-data"),
+        ),
+    ):
+        result = command_poller._run_collect_support_bundle({})
+
+    assert result["status"] == "completed"
+    zip_path = result["result"]["path"]
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            names = set(archive.namelist())
+            assert "homepot_data/logs/agent-service.log" in names
+            assert archive.read("homepot_data/logs/agent-service.log").decode(
+                "utf-8"
+            ).splitlines() == ["systemd supervisor log"]
+    finally:
+        try:
+            os.remove(zip_path)
+        except OSError:
+            pass
 
 
 def test_collect_support_bundle_includes_macos_service_log(tmp_path):

@@ -2084,25 +2084,35 @@ def _homepot_data_dir() -> str:
     return os.path.join(os.path.expanduser("~"), "Homepot")
 
 
-# Root LaunchDaemon supervisor/agent stdout log on macOS.
+# Root service supervisor/agent stdout logs on macOS (LaunchDaemon) and Linux
+# (systemd).
 _MACOS_SERVICE_LOG_PATH = Path("/Library/Logs/Homepot/agent-service.log")
+_LINUX_SERVICE_LOG_PATH = Path("/var/log/homepot/agent-service.log")
 _MAX_SUPPORT_BUNDLE_FILE_BYTES = 5 * 1024 * 1024
+
+
+def _copy_service_log(tmp_dir: str, source_path: Path) -> None:
+    """Copy a root service supervisor log into a support bundle."""
+    if not source_path.is_file():
+        return
+    try:
+        if source_path.stat().st_size > _MAX_SUPPORT_BUNDLE_FILE_BYTES:
+            return
+        dest_dir = os.path.join(tmp_dir, "homepot_data", "logs")
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.copy2(source_path, os.path.join(dest_dir, "agent-service.log"))
+    except (OSError, shutil.Error):
+        return
 
 
 def _collect_macos_service_log(tmp_dir: str) -> None:
     """Copy the macOS LaunchDaemon supervisor log into a support bundle."""
-    if not _MACOS_SERVICE_LOG_PATH.is_file():
-        return
-    try:
-        if _MACOS_SERVICE_LOG_PATH.stat().st_size > _MAX_SUPPORT_BUNDLE_FILE_BYTES:
-            return
-        dest_dir = os.path.join(tmp_dir, "homepot_data", "logs")
-        os.makedirs(dest_dir, exist_ok=True)
-        shutil.copy2(
-            _MACOS_SERVICE_LOG_PATH, os.path.join(dest_dir, "agent-service.log")
-        )
-    except (OSError, shutil.Error):
-        return
+    _copy_service_log(tmp_dir, _MACOS_SERVICE_LOG_PATH)
+
+
+def _collect_linux_service_log(tmp_dir: str) -> None:
+    """Copy the Linux systemd supervisor log into a support bundle."""
+    _copy_service_log(tmp_dir, _LINUX_SERVICE_LOG_PATH)
 
 
 # --- notify_user ------------------------------------------------------------
@@ -2269,6 +2279,8 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
 
             if _is_macos_platform():
                 _collect_macos_service_log(tmp_dir)
+            elif not is_android() and platform.system().lower() == "linux":
+                _collect_linux_service_log(tmp_dir)
 
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             zip_base = os.path.join(tempfile.gettempdir(), f"homepot-support-{stamp}")
