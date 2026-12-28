@@ -10,8 +10,12 @@
 # The agent invokes operations via non-interactive sudo:
 #     sudo -n /usr/local/homepot/homepot-ctl run restart
 #     sudo -n /usr/local/homepot/homepot-ctl run exec < script.sh
-# macOS LaunchDaemon lifecycle (fixed verbs, no free-form arguments):
+# Boot-time agent service lifecycle (fixed verbs, no free-form arguments):
+#   macOS LaunchDaemon:
 #     sudo -n /usr/local/homepot/homepot-ctl install-agent-service <staged-plist>
+#   Linux systemd:
+#     sudo -n /usr/local/homepot/homepot-ctl install-agent-service <staged-unit> <agent-binary>
+#   both:
 #     sudo -n /usr/local/homepot/homepot-ctl stop-agent-service
 #     sudo -n /usr/local/homepot/homepot-ctl uninstall-agent-service
 #     sudo -n /usr/local/homepot/homepot-ctl wake-agent-service
@@ -21,28 +25,37 @@
 # HOMEPOT_ELEVATION_ROOT redirects all paths (used by tests and packaging).
 set -eu
 
+PLATFORM="$(uname -s)"
 SERVICE_LABEL="com.homepot.agent.service"
+SERVICE_NAME="$SERVICE_LABEL"
 
 if [ -n "${HOMEPOT_ELEVATION_ROOT:-}" ]; then
   BASE="$HOMEPOT_ELEVATION_ROOT"
   SUDOERS_DIR="$BASE/sudoers.d"
   ALLOWLIST="$BASE/allowlist.json"
   PLIST_DIR="$BASE/LaunchDaemons"
+  SYSTEMD_DIR="$BASE/systemd"
   LOG_DIR="$BASE/Logs"
 else
   BASE="/usr/local/homepot"
   SUDOERS_DIR="/etc/sudoers.d"
   ALLOWLIST="/etc/homepot/allowlist.json"
   PLIST_DIR="/Library/LaunchDaemons"
+  SYSTEMD_DIR="/etc/systemd/system"
   LOG_DIR="/Library/Logs/Homepot"
+  if [ "$PLATFORM" = "Linux" ]; then
+    LOG_DIR="/var/log/homepot"
+  fi
 fi
 
 CTL="$BASE/homepot-ctl"
 DROPIN="$SUDOERS_DIR/homepot"
 SERVICE_PLIST="$PLIST_DIR/$SERVICE_LABEL.plist"
+SERVICE_UNIT="$SYSTEMD_DIR/$SERVICE_NAME"
+AGENT_BIN_DIR="$BASE/agent-bin"
 
 usage() {
-  echo "usage: $0 {status|ensure-allowlist|run <op>|deprovision|install-agent-service <plist>|stop-agent-service|uninstall-agent-service|wake-agent-service}" >&2
+  echo "usage: $0 {status|ensure-allowlist|run <op>|deprovision|install-agent-service <plist|unit> [agent-binary]|stop-agent-service|uninstall-agent-service|wake-agent-service}" >&2
   exit 2
 }
 
@@ -119,14 +132,78 @@ cmd_deprovision() {
   # On macOS the Manage grant also owns the root LaunchDaemon. Removing the
   # plist before bootout ensures teardown completes even if the running job
   # (which may be invoking this helper) is terminated by launchctl.
-  if [ "$(uname -s)" = "Darwin" ]; then
+  if [ "$PLATFORM" = "Darwin" ]; then
     rm -f "$SERVICE_PLIST"
     launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  elif [ "$PLATFORM" = "Linux" ]; then
+    rm -f "$SERVICE_UNIT" "$SYSTEMD_DIR/multi-user.target.wants/$SERVICE_NAME"
+    rm -rf "$AGENT_BIN_DIR"
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+      systemctl daemon-reload >/dev/null 2>&1 || true
+      systemctl reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
   fi
+}
+
+cmd_install_linux_agent_service() {
+  require_root
+  [ "$#" -eq 2 ] || usage
+  unit_src="$1"
+  agent_src="$2"
+  [ -f "$unit_src" ] || {
+    echo "homepot-ctl: staged systemd unit not found: $unit_src" >&2
+    exit 2
+  }
+  [ -x "$agent_src" ] || {
+    echo "homepot-ctl: packaged agent binary not found or not executable: $agent_src" >&2
+    exit 2
+  }
+  if ! grep -q '^\[Service\]' "$unit_src" || ! grep -q '^ExecStart=' "$unit_src"; then
+    echo "homepot-ctl: staged systemd unit is missing [Service]/ExecStart" >&2
+    exit 2
+  fi
+  src_dir="$(dirname "$agent_src")"
+  binary_name="$(basename "$agent_src")"
+  mkdir -p "$SYSTEMD_DIR" "$LOG_DIR"
+  tmp_bin="$AGENT_BIN_DIR.new.$$"
+  rm -rf "$tmp_bin"
+  mkdir -p "$tmp_bin"
+  cp -a "$src_dir"/. "$tmp_bin"/
+  if [ ! -x "$tmp_bin/$binary_name" ]; then
+    rm -rf "$tmp_bin"
+    echo "homepot-ctl: copied agent binary is missing or not executable: $binary_name" >&2
+    exit 2
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$AGENT_BIN_DIR"
+  mv "$tmp_bin" "$AGENT_BIN_DIR"
+  install -m 0644 "$unit_src" "$SERVICE_UNIT"
+  chown root:root "$SERVICE_UNIT" 2>/dev/null || true
+  chmod 0644 "$SERVICE_UNIT"
+  chown root:root "$LOG_DIR" 2>/dev/null || true
+  chmod 0755 "$LOG_DIR"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+    if ! systemctl start "$SERVICE_NAME"; then
+      echo "homepot-ctl: could not start systemd unit $SERVICE_NAME" >&2
+      exit 1
+    fi
+  else
+    echo "homepot-ctl: systemctl not available; unit installed but not started" >&2
+  fi
+  echo "agent service installed and started"
 }
 
 cmd_install_agent_service() {
   require_root
+  if [ "$PLATFORM" = "Linux" ]; then
+    cmd_install_linux_agent_service "$@"
+    return
+  fi
   [ "$#" -eq 1 ] || usage
   src="$1"
   [ -f "$src" ] || {
@@ -165,12 +242,32 @@ cmd_install_agent_service() {
 
 cmd_stop_agent_service() {
   require_root
+  if [ "$PLATFORM" = "Linux" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    echo "agent service stopped"
+    return 0
+  fi
   launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
   echo "agent service stopped"
 }
 
 cmd_uninstall_agent_service() {
   require_root
+  if [ "$PLATFORM" = "Linux" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    rm -f "$SERVICE_UNIT" "$SYSTEMD_DIR/multi-user.target.wants/$SERVICE_NAME"
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl daemon-reload >/dev/null 2>&1 || true
+      systemctl reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$AGENT_BIN_DIR"
+    echo "agent service removed"
+    return 0
+  fi
   launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
   rm -f "$SERVICE_PLIST"
   echo "agent service removed"
@@ -178,6 +275,19 @@ cmd_uninstall_agent_service() {
 
 cmd_wake_agent_service() {
   require_root
+  if [ "$PLATFORM" = "Linux" ]; then
+    pid="$(systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || true)"
+    if [ -n "$pid" ] && [ "$pid" != "0" ]; then
+      child_pid="$(pgrep -P "$pid" 2>/dev/null | head -n 1 || true)"
+      if [ -n "$child_pid" ]; then
+        kill -USR1 "$child_pid" 2>/dev/null || true
+      else
+        kill -USR1 "$pid" 2>/dev/null || true
+      fi
+    fi
+    echo "agent wake signal sent"
+    return 0
+  fi
   pid="$(launchctl print "system/$SERVICE_LABEL" 2>/dev/null | awk '/pid = / { print $3; exit }')"
   if [ -n "$pid" ]; then
     kill -USR1 "$pid" 2>/dev/null || true

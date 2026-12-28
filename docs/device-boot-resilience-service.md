@@ -18,10 +18,9 @@ Complements [Offline Resilience](device-offline-resilience.md) and the
 
 ## Non-goals (for now)
 
-- Linux (the packaged User App uses an XDG autostart login entry; a systemd
-  user/system service remains future work). macOS pre-login boot resilience is
-  implemented with a native LaunchDaemon (see below); this doc remains
-  Windows-first for the service protocol details.
+- Mobile platforms (Android uses its own foreground-service/bridge lifecycle).
+  Windows, macOS, and Linux all have a root/service-owned pre-login agent host
+  (see the platform sections below).
 - Retiring the Electron child-process model entirely: it remains the fallback
   for source/dev checkouts and for devices without the service.
 
@@ -270,6 +269,51 @@ macOS uses the same service-mode command protocol without pywin32: a root
 - **Clean stop:** launchd sends `SIGTERM`; the supervisor writes the
   clean-shutdown marker, terminates the child gracefully (plist
   `ExitTimeOut=45`), and exits 0.
+
+## Linux systemd service (pre-login resilience)
+
+Linux uses the same service-mode protocol with a root systemd unit:
+
+- **Unit and install:** packaged builds stage a unit rendered by
+  `user_app/electron/linuxService.ts` and install it through the POSIX
+  elevation helper:
+  `sudo -n homepot-ctl install-agent-service <staged-unit> <packaged-agent>`.
+  The helper copies the PyInstaller agent directory out of the AppImage into
+  `/usr/local/homepot/agent-bin`, installs the unit at
+  `/etc/systemd/system/com.homepot.agent.service`, enables it for
+  `multi-user.target`, and starts it (requires the owner's Manage grant).
+- **Supervisor:** the same `service_supervisor.py` runs the frozen agent with
+  `HOMEPOT_AGENT_HEARTBEAT=1`; systemd uses `Restart=on-failure` with
+  `RestartSec=10`, `TimeoutStopSec=45`, and `KillMode=mixed`. Clean exits and
+  remote unpair exit 0 so they are not restarted; unpair clears identity files
+  and removes the systemd unit/symlink so the next boot does not start a dead
+  job.
+- **Identity and IPC:** the unit sets `HOMEPOT_AGENT_CONFIG` to
+  `~/.homepot/agent/agent-config.json` with `ipc_enabled: true`,
+  `command_consumer: "app"`, and the stable IPC token. The app detects the
+  unit with `systemctl is-active com.homepot.agent.service`, skips spawning its
+  own child, and drains the same IPC pending queue for app-executed commands.
+- **Lifecycle:** installed when Manage is granted (and re-checked at app
+  launch), stopped before updates, woken with `sudo -n homepot-ctl
+  wake-agent-service` (signals the agent child with `SIGUSR1`), and removed
+  when Manage is revoked or the device is unpaired. The existing Linux XDG
+  autostart entry still starts the Electron tray UI at login.
+- **Logs:** systemd appends supervisor/agent stdout to
+  `/var/log/homepot/agent-service.log`.
+
+### Linux systemd test plan
+
+1. Grant Manage device, relaunch the app, and confirm
+   `systemctl is-active com.homepot.agent.service` reports `active`.
+2. Reboot and do not log in; the device reports online from the systemd agent.
+3. `sudo kill -9 <agent pid>`; systemd restarts the unit after `RestartSec` and
+   the device returns online.
+4. Launch the app after login; confirm service mode and only one agent/heartbeat
+   stream.
+5. Revoke Manage or unpair; confirm the unit and copied agent directory are
+   removed (Manage revoke keeps the enrolment and resumes the child agent).
+6. On a source checkout or AppImage without Manage, the child-process model
+   still works.
 
 ### macOS LaunchDaemon test plan
 

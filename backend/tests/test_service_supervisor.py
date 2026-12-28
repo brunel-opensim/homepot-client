@@ -120,6 +120,17 @@ def test_unpaired_exit_clears_identity_and_exits_cleanly(monkeypatch, tmp_path):
     plist_path = tmp_path / "com.homepot.agent.service.plist"
     plist_path.write_text("<plist/>", encoding="utf-8")
     monkeypatch.setattr(service_supervisor, "_MACOS_LAUNCH_DAEMON_PLIST", plist_path)
+    unit_path = tmp_path / "com.homepot.agent.service"
+    wants_path = tmp_path / "multi-user.target.wants" / "com.homepot.agent.service"
+    wants_path.parent.mkdir(parents=True)
+    unit_path.write_text("[Service]\n", encoding="utf-8")
+    wants_path.write_text("link", encoding="utf-8")
+    agent_bin_dir = tmp_path / "agent-bin"
+    agent_bin_dir.mkdir()
+    (agent_bin_dir / "homepot-agent").write_text("bin", encoding="utf-8")
+    monkeypatch.setattr(service_supervisor, "_LINUX_SYSTEMD_UNIT", unit_path)
+    monkeypatch.setattr(service_supervisor, "_LINUX_SYSTEMD_WANTS_LINK", wants_path)
+    monkeypatch.setattr(service_supervisor, "_LINUX_AGENT_BIN_DIR", agent_bin_dir)
 
     child = FakePopen(code=43)
     _patch_popen(monkeypatch, child)
@@ -135,6 +146,9 @@ def test_unpaired_exit_clears_identity_and_exits_cleanly(monkeypatch, tmp_path):
     for file_path in files + machine_files:
         assert not file_path.exists()
     assert not plist_path.exists()
+    assert not unit_path.exists()
+    assert not wants_path.exists()
+    assert not agent_bin_dir.exists()
 
 
 def test_missing_config_exits_cleanly_without_spawning(monkeypatch, tmp_path):
