@@ -201,7 +201,10 @@ Characteristics and limits:
   completes, not streamed line-by-line.
 - **Honest labeling**: the prompt reflects the actual shell context
   (`root@...:~#` for desktop Manage, `user@...:~$` for unprivileged desktop,
-  `app@<device>$` for Android).
+  `app@<device>$` for Android). In boot-time service mode the privileged agent
+  routes `run_command_unprivileged` to the User App over IPC so it runs as the
+  logged-in device user; if the app is unavailable the agent fails closed rather
+  than running the shell as root/SYSTEM.
 - **Audit and history**: Dashboard Push History records all command entries and
   results for technicians and AI trust; User App Logs shows the limited history
   view. The agent revalidates current Manage permission immediately before

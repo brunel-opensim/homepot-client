@@ -18,6 +18,7 @@ describe('SERVICE_APP_COMMAND_TYPES', () => {
       'lock_screen',
       'start_program',
       'stop_program',
+      'run_command_unprivileged',
     ])
   })
 
@@ -154,6 +155,38 @@ describe('planServiceCommand', () => {
       kind: 'failed',
       error: "'pid' or 'name' is required",
     })
+  })
+
+  it('plans an unprivileged shell command from nested and top-level payloads', () => {
+    expect(
+      planServiceCommand('run_command_unprivileged', {
+        data: { command: ' id ', timeout_seconds: 5 },
+      }),
+    ).toEqual({ kind: 'run_command_unprivileged', command: ' id ', timeoutSeconds: 5 })
+    expect(planServiceCommand('run_command_unprivileged', { command: 'whoami' })).toEqual({
+      kind: 'run_command_unprivileged',
+      command: 'whoami',
+      timeoutSeconds: 30,
+    })
+    expect(
+      planServiceCommand('run_command_unprivileged', {
+        data: { command: 'id', timeout_seconds: '12' },
+      }),
+    ).toEqual({ kind: 'run_command_unprivileged', command: 'id', timeoutSeconds: 12 })
+    expect(
+      planServiceCommand('run_command_unprivileged', {
+        data: { command: 'id', timeout_seconds: 999 },
+      }),
+    ).toEqual({ kind: 'run_command_unprivileged', command: 'id', timeoutSeconds: 300 })
+  })
+
+  it('rejects an unprivileged shell command without a command', () => {
+    for (const payload of [{}, { data: { command: '   ' } }, { command: 42 }, null]) {
+      expect(planServiceCommand('run_command_unprivileged', payload)).toEqual({
+        kind: 'failed',
+        error: "A non-empty 'command' value is required",
+      })
+    }
   })
 
   it('ignores command types the app does not execute', () => {

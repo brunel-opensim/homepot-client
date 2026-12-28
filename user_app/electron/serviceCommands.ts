@@ -1,14 +1,17 @@
 /**
  * Service-mode command handling for the local agent IPC queue.
  *
- * When the Windows service owns the agent (see
- * `docs/device-boot-resilience-service.md`), the agent runs as SYSTEM and
- * executes OS commands itself. Only the commands it cannot perform are routed
- * to this app over `GET /ipc/commands/pending`:
+ * When the boot-time service owns the agent (see
+ * `docs/device-boot-resilience-service.md`), the agent runs as root/SYSTEM and
+ * executes OS commands itself. Commands that need the Electron app or the
+ * logged-in user session are routed to this app over `GET /ipc/commands/pending`:
  *
  * - `update_app`  - the app self-updates (`runOneShotUpdate`).
  * - `rollback_app` - the app rolls back to the previous release.
  * - `notify_user` - the app renders a native toast.
+ * - `lock_screen`, `start_program`, `stop_program` - session/UI operations.
+ * - `run_command_unprivileged` - the device-user shell must not run as the
+ *   privileged service account.
  *
  * The permission gate already ran in the agent (`_check_permission` against the
  * backend `device_permissions`) before the command was routed, so anything that
@@ -19,13 +22,25 @@
 /** Command types the app executes in service mode. Keep in sync with
  * `APP_EXECUTED_COMMAND_TYPES` in
  * `backend/src/homepot/agent/utils/command_poller.py`. */
-export const SERVICE_APP_COMMAND_TYPES = ['update_app', 'rollback_app', 'notify_user', 'lock_screen', 'start_program', 'stop_program'] as const
+export const SERVICE_APP_COMMAND_TYPES = [
+  'update_app',
+  'rollback_app',
+  'notify_user',
+  'lock_screen',
+  'start_program',
+  'stop_program',
+  'run_command_unprivileged',
+] as const
 
 type ServiceAppCommandType = (typeof SERVICE_APP_COMMAND_TYPES)[number]
 
 /** Fallback toast title. Keep in sync with `DEFAULT_NOTIFY_TITLE` in
  * `backend/src/homepot/agent/utils/command_poller.py`. */
 export const DEFAULT_NOTIFY_TITLE = 'Notification from HOMEPOT'
+
+/** Default/cap for unprivileged shell commands (mirrors agent timeouts.py). */
+const DEFAULT_UNPRIVILEGED_TIMEOUT_SECONDS = 30
+const MAX_UNPRIVILEGED_TIMEOUT_SECONDS = 300
 
 export interface PendingServiceCommand {
   command_id?: unknown
@@ -40,6 +55,7 @@ type ServiceCommandPlan =
   | { kind: 'lock' }
   | { kind: 'start_program'; path: string; args: string[]; workingDir: string | null }
   | { kind: 'stop_program'; pid: number | null; name: string | null; force: boolean }
+  | { kind: 'run_command_unprivileged'; command: string; timeoutSeconds: number }
   | { kind: 'ignore'; reason: string }
   | { kind: 'failed'; error: string }
 
@@ -132,6 +148,25 @@ function planNotifyUser(payload: unknown): ServiceCommandPlan {
   return { kind: 'notify', title: rawTitle.trim() || DEFAULT_NOTIFY_TITLE, message }
 }
 
+function planRunCommandUnprivileged(payload: unknown): ServiceCommandPlan {
+  const outer = commandData(payload)
+  const command = typeof outer.command === 'string' ? outer.command : ''
+  if (!command.trim()) {
+    return { kind: 'failed', error: "A non-empty 'command' value is required" }
+  }
+  const rawTimeout = outer.timeout_seconds
+  const parsedTimeout =
+    typeof rawTimeout === 'number'
+      ? rawTimeout
+      : typeof rawTimeout === 'string'
+        ? Number.parseInt(rawTimeout, 10)
+        : Number.NaN
+  const timeoutSeconds = Number.isFinite(parsedTimeout)
+    ? Math.max(1, Math.min(Math.trunc(parsedTimeout), MAX_UNPRIVILEGED_TIMEOUT_SECONDS))
+    : DEFAULT_UNPRIVILEGED_TIMEOUT_SECONDS
+  return { kind: 'run_command_unprivileged', command, timeoutSeconds }
+}
+
 const FIXED_COMMAND_PLANS: Record<string, ServiceCommandPlan> = {
   update_app: { kind: 'update' },
   rollback_app: { kind: 'rollback' },
@@ -156,5 +191,6 @@ export function planServiceCommand(commandType: unknown, payload: unknown): Serv
   if (commandType === 'start_program') return planStartProgram(payload)
   if (commandType === 'stop_program') return planStopProgram(payload)
   if (commandType === 'notify_user') return planNotifyUser(payload)
+  if (commandType === 'run_command_unprivileged') return planRunCommandUnprivileged(payload)
   return { kind: 'ignore', reason: `not an app command: ${String(commandType)}` }
 }
