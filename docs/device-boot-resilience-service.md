@@ -363,8 +363,12 @@ Run on a real Windows device after each build step:
    update and restarts.
 6. **`notify_user`** — issue from the Dashboard; a native toast appears (app
    running).
-7. **Remote unpair** — unpair from the Dashboard; the service stops, credentials
-   are removed, and the device reports unpaired.
+7. **Remote unpair** — unpair from the Dashboard; the service stops,
+   credentials are removed, the service registration/config are removed so the
+   next boot does not restart a dead agent, and the device reports unpaired.
+   If the machine config is missing at boot (for example before the app
+   regenerates it), the service exits cleanly and waits for the app instead of
+   spawn-looping or falling back to bundled placeholder credentials.
 8. **Fallback** — on a source checkout (no service), the child-process model
    still works.
 
