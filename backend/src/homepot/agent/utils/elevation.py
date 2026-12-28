@@ -20,9 +20,9 @@ Lifecycle
   re-creating a removed sudoers drop-in requires the one-time installer
   because no rule exists any more.
 * **Teardown (autonomous)**: when ``root_access`` is revoked the agent runs
-  ``sudo -n homepot-ctl deprovision`` (POSIX) or removes the scheduled task
-  (Windows), removing the drop-in and allowlist without any admin prompt. No
-  lingering NOPASSWD rule survives a revoke.
+  ``sudo -n homepot-ctl deprovision`` (POSIX) or removes the scheduled task and
+  boot-time service (Windows), removing the drop-in and allowlist without any
+  admin prompt. No lingering NOPASSWD rule or root service survives a revoke.
 
 Consent model: the owner's ``root_access`` grant is the one authorization —
 operators who reach this layer through the backend permission gate may run
@@ -62,6 +62,8 @@ FREE_FORM_COMMANDS = ("run_command", "run_script")
 
 # Windows scheduled task name for the elevation helper.
 WINDOWS_TASK_NAME = "HOMEPOT-Elevation"
+# Windows service name for the boot-time device agent.
+WINDOWS_SERVICE_NAME = "HomepotAgent"
 
 
 def elevation_root() -> str:
@@ -281,6 +283,24 @@ def deprovision_elevation() -> bool:
                     os.remove(path)
             except OSError:
                 pass
+        # Remove the boot-time agent service too: the Manage grant owns it, so
+        # a remote revoke must not leave the SYSTEM service running (the app
+        # detects the stop with the config still present and resumes the child
+        # agent in Monitor-only mode).
+        for argv in (
+            ["sc.exe", "delete", WINDOWS_SERVICE_NAME],
+            ["sc.exe", "stop", WINDOWS_SERVICE_NAME],
+        ):
+            try:
+                subprocess.run(  # noqa: S603, S607 - fixed argv list, no shell
+                    argv,
+                    capture_output=True,
+                    text=True,
+                    timeout=agent_timeout("command_seconds"),
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                logger.warning("Service cleanup failed for %s: %s", argv, exc)
         return True
     outcome = _run_ctl(["deprovision"])
     if outcome["ok"] or not is_provisioned():
