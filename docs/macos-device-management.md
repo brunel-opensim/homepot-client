@@ -200,7 +200,8 @@ Packaged builds of the User App install a per-user **macOS LaunchAgent**
 (`~/Library/LaunchAgents/com.homepot.agent.plist`) with `RunAtLoad=true` and
 `KeepAlive` (`SuccessfulExit=false`):
 
-- Auto-enabled on first launch
+- Enabled by default for packaged installs unless the operator turns it off in
+  Settings (explicit opt-out is persisted)
 - Starts hidden in the tray (`--hidden`)
 - Relaunches after abnormal exits/crashes with a 10-second throttle; a normal
   Quit (exit 0) is not restarted

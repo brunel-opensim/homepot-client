@@ -52,6 +52,7 @@ interface IpcHandlerDeps {
   macLaunchAgentSupported: () => boolean
   isMacLaunchAgentEnabled: (env: MacLaunchAgentEnvironment) => boolean
   setLaunchAtLogin: (openAtLogin: boolean) => boolean
+  recordLaunchAtLoginPreference?: (enabled: boolean) => void
 }
 
 function readMacProductVersion(): string | undefined {
@@ -180,6 +181,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
     } else if (process.platform === 'darwin' && deps.macLaunchAgentSupported()) {
       enabled = deps.isMacLaunchAgentEnabled(deps.macLaunchAgentEnv())
     }
+    if (ok) deps.recordLaunchAtLoginPreference?.(enabled)
     recordAppEvent('info', 'settings', `Launch at login ${enabled ? 'enabled' : 'disabled'}`)
     return { enabled, ok }
   })

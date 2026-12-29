@@ -23,6 +23,59 @@ const LINUX_AUTOSTART_FILENAME = 'homepot-agent.desktop'
 const MAC_LAUNCH_AGENT_LABEL = 'com.homepot.agent'
 const MAC_LAUNCH_AGENT_ENV = 'HOMEPOT_LAUNCH_AGENT'
 const MAC_LAUNCH_AGENT_FILENAME = `${MAC_LAUNCH_AGENT_LABEL}.plist`
+const LAUNCH_AT_LOGIN_PREFERENCE_FILENAME = 'launch-at-login-preference'
+
+interface LaunchAtLoginPreferenceEnvironment {
+  home?: string
+}
+
+/**
+ * Path of the explicit user preference for Start at login.
+ *
+ * The OS entry remains the source of truth for whether it is currently
+ * installed; this marker distinguishes an explicit user opt-out from a fresh
+ * install/upgrade where the default (enabled) should apply.
+ */
+export function launchAtLoginPreferencePath(
+  env: LaunchAtLoginPreferenceEnvironment = {},
+): string {
+  const home = env.home || os.homedir()
+  return path.join(home, '.homepot', LAUNCH_AT_LOGIN_PREFERENCE_FILENAME)
+}
+
+/** Read the explicit Start at login preference, or null when unset/unreadable. */
+export function readLaunchAtLoginPreference(
+  env: LaunchAtLoginPreferenceEnvironment = {},
+): boolean | null {
+  try {
+    const raw = fs.readFileSync(launchAtLoginPreferencePath(env), 'utf8').trim()
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** Persist the explicit Start at login preference from the Settings toggle. */
+export function writeLaunchAtLoginPreference(
+  enabled: boolean,
+  env: LaunchAtLoginPreferenceEnvironment = {},
+): { ok: boolean; path: string; error?: string } {
+  const file = launchAtLoginPreferencePath(env)
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(file, enabled ? 'true' : 'false', { mode: 0o600 })
+    fs.chmodSync(file, 0o600)
+    return { ok: true, path: file }
+  } catch (error) {
+    return {
+      ok: false,
+      path: file,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
 
 /** Directory holding XDG `~/.config/autostart` entries. */
 function linuxAutostartDir(env: LinuxAutostartEnvironment = {}): string {

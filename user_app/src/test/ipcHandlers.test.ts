@@ -124,6 +124,7 @@ interface AutoStartDeps {
   macLaunchAgentSupported: ReturnType<typeof vi.fn>
   isMacLaunchAgentEnabled: ReturnType<typeof vi.fn>
   setLaunchAtLogin: ReturnType<typeof vi.fn>
+  recordLaunchAtLoginPreference: ReturnType<typeof vi.fn>
 }
 
 const originalPlatform = process.platform
@@ -172,6 +173,7 @@ function createAutoStartDeps(): AutoStartDeps {
     macLaunchAgentSupported: vi.fn(() => false),
     isMacLaunchAgentEnabled: vi.fn(() => true),
     setLaunchAtLogin: vi.fn(() => true),
+    recordLaunchAtLoginPreference: vi.fn(),
   }
 }
 
@@ -276,6 +278,7 @@ describe('launch-at-login IPC handlers', () => {
       ok: true,
     })
     expect(deps.setLaunchAtLogin).toHaveBeenCalledWith(true)
+    expect(deps.recordLaunchAtLoginPreference).toHaveBeenLastCalledWith(true)
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
       'info',
       'settings',
@@ -286,11 +289,16 @@ describe('launch-at-login IPC handlers', () => {
       enabled: false,
       ok: true,
     })
+    expect(deps.recordLaunchAtLoginPreference).toHaveBeenLastCalledWith(false)
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
       'info',
       'settings',
       'Launch at login disabled',
     )
+
+    deps.setLaunchAtLogin.mockReturnValueOnce(false)
+    await invoke('app:setLoginItemSettings', false)
+    expect(deps.recordLaunchAtLoginPreference).toHaveBeenCalledTimes(2)
   })
 
   it('uses the macOS LaunchAgent dependency on macOS', async () => {
