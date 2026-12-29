@@ -171,6 +171,37 @@ and the telemetry loop. Unit coverage lives in
 `backend/tests/test_security_checks.py`, using both pure parsers and live
 `system_profiler` / `ioreg` / `powermetrics` output samples.
 
+### Security Posture (Posture tab)
+
+`security_loop` collects the posture dictionary in
+`backend/src/homepot/agent/utils/security_checks.py` every 15 minutes (slow
+fields every fourth cycle) and posts a snapshot to
+`POST /api/v1/agent/posture`. The Posture tab renders the pipe-separated
+summary sentence; the promoted scalar fields are stored on
+`device_posture_events` and returned by
+`GET /api/v1/devices/device/{device_id}/posture-events`.
+
+| Field | macOS source / behavior | Limitations and revisit notes |
+|-------|-------------------------|-------------------------------|
+| `av_status` | `yes` (XProtect ships with macOS and cannot be disabled like a standalone AV) | — |
+| `av_real_time_protection` | `yes` when the `xprotectd` daemon is running (`pgrep -x xprotectd`); otherwise `unknown` | Apple does not expose a real-time toggle. `unknown` (rather than `no`) avoids false warnings if the daemon name changes; revisit if Apple exposes a supported API |
+| `av_definitions_age_days` | Days since the newest XProtect package receipt install-time (`pkgutil --pkgs` / `--pkg-info`), falling back to the newest XProtect resource file mtime | Depends on Apple's XProtect package names/receipts; falls back to file mtimes, then `None` if neither is readable |
+| `active_threat_count` | `None` (unknown) | No supported non-interactive API exposing XProtect detections. Revisit with a reviewed unified-log/XProtect Remediator source if a real count is required; do not report a guessed zero |
+| `firewall_status` | `socketfilterfw --getglobalstate` | — |
+| `disk_encryption_status` | `fdesetup status` | — |
+| `secure_boot_status` | `system_profiler SPiBridgeDataType` / `SPHardwareDataType` | — |
+| `pending_reboot` | `softwareupdate --list` (`restart` marker) | — |
+| `pending_update_count` | `softwareupdate --list` | — |
+| `os_security_update_age_days` | `system_profiler SPInstallHistoryDataType` newest macOS/security entry | App installs are ignored; uses OS/security entries as an update-age proxy |
+| `app_service_status` / `app_service_name` | `pgrep -x <monitored_service_name>` when configured | No `monitored_service_name` in the default `agent-config.json`, so unconfigured devices stay `unknown` (same on Windows). On macOS the value must be the process name (for example `homepot-agent`), not the LaunchDaemon label (`com.homepot.agent.service`). Revisit launchctl-label support or a default service name if this signal is needed |
+| `clock_skew_seconds` | Compares local clock to the backend `Date` header over HTTP(S) | Uses the certifi CA bundle as a fallback on macOS Python installs without a system CA bundle; `None` when the backend is unreachable |
+| `network_quality_status`, `network_interface_errors`, `packet_loss_percent` | psutil interface errors + short ping to the backend host | — |
+| `wifi_band`, `wifi_channel` | `system_profiler SPAirPortDataType -json` current network channel string | Fixed in the same release as the Live Logs Wi-Fi collectors; values populate in telemetry and posture context |
+| `smart_disk_status` | `diskutil info /` SMART status | `unknown` if diskutil does not report SMART |
+| `thermal_throttling` | `pmset -g therm` CPU speed limit; on Apple Silicon the root LaunchDaemon falls back to `powermetrics --samplers thermal` pressure (`Nominal` = `no`, higher levels = `yes`) | `pmset` reports no CPU power status on Apple Silicon; `powermetrics` needs root, so unprivileged runs stay `unknown` |
+| `agent_file_integrity_digest` / `scope` / `file_count` | Agent hashes its own executable (frozen build) or source files (dev), backend derives `match`/`mismatch` | Verdict is server-side; first observation is trust-on-first-use |
+| `level` / `summary` | Derived by `_security_status_level` / `_format_security_status` | The Posture tab currently shows the summary sentence, not a separate chip grid for each field |
+
 ### Remote Access (Direct Connect)
 
 The Dashboard's Direct Connect widget opens a remote terminal to the device.

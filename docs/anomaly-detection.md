@@ -165,7 +165,11 @@ recognise five engines: ClamAV, Microsoft Defender for Endpoint, Sophos,
 CrowdStrike, and SentinelOne. ClamAV and Defender report a verifiable state; the
 others report `unknown` because their enablement cannot be checked without
 engine-specific commands. Active-threat counts are Windows-only. macOS reports
-XProtect as enabled and leaves definitions age and threat count `unknown`.
+XProtect as `yes`, `av_real_time_protection` as `yes` when the `xprotectd`
+daemon is observed running (otherwise `unknown`), and `av_definitions_age_days`
+from the newest XProtect package receipt install-time (with a resource-file
+mtime fallback). macOS still leaves `active_threat_count` `unknown` because
+Apple exposes no supported non-interactive detection-count API.
 
 OS update age uses the newest installed update as a proxy: Windows reads
 `Get-HotFix`/`Win32_QuickFixEngineering`, macOS reads the newest OS or security
@@ -194,17 +198,21 @@ Pending reboot and update count collectors: Windows checks the WindowsUpdate/Com
 
 App/service health collector: a configurable `monitored_service_name`
 in the agent config is checked via the OS service manager (Windows
-`Get-Service`, macOS `pgrep`, Linux `systemctl is-active`/`pgrep`). Unconfigured hosts report `unknown`.
+`Get-Service`, macOS `pgrep -x` matching the process name, Linux
+`systemctl is-active`/`pgrep`). Unconfigured hosts report `unknown`.
 
 Clock skew collector: compares the agent clock to the backend's `Date`
-header (HTTP) and reports the difference in seconds. Degrades to `None`
-when the backend is unreachable.
+header (HTTP) and reports the difference in seconds. On macOS Python
+installs without a system CA bundle it retries HTTPS with the certifi CA
+bundle; it degrades to `None` when the backend is unreachable.
 
 SMART disk and thermal collectors: Windows uses `Get-PhysicalDisk` and
 returns unknown for throttling (not reliably detectable non-elevated);
-macOS uses `diskutil info /` and `pmset -g therm`; Linux uses `smartctl`
-and `/sys/.../thermal_throttle/*`. All degrade to `unknown` when the
-tooling is missing.
+macOS uses `diskutil info /` and `pmset -g therm`, with a root-only
+`powermetrics --samplers thermal` pressure fallback on Apple Silicon where
+`pmset` records no CPU power status; Linux uses `smartctl` and
+`/sys/.../thermal_throttle/*`. All degrade to `unknown` when the tooling is
+missing or (for powermetrics) unprivileged.
 
 Network quality collector: Wi-Fi band/channel via netsh/system_profiler/iw,
 interface errors via psutil, and packet loss via a short ping to the backend.
@@ -262,7 +270,7 @@ lapse. Rotation issues a new credential with a fresh expiry.
 
 ### Implementation plan (multi-PR)
 
-1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS "always-on"/"unknown") — implemented.
+1. Antivirus enabled + definitions age + threats (Windows/Linux; macOS XProtect enabled/daemon/definitions age, threat count unknown) — implemented.
 2. Firewall (Windows/macOS/Linux; ufw/firewalld on Linux) — implemented.
 3. OS security update age (Windows/macOS/Linux) — implemented.
 4. Agent file integrity (server-side per-device baseline; trust on first use) — implemented.
