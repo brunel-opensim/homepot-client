@@ -4629,6 +4629,284 @@ def _process_command_impl(
     }
 
 
+def _parse_macos_default_interface(stdout: str) -> Optional[str]:
+    """Return the default-route interface from ``route -n get default``."""
+    for line in (stdout or "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip().lower() == "interface":
+            iface = value.strip()
+            return iface or None
+    return None
+
+
+def _parse_macos_hardware_ports(stdout: str) -> Dict[str, str]:
+    """Map BSD interface names to hardware port names from ``networksetup``."""
+    ports: Dict[str, str] = {}
+    current_port: Optional[str] = None
+    for line in (stdout or "").splitlines():
+        stripped = line.strip()
+        low = stripped.lower()
+        if low.startswith("hardware port:"):
+            current_port = stripped.split(":", 1)[-1].strip()
+        elif low.startswith("device:"):
+            device = stripped.split(":", 1)[-1].strip()
+            if device and current_port:
+                ports[device] = current_port
+            current_port = None
+    return ports
+
+
+def _macos_port_connection_type(port_name: str) -> Optional[str]:
+    """Classify a macOS hardware port name as Wi-Fi, Ethernet, or cellular."""
+    low = (port_name or "").strip().lower()
+    if not low:
+        return None
+    if any(token in low for token in ("wi-fi", "airport", "wlan", "wireless")):
+        return "wifi"
+    if any(token in low for token in ("cellular", "wwan", "modem")):
+        return "cellular"
+    if any(token in low for token in ("ethernet", "lan", "bridge", "usb")):
+        return "ethernet"
+    if "thunderbolt" in low:
+        return "ethernet"
+    return None
+
+
+def _is_redacted_macos_value(value: str) -> bool:
+    """Return True when macOS privacy redacts a value such as the SSID."""
+    cleaned = value.strip().lower()
+    return not cleaned or cleaned in {"<redacted>", "redacted", "unknown"}
+
+
+def _empty_macos_airport_info() -> Dict[str, Any]:
+    """Return the empty shape used by the macOS airport collector."""
+    return {
+        "interfaces": [],
+        "connected_interface": None,
+        "ssid": None,
+        "signal_dbm": None,
+        "link_rate_mbps": None,
+        "channel": None,
+        "band": None,
+    }
+
+
+def _parse_macos_airport_json(raw: str) -> Dict[str, Any]:
+    """Parse ``system_profiler SPAirPortDataType -json`` Wi-Fi details.
+
+    Modern macOS removed the ``airport`` CLI, but ``system_profiler`` still
+    exposes the connected network's signal/noise string, link rate, and
+    channel (with band). The SSID may be ``<redacted>`` unless the process has
+    Location Services authorization, in which case it is left as ``None``.
+    """
+    info = _empty_macos_airport_info()
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return info
+    entries = data.get("SPAirPortDataType") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return info
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        interfaces = entry.get("spairport_airport_interfaces")
+        if not isinstance(interfaces, list):
+            continue
+        for iface in interfaces:
+            if not isinstance(iface, dict):
+                continue
+            name = iface.get("_name")
+            if isinstance(name, str) and name and name not in info["interfaces"]:
+                info["interfaces"].append(name)
+            current = iface.get("spairport_current_network_information")
+            if not isinstance(current, dict):
+                continue
+            status = iface.get("spairport_status_information")
+            meaningful = any(
+                key in current
+                for key in (
+                    "spairport_signal_noise",
+                    "spairport_network_rate",
+                    "spairport_network_channel",
+                )
+            )
+            if not meaningful and status != "spairport_status_connected":
+                continue
+            if info["connected_interface"] is None:
+                info["connected_interface"] = (
+                    name if isinstance(name, str) and name else None
+                )
+            if info["ssid"] is None:
+                ssid_candidates = (
+                    current.get("_name"),
+                    current.get("spairport_network_ssid"),
+                )
+                for candidate in ssid_candidates:
+                    if isinstance(candidate, str) and not _is_redacted_macos_value(
+                        candidate
+                    ):
+                        info["ssid"] = candidate.strip()
+                        break
+            if info["signal_dbm"] is None:
+                raw_signal = current.get("spairport_signal_noise")
+                if isinstance(raw_signal, str):
+                    match = re.search(r"(-?\d+(?:\.\d+)?)\s*dBm", raw_signal)
+                    if match:
+                        info["signal_dbm"] = round(float(match.group(1)), 1)
+            if info["link_rate_mbps"] is None:
+                raw_rate = current.get("spairport_network_rate")
+                if isinstance(raw_rate, (int, float)) and not isinstance(
+                    raw_rate, bool
+                ):
+                    info["link_rate_mbps"] = round(float(raw_rate), 1)
+                elif isinstance(raw_rate, str):
+                    match = re.search(r"(\d+(?:\.\d+)?)", raw_rate)
+                    if match:
+                        info["link_rate_mbps"] = round(float(match.group(1)), 1)
+            raw_channel = current.get("spairport_network_channel")
+            if isinstance(raw_channel, str):
+                if info["channel"] is None:
+                    match = re.match(r"\s*(\d+)", raw_channel)
+                    if match:
+                        info["channel"] = int(match.group(1))
+                if info["band"] is None:
+                    match = re.search(r"(\d+(?:\.\d+)?)\s*GHz", raw_channel, re.I)
+                    if match:
+                        info["band"] = f"{match.group(1)}GHz"
+            if info["band"] is None and info["channel"] is not None:
+                channel = info["channel"]
+                if channel <= 14:
+                    info["band"] = "2.4GHz"
+                elif channel <= 165:
+                    info["band"] = "5GHz"
+                else:
+                    info["band"] = "6GHz"
+    return info
+
+
+@_ttl_cache
+def _macos_airport_info() -> Dict[str, Any]:
+    """Return cached Wi-Fi details from ``system_profiler`` on macOS."""
+    if not _is_macos_platform():
+        return _empty_macos_airport_info()
+    try:
+        out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+            ["system_profiler", "SPAirPortDataType", "-json"],
+            capture_output=True,
+            text=True,
+            timeout=agent_timeout("command_seconds"),
+            check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return _empty_macos_airport_info()
+    return _parse_macos_airport_json(out.stdout or "")
+
+
+@_ttl_cache
+def _macos_default_interface() -> Optional[str]:
+    """Return the interface carrying the default route on macOS."""
+    if not _is_macos_platform():
+        return None
+    try:
+        out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+            ["route", "-n", "get", "default"],
+            capture_output=True,
+            text=True,
+            timeout=agent_timeout("command_seconds"),
+            check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    return _parse_macos_default_interface(out.stdout or "")
+
+
+@_ttl_cache
+def _macos_hardware_ports() -> Dict[str, str]:
+    """Return the interface-to-hardware-port map on macOS."""
+    if not _is_macos_platform():
+        return {}
+    try:
+        out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+            ["networksetup", "-listallhardwareports"],
+            capture_output=True,
+            text=True,
+            timeout=agent_timeout("command_seconds"),
+            check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    return _parse_macos_hardware_ports(out.stdout or "")
+
+
+def _parse_macos_powermetrics_cpu(
+    stdout: str,
+) -> Tuple[Optional[float], Optional[float]]:
+    """Parse current and maximum CPU MHz from ``powermetrics`` output."""
+    cluster_active: List[float] = []
+    per_cpu: List[float] = []
+    max_states: List[float] = []
+    for line in (stdout or "").splitlines():
+        match = re.match(
+            r"\s*(?:E|P\d*)-Cluster HW active frequency:\s*([\d.]+)\s*MHz",
+            line,
+        )
+        if match:
+            cluster_active.append(float(match.group(1)))
+        match = re.match(r"\s*CPU \d+ frequency:\s*([\d.]+)\s*MHz", line)
+        if match:
+            per_cpu.append(float(match.group(1)))
+        if re.search(r"-Cluster HW active residency:", line):
+            max_states.extend(
+                float(value) for value in re.findall(r"([\d.]+)\s*MHz:", line)
+            )
+    current_values = cluster_active or per_cpu
+    current_mhz = round(max(current_values), 0) if current_values else None
+    max_mhz = round(max(max_states), 0) if max_states else None
+    if max_mhz is None and current_mhz is not None:
+        max_mhz = current_mhz
+    return current_mhz, max_mhz
+
+
+@_ttl_cache
+def _macos_powermetrics_cpu() -> Tuple[Optional[float], Optional[float]]:
+    """Return current and max CPU MHz on Apple Silicon via ``powermetrics``.
+
+    ``powermetrics`` requires root; the packaged agent's LaunchDaemon service
+    runs as root, so this works there. Unprivileged runs return ``(None, None)``
+    quickly instead of prompting or failing noisily.
+    """
+    if not _is_macos_platform():
+        return None, None
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is None or geteuid() != 0:
+        return None, None
+    if shutil.which("powermetrics") is None:
+        return None, None
+    try:
+        out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+            [
+                "powermetrics",
+                "--samplers",
+                "cpu_power",
+                "-n",
+                "1",
+                "-i",
+                "100",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=min(agent_timeout("command_seconds"), 8.0),
+            check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return None, None
+    if out.returncode != 0:
+        return None, None
+    return _parse_macos_powermetrics_cpu(out.stdout or "")
+
+
 @_ttl_cache
 def get_cpu_speed() -> Optional[float]:
     """Return current CPU clock speed in MHz (best-effort, cross-platform).
@@ -4712,6 +4990,11 @@ def get_cpu_speed() -> Optional[float]:
                 pass
         except Exception:  # noqa: BLE001
             pass
+        # Apple Silicon does not expose hw.cpufrequency; powermetrics reports
+        # the live cluster frequency when the agent runs as the root service.
+        current_mhz, _ = _macos_powermetrics_cpu()
+        if isinstance(current_mhz, (int, float)) and not isinstance(current_mhz, bool):
+            return float(current_mhz)
 
     return None
 
@@ -4815,6 +5098,9 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
                 pass
         except Exception:  # noqa: BLE001
             pass
+        _, max_mhz = _macos_powermetrics_cpu()
+        if isinstance(max_mhz, (int, float)) and not isinstance(max_mhz, bool):
+            return float(max_mhz)
 
     return None
 
@@ -5064,35 +5350,74 @@ def get_network_connection_info() -> Dict[str, Any]:
             pass
 
     elif platform.system().lower() == "darwin":
-        # macOS: check if en0 (Wi-Fi) has an IP
-        try:
-            out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
-                ["networksetup", "-getairportnetwork", "en0"],
-                capture_output=True,
-                text=True,
-                timeout=agent_timeout("command_seconds"),
-            )
-            stdout = (out.stdout or "").strip()
-            if "Current Wi-Fi Network:" in stdout:
-                info["ssid"] = stdout.split(":", 1)[-1].strip()
-                info["connection_type"] = "wifi"
-                info["interface"] = "en0"
+        # macOS: identify the interface carrying the default route, then map
+        # it to a hardware port (Wi-Fi vs Ethernet). The old `airport` CLI is
+        # gone on modern macOS, so Wi-Fi details come from system_profiler.
+        airport = _macos_airport_info()
+        iface = _macos_default_interface()
+        airport_ifaces = airport.get("interfaces") or []
+        if not iface:
+            connected = airport.get("connected_interface")
+            if isinstance(connected, str) and connected:
+                iface = connected
+        if not iface:
+            try:
+                for candidate, stats in psutil.net_if_stats().items():
+                    if not stats.isup or candidate.startswith(
+                        ("lo", "awdl", "llw", "utun", "bridge", "gif", "stf", "anpi")
+                    ):
+                        continue
+                    addrs = psutil.net_if_addrs().get(candidate, [])
+                    if any(
+                        addr.family.name == "AF_INET"
+                        and not addr.address.startswith("127.")
+                        for addr in addrs
+                    ):
+                        iface = candidate
+                        break
+            except Exception:  # noqa: BLE001
+                pass
+        ports = _macos_hardware_ports()
+        if isinstance(iface, str) and iface:
+            conn_type = _macos_port_connection_type(ports.get(iface, ""))
+            if conn_type is None and iface in airport_ifaces:
+                conn_type = "wifi"
+            if conn_type is None and iface.startswith("en"):
+                # A non-Wi-Fi `en*` interface is normally Ethernet/Thunderbolt.
+                conn_type = "ethernet"
+            if conn_type:
+                info["interface"] = iface
+                info["connection_type"] = conn_type
+                if conn_type == "wifi":
+                    ssid = airport.get("ssid")
+                    if isinstance(ssid, str) and ssid:
+                        info["ssid"] = ssid
+                    else:
+                        # Older macOS: networksetup may still expose the SSID.
+                        try:
+                            out = subprocess.run(  # noqa: S603, S607
+                                ["networksetup", "-getairportnetwork", iface],
+                                capture_output=True,
+                                text=True,
+                                timeout=agent_timeout("command_seconds"),
+                                check=False,
+                            )
+                            stdout = (out.stdout or "").strip()
+                            if "Current Wi-Fi Network:" in stdout:
+                                ssid = stdout.split(":", 1)[-1].strip()
+                                if ssid and not _is_redacted_macos_value(ssid):
+                                    info["ssid"] = ssid
+                        except Exception:  # noqa: BLE001
+                            pass
                 return info
-        except Exception:  # noqa: BLE001
-            pass
-        # Fall back to ethernet
-        try:
-            out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
-                ["ifconfig", "en1"],
-                capture_output=True,
-                text=True,
-                timeout=agent_timeout("command_seconds"),
-            )
-            if "inet " in (out.stdout or ""):
-                info["interface"] = "en1"
-                info["connection_type"] = "ethernet"
-        except Exception:  # noqa: BLE001
-            pass
+        connected = airport.get("connected_interface")
+        if isinstance(connected, str) and connected:
+            info["interface"] = connected
+            info["connection_type"] = "wifi"
+            ssid = airport.get("ssid")
+            if isinstance(ssid, str) and ssid:
+                info["ssid"] = ssid
+            return info
 
     elif platform.system().lower() == "linux":
         # Linux: try iwgetid for Wi-Fi
@@ -5179,9 +5504,10 @@ def get_battery_health() -> Dict[str, Any]:
       - source: detection method used (``"wmi"``, ``"ioreg"``, ``"sysfs"``, ``None``).
 
     Windows uses Win32_Battery (DesignCapacity/FullChargeCapacity/CycleCount),
-    macOS uses ``ioreg`` AppleSmartBattery (DesignCapacity/MaxCapacity/CycleCount),
-    Linux reads ``/sys/class/power_supply/BAT*/`` (charge_full / charge_full_design
-    / cycle_count).  Each is best-effort; a desktop with no battery returns Nones.
+    macOS uses ``ioreg`` AppleSmartBattery (AppleRawMaxCapacity/DesignCapacity and
+    CycleCount), Linux reads ``/sys/class/power_supply/BAT*/`` (charge_full /
+    charge_full_design / cycle_count).  Each is best-effort; a desktop with no
+    battery returns Nones.
     """
     info: Dict[str, Any] = {
         "battery_soh_percent": None,
@@ -5231,8 +5557,10 @@ def get_battery_health() -> Dict[str, Any]:
             pass
 
     elif _is_macos_platform():
-        # macOS: ioreg AppleSmartBattery carries DesignCapacity (mAh), MaxCapacity
-        # (mAh, the current full-charge) and CycleCount.
+        # macOS: ioreg AppleSmartBattery carries DesignCapacity (mAh) and the
+        # current full-charge capacity in mAh. Apple Silicon reports top-level
+        # MaxCapacity as a percentage (e.g. 100), while the raw mAh value lives
+        # in BatteryData as AppleRawMaxCapacity/NominalChargeCapacity.
         try:
             out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
                 ["ioreg", "-r", "-c", "AppleSmartBattery"],
@@ -5242,11 +5570,21 @@ def get_battery_health() -> Dict[str, Any]:
             )
             text = out.stdout or ""
             design = _ioreg_int(text, "DesignCapacity")
-            maxcap = _ioreg_int(text, "MaxCapacity")
+            capacity = _ioreg_int(text, "AppleRawMaxCapacity")
+            if not capacity or capacity <= 0:
+                capacity = _ioreg_int(text, "NominalChargeCapacity")
+            if not capacity or capacity <= 0:
+                capacity = _ioreg_int(text, "FullChargeCapacity")
+            if not capacity or capacity <= 0:
+                maxcap = _ioreg_int(text, "MaxCapacity")
+                # Older Intel Macs reported MaxCapacity in mAh (>100); current
+                # AppleSmartBattery reports it as a 0-100 percentage.
+                if maxcap and maxcap > 100:
+                    capacity = maxcap
             cycles = _ioreg_int(text, "CycleCount")
-            if design and maxcap and design > 0:
+            if design and capacity and design > 0 and capacity > 0:
                 info["battery_soh_percent"] = round(
-                    float(maxcap) / float(design) * 100.0, 1
+                    float(capacity) / float(design) * 100.0, 1
                 )
                 info["source"] = "ioreg"
             if cycles is not None and cycles > 0:
@@ -5350,35 +5688,41 @@ def get_wifi_signal_info() -> Dict[str, Any]:
             pass
 
     elif platform.system().lower() == "darwin":
-        airport = (
-            "/System/Library/PrivateFrameworks/Apple80211.framework/"
-            "Versions/Current/Resources/airport"
-        )
-        try:
-            out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
-                [airport, "-I"],
-                capture_output=True,
-                text=True,
-                timeout=agent_timeout("command_seconds"),
+        airport_info = _macos_airport_info()
+        info["signal_dbm"] = airport_info.get("signal_dbm")
+        info["link_rate_mbps"] = airport_info.get("link_rate_mbps")
+        if info["signal_dbm"] is None or info["link_rate_mbps"] is None:
+            # Older macOS: Apple80211 airport CLI (removed in Sonoma+).
+            airport = (
+                "/System/Library/PrivateFrameworks/Apple80211.framework/"
+                "Versions/Current/Resources/airport"
             )
-            for line in (out.stdout or "").splitlines():
-                if ":" not in line:
-                    continue
-                key, _, value = line.partition(":")
-                key = key.strip().lower()
-                value = value.strip()
-                if key == "agrctlrssi":
-                    try:
-                        info["signal_dbm"] = round(float(value), 1)
-                    except ValueError:
-                        pass
-                elif key == "lasttxrate":
-                    try:
-                        info["link_rate_mbps"] = round(float(value), 1)
-                    except ValueError:
-                        pass
-        except Exception:  # noqa: BLE001
-            pass
+            try:
+                out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
+                    [airport, "-I"],
+                    capture_output=True,
+                    text=True,
+                    timeout=agent_timeout("command_seconds"),
+                    check=False,
+                )
+                for line in (out.stdout or "").splitlines():
+                    if ":" not in line:
+                        continue
+                    key, _, value = line.partition(":")
+                    key = key.strip().lower()
+                    value = value.strip()
+                    if key == "agrctlrssi" and info["signal_dbm"] is None:
+                        try:
+                            info["signal_dbm"] = round(float(value), 1)
+                        except ValueError:
+                            pass
+                    elif key == "lasttxrate" and info["link_rate_mbps"] is None:
+                        try:
+                            info["link_rate_mbps"] = round(float(value), 1)
+                        except ValueError:
+                            pass
+            except Exception:  # noqa: BLE001
+                pass
 
     else:
         # Linux: discover the first wireless interface, then read its link.

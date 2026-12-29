@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import platform
 import re
@@ -28,6 +29,23 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 _COMMAND_TIMEOUT_SECONDS = 15.0
+
+# XProtect resources updated when Apple ships new macOS malware definitions.
+# Used as a fallback when the pkgutil receipts are unavailable.
+_MACOS_XPROTECT_DEFINITION_PATHS: Tuple[Path, ...] = (
+    Path(
+        "/Library/Apple/System/Library/CoreServices/XProtect.bundle/"
+        "Contents/Resources/XProtect.meta.plist"
+    ),
+    Path(
+        "/Library/Apple/System/Library/CoreServices/XProtect.bundle/"
+        "Contents/Resources/XProtect.plist"
+    ),
+    Path(
+        "/Library/Apple/System/Library/CoreServices/XProtect.bundle/"
+        "Contents/Resources/XProtect.yara"
+    ),
+)
 
 # Linux antivirus engines we recognise. The tuple is ordered so a host running
 # more than one engine reports the most common one first.
@@ -243,11 +261,59 @@ def _collect_windows() -> Dict[str, Any]:
     return posture
 
 
+def _collect_macos_av_definitions_age() -> Optional[int]:
+    """Return days since the newest XProtect definition payload install.
+
+    Prefers the ``pkgutil`` receipt install-time for any XProtect package
+    (``XProtectPlistConfigData``/``XProtectPayloads``), falling back to the
+    newest XProtect resource file mtime when receipts are unavailable.
+    """
+    newest: Optional[float] = None
+    packages = _run(["pkgutil", "--pkgs"])
+    if packages:
+        for package in (line.strip() for line in packages.splitlines() if line.strip()):
+            if "xprotect" not in package.lower():
+                continue
+            info = _run(["pkgutil", "--pkg-info", package])
+            if not info:
+                continue
+            match = re.search(r"install-time:\s*(\d+)", info)
+            if match:
+                try:
+                    stamp = float(match.group(1))
+                except ValueError:
+                    continue
+                if newest is None or stamp > newest:
+                    newest = stamp
+    if newest is None:
+        for path in _MACOS_XPROTECT_DEFINITION_PATHS:
+            try:
+                stamp = path.stat().st_mtime
+            except OSError:
+                continue
+            if newest is None or stamp > newest:
+                newest = stamp
+    if newest is None:
+        return None
+    return int(max(0.0, time.time() - newest) // 86400)
+
+
 def _collect_macos() -> Dict[str, Any]:
-    """Report macOS XProtect as enabled; expose no age or threat count."""
+    """Report macOS XProtect status, daemon state, and definitions age.
+
+    XProtect ships with macOS and cannot be disabled like a standalone AV, so
+    ``av_status`` is ``yes``. Real-time protection is inferred from the
+    ``xprotectd`` daemon actually running; Apple does not expose an active
+    threat count through a supported non-interactive API, so that stays
+    unknown unless a future collector adds a detection-log source.
+    """
     posture = _unknown_posture()
     # XProtect ships with macOS and cannot be disabled like a standalone AV.
     posture["av_status"] = "yes"
+    daemon = _run(["pgrep", "-x", "xprotectd"])
+    if daemon is not None and daemon.strip():
+        posture["av_real_time_protection"] = "yes"
+    posture["av_definitions_age_days"] = _collect_macos_av_definitions_age()
     return posture
 
 
@@ -1164,14 +1230,35 @@ def _collect_clock_skew(config: Optional[Dict[str, Any]]) -> Optional[int]:
     import urllib.request
 
     url = backend_url.rstrip("/") + "/"
-    try:
+
+    def _date_header(**kwargs: Any) -> Optional[str]:
         request = urllib.request.Request(url, method="GET")
         try:
-            with urllib.request.urlopen(request, timeout=5.0) as response:  # noqa: S310
-                date_header = response.headers.get("Date")
+            with urllib.request.urlopen(  # noqa: S310
+                request, timeout=5.0, **kwargs
+            ) as response:
+                value = response.headers.get("Date")
+                return value if isinstance(value, str) else None
         except urllib.error.HTTPError as exc:
             # Even error responses carry a Date header we can use.
-            date_header = exc.headers.get("Date") if exc.headers else None
+            value = exc.headers.get("Date") if exc.headers else None
+            return value if isinstance(value, str) else None
+
+    try:
+        try:
+            date_header = _date_header()
+        except Exception:
+            if not url.lower().startswith("https://"):
+                raise
+            # macOS Python installs often lack a system CA bundle; retry with
+            # certifi (already a runtime dependency via httpx) so HTTPS
+            # backends still yield a clock-skew reading.
+            import ssl
+
+            import certifi
+
+            context = ssl.create_default_context(cafile=certifi.where())
+            date_header = _date_header(context=context)
         if not date_header:
             return None
         server_time = email.utils.parsedate_to_datetime(date_header)
@@ -1198,6 +1285,7 @@ def _wifi_band_from_channel(channel: Optional[int]) -> Optional[str]:
 
 def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
     channel = None
+    band = None
     if system == "windows":
         raw = _run(["netsh", "wlan", "show", "interfaces"])
         if raw:
@@ -1219,19 +1307,37 @@ def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
             entries = data.get("SPAirPortDataType") if isinstance(data, dict) else None
             if isinstance(entries, list):
                 for entry in entries:
-                    if isinstance(entry, dict):
-                        for value in entry.values():
-                            if isinstance(value, dict):
-                                ch = value.get(
-                                    "spairport_current_channel"
-                                ) or value.get("channel")
-                                if isinstance(ch, str):
-                                    digits = "".join(c for c in ch if c.isdigit())
-                                    if digits:
-                                        try:
-                                            channel = int(digits)
-                                        except ValueError:
-                                            channel = None
+                    if not isinstance(entry, dict):
+                        continue
+                    interfaces = entry.get("spairport_airport_interfaces")
+                    if not isinstance(interfaces, list):
+                        continue
+                    for interface in interfaces:
+                        if not isinstance(interface, dict):
+                            continue
+                        current = interface.get("spairport_current_network_information")
+                        if not isinstance(current, dict):
+                            continue
+                        ch_raw = current.get("spairport_network_channel")
+                        if not isinstance(ch_raw, str):
+                            continue
+                        # Modern macOS: "40 (5GHz, 160MHz)". Older versions
+                        # exposed a plain numeric channel string.
+                        match = re.match(r"\s*(\d+)", ch_raw)
+                        if match:
+                            try:
+                                channel = int(match.group(1))
+                            except ValueError:
+                                channel = None
+                        band_match = re.search(
+                            r"(\d+(?:\.\d+)?)\s*GHz", ch_raw, re.IGNORECASE
+                        )
+                        if band_match:
+                            band = f"{band_match.group(1)}GHz"
+                        if channel is not None:
+                            break
+                    if channel is not None:
+                        break
     elif system == "linux":
         if shutil.which("iw") is not None:
             raw = _run(["iw", "dev"])
@@ -1256,7 +1362,8 @@ def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
                         channel = int(match.group(1))
                     except ValueError:
                         channel = None
-    band = _wifi_band_from_channel(channel)
+    if band is None:
+        band = _wifi_band_from_channel(channel)
     return band, channel
 
 
@@ -1446,22 +1553,62 @@ def _collect_windows_thermal_throttling() -> str:
     return "unknown"
 
 
+def _parse_macos_thermal_pressure(raw: Optional[str]) -> Optional[str]:
+    """Map ``powermetrics --samplers thermal`` pressure to yes/no."""
+    if not raw:
+        return None
+    match = re.search(r"Current pressure level:\s*([A-Za-z]+)", raw)
+    if not match:
+        return None
+    level = match.group(1).strip().lower()
+    if level == "nominal":
+        return "no"
+    if level in {
+        "fair",
+        "moderate",
+        "serious",
+        "heavy",
+        "critical",
+        "trapping",
+        "sleeping",
+    }:
+        return "yes"
+    return None
+
+
 def _collect_macos_thermal_throttling() -> str:
-    """Return whether macOS is thermally throttling via pmset."""
+    """Return whether macOS is thermally throttling.
+
+    ``pmset -g therm`` reports an explicit CPU speed limit on Intel Macs and
+    some older releases. Apple Silicon does not record one; when running as
+    root the packaged service falls back to ``powermetrics`` thermal pressure
+    (Nominal means no throttling, higher pressure levels mean throttling).
+    """
     raw = _run(["pmset", "-g", "therm"])
-    if raw is None:
-        return "unknown"
-    for line in raw.splitlines():
-        if "cpu_speed_limit" in line.lower():
-            parts = line.split()
-            if parts:
-                try:
-                    value = int(parts[-1])
-                except ValueError:
-                    return "unknown"
-                if value < 100:
-                    return "yes"
-                return "no"
+    if raw is not None:
+        for line in raw.splitlines():
+            if "cpu_speed_limit" in line.lower():
+                parts = line.split()
+                if parts:
+                    try:
+                        value = int(parts[-1])
+                    except ValueError:
+                        break
+                    if value < 100:
+                        return "yes"
+                    return "no"
+    geteuid = getattr(os, "geteuid", None)
+    if (
+        geteuid is not None
+        and geteuid() == 0
+        and shutil.which("powermetrics") is not None
+    ):
+        pressure = _run(
+            ["powermetrics", "--samplers", "thermal", "-n", "1", "-i", "100"]
+        )
+        parsed = _parse_macos_thermal_pressure(pressure)
+        if parsed is not None:
+            return parsed
     return "unknown"
 
 

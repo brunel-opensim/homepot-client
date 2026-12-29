@@ -160,6 +160,18 @@ natively. SSID/RSSI, temperatures, CPU speed, and active connection counts
 remain omitted when the app sandbox cannot expose them instead of showing
 misleading zeros.
 
+On macOS, the connection type is derived from the default-route interface
+mapped through `networksetup` hardware ports, and Wi-Fi RSSI, link rate, band,
+and channel come from `system_profiler SPAirPortDataType -json`. macOS may
+redact the SSID unless the agent has Location Services authorization; when it
+does, the line shows `net wifi` without an SSID. CPU speed comes from
+`powermetrics` when the packaged LaunchDaemon service runs as root. Battery
+health uses `AppleRawMaxCapacity / DesignCapacity` from `ioreg`
+AppleSmartBattery (Apple Silicon reports top-level `MaxCapacity` as a
+percentage, not mAh). Built-in CPU temperature sensors have no usable
+non-interactive CLI on Apple Silicon, so `cpu X C` is omitted there rather than
+reported as a misleading zero.
+
 Device detail metrics (uptime, CPU %, memory %, disk %, IP, OS, hostname) are
 shown separately on the device details page and are excluded from the live log
 to reduce noise. Threshold alerts for CPU, memory, and disk are raised by the

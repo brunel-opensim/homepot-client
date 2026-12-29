@@ -30,12 +30,55 @@ def test_macos_reports_xprotect_enabled(monkeypatch):
     """A macOS host reports the built-in XProtect as enabled and omits counts."""
     _use_platform(monkeypatch, "Darwin")
     monkeypatch.setattr(security_checks, "_run", lambda _argv: None)
+    monkeypatch.setattr(security_checks, "_MACOS_XPROTECT_DEFINITION_PATHS", ())
     posture = security_checks.collect_security_posture()
     assert posture["av_status"] == "yes"
     assert posture["av_real_time_protection"] == "unknown"
     assert posture["av_definitions_age_days"] is None
     assert posture["active_threat_count"] is None
     assert posture["firewall_status"] == "unknown"
+
+
+def test_macos_reports_xprotect_daemon_and_definitions_age(monkeypatch):
+    """The macOS host reports xprotectd state and XProtect receipt age."""
+    _use_platform(monkeypatch, "Darwin")
+    install_time = 1_797_582_868
+    now = install_time + (11 * 86400) + 3600
+
+    def fake_run(argv, **_kwargs):
+        if argv[:2] == ["pgrep", "-x"]:
+            return "571"
+        if argv == ["pkgutil", "--pkgs"]:
+            return (
+                "com.apple.pkg.XProtectPlistConfigData_10_15.16U4468\n"
+                "com.apple.pkg.Other\n"
+            )
+        if argv[:2] == ["pkgutil", "--pkg-info"]:
+            return f"install-time: {install_time}"
+        return None
+
+    monkeypatch.setattr(security_checks, "_run", fake_run)
+    monkeypatch.setattr(security_checks.time, "time", lambda: now)
+
+    posture = security_checks._collect_macos()
+
+    assert posture["av_status"] == "yes"
+    assert posture["av_real_time_protection"] == "yes"
+    assert posture["av_definitions_age_days"] == 11
+    assert posture["active_threat_count"] is None
+
+
+def test_macos_definitions_age_falls_back_to_resource_mtime(monkeypatch, tmp_path):
+    """Without pkgutil receipts, XProtect resource mtimes give the age."""
+    meta = tmp_path / "XProtect.meta.plist"
+    meta.write_text("definitions")
+    now = time.time()
+    stamp = now - (4 * 86400)
+    os.utime(meta, (stamp, stamp))
+    monkeypatch.setattr(security_checks, "_run", lambda _argv, **_kw: None)
+    monkeypatch.setattr(security_checks, "_MACOS_XPROTECT_DEFINITION_PATHS", (meta,))
+    monkeypatch.setattr(security_checks.time, "time", lambda: now)
+    assert security_checks._collect_macos_av_definitions_age() == 4
 
 
 def test_windows_defender_status_and_threats(monkeypatch):
@@ -907,7 +950,73 @@ def test_macos_thermal_throttling_no(monkeypatch):
     assert security_checks._collect_thermal_throttling("darwin") == "no"
 
 
+def test_macos_thermal_pressure_parser():
+    """Powermetrics thermal pressure levels map to yes/no."""
+    assert (
+        security_checks._parse_macos_thermal_pressure("Current pressure level: Nominal")
+        == "no"
+    )
+    assert (
+        security_checks._parse_macos_thermal_pressure("Current pressure level: Heavy")
+        == "yes"
+    )
+    assert security_checks._parse_macos_thermal_pressure("") is None
+
+
+def test_macos_thermal_throttling_powermetrics_fallback(monkeypatch):
+    """Apple Silicon falls back to powermetrics pressure when root."""
+    pmset_output = (
+        "Note: No thermal warning level has been recorded\n"
+        "Note: No CPU power status has been recorded\n"
+    )
+
+    def fake_run(argv, **_kwargs):
+        if argv[:2] == ["pmset", "-g"]:
+            return pmset_output
+        if argv and argv[0] == "powermetrics":
+            return "Current pressure level: Nominal"
+        return None
+
+    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(
+        security_checks.shutil, "which", lambda name: "/usr/bin/powermetrics"
+    )
+    monkeypatch.setattr(security_checks, "_run", fake_run)
+    assert security_checks._collect_thermal_throttling("darwin") == "no"
+
+
+def test_macos_thermal_throttling_powermetrics_unprivileged_unknown(monkeypatch):
+    """Unprivileged runs stay unknown rather than invoking powermetrics."""
+    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 501, raising=False)
+    monkeypatch.setattr(
+        security_checks, "_run", lambda _argv, **_kw: "No CPU power status"
+    )
+    assert security_checks._collect_thermal_throttling("darwin") == "unknown"
+
+
 # --- network quality --------------------------------------------------------
+
+
+def test_macos_wifi_band_and_channel_from_current_network(monkeypatch):
+    """Modern macOS system_profiler JSON yields band and channel."""
+    sample = json.dumps(
+        {
+            "SPAirPortDataType": [
+                {
+                    "spairport_airport_interfaces": [
+                        {
+                            "_name": "en0",
+                            "spairport_current_network_information": {
+                                "spairport_network_channel": "40 (5GHz, 160MHz)"
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: sample)
+    assert security_checks._collect_wifi("darwin") == ("5GHz", 40)
 
 
 def test_network_quality_status_good():
@@ -937,3 +1046,23 @@ def test_clock_skew_unknown_without_backend_url():
     """Without a backend URL, clock skew degrades to None."""
     assert security_checks._collect_clock_skew({}) is None
     assert security_checks._collect_clock_skew(None) is None
+
+
+def test_clock_skew_reads_backend_date_header(monkeypatch):
+    """A backend Date header yields an integer clock skew in seconds."""
+    import urllib.request
+
+    class _Response:
+        headers = {"Date": "Tue, 29 Dec 2026 09:53:47 GMT"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: _Response())
+    skew = security_checks._collect_clock_skew(
+        {"backend_url": "https://homepot.cabera.com"}
+    )
+    assert isinstance(skew, int)
