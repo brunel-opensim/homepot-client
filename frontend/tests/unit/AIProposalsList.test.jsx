@@ -273,8 +273,14 @@ describe('AIProposalsList', () => {
 
     renderPage();
     await screen.findByText('AI Action Proposals');
-    expect(api.aiProposals.list).toHaveBeenCalledWith('pending_approval', 100, 0);
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() =>
+      expect(api.aiProposals.list).toHaveBeenCalledWith('pending_approval', 100, 0)
+    );
+    // Wait for the first page to finish rendering before querying the button;
+    // under coverage the 100-card list can still be on the loading spinner
+    // when the header text first appears.
+    const loadMoreButton = await screen.findByRole('button', { name: 'Load more' });
+    await userEvent.click(loadMoreButton);
 
     await waitFor(() =>
       expect(api.aiProposals.list).toHaveBeenLastCalledWith('pending_approval', 100, 100)
