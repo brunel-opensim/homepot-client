@@ -516,31 +516,39 @@ async function confirmWindowsInstall(): Promise<{ installed: boolean; reason: st
   return { installed: provisioned, reason: provisioned ? null : 'Elevation installer ran but the elevation marker was not created' }
 }
 
+function reusableWindowsElevation(remembered: boolean): boolean {
+  if (!remembered) return false
+  const status = managedElevationStatus()
+  return status.installed && status.provisioned && status.taskCurrent
+}
+
+async function reusablePosixElevation(remembered: boolean): Promise<boolean> {
+  const ctl = installedCtlPath()
+  if (!fs.existsSync(ctl)) return false
+  // A working installed layer also proves prior owner approval, even if the
+  // marker predates this version or was lost; remember it after verifying.
+  try {
+    await execFileAsync('sudo', ['-n', ctl, 'ensure-allowlist'], { timeout: 10000 })
+  } catch (error) {
+    if (remembered) {
+      recordAppEvent(
+        'warning',
+        'elevation',
+        `Remembered managed elevation approval could not be reused: ${String(error)}`,
+      )
+    }
+    return false
+  }
+  if (!remembered) rememberElevationApproval()
+  return true
+}
+
 async function reuseRememberedElevation(): Promise<{ installed: boolean; reason: string | null } | null> {
   const remembered = hasRememberedElevationApproval()
-  if (process.platform === 'win32') {
-    if (!remembered) return null
-    const status = managedElevationStatus()
-    if (!status.installed || !status.provisioned || !status.taskCurrent) return null
-  } else {
-    const ctl = installedCtlPath()
-    if (!fs.existsSync(ctl)) return null
-    // A working installed layer also proves prior owner approval, even if the
-    // marker predates this version or was lost; remember it after verifying.
-    try {
-      await execFileAsync('sudo', ['-n', ctl, 'ensure-allowlist'], { timeout: 10000 })
-    } catch (error) {
-      if (remembered) {
-        recordAppEvent(
-          'warning',
-          'elevation',
-          `Remembered managed elevation approval could not be reused: ${String(error)}`,
-        )
-      }
-      return null
-    }
-    if (!remembered) rememberElevationApproval()
-  }
+  const reusable = process.platform === 'win32'
+    ? reusableWindowsElevation(remembered)
+    : await reusablePosixElevation(remembered)
+  if (!reusable) return null
   recordAppEvent('info', 'elevation', 'Reusing previously approved managed elevation')
   return { installed: true, reason: null }
 }
