@@ -129,7 +129,7 @@ Windows uses a scoped elevation mechanism via the `homepot-ctl.ps1` helper scrip
 - **Installation:** Uses PowerShell with UAC elevation (`Start-Process -Verb RunAs`)
 - **Execution:** Scheduled task runs with SYSTEM privileges for elevated operations
 - **Scope:** Creates an allowlist for `restart`, `shutdown`, `exec` operations
-- **Security:** Autonomous teardown when `root_access` is revoked
+- **Security:** Revoking `root_access` withdraws backend consent and the permission gate refuses Manage commands; the elevation task is retained so the device stays connected and re-grant needs no second UAC prompt
 - **Usage:** Free-form commands (`run_command`, `run_script`) require `root_access` permission and execute through this helper
 
 #### Elevation Architecture
@@ -262,7 +262,7 @@ Packaged builds of the User App register a **Windows startup entry**:
 
 - **Scoped elevation:** Only `restart`, `shutdown`, and `exec` operations are allowlisted
 - **Scheduled task:** Runs with SYSTEM privileges but only for the elevation helper
-- **Autonomous teardown:** Removing `root_access` permission automatically removes the scheduled task and boot-time service, then resumes the unprivileged child-process agent so the device stays enrolled with Monitor-only access
+- **Retained on revoke:** Removing `root_access` permission updates backend consent only. The scheduled task and boot-time service stay installed so the device remains connected with Monitor-only authority; the backend permission gate refuses Manage commands, and a later Manage grant reuses the locally remembered approval without another UAC prompt. Unpair or explicit teardown removes the task and service
 - **No blanket sudo:** Windows elevation is scoped to the helper, not a general admin context
 
 ### Credential Security
@@ -342,7 +342,7 @@ To test the Windows elevation layer:
 
 1. **Install test:** Grant Manage → verify UAC prompt → verify scheduled task created
 2. **Execute test:** Queue `restart` command → verify it runs via elevated helper
-3. **Deprovision test:** Revoke Manage → verify scheduled task removed
+3. **Revoke test:** Revoke Manage → verify the device stays connected and Manage commands are refused while the scheduled task remains; re-grant → verify no second UAC prompt. Explicit cleanup/unpair → verify the scheduled task and service are removed
 4. **Fallback test:** Test without elevation helper → verify actionable error messages
 
 ---
@@ -355,7 +355,7 @@ Windows device management in HOMEPOT uses a hybrid push+polling architecture:
 - **Full capability set** — All permissions including `root_access` enabled
 - **Scoped elevation** — Scheduled task runs helper with SYSTEM privileges
 - **Platform-native tooling** — PowerShell for elevation, WNS for push notifications
-- **Secure elevation** — Autonomous teardown when consent is revoked
+- **Secure elevation** — Backend consent revoke blocks Manage commands while retaining the installed layer for prompt-free re-grant
 - **No third-party push SDK** — Uses Microsoft's WNS for push delivery
 
 This architecture combines low latency (WNS push) with reliability (polling fallback) and secure, scoped elevation for privileged operations.

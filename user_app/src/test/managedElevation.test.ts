@@ -102,6 +102,10 @@ function installStatusPath(): string {
   return path.join(elevationRoot, 'elevation_install_status.txt')
 }
 
+function approvalMarkerPath(): string {
+  return path.join(elevationRoot, 'elevation_installed.marker')
+}
+
 function createInstalledFiles(options: { ctl?: boolean; marker?: boolean } = {}): void {
   if (options.ctl !== false) writeFile(installedCtl(), '#!/bin/sh\n')
   if (options.marker !== false) writeFile(dropinPath(), 'installed')
@@ -338,6 +342,78 @@ describe('installManagedElevation', () => {
       '-e',
       expect.stringContaining('with administrator privileges'),
     ])
+    expect(fs.existsSync(approvalMarkerPath())).toBe(true)
+  })
+
+  it('remembers macOS approval and reuses it without prompting again', async () => {
+    setPlatform('darwin')
+    setExecFile((command, args, callback) => {
+      if (command === 'osascript') {
+        createInstalledFiles()
+        callback(null, '', '')
+        return
+      }
+      if (command === 'sudo' && args[2] === 'status') {
+        callback(null, provisionedStatus(), '')
+        return
+      }
+      callback(null, '', '')
+    })
+
+    expect(await installManagedElevation()).toEqual({ installed: true, reason: null })
+    expect(callsFor('osascript')).toHaveLength(1)
+    expect(fs.existsSync(approvalMarkerPath())).toBe(true)
+
+    mocks.recordAppEvent.mockClear()
+    expect(await installManagedElevation()).toEqual({ installed: true, reason: null })
+    expect(callsFor('osascript')).toHaveLength(1)
+    expect(callsFor('sudo', ['ensure-allowlist'])).toHaveLength(2)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'elevation',
+      'Reusing previously approved managed elevation',
+    )
+  })
+
+  it('adopts and remembers a pre-existing installed POSIX elevation', async () => {
+    setPlatform('darwin')
+    createInstalledFiles()
+    expect(fs.existsSync(approvalMarkerPath())).toBe(false)
+
+    expect(await installManagedElevation()).toEqual({ installed: true, reason: null })
+    expect(callsFor('osascript')).toHaveLength(0)
+    expect(callsFor('sudo', ['ensure-allowlist'])).toHaveLength(1)
+    expect(fs.existsSync(approvalMarkerPath())).toBe(true)
+  })
+
+  it('runs the installer again when remembered approval cannot be reused', async () => {
+    setPlatform('darwin')
+    createInstalledFiles()
+    writeFile(approvalMarkerPath(), 'installed')
+    setExecFile((command, args, callback) => {
+      if (command === 'osascript') {
+        createInstalledFiles()
+        callback(null, '', '')
+        return
+      }
+      if (command === 'sudo' && args[2] === 'status') {
+        callback(null, provisionedStatus(), '')
+        return
+      }
+      if (command === 'sudo' && args[2] === 'ensure-allowlist') {
+        callback(new Error('sudo rule missing'))
+        return
+      }
+      callback(null, '', '')
+    })
+
+    expect(await installManagedElevation()).toEqual({ installed: true, reason: null })
+    expect(callsFor('osascript')).toHaveLength(1)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'warning',
+      'elevation',
+      expect.stringContaining('could not be reused'),
+    )
   })
 
   it('warns when the helper installs but the allowlist cannot be staged', async () => {
@@ -413,8 +489,13 @@ describe('installManagedElevation', () => {
 
   it('reports a Windows installer failure from the status file', async () => {
     setPlatform('win32')
-    createInstalledFiles()
     writeFile(installStatusPath(), 'installer failed')
+    setExecFile((command, _args, callback) => {
+      if (command === 'powershell') {
+        createInstalledFiles()
+      }
+      callback(null, '', '')
+    })
 
     const result = await installManagedElevation()
 
@@ -423,6 +504,21 @@ describe('installManagedElevation', () => {
       'error',
       'elevation',
       'Managed elevation install failed: installer failed',
+    )
+  })
+
+  it('reuses remembered Windows approval without another UAC prompt', async () => {
+    setPlatform('win32')
+    createInstalledFiles()
+    writeFile(approvalMarkerPath(), 'installed')
+    mocks.execFileSyncImpl.mockReturnValue('current')
+
+    expect(await installManagedElevation()).toEqual({ installed: true, reason: null })
+    expect(callsFor('powershell')).toHaveLength(0)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'elevation',
+      'Reusing previously approved managed elevation',
     )
   })
 })
@@ -464,11 +560,13 @@ describe('deprovisionManagedElevation', () => {
   it('deprovisions POSIX managed elevation through the helper', async () => {
     setPlatform('linux')
     createInstalledFiles()
+    writeFile(approvalMarkerPath(), 'installed')
 
     const result = await deprovisionManagedElevation()
 
     expect(result).toEqual({ deprovisioned: true, reason: null })
     expect(callsFor('sudo', ['deprovision'])).toHaveLength(1)
+    expect(fs.existsSync(approvalMarkerPath())).toBe(false)
     expect(mocks.recordAppEvent).toHaveBeenCalledWith(
       'info',
       'elevation',

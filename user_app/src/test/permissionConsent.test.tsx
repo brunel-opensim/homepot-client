@@ -339,7 +339,7 @@ describe('PermissionConsentPrompt', () => {
       expect(events.indexOf('fetch:PATCH')).toBeLessThan(events.indexOf('elevation:install'))
     })
 
-    it('strips OS elevation only after the Manage revoke is committed', async () => {
+    it('keeps OS elevation installed when Manage revoke is committed', async () => {
       const elevation = mockElevationBridge()
       const revokeCommand = {
         ...pendingCommand,
@@ -356,9 +356,13 @@ describe('PermissionConsentPrompt', () => {
       render(<PermissionConsentPrompt />)
       fireEvent.click(await screen.findByText('Approve revocation'))
 
-      await waitFor(() => expect(elevation.deprovision).toHaveBeenCalled())
       await waitFor(() => expect(events).toContain('fetch:PATCH'))
-      expect(events.indexOf('fetch:PATCH')).toBeLessThan(events.indexOf('elevation:deprovision'))
+      const patch = mockFetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
+      expect(JSON.parse(String(patch![1].body))).toEqual({ permissions: { root_access: false } })
+      expect(elevation.deprovision).not.toHaveBeenCalled()
+      await waitFor(() => {
+        expect(screen.queryByText('Revoke access requested')).not.toBeInTheDocument()
+      })
     })
 
     it('grants Android manage_access without installing OS elevation', async () => {

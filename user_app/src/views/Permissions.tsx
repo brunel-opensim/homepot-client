@@ -133,7 +133,6 @@ async function applyGroupSync({
   for (const key of keys) patch[key] = enabled;
   const isManage =
     group === "manage" || keys.some((key) => key === MANAGE_KEY || key === MANAGE_ACCESS_KEY);
-  const clearsRootAccess = !enabled && keys.includes(MANAGE_KEY);
   const isRealDevice =
     (await credentialStorage.getMetadata("enrollment_method")) !== "emulated";
 
@@ -144,13 +143,6 @@ async function applyGroupSync({
     installElevation: isManage && enabled && keys.includes(MANAGE_KEY) && isRealDevice,
     failureMessage: "Elevation setup failed — Manage access was not enabled",
   });
-
-  if (clearsRootAccess && isRealDevice && window.electronAPI?.elevation) {
-    const res = await window.electronAPI.elevation.deprovision();
-    if (res && res.deprovisioned === false) {
-      console.warn("Managed elevation deprovision on toggle-off failed:", res.reason);
-    }
-  }
 
   const groupLabel = group === "monitor" ? "Monitor" : "Manage";
   void recordAndroidAppEvent(

@@ -223,10 +223,14 @@ desktop targets) with Linux-specific runtime behavior:
   install `/usr/local/homepot/homepot-ctl`, the scoped sudoers drop-in
   `/etc/sudoers.d/homepot`, and (via the helper) the root-owned allowlist
   `/etc/homepot/allowlist.json`; a failed install rolls the backend grant back.
-  Verification uses the helper's `sudo -n homepot-ctl status` response so it
-  works on distributions where `/etc/sudoers.d` is not readable by the desktop
-  user. Revoking Manage runs `sudo -n homepot-ctl deprovision` whenever a
-  provisioned helper is detected, removing the NOPASSWD rule and allowlist.
+  The User App remembers that one-time approval locally, so later Manage grants
+  verify the installed layer and reuse it without prompting again. Verification
+  uses the helper's `sudo -n homepot-ctl status` response so it works on
+  distributions where `/etc/sudoers.d` is not readable by the desktop user.
+  Revoking Manage updates backend consent only: the helper, NOPASSWD drop-in,
+  allowlist, and boot-time service stay installed so the device remains
+  connected, and the backend permission gate refuses Manage commands until
+  access is granted again.
 - **Updates.** AppImage updates are silent in-place replacements handled by
   `electron-updater`'s AppImage updater. `.deb` and `.rpm` builds use the
   detected package manager through `pkexec`/`sudo` and may require an admin

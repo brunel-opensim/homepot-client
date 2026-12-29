@@ -19,17 +19,19 @@ Lifecycle
   whenever the grant is present. This can only repair the allowlist file;
   re-creating a removed sudoers drop-in requires the one-time installer
   because no rule exists any more.
-* **Teardown (autonomous)**: when ``root_access`` is revoked the agent runs
-  ``sudo -n homepot-ctl deprovision`` (POSIX) or removes the scheduled task and
-  boot-time service (Windows), removing the drop-in and allowlist without any
-  admin prompt. No lingering NOPASSWD rule or root service survives a revoke.
+* **Retention on revoke**: revoking ``root_access`` updates backend consent
+  only. The installed helper, sudoers drop-in and boot-time agent service stay
+  in place so the device remains enrolled and connected, and the User App's
+  locally remembered approval lets a later grant reuse the layer without a
+  second OS admin prompt. The backend permission gate still refuses Manage
+  commands while the grant is absent. ``deprovision_elevation()`` remains
+  available for explicit teardown (for example an uninstall/cleanup path).
 
 Consent model: the owner's ``root_access`` grant is the one authorization —
 operators who reach this layer through the backend permission gate may run
-power ops and free-form shell commands, and every command is audited. Revoking
-the grant tears the layer down. All paths are redirected via
-``HOMEPOT_ELEVATION_ROOT`` in tests so nothing touches ``/etc`` on developer
-machines.
+power ops and free-form shell commands, and every command is audited. All paths
+are redirected via ``HOMEPOT_ELEVATION_ROOT`` in tests so nothing touches
+``/etc`` on developer machines.
 """
 
 import json
@@ -252,10 +254,12 @@ def _ensure_windows_allowlist() -> None:
 
 
 def deprovision_elevation() -> bool:
-    """Autonomously remove the scoped elevation (no admin prompt needed).
+    """Explicitly remove the scoped elevation (no admin prompt needed).
 
     Uses the existing NOPASSWD rule for ``homepot-ctl`` to remove the drop-in
     and allowlist. On Windows, removes the scheduled task and marker file.
+    This is an explicit cleanup helper; normal Manage revocation keeps the
+    elevation layer installed so a later grant needs no second OS prompt.
     Returns ``True`` when the OS no longer grants the helper (or never did).
     """
     if not is_elevation_supported():
@@ -315,37 +319,35 @@ def sync_os_elevation(permissions: Optional[Dict[str, bool]]) -> None:
     """Reconcile the local OS elevation with the backend permission state.
 
     Best-effort and idempotent: while ``root_access`` is granted the allowlist
-    is kept in place; once revoked the sudoers drop-in and allowlist are torn
-    down autonomously. Failures shorten to a warning — the backend permission
-    gate still blocks dispatch independently of the OS state.
+    is kept in place. When it is revoked the installed elevation layer and
+    boot-time service are intentionally retained so the device stays connected
+    and a later grant needs no second OS approval; the backend permission gate
+    blocks Manage commands independently of the OS state. Failures shorten to a
+    warning — reconcile must never crash the polling loop.
     """
     if is_android() or not is_elevation_supported():
         return
     granted = bool((permissions or {}).get("root_access", False))
+    if not granted:
+        return
     try:
-        if granted:
-            if not is_provisioned():
-                logger.info(
-                    "Elevation not provisioned while root_access granted; app must run installer"
-                )
-                return
-            if os.name == "nt" and is_windows_task_stale():
-                # The task exists but runs an action from an older release, so
-                # it never answers an elevation request. Only a fresh install
-                # (re-running the installer) can repair it; the User App does
-                # that automatically, so the owner is not asked to toggle.
-                logger.warning(
-                    "Elevation task '%s' runs a stale action; the app must re-run "
-                    "the installer to repair it",
-                    WINDOWS_TASK_NAME,
-                )
-            if not os.path.isfile(allowlist_path()):
-                provision_elevation()
-        elif is_provisioned():
-            if deprovision_elevation():
-                logger.info("Managed elevation deprovisioned (root_access revoked)")
-            else:
-                logger.warning("Failed to deprovision managed elevation")
+        if not is_provisioned():
+            logger.info(
+                "Elevation not provisioned while root_access granted; app must run installer"
+            )
+            return
+        if os.name == "nt" and is_windows_task_stale():
+            # The task exists but runs an action from an older release, so
+            # it never answers an elevation request. Only a fresh install
+            # (re-running the installer) can repair it; the User App does
+            # that automatically, so the owner is not asked to toggle.
+            logger.warning(
+                "Elevation task '%s' runs a stale action; the app must re-run "
+                "the installer to repair it",
+                WINDOWS_TASK_NAME,
+            )
+        if not os.path.isfile(allowlist_path()):
+            provision_elevation()
     except Exception as exc:  # noqa: BLE001 - reconcile must never crash the loop
         logger.warning("Elevation reconcile failed: %s", exc)
 

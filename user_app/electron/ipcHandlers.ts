@@ -314,14 +314,15 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
   })
 
   ipcMain.handle('elevation:deprovision', async () => {
+    // Explicit teardown only; revoking "Manage device" updates backend
+    // consent without calling this, and keeps the device connected.
     // Remove the boot-time service first: unregistering the elevation task
-    // would leave no way to stop a SYSTEM service once "Manage device" is
-    // revoked, which is exactly what the owner asked to undo.
+    // would leave no way to stop a SYSTEM service afterwards.
     await removeAgentService()
     const result = await deprovisionManagedElevation()
-    // Revoking Manage must not unenrol the device. The SYSTEM service is gone,
-    // so resume the unprivileged child-process agent with the same credentials
-    // (Monitor-only access continues from the device-user context).
+    // Explicit deprovision must not unenrol the device. The SYSTEM service is
+    // gone, so resume the unprivileged child-process agent with the same
+    // credentials (Monitor-only access continues from the device-user context).
     const credentials = readCredentialsFile()
     if (
       credentials.device_id &&

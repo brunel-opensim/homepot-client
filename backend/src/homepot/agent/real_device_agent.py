@@ -1296,8 +1296,9 @@ async def pending_commands_loop(
                         pass
                 cached_permissions = fresh_perms
                 # Keep the local OS elevation layer in step with the backend
-                # grants: provisioned while root_access is granted, torn down
-                # autonomously once revoked. Android has no elevation layer.
+                # grants: repaired while root_access is granted, retained after
+                # a revoke so the device stays connected and can be re-granted
+                # without another OS prompt. Android has no elevation layer.
                 if not is_android():
                     from homepot.agent.utils.elevation import sync_os_elevation
 

@@ -96,8 +96,11 @@ Lifecycle ordering enforced by the app:
   an enrolled device, and the owner's **Manage** grant.
 - The service-mode config is written **before** the service starts, so the
   agent reads the right IPC token at boot.
-- **Manage revoked** (`elevation:deprovision`): remove the service *first*, then
-  tear down elevation — otherwise an unremovable SYSTEM service would remain.
+- **Manage revoked**: commit only the backend `root_access: false` change; the
+  service and elevation layer stay installed so the device remains connected
+  and a later grant reuses the remembered approval. Explicit teardown
+  (`elevation:deprovision`) removes the service *first*, then tears down
+  elevation — otherwise an unremovable SYSTEM service would remain.
 - **Unpair** (`agent:cleanup`): remove the service before deleting agent files,
   so it cannot restart an agent for a removed device.
 
@@ -137,9 +140,10 @@ for what the agent cannot do: `update_app`, `rollback_app`, `notify_user`.
 - `_check_permission` + `REQUIRED_PERMISSION` gate every command before ACK,
   regardless of whether the agent runs as SYSTEM or as a child.
 - Commands routed to the app over IPC have already passed the gate.
-- `sync_os_elevation` provisions/tears down `homepot-ctl` on `root_access`,
-  so the owner's Manage toggle remains the authority even though the agent is
-  already SYSTEM.
+- `sync_os_elevation` repairs the `homepot-ctl` allowlist while `root_access`
+  is granted and retains the installed layer on revoke, so the owner's Manage
+  toggle and backend permission gate remain the authority even though the agent
+  is already SYSTEM.
 
 ## 9. Centralised ProgramData (no scattered files)
 

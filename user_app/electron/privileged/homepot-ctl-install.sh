@@ -10,8 +10,9 @@
 # Usage:
 #   homepot-ctl-install.sh --ctl <source-homepot-ctl> [--uid <user>] [--root <target>]
 #
-# After a revoke the User App tears the drop-in down via `sudo -n homepot-ctl
-# deprovision`. A future re-grant re-runs this installer (another admin prompt).
+# The User App remembers this one-time approval locally. Revoking Manage only
+# withdraws backend consent (the helper and drop-in stay installed), so a later
+# grant reuses the elevation layer without another admin prompt.
 set -eu
 
 CTL_SRC=""
