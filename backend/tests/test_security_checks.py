@@ -977,7 +977,7 @@ def test_macos_thermal_throttling_powermetrics_fallback(monkeypatch):
             return "Current pressure level: Nominal"
         return None
 
-    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 0, raising=False)
     monkeypatch.setattr(
         security_checks.shutil, "which", lambda name: "/usr/bin/powermetrics"
     )
@@ -987,7 +987,7 @@ def test_macos_thermal_throttling_powermetrics_fallback(monkeypatch):
 
 def test_macos_thermal_throttling_powermetrics_unprivileged_unknown(monkeypatch):
     """Unprivileged runs stay unknown rather than invoking powermetrics."""
-    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 501)
+    monkeypatch.setattr(security_checks.os, "geteuid", lambda: 501, raising=False)
     monkeypatch.setattr(
         security_checks, "_run", lambda _argv, **_kw: "No CPU power status"
     )

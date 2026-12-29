@@ -2632,6 +2632,7 @@ class TestMacOSCollectors:
         """The macOS collector detects Wi-Fi via default route and hardware port."""
         _sensor_cache.clear()
         monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(cp, "_is_windows_platform", lambda: False)
         monkeypatch.setattr(
             cp,
             "_macos_airport_info",
@@ -2658,6 +2659,7 @@ class TestMacOSCollectors:
         """Apple Silicon MaxCapacity=100 must not report 1.6% health."""
         _sensor_cache.clear()
         monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(cp, "_is_windows_platform", lambda: False)
 
         class _Out:
             stdout = (
@@ -2680,7 +2682,8 @@ class TestMacOSCollectors:
         """Apple Silicon CPU speed comes from powermetrics when root."""
         _sensor_cache.clear()
         monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
-        monkeypatch.setattr(cp.psutil, "cpu_freq", lambda: None)
+        monkeypatch.setattr(cp, "_is_windows_platform", lambda: False)
+        monkeypatch.setattr(cp.psutil, "cpu_freq", lambda: None, raising=False)
 
         class _Out:
             stdout = ""
