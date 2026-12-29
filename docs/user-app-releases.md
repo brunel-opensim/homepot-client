@@ -453,9 +453,13 @@ The packaging workflow now has two paths:
     CDHash-based designated requirement, which changes on every build.
     Squirrel.Mac validates the downloaded app against the running app's
     requirement, so two ad-hoc builds cannot update each other without it.
-    The requirement is supplied during electron-builder signing via
-    `mac.requirements` (`resources/macos/requirements.txt`), so the zip/DMG
-    artifacts themselves contain it.
+    The requirement is applied to the main bundle by the `afterSign` hook
+    (`scripts/after-sign.cjs`, using `resources/macos/requirements.txt`), before
+    electron-builder creates the zip/DMG artifacts, so the published archives
+    contain it. Only the main bundle is re-signed: electron-builder's
+    `mac.requirements` option would apply the same requirement to nested helpers
+    and frameworks, which fails verification because their bundle identifiers
+    differ.
   - **Tradeoff:** with no Developer ID certificate the requirement pins the
     bundle identifier rather than a Team ID; update integrity still relies on
     the HTTPS feed and its SHA-512 digests. Configure Developer ID credentials

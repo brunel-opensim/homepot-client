@@ -1479,14 +1479,15 @@ jobs:
             # electron-builder skips all signing on PR events by default. The
             # ad-hoc fallback has no credentials to protect and still needs to
             # seal the bundle, so allow it explicitly for this branch.
-            # Pass the stable requirement into electron-builder's own signing
-            # step (before zip/DMG creation) so the published artifacts carry
-            # it. Re-signing the .app afterwards is not enough: the archive is
-            # already built by then.
+            # Re-sign only the main bundle in the afterSign hook (before
+            # zip/DMG creation) so the published artifacts carry the stable
+            # requirement. mac.requirements applies to every nested helper and
+            # framework too, which fails verification because their bundle
+            # identifiers differ from the app identifier.
             CSC_FOR_PULL_REQUEST=true npx electron-builder ${{ matrix.targets }} --publish never \
               --config.mac.identity=- \
               --config.mac.hardenedRuntime=false \
-              --config.mac.requirements=resources/macos/requirements.txt
+              --config.afterSign=./scripts/after-sign.cjs
           else
             if [ "${{ matrix.os }}" = "macos-latest" ]; then
               # Export only non-empty credentials: electron-builder treats an
@@ -1519,7 +1520,7 @@ jobs:
             # Default ad-hoc signing derives the designated requirement from
             # the build's CDHash, which changes every release; Squirrel.Mac
             # then rejects in-app updates between ad-hoc builds. Require the
-            # stable identifier requirement that mac.requirements supplies.
+            # stable identifier requirement that after-sign.cjs applies.
             codesign -d -r- "$app_dir" 2>&1 | grep -Fq 'designated => identifier "com.homepot.agent"'
           fi
 
