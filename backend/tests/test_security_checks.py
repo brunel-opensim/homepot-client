@@ -910,6 +910,28 @@ def test_macos_thermal_throttling_no(monkeypatch):
 # --- network quality --------------------------------------------------------
 
 
+def test_macos_wifi_band_and_channel_from_current_network(monkeypatch):
+    """Modern macOS system_profiler JSON yields band and channel."""
+    sample = json.dumps(
+        {
+            "SPAirPortDataType": [
+                {
+                    "spairport_airport_interfaces": [
+                        {
+                            "_name": "en0",
+                            "spairport_current_network_information": {
+                                "spairport_network_channel": "40 (5GHz, 160MHz)"
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(security_checks, "_run", lambda _argv: sample)
+    assert security_checks._collect_wifi("darwin") == ("5GHz", 40)
+
+
 def test_network_quality_status_good():
     """No errors or loss maps to good."""
     assert security_checks._network_quality_status(0, 0.0) == "good"

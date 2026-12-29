@@ -1198,6 +1198,7 @@ def _wifi_band_from_channel(channel: Optional[int]) -> Optional[str]:
 
 def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
     channel = None
+    band = None
     if system == "windows":
         raw = _run(["netsh", "wlan", "show", "interfaces"])
         if raw:
@@ -1219,19 +1220,37 @@ def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
             entries = data.get("SPAirPortDataType") if isinstance(data, dict) else None
             if isinstance(entries, list):
                 for entry in entries:
-                    if isinstance(entry, dict):
-                        for value in entry.values():
-                            if isinstance(value, dict):
-                                ch = value.get(
-                                    "spairport_current_channel"
-                                ) or value.get("channel")
-                                if isinstance(ch, str):
-                                    digits = "".join(c for c in ch if c.isdigit())
-                                    if digits:
-                                        try:
-                                            channel = int(digits)
-                                        except ValueError:
-                                            channel = None
+                    if not isinstance(entry, dict):
+                        continue
+                    interfaces = entry.get("spairport_airport_interfaces")
+                    if not isinstance(interfaces, list):
+                        continue
+                    for interface in interfaces:
+                        if not isinstance(interface, dict):
+                            continue
+                        current = interface.get("spairport_current_network_information")
+                        if not isinstance(current, dict):
+                            continue
+                        ch_raw = current.get("spairport_network_channel")
+                        if not isinstance(ch_raw, str):
+                            continue
+                        # Modern macOS: "40 (5GHz, 160MHz)". Older versions
+                        # exposed a plain numeric channel string.
+                        match = re.match(r"\s*(\d+)", ch_raw)
+                        if match:
+                            try:
+                                channel = int(match.group(1))
+                            except ValueError:
+                                channel = None
+                        band_match = re.search(
+                            r"(\d+(?:\.\d+)?)\s*GHz", ch_raw, re.IGNORECASE
+                        )
+                        if band_match:
+                            band = f"{band_match.group(1)}GHz"
+                        if channel is not None:
+                            break
+                    if channel is not None:
+                        break
     elif system == "linux":
         if shutil.which("iw") is not None:
             raw = _run(["iw", "dev"])
@@ -1256,7 +1275,8 @@ def _collect_wifi(system: str) -> Tuple[Optional[str], Optional[int]]:
                         channel = int(match.group(1))
                     except ValueError:
                         channel = None
-    band = _wifi_band_from_channel(channel)
+    if band is None:
+        band = _wifi_band_from_channel(channel)
     return band, channel
 
 

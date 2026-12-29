@@ -3,6 +3,7 @@
 import base64
 from datetime import datetime
 import hashlib
+import json
 import os
 import sys
 from unittest.mock import patch
@@ -10,12 +11,17 @@ from unittest.mock import patch
 import psutil
 import pytest
 
+from homepot.agent.utils import command_poller as cp
 from homepot.agent.utils.command_poller import (
     APP_EXECUTED_COMMAND_TYPES,
     COMMAND_TYPES,
     _download_firmware,
     _parse_firmware_checksum,
     _parse_lsof_connection,
+    _parse_macos_airport_json,
+    _parse_macos_default_interface,
+    _parse_macos_hardware_ports,
+    _parse_macos_powermetrics_cpu,
     _run_bootstrap_winget,
     _sensor_cache,
     _signal_percent_to_dbm,
@@ -23,6 +29,10 @@ from homepot.agent.utils.command_poller import (
     build_status_report,
     build_status_update_payload,
     get_active_connections,
+    get_battery_health,
+    get_cpu_max_speed_mhz,
+    get_cpu_speed,
+    get_network_connection_info,
     get_wifi_signal_info,
     parse_pending_commands,
     process_command,
@@ -2532,6 +2542,156 @@ class TestStatusRequest:
         assert len(calls) == 2
         # Clean up so other tests start fresh.
         _sensor_cache.pop(key, None)
+
+
+class TestMacOSCollectors:
+    """Tests for macOS parity with Windows status/telemetry collectors."""
+
+    AIRPORT_JSON = json.dumps(
+        {
+            "SPAirPortDataType": [
+                {
+                    "spairport_airport_interfaces": [
+                        {
+                            "_name": "awdl0",
+                            "spairport_current_network_information": {
+                                "spairport_network_type": (
+                                    "spairport_network_type_station"
+                                )
+                            },
+                        },
+                        {
+                            "_name": "en0",
+                            "spairport_status_information": (
+                                "spairport_status_connected"
+                            ),
+                            "spairport_current_network_information": {
+                                "_name": "<redacted>",
+                                "spairport_network_channel": "40 (5GHz, 160MHz)",
+                                "spairport_network_rate": 2401,
+                                "spairport_signal_noise": "-31 dBm / -93 dBm",
+                            },
+                        },
+                    ]
+                }
+            ]
+        }
+    )
+
+    def test_parse_macos_default_interface(self):
+        """Default route output maps to the active BSD interface."""
+        assert (
+            _parse_macos_default_interface("   route to: default\ninterface: en0\n")
+            == "en0"
+        )
+        assert _parse_macos_default_interface("") is None
+
+    def test_parse_macos_hardware_ports(self):
+        """Hardware port listings map devices to Wi-Fi and Ethernet."""
+        ports = _parse_macos_hardware_ports(
+            "Hardware Port: Ethernet Adapter (en4)\n"
+            "Device: en4\n"
+            "Ethernet Address: aa:bb:cc:dd:ee:ff\n\n"
+            "Hardware Port: Wi-Fi\n"
+            "Device: en0\n"
+            "Ethernet Address: 11:22:33:44:55:66\n"
+        )
+        assert ports == {"en4": "Ethernet Adapter (en4)", "en0": "Wi-Fi"}
+
+    def test_parse_macos_airport_json_signal_and_band(self):
+        """system_profiler JSON yields RSSI, link rate, channel, and band."""
+        info = _parse_macos_airport_json(self.AIRPORT_JSON)
+        assert info["connected_interface"] == "en0"
+        assert info["interfaces"] == ["awdl0", "en0"]
+        assert info["signal_dbm"] == -31.0
+        assert info["link_rate_mbps"] == 2401.0
+        assert info["channel"] == 40
+        assert info["band"] == "5GHz"
+        # macOS privacy redaction must not leak as a literal SSID.
+        assert info["ssid"] is None
+
+    def test_parse_macos_airport_json_accepts_visible_ssid(self):
+        """When macOS exposes the SSID, it is parsed for the Live Logs line."""
+        raw = self.AIRPORT_JSON.replace('"<redacted>"', '"CafeWiFi"')
+        assert _parse_macos_airport_json(raw)["ssid"] == "CafeWiFi"
+
+    def test_parse_macos_powermetrics_cpu(self):
+        """Powermetrics cluster frequencies map to current and max MHz."""
+        current, maximum = _parse_macos_powermetrics_cpu(
+            "E-Cluster HW active frequency: 1566 MHz\n"
+            "E-Cluster HW active residency: 25.32% (1020 MHz: 9.1% "
+            "2592 MHz: 0%)\n"
+            "P1-Cluster HW active frequency: 3208 MHz\n"
+            "P1-Cluster HW active residency: 33.50% (1260 MHz: 8.4% "
+            "4512 MHz: 10%)\n"
+        )
+        assert current == 3208.0
+        assert maximum == 4512.0
+
+    def test_macos_network_reports_wifi_not_unknown(self, monkeypatch):
+        """The macOS collector detects Wi-Fi via default route and hardware port."""
+        _sensor_cache.clear()
+        monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(
+            cp,
+            "_macos_airport_info",
+            lambda: {
+                "interfaces": ["en0"],
+                "connected_interface": "en0",
+                "ssid": None,
+                "signal_dbm": -31.0,
+                "link_rate_mbps": 2401.0,
+                "channel": 40,
+                "band": "5GHz",
+            },
+        )
+        monkeypatch.setattr(cp, "_macos_default_interface", lambda: "en0")
+        monkeypatch.setattr(cp, "_macos_hardware_ports", lambda: {"en0": "Wi-Fi"})
+        try:
+            info = get_network_connection_info()
+        finally:
+            _sensor_cache.clear()
+        assert info["connection_type"] == "wifi"
+        assert info["interface"] == "en0"
+
+    def test_macos_battery_health_uses_raw_capacity(self, monkeypatch):
+        """Apple Silicon MaxCapacity=100 must not report 1.6% health."""
+        _sensor_cache.clear()
+        monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
+
+        class _Out:
+            stdout = (
+                '  "MaxCapacity" = 100\n'
+                '  "CycleCount" = 89\n'
+                '  "BatteryData" = {"AppleRawMaxCapacity"=6061,'
+                '"DesignCapacity"=6249,"MaxCapacity"=100}\n'
+            )
+
+        monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: _Out())
+        try:
+            health = get_battery_health()
+        finally:
+            _sensor_cache.clear()
+        assert health["battery_soh_percent"] == 97.0
+        assert health["battery_cycle_count"] == 89
+        assert health["source"] == "ioreg"
+
+    def test_macos_cpu_speed_falls_back_to_powermetrics(self, monkeypatch):
+        """Apple Silicon CPU speed comes from powermetrics when root."""
+        _sensor_cache.clear()
+        monkeypatch.setattr(cp.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(cp.psutil, "cpu_freq", lambda: None)
+
+        class _Out:
+            stdout = ""
+
+        monkeypatch.setattr(cp.subprocess, "run", lambda *a, **k: _Out())
+        monkeypatch.setattr(cp, "_macos_powermetrics_cpu", lambda: (3208.0, 4512.0))
+        try:
+            assert get_cpu_speed() == 3208.0
+            assert get_cpu_max_speed_mhz() == 4512.0
+        finally:
+            _sensor_cache.clear()
 
 
 class TestCommandRouting:
