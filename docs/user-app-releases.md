@@ -453,14 +453,17 @@ The packaging workflow now has two paths:
     CDHash-based designated requirement, which changes on every build.
     Squirrel.Mac validates the downloaded app against the running app's
     requirement, so two ad-hoc builds cannot update each other without it.
+    The requirement is supplied during electron-builder signing via
+    `mac.requirements` (`resources/macos/requirements.txt`), so the zip/DMG
+    artifacts themselves contain it.
   - **Tradeoff:** with no Developer ID certificate the requirement pins the
     bundle identifier rather than a Team ID; update integrity still relies on
     the HTTPS feed and its SHA-512 digests. Configure Developer ID credentials
     when available for stronger identity and Gatekeeper/notarization.
   - **Upgrading older builds:** builds published before this fix (including
-    `v0.3.68` and `v0.3.69`) carry the default per-build requirement and must
-    be reinstalled once manually from the Downloads page. Builds produced after
-    the fix can auto-update each other on macOS.
+    `v0.3.68` through `v0.3.70`) carry the default per-build requirement and
+    must be reinstalled once manually from the Downloads page. Builds produced
+    after the fix can auto-update each other on macOS.
 - **Developer ID credentials configured:** add repository secrets
   `MAC_CSC_LINK` (base64 `.p12` Developer ID Application certificate),
   `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and

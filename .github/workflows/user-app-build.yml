@@ -1479,9 +1479,14 @@ jobs:
             # electron-builder skips all signing on PR events by default. The
             # ad-hoc fallback has no credentials to protect and still needs to
             # seal the bundle, so allow it explicitly for this branch.
+            # Pass the stable requirement into electron-builder's own signing
+            # step (before zip/DMG creation) so the published artifacts carry
+            # it. Re-signing the .app afterwards is not enough: the archive is
+            # already built by then.
             CSC_FOR_PULL_REQUEST=true npx electron-builder ${{ matrix.targets }} --publish never \
               --config.mac.identity=- \
-              --config.mac.hardenedRuntime=false
+              --config.mac.hardenedRuntime=false \
+              --config.mac.requirements=resources/macos/requirements.txt
           else
             if [ "${{ matrix.os }}" = "macos-latest" ]; then
               # Export only non-empty credentials: electron-builder treats an
@@ -1499,25 +1504,6 @@ jobs:
             npx electron-builder ${{ matrix.targets }} --publish never
           fi
 
-      - name: Stabilize ad-hoc macOS code requirement
-        if: matrix.os == 'macos-latest' && steps.macos_signing.outputs.available != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          app_dir="$(find release -maxdepth 3 -name 'HOMEPOT Agent.app' -type d | head -1)"
-          test -n "$app_dir"
-          # Default ad-hoc signing derives the designated requirement from the
-          # build's CDHash, which changes every release. Squirrel.Mac validates
-          # the downloaded app against the running app's requirement, so two
-          # ad-hoc builds can never update each other unless the requirement
-          # is stable. Re-sign only the main bundle (nested signatures stay
-          # intact) with the bundle identifier as the requirement. Developer
-          # ID builds keep their normal certificate/team requirement instead.
-          codesign --force --sign - \
-            --requirements '=designated => identifier "com.homepot.agent"' \
-            "$app_dir"
-          codesign --verify --deep --strict --verbose=2 "$app_dir"
-
       - name: Verify macOS app signature
         if: matrix.os == 'macos-latest'
         shell: bash
@@ -1530,6 +1516,11 @@ jobs:
             codesign -dv --verbose=4 "$app_dir" 2>&1 | grep -q 'Authority=Developer ID Application'
           else
             codesign -dv --verbose=4 "$app_dir" 2>&1 | grep -q 'Signature=adhoc'
+            # Default ad-hoc signing derives the designated requirement from
+            # the build's CDHash, which changes every release; Squirrel.Mac
+            # then rejects in-app updates between ad-hoc builds. Require the
+            # stable identifier requirement that mac.requirements supplies.
+            codesign -d -r- "$app_dir" 2>&1 | grep -Fq 'designated => identifier "com.homepot.agent"'
           fi
 
       - name: Report Windows Authenticode status (informational)
