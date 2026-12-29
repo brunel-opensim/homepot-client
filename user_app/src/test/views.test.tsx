@@ -261,8 +261,10 @@ describe('HomeDashboard', () => {
     renderWithProviders(<HomeDashboard />)
     expect(await screen.findByText('DEVICE SUSPENDED')).toBeInTheDocument()
 
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(screen.getByText('CONNECTING…')).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(await screen.findByText('CONNECTING…')).toBeInTheDocument()
   })
 
   it('shows suspended banner when lifecycle is suspended', async () => {
