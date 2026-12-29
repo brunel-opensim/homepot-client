@@ -180,11 +180,12 @@ Without notarization the first launch can still require System Settings >
 Privacy & Security > Open Anyway; older builds that already show "damaged"
 need `xattr -dr com.apple.quarantine "/Applications/HOMEPOT Agent.app"` once.
 
-Older ad-hoc releases (including `v0.3.68` and `v0.3.69`) used the default
+Older ad-hoc releases (including `v0.3.68` through `v0.3.70`) used the default
 CDHash-based designated requirement, which changes every build; Squirrel.Mac
 therefore rejects in-app updates from them with a code-signature validation
 error. Install one newer build manually from the Downloads page; builds
-produced after the stable-requirement fix auto-update normally.
+produced after the stable-requirement fix (applied during electron-builder
+signing, before zip/DMG creation) auto-update normally.
 
 The packaging workflow accepts optional `MAC_CSC_LINK`,
 `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
