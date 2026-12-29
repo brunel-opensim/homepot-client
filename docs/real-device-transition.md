@@ -122,8 +122,9 @@ entry (`user_app/electron/main.ts`):
     `/etc/systemd/system/com.homepot.agent.service` via the elevation helper:
     it copies the frozen agent to `/usr/local/homepot/agent-bin` and runs it
     with `--service-supervisor` at boot before login, with the app attaching
-    in service mode over IPC after login. Manage revoke and unpair remove the
-    unit and copied agent.
+    in service mode over IPC after login. Revoking Manage updates backend
+    consent only and keeps the unit and copied agent installed so the device
+    stays connected; unpair or explicit teardown removes them.
 *   **Enabled by default.** Packaged installs enable the entry during
     `app.whenReady` when no explicit preference exists, so new installs and
     upgrades resume after every reboot without operator action. Toggling Start

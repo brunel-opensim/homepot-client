@@ -771,8 +771,10 @@ export async function ensureAgentService(): Promise<{ installed: boolean; reason
 }
 
 /**
- * Remove the boot-time agent service (unpair, or "Manage device" revoked).
+ * Remove the boot-time agent service (unpair / explicit cleanup).
  *
+ * Manage revocation no longer calls this: withdrawing consent updates the
+ * backend only, so the device stays connected through the existing service.
  * Must run while managed elevation is still provisioned: the request is
  * executed by the same elevation helper that installs the service.
  */
@@ -785,7 +787,7 @@ export async function removeAgentService(): Promise<boolean> {
   ) {
     return false
   }
-  // This stop is intentional (Manage revoked or unpair cleanup); do not let
+  // This stop is intentional (explicit teardown or unpair cleanup); do not let
   // the IPC failure watcher misclassify it as a remote unpair and wipe the UI.
   serviceStopExpected = true
   try {
@@ -836,10 +838,10 @@ async function handleServiceStopped(): Promise<void> {
       fs.existsSync(AGENT_CONFIG_FILE)
     ) {
       // The service stopped while the device is still enrolled: most likely
-      // Manage was revoked remotely (deprovision removes the root service) or
-      // the service was stopped by the OS. A remote unpair removes the service
-      // config as well, so keep the enrolment only when the config still exists
-      // and resume the unprivileged child agent in Monitor-only mode.
+      // the service was stopped by the OS or an explicit cleanup. A remote
+      // unpair removes the service config as well, so keep the enrolment only
+      // when the config still exists and resume the unprivileged child agent in
+      // Monitor-only mode.
       recordAppEvent(
         'info',
         'agent',

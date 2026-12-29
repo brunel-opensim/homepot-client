@@ -298,10 +298,11 @@ Dashboard, so re-adding is a fresh enrolment:
 3. The app persists the new credentials and **restarts the agent**
    (`agent.start()` kills any stale process and spawns a fresh one) so it picks
    up the new device identity/API key.
-4. Re-grant **Manage device** (`root_access`), which re-runs the scoped
-   elevation installer (UAC prompt). Toggling Manage off/on is part of a safe
-   Windows re-add: the elevation layer is torn down on revoke and reinstalled on
-   grant.
+4. Re-grant **Manage device** (`root_access`). The User App remembers the
+   one-time elevation approval locally, so unless the elevation layer was
+   explicitly removed it reuses the installed helper without another UAC
+   prompt; if the layer is missing or broken it re-runs the scoped elevation
+   installer with an admin prompt.
 
 ### Reboot / Shut Down resume
 

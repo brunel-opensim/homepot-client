@@ -203,8 +203,9 @@ agent alive across reboots, crashes, and updates without requiring Python.
 - Electron user app for Windows and macOS with signed Windows releases.
 - Setup wizard with site enrollment, device-type fallback, and OS
   auto-detection.
-- Scoped elevation via `homepot-ctl.ps1`, provisioned and torn down with the
-  `root_access` grant.
+- Scoped elevation via `homepot-ctl.ps1`, provisioned once on the first
+  `root_access` grant and retained for seamless re-grant while revocation
+  withdraws backend consent.
 - Boot-resilient agent service: a second frozen PyInstaller binary
   (`homepot-agent-service.exe`) running as a SYSTEM service with auto-start and
   restart-on-failure, no Python runtime and no NSSM/WinSW.

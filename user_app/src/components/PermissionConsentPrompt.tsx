@@ -52,21 +52,6 @@ function decisionResultMessage(permission: string, granted: boolean): string {
     : `Permission '${permission}' denied by device owner`
 }
 
-async function deprovisionAfterRevoke(
-  isRootManage: boolean,
-  granted: boolean,
-  isRealDevice: boolean,
-): Promise<void> {
-  // Revoking Manage strips the OS elevation autonomously (no prompt). The
-  // backend revoke already blocked dispatch, so a failed strip is surfaced as
-  // a warning, never as a failed request.
-  if (!isRootManage || granted || !isRealDevice || !window.electronAPI?.elevation) return
-  const res = await window.electronAPI.elevation.deprovision()
-  if (res && res.deprovisioned === false) {
-    console.warn('Managed elevation deprovision on revoke failed:', res.reason)
-  }
-}
-
 export default function PermissionConsentPrompt() {
   const [request, setRequest] = useState<PendingCommand | null>(null)
   const [busy, setBusy] = useState(false)
@@ -222,7 +207,6 @@ export default function PermissionConsentPrompt() {
         granted,
         message: decisionResultMessage(permission, granted),
       })
-      await deprovisionAfterRevoke(isRootManage, granted, isRealDevice)
       handledRef.current.add(cmd.command_id)
       setRequest(null)
       requestRef.current = null

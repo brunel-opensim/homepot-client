@@ -121,9 +121,9 @@ The `send_command_wakeup()` function (`wakeup.py:71-128`) checks `device.push_ch
 
 macOS uses a scoped sudo mechanism via the `homepot-ctl` helper binary (`elevation.py`):
 
-- **Installation:** Uses `osascript` (macOS) with an admin prompt
+- **Installation:** Uses `osascript` (macOS) with a one-time admin prompt on the first Manage grant; the User App remembers that approval locally and reuses the installed layer on later grants without prompting again
 - **Scope:** Creates a NOPASSWD sudoers drop-in for `restart`, `shutdown`, `exec` operations
-- **Security:** Autonomous teardown when `root_access` is revoked
+- **Security:** Revoking `root_access` withdraws backend consent and the permission gate refuses Manage commands; the installed elevation layer is retained so the device stays connected and re-grant needs no second prompt
 - **Usage:** Free-form commands (`run_command`, `run_script`) require `root_access` permission and execute through this helper
 
 ### Credential Storage
@@ -316,14 +316,17 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
   regenerates it after login), the supervisor exits cleanly and waits for the
   app to start it again instead of launch-looping.
 - The LaunchDaemon is installed as soon as Manage is granted (and re-checked at
-  app launch), then removed first on unpair or when Manage is revoked (before
-  the elevation helper is uninstalled). The `homepot-ctl deprovision` helper
-  also removes the LaunchDaemon plist and boots out the system job on Darwin,
-  covering remote Manage revocations where the root agent reconciles the OS
-  elevation itself. When the app observes the service stop while device
-  credentials are still present, it resumes the unprivileged child agent in
-  Monitor-only mode instead of wiping the enrolment. Install failures are
-  logged and the app keeps the child-process agent model.
+  app launch), then removed first on unpair or explicit teardown (before the
+  elevation helper is uninstalled). Revoking Manage updates backend consent
+  only: the LaunchDaemon, elevation helper, and sudoers drop-in stay installed
+  so the device remains enrolled and connected, and a later grant reuses the
+  remembered approval without another admin prompt. The `homepot-ctl
+  deprovision` helper remains available for explicit cleanup and still removes
+  the LaunchDaemon plist and boots out the system job on Darwin. If the service
+  stops unexpectedly while device credentials are still present, the app
+  resumes the unprivileged child agent in Monitor-only mode instead of wiping
+  the enrolment. Install failures are logged and the app keeps the child-process
+  agent model.
 - The LaunchDaemon and the per-user LaunchAgent have distinct roles: the
   LaunchDaemon owns the agent process pre-login, while the LaunchAgent starts
   the Electron tray UI hidden at login. When the app starts it checks
@@ -346,12 +349,13 @@ through `sudo -n homepot-ctl install-agent-service <staged-plist>`:
 
 - Pros: the device heartbeats and polls commands at the boot/login screen
   before any user session exists; crash/hang recovery is launchd-driven and
-  independent of the UI.
+  independent of the UI; Manage revocation does not disconnect the device.
 - Cons: the agent process runs as root rather than as the logged-in user. The
   owner's Monitor/Manage toggles and backend `device_permissions` still gate
   every command, and installation requires the existing one-time managed
   elevation prompt, but a device-local admin sees a privileged daemon they did
-  not install by hand. Revoking Manage or unpairing removes it.
+  not install by hand. Unpairing or explicit teardown removes it; revoking
+  Manage withdraws backend consent while retaining it for seamless re-grant.
 - Limitation: macOS cannot start any file-backed daemon until the boot volume
   is available (and, with FileVault, until a user unlocks the disk at preboot),
   so the LaunchDaemon is not a pre-unlock firmware agent.

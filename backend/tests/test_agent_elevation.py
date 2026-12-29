@@ -347,8 +347,8 @@ class TestSyncOsElevation:
                 elevation.sync_os_elevation({"root_access": True})
             deprovision.assert_not_called()
 
-    def test_revoked_deprovisions(self, monkeypatch, tmp_path):
-        """A revoke triggers autonomous teardown even if deprovision is a no-op."""
+    def test_revoked_keeps_existing_elevation(self, monkeypatch, tmp_path):
+        """A revoke keeps the local elevation so the device stays connected."""
         _provisioned_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
@@ -359,7 +359,7 @@ class TestSyncOsElevation:
                 return_value=True,
             ) as deprovision:
                 elevation.sync_os_elevation({"root_access": False})
-        deprovision.assert_called_once()
+        deprovision.assert_not_called()
 
     def test_granted_repairs_allowlist(self, monkeypatch, tmp_path):
         """A grant re-provisions to repair/stage the allowlist."""

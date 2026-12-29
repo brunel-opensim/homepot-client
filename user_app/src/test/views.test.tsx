@@ -1128,7 +1128,7 @@ describe('Permissions', () => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI
   })
 
-  it('deprovisions elevation when switching monitor off also clears manage', async () => {
+  it('keeps elevation installed when switching monitor off also clears manage', async () => {
     const install = vi.fn().mockResolvedValue({ installed: true, reason: null })
     const deprovision = vi.fn().mockResolvedValue({ deprovisioned: true, reason: null })
     ;(window as unknown as { electronAPI?: unknown }).electronAPI = {
@@ -1167,23 +1167,19 @@ describe('Permissions', () => {
     expect(toggles).toHaveLength(2)
     fireEvent.click(toggles[0]) // Monitor off -> cascades Manage off
 
-    await waitFor(() => expect(deprovision).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const patch = mockFetch.mock.calls.find(
+        ([, init]) => init?.method === 'PATCH',
+      )
+      expect(patch).toBeDefined()
+      const body = JSON.parse(String(patch?.[1].body))
+      expect(body.permissions.root_access).toBe(false)
+      expect(body.permissions.command_execution).toBe(false)
+    })
     expect(install).not.toHaveBeenCalled()
-
-    const patch = mockFetch.mock.calls.find(
-      ([, init]) => init?.method === 'PATCH',
-    )
-    expect(patch).toBeDefined()
-    const body = JSON.parse(String(patch?.[1].body))
-    expect(body.permissions.root_access).toBe(false)
-    expect(body.permissions.command_execution).toBe(false)
-
-    // The backend revoke lands before the autonomous OS teardown.
-    const patchIndex = mockFetch.mock.calls.findIndex(
-      ([, init]) => init?.method === 'PATCH',
-    )
-    expect(deprovision).toBeDefined()
-    expect(patchIndex).toBeGreaterThan(-1)
+    // Revoking Manage updates backend consent only; the local elevation layer
+    // and boot-time service remain so the device stays connected.
+    expect(deprovision).not.toHaveBeenCalled()
   })
 
   it('enables the Manage toggle for Android manage_access without OS elevation', async () => {

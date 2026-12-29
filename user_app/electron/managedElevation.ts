@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { recordAppEvent } from './appLog'
 import { getProjectRoot } from './appPaths'
 import { posixElevationState, type PosixElevationState } from './elevationState'
+import { homepotDataDir } from './runtimePaths'
 
 const execFileAsync = promisify(execFile)
 const ELEVATION_TASK_NAME = 'HOMEPOT-Elevation'
@@ -132,11 +133,15 @@ export async function runWindowsElevationOp(
 
 /**
  * Managed elevation follows the trust model for real devices: install is
- * unprivileged, so granting "Manage device" (root_access) needs a one-time OS
- * admin prompt that installs `homepot-ctl` plus a sudoers rule scoped to that
- * single helper. Revoking the grant tears the rule down *autonomously* through
- * the helper (no prompt) so the OS never keeps a NOPASSWD grant the backend
- * has withdrawn.
+ * unprivileged, so the first "Manage device" (root_access) grant needs a
+ * one-time OS admin prompt that installs `homepot-ctl` plus a sudoers rule
+ * scoped to that single helper. The User App remembers that approval locally
+ * so later grants reuse the installed layer without prompting again.
+ *
+ * Revoking Manage updates backend consent only. The local elevation layer and
+ * boot-time agent service stay in place so the device remains enrolled and
+ * connected; the backend permission gate refuses Manage commands until the
+ * owner grants access again.
  */
 
 const ELEVATION_OPS = ['restart', 'shutdown'] as const
@@ -181,6 +186,39 @@ function elevationDropinPath(): string {
   return process.env.HOMEPOT_ELEVATION_ROOT
     ? path.join(process.env.HOMEPOT_ELEVATION_ROOT, 'sudoers.d', 'homepot')
     : '/etc/sudoers.d/homepot'
+}
+
+/**
+ * File the User App keeps to remember that the owner already approved the
+ * one-time OS elevation install. It lives in the app's writable data directory
+ * on POSIX and reuses the existing installed marker on Windows; tests redirect
+ * it through HOMEPOT_ELEVATION_ROOT.
+ */
+function elevationApprovalMarkerPath(): string {
+  if (process.platform === 'win32') return elevationDropinPath()
+  if (process.env.HOMEPOT_ELEVATION_ROOT) {
+    return path.join(process.env.HOMEPOT_ELEVATION_ROOT, 'elevation_installed.marker')
+  }
+  return path.join(homepotDataDir(), 'elevation_installed.marker')
+}
+
+function rememberElevationApproval(): void {
+  try {
+    const marker = elevationApprovalMarkerPath()
+    fs.mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(marker, 'installed', { mode: 0o600 })
+    fs.chmodSync(marker, 0o600)
+  } catch (error) {
+    recordAppEvent(
+      'warning',
+      'elevation',
+      `Could not persist the managed elevation approval locally: ${String(error)}`,
+    )
+  }
+}
+
+function hasRememberedElevationApproval(): boolean {
+  return fs.existsSync(elevationApprovalMarkerPath())
 }
 
 /**
@@ -478,10 +516,49 @@ async function confirmWindowsInstall(): Promise<{ installed: boolean; reason: st
   return { installed: provisioned, reason: provisioned ? null : 'Elevation installer ran but the elevation marker was not created' }
 }
 
+function reusableWindowsElevation(remembered: boolean): boolean {
+  if (!remembered) return false
+  const status = managedElevationStatus()
+  return status.installed && status.provisioned && status.taskCurrent
+}
+
+async function reusablePosixElevation(remembered: boolean): Promise<boolean> {
+  const ctl = installedCtlPath()
+  if (!fs.existsSync(ctl)) return false
+  // A working installed layer also proves prior owner approval, even if the
+  // marker predates this version or was lost; remember it after verifying.
+  try {
+    await execFileAsync('sudo', ['-n', ctl, 'ensure-allowlist'], { timeout: 10000 })
+  } catch (error) {
+    if (remembered) {
+      recordAppEvent(
+        'warning',
+        'elevation',
+        `Remembered managed elevation approval could not be reused: ${String(error)}`,
+      )
+    }
+    return false
+  }
+  if (!remembered) rememberElevationApproval()
+  return true
+}
+
+async function reuseRememberedElevation(): Promise<{ installed: boolean; reason: string | null } | null> {
+  const remembered = hasRememberedElevationApproval()
+  const reusable = process.platform === 'win32'
+    ? reusableWindowsElevation(remembered)
+    : await reusablePosixElevation(remembered)
+  if (!reusable) return null
+  recordAppEvent('info', 'elevation', 'Reusing previously approved managed elevation')
+  return { installed: true, reason: null }
+}
+
 export async function installManagedElevation(): Promise<{ installed: boolean; reason: string | null }> {
   if (elevationSupported() === false) {
     return { installed: false, reason: 'Manage elevation is only available on macOS, Linux, and Windows' }
   }
+  const reused = await reuseRememberedElevation()
+  if (reused) return reused
   const { ctlSrc, installer, elevationRoot } = elevationPaths()
   if (!fs.existsSync(installer) || !fs.existsSync(ctlSrc)) {
     return { installed: false, reason: `Elevation installer not found (${installer})` }
@@ -508,10 +585,11 @@ export async function installManagedElevation(): Promise<{ installed: boolean; r
     recordAppEvent('error', 'elevation', `Managed elevation install failed: ${reason}`)
     return { installed: false, reason }
   }
-  if (process.platform !== 'win32') {
-    return confirmPosixInstall()
-  }
-  return confirmWindowsInstall()
+  const result = process.platform !== 'win32'
+    ? await confirmPosixInstall()
+    : await confirmWindowsInstall()
+  if (result.installed) rememberElevationApproval()
+  return result
 }
 
 /**
@@ -602,6 +680,7 @@ export async function deprovisionManagedElevation(): Promise<{ deprovisioned: bo
   if (precondition) return precondition
   try {
     await removeElevationRegistration(ctl)
+    tryRemoveFile(elevationApprovalMarkerPath())
     recordAppEvent('info', 'elevation', 'Managed elevation deprovisioned')
     return { deprovisioned: true, reason: null }
   } catch (error) {

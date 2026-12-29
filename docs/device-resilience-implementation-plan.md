@@ -331,11 +331,12 @@ Windows device, without a per-install UAC prompt, once the owner has granted
   a device-local admin sees a privileged service they did not install by hand.
 - Guardrails: installation requires a packaged build, an enrolled device and a
   **provisioned managed elevation**; removal happens before the elevation task is
-  unregistered (Manage revoked) and before agent files are deleted (unpair); the
-  service name and the app's constant are pinned by a test.
-- Rollback: revoke "Manage device" (removes the service, keeps the device
-  managed), or unpair. If the service cannot be installed, the app logs the
-  reason and keeps the child-process model.
+  unregistered (explicit teardown/unpair) and before agent files are deleted
+  (unpair); the service name and the app's constant are pinned by a test.
+- Rollback: revoke "Manage device" (withdraws backend consent, keeps the device
+  connected and the elevation layer installed for prompt-free re-grant), or
+  unpair (removes the service). If the service cannot be installed, the app
+  logs the reason and keeps the child-process model.
 
 ### Upgrade note (IPC token)
 

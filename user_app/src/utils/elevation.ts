@@ -3,9 +3,9 @@ import { updatePermissions } from '../services/api'
 /**
  * Apply a permission patch and, when requested on a real desktop device,
  * install OS elevation immediately afterwards. The grant is committed first so
- * the agent's periodic elevation sync does not tear the helper down while the
- * installer is running. If elevation installation fails, the grant is rolled
- * back so consent never outlives a failed install.
+ * the backend consent and the one-time installer flow stay ordered; repeated
+ * grants reuse the locally remembered approval. If elevation installation
+ * fails, the grant is rolled back so consent never outlives a failed install.
  */
 export async function applyPermissionsWithElevation({
   deviceId,

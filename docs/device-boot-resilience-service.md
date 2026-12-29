@@ -84,10 +84,12 @@ This is the single authority and is **unchanged** by the service model:
   child (app), an ungranted command is refused the same way.
 - Commands routed to the app over IPC have already passed that gate, so the app
   only ever receives owner-granted commands.
-- `sync_os_elevation` provisions the `homepot-ctl` allowlist while `root_access`
-  is granted and tears it down when revoked. Under the service the agent is
-  already SYSTEM, so the `homepot-ctl` hop is redundant, but the permission gate
-  and the owner's toggle remain the authority.
+- `sync_os_elevation` repairs the `homepot-ctl` allowlist while `root_access`
+  is granted and retains the installed elevation layer and service when
+  revoked so the device stays connected and a later grant needs no second OS
+  prompt. Under the service the agent is already SYSTEM, so the `homepot-ctl`
+  hop is redundant, but the permission gate and the owner's toggle remain the
+  authority and refuse Manage commands while the grant is absent.
 
 Elevated access therefore still requires the owner's **Manage** grant. Running
 the agent as a SYSTEM service widens the *transport* (the agent can run granted
@@ -160,11 +162,14 @@ The app calls them the same way the agent calls the helper: write
   device, and the owner's **Manage** grant (managed elevation provisioned), and
   it writes the service-mode config *before* starting the service so the agent
   reads the right IPC token at boot.
-- **On "Manage device" revoked** (`elevation:deprovision`) the service is
-  removed first — otherwise unregistering the elevation task would leave a
-  SYSTEM service nobody can stop. Remote Manage revocation also removes the
-  service registration and stops it from the agent's elevation reconcile
-  (`deprovision_elevation`), so no SYSTEM service survives a revoke.
+- **On "Manage device" revoked** the app commits only the backend
+  `root_access: false` change. The service, scheduled task, and elevation
+  helper stay installed so the device remains enrolled and connected; the
+  backend permission gate refuses Manage commands until access is granted
+  again, and a later grant reuses the locally remembered approval without
+  another UAC prompt. Explicit teardown (`elevation:deprovision`) removes the
+  service first, then the elevation layer, and resumes the unprivileged child
+  agent.
 - **On unpair** (`agent:cleanup`) the service is removed before the agent files
   are deleted, so it cannot restart an agent for a device that was just removed.
 
@@ -261,12 +266,14 @@ macOS uses the same service-mode command protocol without pywin32: a root
   The app executor adds macOS handling for `lock_screen` and POSIX
   `stop_program`.
 - **Lifecycle:** the job is installed when Manage is granted (and re-checked at
-  app launch), removed first on unpair or Manage revoke, stopped before
-  updates, and woken after sleep/network changes through
-  `sudo -n homepot-ctl wake-agent-service` (launchd PID → `SIGUSR1`).
-  `homepot-ctl deprovision` removes the Darwin plist and boots out the job as
-  part of elevation teardown so remote Manage revocation also stops the root
-  daemon; the app then resumes the child agent because credentials remain.
+  app launch), stopped before updates, and woken after sleep/network changes
+  through `sudo -n homepot-ctl wake-agent-service` (launchd PID → `SIGUSR1`).
+  Revoking Manage updates backend consent only and retains the job, helper, and
+  drop-in so the device stays connected and re-grant reuses the remembered
+  approval without another admin prompt. Unpair or explicit teardown removes
+  the job; `homepot-ctl deprovision` removes the Darwin plist and boots out the
+  job as part of explicit elevation teardown, and the app then resumes the
+  child agent because credentials remain.
 - **Wake forwarding:** `wake-agent-service` sends `SIGUSR1` to the launchd job
   process (the supervisor). The supervisor installs a `SIGUSR1` handler and
   forwards the signal to the agent child, so the agent resets HTTP keep-alive
@@ -300,9 +307,10 @@ Linux uses the same service-mode protocol with a root systemd unit:
   own child, and drains the same IPC pending queue for app-executed commands.
 - **Lifecycle:** installed when Manage is granted (and re-checked at app
   launch), stopped before updates, woken with `sudo -n homepot-ctl
-  wake-agent-service` (signals the agent child with `SIGUSR1`), and removed
-  when Manage is revoked or the device is unpaired. The existing Linux XDG
-  autostart entry still starts the Electron tray UI at login.
+  wake-agent-service` (signals the agent child with `SIGUSR1`), and retained
+  when Manage is revoked so the device stays connected and re-grant needs no
+  second OS prompt. Unpair or explicit teardown removes it. The existing Linux
+  XDG autostart entry still starts the Electron tray UI at login.
 - **Logs:** systemd appends supervisor/agent stdout to
   `/var/log/homepot/agent-service.log`; `collect_support_bundle` includes it at
   `homepot_data/logs/agent-service.log` alongside the Homepot data directory.
@@ -316,8 +324,10 @@ Linux uses the same service-mode protocol with a root systemd unit:
    the device returns online.
 4. Launch the app after login; confirm service mode and only one agent/heartbeat
    stream.
-5. Revoke Manage or unpair; confirm the unit and copied agent directory are
-   removed (Manage revoke keeps the enrolment and resumes the child agent).
+5. Revoke Manage; confirm the device stays connected and Manage commands are
+   refused while the unit and copied agent directory remain. Then unpair or
+   explicitly deprovision; confirm the unit and copied agent directory are
+   removed and the child agent/model resumes as appropriate.
 6. On a source checkout or AppImage without Manage, the child-process model
    still works.
 
@@ -334,9 +344,11 @@ Linux uses the same service-mode protocol with a root systemd unit:
 5. Issue `notify_user`, `lock_screen`, `start_program`, `stop_program`,
    `update_app`, and `run_command_unprivileged`; the app executor handles them
    over IPC and the unprivileged shell runs as the logged-in user, not root.
-6. Revoke Manage or unpair; confirm the plist and job are removed before the
-   elevation helper is uninstalled and the child agent/model resumes as
-   appropriate.
+6. Revoke Manage; confirm the device stays connected and the backend refuses
+   Manage commands while the plist, job, and helper remain installed. Re-grant
+   Manage and confirm no second admin prompt appears. Then unpair or explicitly
+   deprovision; confirm the plist and job are removed before the elevation
+   helper is uninstalled and the child agent/model resumes as appropriate.
 7. On a source checkout (no packaged helper) the child-process model still
    works.
 

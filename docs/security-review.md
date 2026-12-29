@@ -74,7 +74,9 @@ protection, and CI/CD security.
   Ungranted commands are refused with an error.
 - **Elevation layer**: `homepot-ctl.ps1` provides scoped OS elevation
   (allowlist: restart, shutdown, exec). The allowlist is provisioned on
-  `root_access` grant and torn down on revoke (`sync_os_elevation`).
+  `root_access` grant and retained after a revoke (`sync_os_elevation`), while
+  the backend permission gate refuses Manage commands until access is granted
+  again.
 - **Windows service**: agent runs as SYSTEM (boot-time) but only executes
   commands the owner has granted. The app-side executor (IPC) handles
   `update_app`, `rollback_app`, `notify_user`, `lock_screen`,
