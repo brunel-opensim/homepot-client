@@ -6,5 +6,8 @@
   ],
   "ignoreBinaries": [
     "schtasks"
+  ],
+  "entry": [
+    "scripts/after-sign.cjs"
   ]
 }
