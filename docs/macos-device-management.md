@@ -150,6 +150,27 @@ covered by the `system/` target. These handlers are unit-tested for command
 construction; real-device launchd validation should be included in the next
 macOS test pass.
 
+### Telemetry and Live Logs (Windows parity)
+
+The macOS collectors in `command_poller.py` and `security_checks.py` mirror the
+Windows status/telemetry fields where macOS exposes them:
+
+| Field | macOS source | Notes |
+|-------|--------------|-------|
+| Network type | `route -n get default` interface mapped through `networksetup -listallhardwareports` | Reports `wifi`, `ethernet`, or `cellular`; no longer falls back to `net unknown` just because the removed `airport` CLI is missing |
+| SSID | `system_profiler SPAirPortDataType -json` (fallback `networksetup -getairportnetwork <iface>`) | Omitted when macOS redacts it as `<redacted>` without Location Services authorization; the Live Logs line shows `net wifi` without an SSID |
+| Wi-Fi RSSI and link rate | `system_profiler SPAirPortDataType -json` (`spairport_signal_noise`, `spairport_network_rate`) | Legacy `airport -I` remains a fallback on older macOS releases |
+| Wi-Fi band and channel | `spairport_current_network_information.spairport_network_channel` (for example `40 (5GHz, 160MHz)`) | Populates `wifi_band` / `wifi_channel` in telemetry `extra_metrics` |
+| CPU speed | `psutil` / `sysctl hw.cpufrequency` on Intel; `powermetrics --samplers cpu_power -n 1 -i 100` on Apple Silicon | `powermetrics` requires root; the packaged LaunchDaemon service runs as root. Unprivileged runs omit the value instead of blocking |
+| Battery charge and health | `psutil` charge; `ioreg AppleSmartBattery` for state-of-health and cycle count | On Apple Silicon, top-level `MaxCapacity` is a percentage (`100`), not mAh; health uses `AppleRawMaxCapacity` / `NominalChargeCapacity` / `FullChargeCapacity` against `DesignCapacity` |
+| CPU / system temperature | Optional `osx-cpu-temp` utility | No usable non-interactive sensor CLI on Apple Silicon; omitted from Live Logs rather than reported as zero |
+
+The same collectors feed `build_status_report()` / `_report_status_to_live_logs()`
+and the telemetry loop. Unit coverage lives in
+`backend/tests/test_agent_command_polling.py` (`TestMacOSCollectors`) and
+`backend/tests/test_security_checks.py`, using both pure parsers and live
+`system_profiler` / `ioreg` / `powermetrics` output samples.
+
 ### Remote Access (Direct Connect)
 
 The Dashboard's Direct Connect widget opens a remote terminal to the device.
