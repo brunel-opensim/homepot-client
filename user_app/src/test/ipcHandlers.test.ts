@@ -563,6 +563,31 @@ describe('elevation IPC handlers', () => {
     expect(mocks.startAgentProcess).toHaveBeenCalledTimes(1)
   })
 
+  it('removes the service before elevation teardown and resumes the child last', async () => {
+    const order: string[] = []
+    mocks.removeAgentService.mockImplementation(async () => {
+      order.push('remove-service')
+      return true
+    })
+    mocks.deprovisionManagedElevation.mockImplementation(async () => {
+      order.push('deprovision-elevation')
+      return { deprovisioned: true, reason: null }
+    })
+    mocks.readCredentialsFile.mockReturnValue({
+      device_id: 'dev-1',
+      api_key: 'key',
+      enrollment_method: 'self-enrolled',
+    })
+    mocks.startAgentProcess.mockImplementation(() => {
+      order.push('start-child')
+      return true
+    })
+
+    await invoke('elevation:deprovision')
+
+    expect(order).toEqual(['remove-service', 'deprovision-elevation', 'start-child'])
+  })
+
   it('does not restart the child agent for emulated or unprovisioned devices', async () => {
     mocks.removeAgentService.mockResolvedValue(false)
     mocks.deprovisionManagedElevation.mockResolvedValue({

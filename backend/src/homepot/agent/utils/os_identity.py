@@ -51,6 +51,45 @@ def is_android() -> bool:
         return False
 
 
+def is_windows() -> bool:
+    """Return True when the host is a Windows device."""
+    system = platform.system().strip().lower()
+    return os.name == "nt" or system in ("windows", "win32", "win64", "nt")
+
+
+def is_macos() -> bool:
+    """Return True when the host is a macOS device."""
+    return platform.system().strip().lower() == "darwin"
+
+
+def is_linux() -> bool:
+    """Return True when the host reports Linux.
+
+    Android can also report ``platform.system() == "Linux"``. Callers that
+    distinguish Android from Linux must check :func:`is_android` first; use
+    :func:`host_os_family` when they want the canonical four-way family.
+    """
+    return platform.system().strip().lower() == "linux"
+
+
+def host_os_family() -> Optional[str]:
+    """Return the canonical host OS family, or ``None`` when unknown.
+
+    The returned value is one of ``windows``, ``macos``, ``linux``, or
+    ``android``. Unknown platforms return ``None`` so command OS-support
+    checks fail closed.
+    """
+    if is_android():
+        return "android"
+    if is_windows():
+        return "windows"
+    if is_macos():
+        return "macos"
+    if is_linux():
+        return "linux"
+    return None
+
+
 def _normalise_android_version(raw: Optional[str]) -> Optional[str]:
     """Return a trimmed version string without a leading ``Android`` prefix."""
     if not raw:

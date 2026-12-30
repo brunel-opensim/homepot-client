@@ -98,6 +98,16 @@ chars) and the command blocks sit near the end of the block list, so under a
 tight budget the summaries can be trimmed. The `get_command` tool is the
 reliable path to full detail.
 
+## Cross-OS payload audit
+
+Audited against `command_poller.py` handlers and `emulators/pos_engine.py` for common commands. Shapes are aligned across Windows, macOS, Linux, and Android with these documented notes:
+
+- Envelope: every handler returns `{status, result}`; `command_executed` is attached by `process_command` on the agent and by the emulator result wrapper. Android deferred `update_app`/`rollback_app` uses `status: "sent"` with `deferred: true` and `{message}` until the terminal result is written.
+- Failures: real-agent failures set `error`; emulator failures also carry legacy `summary`/`message` for frontend compatibility. Shell commands return `failed` with `exit_code`/`stdout`/`stderr`/`truncated` and no `error`, matching the emulator.
+- `lock_screen` audit text matches the executed OS command: `rundll32.exe user32.dll,LockWorkStation` on Windows, `pmset displaysleepnow` on macOS, `loginctl lock-session` on Linux, and DevicePolicyManager `lockNow()` on Android.
+- Unsupported `list_installed_programs` on macOS/Linux fails with `program listing is only available on Windows and Android` in both the agent and emulator, consistent with `COMMAND_OS_SUPPORT`.
+- Structured lists (`processes`, `connections`, `drives`, `sessions`, `events`, `programs`, `entries`) use the same per-row field names across OSes; per-OS detail values (paths, service managers, registry/launcher entries) intentionally differ and are covered by emulator parity tests.
+
 ## Validation checklist
 
 For each command type exercised on a real device, confirm:

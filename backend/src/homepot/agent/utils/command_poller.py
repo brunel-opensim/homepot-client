@@ -37,7 +37,13 @@ from homepot.agent.utils import elevation as elevation_util
 from homepot.agent.utils.command_support import command_os_support_error
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
-from homepot.agent.utils.os_identity import is_android
+from homepot.agent.utils.os_identity import (
+    host_os_family,
+    is_android,
+    is_linux,
+    is_macos,
+    is_windows,
+)
 from homepot.agent.utils.timeouts import agent_timeout
 
 ANDROID_MANAGE_ACCESS_COMMANDS = _command_support.ANDROID_MANAGE_ACCESS_COMMANDS
@@ -292,14 +298,13 @@ def _current_os_family() -> Optional[str]:
         return "android"
     if _is_windows_platform():
         return "windows"
-    system = platform.system().lower()
-    if system == "darwin":
+    if _is_macos_platform():
         return "macos"
-    if system == "linux":
+    if _is_linux_platform():
         return "linux"
-    if system in ("windows", "win32", "win64", "nt"):
-        return "windows"
-    return None
+    # Preserve a platform.system fallback when a test/override patches only
+    # one of the local helpers above.
+    return host_os_family()
 
 
 def _check_permission(
@@ -344,14 +349,24 @@ def _elevation_prefix() -> List[str]:
     ``run_script``, ``restart`` and ``shutdown`` all use this so they work on
     both families.
     """
-    if os.name == "nt" or platform.system().lower() == "windows":
+    if _is_windows_platform():
         return []
     return ["sudo", "-n", "--"]
 
 
 def _is_windows_platform() -> bool:
     """Return True when the host is a Windows device (no POSIX elevation)."""
-    return os.name == "nt" or platform.system().lower() == "windows"
+    return is_windows()
+
+
+def _is_macos_platform() -> bool:
+    """Return True when the host is a macOS device."""
+    return is_macos()
+
+
+def _is_linux_platform() -> bool:
+    """Return True when the host reports Linux (check Android first)."""
+    return is_linux()
 
 
 def _resolve_winget_path() -> Optional[str]:
@@ -400,7 +415,7 @@ def _resolve_winget_path() -> Optional[str]:
 
 def _shell_for_scripts() -> List[str]:
     """Return the argv for a script interpreter on the current platform."""
-    if os.name == "nt" or platform.system().lower() == "windows":
+    if _is_windows_platform():
         return ["powershell", "-NoProfile", "-NonInteractive", "-Command", "-"]
     return ["/bin/sh", "-s"]
 
@@ -574,7 +589,8 @@ def _running_as_privileged_service_account() -> bool:
     if geteuid is not None and geteuid() == 0:
         return True
     return (
-        os.name == "nt" and os.environ.get("USERNAME", "").strip().lower() == "system"
+        _is_windows_platform()
+        and os.environ.get("USERNAME", "").strip().lower() == "system"
     )
 
 
@@ -932,7 +948,7 @@ def _run_tail_system_log(data: Dict[str, Any]) -> Dict[str, Any]:
 
     if _is_windows_platform():
         return _tail_windows_event_log(lines)
-    if platform.system() == "Darwin":
+    if _is_macos_platform():
         return _tail_macos_log(lines)
     return _tail_linux_log(lines)
 
@@ -2310,7 +2326,7 @@ def _run_collect_support_bundle(data: Dict[str, Any]) -> Dict[str, Any]:
 
             if _is_macos_platform():
                 _collect_macos_service_log(tmp_dir)
-            elif not is_android() and platform.system().lower() == "linux":
+            elif not is_android() and _is_linux_platform():
                 _collect_linux_service_log(tmp_dir)
 
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -2464,7 +2480,7 @@ def _run_lock_screen(data: Dict[str, Any]) -> Dict[str, Any]:
         return _run_android_device_action("lock_screen", "lock screen")
     if _is_windows_platform():
         argv = ["rundll32.exe", "user32.dll,LockWorkStation"]
-    elif platform.system() == "Darwin":
+    elif _is_macos_platform():
         argv = ["pmset", "displaysleepnow"]
     else:
         argv = ["loginctl", "lock-session"]
@@ -3342,7 +3358,14 @@ def _apply_config(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     new_config = payload if isinstance(payload, dict) else {}
     if is_android():
         return _apply_config_android(new_config)
-    platform_name = platform.system().lower()
+    if _is_windows_platform():
+        platform_name = "windows"
+    elif _is_macos_platform():
+        platform_name = "darwin"
+    elif _is_linux_platform():
+        platform_name = "linux"
+    else:
+        platform_name = platform.system().lower()
     appliers = _config_appliers(platform_name)
 
     applied_keys: List[str] = []
@@ -3441,7 +3464,7 @@ def _system_control(command_type: str) -> Dict[str, Any]:
                 )
             },
         }
-    if os.name == "nt" or platform.system().lower() == "windows":
+    if _is_windows_platform():
         # On Windows, check if the elevation helper is available
         elevated_argv = elevation_util.elevated_command_argv(command_type)
         if elevation_util.is_elevation_supported():
@@ -3592,7 +3615,7 @@ def _run_winget_program(command_type: str, data: Dict[str, Any]) -> Dict[str, An
                 "result": {"error": "Invalid package id"},
             }
 
-    if os.name == "nt":
+    if _is_windows_platform():
         try:
             if elevation_util.is_windows_task_stale():
                 return {
@@ -3746,7 +3769,7 @@ def _run_bootstrap_winget(data: Dict[str, Any]) -> Dict[str, Any]:
     # never answer. Surface this immediately instead of timing out. An
     # unreadable action is not treated as stale, so a working task is never
     # blocked by a detection glitch.
-    if os.name == "nt":
+    if _is_windows_platform():
         try:
             if elevation_util.is_windows_task_stale():
                 return {
@@ -3897,7 +3920,9 @@ def _run_list_installed_programs() -> Dict[str, Any]:
     if not _is_windows_platform():
         return {
             "status": "failed",
-            "result": {"error": "program listing is only available on Windows"},
+            "result": {
+                "error": "program listing is only available on Windows and Android"
+            },
         }
 
     script = (
@@ -4111,7 +4136,7 @@ def _parse_program_args(value: Any) -> List[str]:
         return [str(v) for v in value]
     if isinstance(value, str):
         try:
-            if platform.system() == "Windows":
+            if _is_windows_platform():
                 return shlex.split(value, posix=False)
             return shlex.split(value)
         except ValueError:
@@ -4957,7 +4982,7 @@ def get_cpu_speed() -> Optional[float]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "linux":
+    elif _is_linux_platform():
         try:
             with open("/proc/cpuinfo") as fh:
                 for line in fh:
@@ -4972,7 +4997,7 @@ def get_cpu_speed() -> Optional[float]:
         except (OSError, ValueError):
             pass
 
-    elif platform.system().lower() == "darwin":
+    elif _is_macos_platform():
         try:
             out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
                 ["sysctl", "-n", "hw.cpufrequency"],
@@ -5049,7 +5074,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "linux":
+    elif _is_linux_platform():
         # Try /sys first (kHz -> MHz)
         try:
             with open("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") as fh:
@@ -5080,7 +5105,7 @@ def get_cpu_max_speed_mhz() -> Optional[float]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "darwin":
+    elif _is_macos_platform():
         try:
             out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
                 ["sysctl", "-n", "hw.cpufrequency_max"],
@@ -5191,7 +5216,7 @@ def get_device_temperature() -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "linux":
+    elif _is_linux_platform():
         # Linux: read from /sys/class/thermal
         try:
             import glob as _glob
@@ -5230,7 +5255,7 @@ def get_device_temperature() -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "darwin":
+    elif _is_macos_platform():
         # macOS: try osx-cpu-temp or powermetrics (requires sudo)
         try:
             out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
@@ -5349,7 +5374,7 @@ def get_network_connection_info() -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "darwin":
+    elif _is_macos_platform():
         # macOS: identify the interface carrying the default route, then map
         # it to a hardware port (Wi-Fi vs Ethernet). The old `airport` CLI is
         # gone on modern macOS, so Wi-Fi details come from system_profiler.
@@ -5419,7 +5444,7 @@ def get_network_connection_info() -> Dict[str, Any]:
                 info["ssid"] = ssid
             return info
 
-    elif platform.system().lower() == "linux":
+    elif _is_linux_platform():
         # Linux: try iwgetid for Wi-Fi
         try:
             out = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
@@ -5641,11 +5666,6 @@ def _sysfs_int(path: Path) -> Optional[int]:
         return None
 
 
-def _is_macos_platform() -> bool:
-    """Return True when the host is macOS."""
-    return platform.system().lower() == "darwin"
-
-
 @_ttl_cache
 def get_wifi_signal_info() -> Dict[str, Any]:
     """Return Wi-Fi signal strength and negotiated link rate (best-effort).
@@ -5687,7 +5707,7 @@ def get_wifi_signal_info() -> Dict[str, Any]:
         except Exception:  # noqa: BLE001
             pass
 
-    elif platform.system().lower() == "darwin":
+    elif _is_macos_platform():
         airport_info = _macos_airport_info()
         info["signal_dbm"] = airport_info.get("signal_dbm")
         info["link_rate_mbps"] = airport_info.get("link_rate_mbps")
@@ -5986,11 +6006,11 @@ def _describe_executed_command(
     if command_type == "lock_screen":
         if android:
             return "DevicePolicyManager.lockNow() (Android device admin)"
-        return (
-            "rundll32.exe user32.dll,LockWorkStation"
-            if windows
-            else "loginctl lock-session"
-        )
+        if windows:
+            return "rundll32.exe user32.dll,LockWorkStation"
+        if macos:
+            return "pmset displaysleepnow"
+        return "loginctl lock-session"
 
     if command_type == "notify_user":
         message = str(data.get("message", ""))

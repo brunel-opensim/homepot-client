@@ -1580,7 +1580,7 @@ def test_list_installed_programs_per_os_shapes():
         )
         assert result["status"] == "failed"
         assert result["result"]["error"] == (
-            "program listing is only available on Windows"
+            "program listing is only available on Windows and Android"
         )
         assert result["result"]["command_executed"] == "list installed programs"
 
@@ -1978,6 +1978,11 @@ def test_ping_and_command_executed_alignment():
     for command_type, payload, expected in cases:
         result = eng._simulate_command_result(command_type, payload=payload)
         assert result["result"]["command_executed"] == expected
+
+    macos = _engine_for("macOS 14")
+    mac_lock = macos._simulate_command_result("lock_screen", payload={"data": {}})
+    assert mac_lock["status"] == "completed"
+    assert mac_lock["result"]["command_executed"] == "pmset displaysleepnow"
 
     windows = _engine_for("Windows 11")
     install = windows._simulate_command_result(

@@ -37,13 +37,12 @@ are redirected via ``HOMEPOT_ELEVATION_ROOT`` in tests so nothing touches
 import json
 import logging
 import os
-import platform
 import subprocess  # noqa: S404 - fixed argv list, no shell
 import time
 from typing import Any, Dict, Optional
 import uuid
 
-from homepot.agent.utils.os_identity import is_android
+from homepot.agent.utils.os_identity import host_os_family, is_android, is_windows
 from homepot.agent.utils.timeouts import agent_timeout
 
 logger = logging.getLogger(__name__)
@@ -73,7 +72,7 @@ def elevation_root() -> str:
     env_root = os.environ.get(ELEVATION_ROOT_ENV)
     if env_root:
         return env_root
-    if os.name == "nt":
+    if is_windows():
         # On Windows, use ProgramData (typically C:\\ProgramData)
         program_data = os.environ.get("PROGRAMDATA", "C:\\ProgramData")
         return os.path.join(program_data, "Homepot")
@@ -86,7 +85,7 @@ def ctl_path() -> str:
     if env_path:
         return env_path
     root = elevation_root()
-    if os.name == "nt":
+    if is_windows():
         return os.path.join(root, "homepot-ctl.ps1")
     return os.path.join(root, "homepot-ctl")
 
@@ -94,7 +93,7 @@ def ctl_path() -> str:
 def dropin_path() -> str:
     """Return the path of the scoped sudoers drop-in file (POSIX) or task marker (Windows)."""
     root = os.environ.get(ELEVATION_ROOT_ENV)
-    if os.name == "nt":
+    if is_windows():
         if root:
             return os.path.join(root, "elevation_installed.marker")
         program_data = os.environ.get("PROGRAMDATA", "C:\\ProgramData")
@@ -107,7 +106,7 @@ def dropin_path() -> str:
 def allowlist_path() -> str:
     """Return the path of the root-owned allowlist file."""
     root = os.environ.get(ELEVATION_ROOT_ENV)
-    if os.name == "nt":
+    if is_windows():
         if root:
             return os.path.join(root, "allowlist.json")
         program_data = os.environ.get("PROGRAMDATA", "C:\\ProgramData")
@@ -121,7 +120,7 @@ def is_elevation_supported() -> bool:
     """Whether this platform can host the scoped elevation layer."""
     if is_android():
         return False
-    return platform.system().lower() in SUPPORTED_PLATFORMS
+    return host_os_family() in ("windows", "macos", "linux")
 
 
 def is_elevation_installed() -> bool:
@@ -131,7 +130,7 @@ def is_elevation_installed() -> bool:
 
 def is_provisioned() -> bool:
     """Whether the scoped sudoers drop-in or scheduled task marker exists."""
-    if os.name == "nt":
+    if is_windows():
         # On Windows, check for the scheduled task or marker file
         try:
             result = subprocess.run(  # noqa: S603, S607
@@ -163,7 +162,7 @@ def elevation_status() -> Dict[str, Any]:
 
 def _run_ctl(argv: list[str]) -> Dict[str, Any]:
     """Run ``sudo -n homepot-ctl <...>`` (POSIX) or ``powershell <script>`` (Windows)."""
-    if os.name == "nt":
+    if is_windows():
         # On Windows, execute the PowerShell helper directly
         ctl = ctl_path()
         if not os.path.isfile(ctl):
@@ -229,7 +228,7 @@ def provision_elevation() -> Dict[str, Any]:
         return {"provisioned": False, "reason": "not_installed"}
     if not is_provisioned():
         return {"provisioned": False, "reason": "reinstall_required"}
-    if os.name == "nt":
+    if is_windows():
         # On Windows, provision is a no-op if the task exists; just ensure
         # the allowlist file is in place.
         _ensure_windows_allowlist()
@@ -266,7 +265,7 @@ def deprovision_elevation() -> bool:
         return True
     if not is_elevation_installed():
         return True
-    if os.name == "nt":
+    if is_windows():
         # On Windows, remove the scheduled task and marker file
         try:
             subprocess.run(  # noqa: S603, S607
@@ -336,7 +335,7 @@ def sync_os_elevation(permissions: Optional[Dict[str, bool]]) -> None:
                 "Elevation not provisioned while root_access granted; app must run installer"
             )
             return
-        if os.name == "nt" and is_windows_task_stale():
+        if is_windows() and is_windows_task_stale():
             # The task exists but runs an action from an older release, so
             # it never answers an elevation request. Only a fresh install
             # (re-running the installer) can repair it; the User App does
@@ -364,7 +363,7 @@ def elevated_command_argv(command_type: str) -> Optional[list[str]]:
         return None
     if not is_elevation_installed():
         return None
-    if os.name == "nt":
+    if is_windows():
         # On Windows, execute the PowerShell helper directly (it runs via
         # the scheduled task or the elevated service context).
         return [
@@ -395,7 +394,7 @@ def elevated_exec_argv() -> Optional[list[str]]:
         return None
     if not is_elevation_installed():
         return None
-    if os.name == "nt":
+    if is_windows():
         return [
             "powershell",
             "-NoProfile",
@@ -445,7 +444,7 @@ def _windows_task_arguments() -> Optional[str]:
     Returns None when the task or its arguments cannot be read, so the caller
     can treat the state as unknown instead of guessing.
     """
-    if os.name != "nt":
+    if not is_windows():
         return None
     script = (
         f"$t = Get-ScheduledTask -TaskName '{WINDOWS_TASK_NAME}' "
@@ -488,7 +487,7 @@ def windows_task_state() -> Dict[str, Any]:
     long timeout — but only when the action can actually be read.
     """
     state: Dict[str, Any] = {"registered": False, "action": "", "current": None}
-    if os.name != "nt":
+    if not is_windows():
         return state
     try:
         result = subprocess.run(  # noqa: S603, S607 - fixed argv, no shell
@@ -555,7 +554,7 @@ def run_elevated(
     if not is_elevation_installed():
         return {"ok": False, "error": "elevation helper is not installed"}
 
-    if os.name != "nt":
+    if not is_windows():
         argv = ["sudo", "-n", ctl_path(), "run", op]
         try:
             completed = subprocess.run(  # noqa: S603 - fixed argv, no shell

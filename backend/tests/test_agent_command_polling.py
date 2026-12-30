@@ -391,6 +391,23 @@ def test_preview_command_uses_target_os_family_without_executing():
     """Pre-execution preview reuses the audit mapping for the device's OS."""
     from homepot.agent.utils.command_poller import preview_command
 
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="windows")
+        == "rundll32.exe user32.dll,LockWorkStation"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="macos")
+        == "pmset displaysleepnow"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="linux")
+        == "loginctl lock-session"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="android")
+        == "DevicePolicyManager.lockNow() (Android device admin)"
+    )
+
     with patch("homepot.agent.utils.command_poller.subprocess.run") as run:
         assert (
             preview_command("restart", {"data": {}}, os_family="windows")
@@ -2405,6 +2422,7 @@ class TestBootstrapWingetScript:
         """Download/install runs only when winget is absent, without an early exit."""
         elev.is_elevation_installed.return_value = True
         elev.is_provisioned.return_value = True
+        elev.is_windows_task_stale.return_value = False
         elev.run_elevated.return_value = {
             "ok": True,
             "exit_code": 0,

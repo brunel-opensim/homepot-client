@@ -112,6 +112,45 @@ def test_ensure_os_details_preserves_non_android_host(
     assert os_identity.ensure_android_os_details(None) == "Darwin 24.6.0"
 
 
+def test_canonical_os_helpers_detect_host_families(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The canonical helpers map platform.system to the four agent families."""
+    cases = [
+        ("Windows", "nt", "windows", os_identity.is_windows, True),
+        ("Darwin", "posix", "macos", os_identity.is_macos, True),
+        ("Linux", "posix", "linux", os_identity.is_linux, True),
+    ]
+    for system, os_name, family, predicate, expected in cases:
+        monkeypatch.setattr(os_identity.platform, "system", lambda s=system: s)
+        monkeypatch.setattr(os_identity.os, "name", os_name)
+        assert predicate() is expected
+        assert os_identity.host_os_family() == family
+
+
+def test_host_os_family_checks_android_before_linux(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Android reports Linux but resolves to the Android family."""
+    monkeypatch.setattr(os_identity.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(os_identity.os, "name", "posix")
+    monkeypatch.setenv("ANDROID_DATA", "/data")
+    assert os_identity.is_linux() is True
+    assert os_identity.host_os_family() == "android"
+
+
+def test_host_os_family_unknown_platform_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unknown hosts return None so command OS-support checks fail closed."""
+    monkeypatch.setattr(os_identity.platform, "system", lambda: "Plan9")
+    monkeypatch.setattr(os_identity.os, "name", "posix")
+    assert os_identity.is_windows() is False
+    assert os_identity.is_macos() is False
+    assert os_identity.is_linux() is False
+    assert os_identity.host_os_family() is None
+
+
 def test_device_dna_reports_android_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     """Device DNA uses the Android-aware OS name and version."""
     monkeypatch.setattr(device_dna, "get_local_ip", lambda: "10.0.0.5")

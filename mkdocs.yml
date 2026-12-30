@@ -146,6 +146,9 @@ nav:
       - Platform Device Management:
           - macOS (Polling): macos-device-management.md
           - Windows (Push+Polling): windows-device-management.md
+          - Agent OS Alignment Review: agent-os-alignment-review.md
+          - Agent Supervisor Parity Checklist: agent-supervisor-parity-checklist.md
+          - Agent Command Routing Matrix: agent-command-routing-matrix.md
       - Unified Push Gateway:
           - Overview: push-notification.md
           - Payload Structure: push-notification-payloads.md
