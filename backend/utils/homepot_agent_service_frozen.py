@@ -16,6 +16,10 @@ service binary stays small (pywin32 + stdlib only).
 Crash recovery is delegated to the SCM: when the child exits unexpectedly the
 service exits non-zero so ``sc failure`` restarts it. A graceful stop (unpair,
 service stop) terminates the child and exits cleanly so it is not restarted.
+
+Windows has no POSIX ``SIGUSR1`` wake signal and this wrapper intentionally has
+no wake-forward path. The service-owned agent relies on its polling loops and
+the WNS push channel for wake and recovery after resume or network changes.
 """
 
 import json
@@ -64,11 +68,20 @@ _CLEAN_SHUTDOWN_MARKER = (
 _WAIT_POLL_MS = 1000
 
 # Hang detection: the agent emits ``__HOMEPOT_AGENT_ALIVE__`` to stdout every
-# watchdog_interval (default 10s).  If no heartbeat arrives for this long the
-# service kills the child so the SCM restarts it.
+# watchdog_interval (default 10s). Once the first marker is seen, if no
+# heartbeat arrives for this long the service kills the child so the SCM
+# restarts it. Older agents that never emit the marker are not killed (the same
+# first-marker gate as the POSIX supervisor).
 _HEARTBEAT_MARKER = "__HOMEPOT_AGENT_ALIVE__"
 _HEARTBEAT_TIMEOUT_S = 60  # ~6 missed heartbeats
-_HEARTBEAT_GRACE_S = 30  # grace before enabling detection (older agents)
+
+# Reserved agent exit code for remote unpair. Keep in sync with
+# UNPAIRED_EXIT_CODE in homepot.agent.utils.command_poller.
+_UNPAIRED_EXIT_CODE = 43
+
+# Grace before escalating child termination to kill. Keep aligned with
+# _SHUTDOWN_GRACE_S in homepot.agent.utils.service_supervisor.
+_SHUTDOWN_GRACE_S = 30
 
 # Machine-wide identity files written by the User App and the agent. A remote
 # unpair revokes the device credentials, so the service removes these itself:
@@ -242,10 +255,6 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
         # which the SCM rejects with ERROR_INVALID_DATA (13).
         self.ReportServiceStatus(state)
 
-    _HEARTBEAT_MARKER = "__HOMEPOT_AGENT_ALIVE__"
-    _HEARTBEAT_TIMEOUT_S = 60  # ~6 missed heartbeats at 10s interval
-    _HEARTBEAT_GRACE_S = 30  # grace before enabling hang detection
-
     def _run_agent(self) -> None:
         if not _agent_config_available():
             # The app regenerates the machine config on login. Exit cleanly
@@ -300,7 +309,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 # A remote unpair exits with a reserved code; that is a clean
                 # stop, not a crash, so exit 0 and let the SCM leave it stopped.
                 # (Keep in sync with UNPAIRED_EXIT_CODE in command_poller.py.)
-                if code == 43:
+                if code == _UNPAIRED_EXIT_CODE:
                     # The owner revoked the device: remove the machine-wide
                     # identity so the next app launch starts unpaired instead of
                     # retrying with dead credentials, and remove the service
@@ -331,10 +340,10 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
                 )
                 os._exit(1)  # noqa: S607 - trigger SCM restart-on-failure
 
-            # Hang detection: if the agent stops emitting heartbeats for too
-            # long, kill it so the SCM restarts it.  Only active after the
-            # grace period so older agent binaries that never emit the marker
-            # do not cause a restart loop.
+            # Hang detection: once the agent has emitted its first marker, kill
+            # it if heartbeats stop for too long so the SCM restarts it. There
+            # is no time-based grace timer: older agent binaries that never
+            # emit the marker are left alone (mirrors the POSIX supervisor).
             now = time.monotonic()
             if (
                 self._heartbeat_seen
@@ -375,7 +384,7 @@ class HomepotAgentService(win32serviceutil.ServiceFramework):
             except OSError:
                 pass
             try:
-                proc.wait(timeout=30)
+                proc.wait(timeout=_SHUTDOWN_GRACE_S)
             except subprocess.TimeoutExpired:
                 try:
                     proc.kill()

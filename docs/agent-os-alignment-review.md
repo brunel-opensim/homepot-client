@@ -1,8 +1,8 @@
 # Agent OS Alignment Review
 
-Status: Review (no runtime code changes)
+Status: Reference (drift follow-ups resolved; matrix maintenance ongoing)
 
-Reviewed: 2026-12-30 (against `main` after PR #1441, commit `25f13883`)
+Reviewed: 2026-12-30 (against `main` after PR #1442, commit `4ee14c32`)
 
 This document reviews how HOMEPOT device agents behave across Windows, macOS, Linux, and Android. It focuses on alignment: which behaviors must match across operating systems, which differences are intentional OS mechanisms, and where drift is likely.
 
@@ -58,7 +58,7 @@ These behaviors should remain the same across OSes unless an explicit product de
 | Runtime owner | Frozen agent supervised by Windows service (`HomepotAgent`) or child process in dev/app mode | Frozen agent supervised by LaunchDaemon (`com.homepot.agent.service`) or child process | Frozen agent supervised by systemd unit (`com.homepot.agent.service`) or child process | Embedded Python runtime started by Android host (`android_entry.py`) |
 | Supervisor | `backend/utils/homepot_agent_service_frozen.py` | `service_supervisor.py` via `--service-supervisor` | `service_supervisor.py` via `--service-supervisor` | Kotlin/native host supervises typed lifecycle result |
 | Elevation | Scheduled task `HOMEPOT-Elevation` + `%PROGRAMDATA%\Homepot\homepot-ctl.ps1` + `elevation_installed.marker`/`allowlist.json`; installer via UAC PowerShell | `homepot-ctl` (`/usr/local/homepot/homepot-ctl`) + `/etc/sudoers.d/homepot` + `/etc/homepot/allowlist.json` + LaunchDaemon integration; installer via `osascript` | Same POSIX `homepot-ctl` + sudoers drop-in + allowlist + systemd integration; installer via `pkexec` | No desktop elevation; Android permissions/device-admin/device-owner APIs |
-| Push/wake | WNS channel where configured; polling fallback | No WNS/FCM backend push channel; polling + optional MQTT wake listener + wake signal (`SIGUSR1` via `homepot-ctl wake-agent-service`) | Same as macOS | Native FCM/push token bridge |
+| Push/wake | WNS channel where configured; polling fallback; no POSIX `SIGUSR1` supervisor wake path | No WNS/FCM backend push channel; polling + optional MQTT wake listener + wake signal (`SIGUSR1` via `homepot-ctl wake-agent-service`) | Same as macOS | Native FCM/push token bridge |
 | Local IPC | Enabled in service mode (`ipc_enabled: true`, `command_consumer: "app"`) for app-owned commands (`update_app`, `rollback_app`, `notify_user`); disabled in child mode (stdout markers) | Same as Windows | Same as Windows | Disabled/not used |
 | Command execution | Windows APIs/PowerShell/commands; service/app split | macOS commands/helpers; service/app split | Linux commands/systemd/sysfs/journalctl/loginctl; service/app split | Android bridge/native actions |
 
@@ -99,14 +99,15 @@ These differences are acceptable when the command contract remains clear: permis
 
 - Distro variance: behavior depends on `systemctl`, `pkexec`, sudoers configuration and readability, `journalctl`, `loginctl`, shutdown binary locations, desktop session availability, and sysfs layouts.
 - AppImage persistence: Linux service health depends on the copied agent binary remaining valid under `/usr/local/homepot/agent-bin`.
-- POSIX supervisor is dual-platform but macOS-leaning in naming/comments: `service_supervisor.py` module and function docs still describe launchd/macOS runtime while the code handles Linux cleanup; future edits may accidentally treat it as macOS-only.
+- POSIX supervisor is shared by macOS and Linux; keep platform-specific cleanup and messages aligned when editing `service_supervisor.py`, which documents both the launchd and systemd roles.
 - Platform detection is consolidated through `os_identity.py` (`is_windows`, `is_macos`, `is_linux`, `host_os_family`); `command_poller.py` and `elevation.py` delegate to those helpers. Future OS checks should use the same helpers instead of inline `os.name` or `platform.system()` branches.
 
 ## Windows and macOS parity notes
 
 - Windows and macOS share the same core agent semantics as Linux, but their service wrappers are separate implementations (Windows SCM wrapper vs POSIX supervisor).
 - Windows service wrapper includes config-missing handling, heartbeat hang detection, clean-shutdown marker, unpair identity cleanup, and service registration cleanup (`sc.exe delete HomepotAgent` and removal of `agent-service.json`). This is conceptually aligned with POSIX supervisor but not code-shared.
-- Both wrappers exit cleanly when the agent config is missing instead of crash-looping. Both gate hang detection on receiving the first `__HOMEPOT_AGENT_ALIVE__` marker; the Windows wrapper defines `_HEARTBEAT_GRACE_S = 30` and comments mention a grace period, but the current code does not use a time-based grace timer (a drift risk to clean up).
+- Both wrappers exit cleanly when the agent config is missing instead of crash-looping. Both gate hang detection on receiving the first `__HOMEPOT_AGENT_ALIVE__` marker, so older agents that never emit markers are not restarted; there is no time-based grace timer.
+- Windows has no POSIX `SIGUSR1` wake signal; the Windows service wrapper intentionally has no wake-forward path and the service-owned agent relies on its polling loops and WNS push. macOS and Linux use `homepot-ctl wake-agent-service` through the POSIX service path.
 - macOS service model is closest to Linux because both use `service_supervisor.py`; main differences are LaunchDaemon plist/launchctl paths (`/Library/LaunchDaemons/com.homepot.agent.service.plist`) vs systemd paths (`/etc/systemd/system/com.homepot.agent.service`) and log locations (`/Library/Logs/Homepot/agent-service.log` vs `/var/log/homepot/agent-service.log`).
 - The Manage-revoke invariant is now aligned across desktop OSes; regressions are most likely to come from platform-specific service/elevation cleanup paths.
 
@@ -127,6 +128,7 @@ Status as of 2026-12-30:
 4. Document a command routing/privilege matrix for high-value commands (run command/script, restart/shutdown, update/rollback, support bundle, config/policy commands). (Done; see [Agent Command Routing and Privilege Matrix](agent-command-routing-matrix.md))
 5. Add/keep tests around the Manage-revoke invariant on every desktop OS path (backend reconcile, User App revoke, service retain/remove boundaries). (Done; parameterized backend reconcile tests across macOS/Linux/Windows plus User App teardown ordering test)
 6. Audit command result payload consistency for common commands across OSes. (Done; audited against [Device Command Results and Validation](device-command-results.md); fixed macOS `lock_screen` audit text and `list_installed_programs` unsupported-OS wording, added platform preview/emulator tests, and recorded notes in the results doc)
+7. Resolve the remaining supervisor parity drift items in [Agent Supervisor Parity Checklist](agent-supervisor-parity-checklist.md): removed the unused Windows grace constant, documented the dual-platform POSIX supervisor, documented Windows polling/WNS wake behavior, and guarded supervisor constants in contract tests. (Done)
 
 ## Evidence checked
 

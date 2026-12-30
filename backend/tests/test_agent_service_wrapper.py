@@ -101,7 +101,9 @@ def test_unpair_removes_service_registration_and_config():
     assert "def _remove_service_registration" in source
     assert '"sc.exe", "delete", "HomepotAgent"' in source
     assert "_SERVICE_CONFIG_PATH.unlink" in source
-    unpair_body = source[source.index("if code == 43:") : source.index("if code == 0:")]
+    unpair_body = source[
+        source.index("if code == _UNPAIRED_EXIT_CODE:") : source.index("if code == 0:")
+    ]
     assert "_remove_service_registration()" in unpair_body
     assert unpair_body.index("_clear_identity_files()") < unpair_body.index(
         "_remove_service_registration()"
@@ -217,8 +219,8 @@ def test_service_marks_clean_shutdown_before_terminating_agent():
 def test_service_spawns_agent_with_heartbeat_enabled():
     """The service must spawn the agent with HOMEPOT_AGENT_HEARTBEAT set.
 
-    Otherwise the hang-watcher has nothing to watch and would kill a healthy
-    agent after the grace period.
+    Otherwise the hang-watcher has nothing to watch and could not distinguish
+    a stuck agent from one that is still running.
     """
     source = _wrapper_source()
     assert "HOMEPOT_AGENT_HEARTBEAT" in source
@@ -234,4 +236,5 @@ def test_service_has_hang_detection():
     source = _wrapper_source()
     assert "_heartbeat_seen" in source
     assert "_HEARTBEAT_TIMEOUT_S" in source
+    assert "_HEARTBEAT_GRACE_S" not in source
     assert "os._exit(1)" in source

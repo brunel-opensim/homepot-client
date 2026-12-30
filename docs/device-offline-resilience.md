@@ -237,8 +237,8 @@ Implemented for desktop child agents (macOS/Linux, and POSIX loops):
   `request_push_wake()`, running the existing wake callback
   (`ResettableAsyncClient.reset_connections`) and waking heartbeat,
   command-poll, and retry-flush loops immediately.
-- Windows has no `SIGUSR1`; the service model and its push channel continue on
-  the existing path.
+- Windows has no `SIGUSR1`; the service-owned or child agent relies on its
+  polling loops and WNS push channel instead of app wake forwarding.
 
 ## Recommended resilience layers
 

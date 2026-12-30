@@ -503,7 +503,8 @@ export async function startDeviceAgentIfProvisioned(): Promise<void> {
  * On macOS/Linux the agent registers a SIGUSR1 handler that runs its wake
  * callback (resetting stale HTTP keep-alive connections) and wakes heartbeat,
  * command-poll, and retry-flush loops immediately. Windows has no SIGUSR1;
- * its service model handles local recovery separately.
+ * the service-owned or child agent relies on its polling loops and WNS push
+ * channel for wake and recovery after resume or network changes.
  */
 export function wakeAgent(reason: string): boolean {
   if (agentServiceRunning()) {

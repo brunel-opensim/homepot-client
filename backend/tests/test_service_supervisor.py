@@ -1,4 +1,4 @@
-"""Tests for the POSIX launchd service supervisor."""
+"""Tests for the POSIX service supervisor (macOS launchd and Linux systemd)."""
 
 import io
 from pathlib import Path
@@ -61,7 +61,7 @@ def _patch_popen(monkeypatch, child):
 
 
 def test_clean_exit_returns_zero_without_cleanup(monkeypatch, tmp_path):
-    """A clean agent exit (code 0) stops the launchd job cleanly."""
+    """A clean agent exit (code 0) stops the POSIX service job cleanly."""
     child = FakePopen(code=0)
     captured = _patch_popen(monkeypatch, child)
 
@@ -77,8 +77,8 @@ def test_clean_exit_returns_zero_without_cleanup(monkeypatch, tmp_path):
     assert not (tmp_path / "marker").exists()
 
 
-def test_nonzero_exit_requests_launchd_restart(monkeypatch, tmp_path):
-    """Crash and restart_agent exits return non-zero so launchd relaunches."""
+def test_nonzero_exit_requests_service_manager_restart(monkeypatch, tmp_path):
+    """Crash and restart_agent exits return non-zero so launchd/systemd relaunches."""
     for code in (1, 42):
         child = FakePopen(code=code)
         _patch_popen(monkeypatch, child)
@@ -152,7 +152,7 @@ def test_unpaired_exit_clears_identity_and_exits_cleanly(monkeypatch, tmp_path):
 
 
 def test_missing_config_exits_cleanly_without_spawning(monkeypatch, tmp_path):
-    """A missing config waits for the app instead of crash-looping launchd."""
+    """A missing config waits for the app instead of crash-looping the service."""
 
     def fail_if_called(*_args, **_kwargs):
         raise AssertionError("supervisor should not spawn without a config")
@@ -170,7 +170,7 @@ def test_missing_config_exits_cleanly_without_spawning(monkeypatch, tmp_path):
 
 
 def test_stop_event_marks_clean_shutdown_and_terminates_child(monkeypatch, tmp_path):
-    """A launchd SIGTERM stops the child gracefully with a clean marker."""
+    """A POSIX service stop terminates the child gracefully with a clean marker."""
     child = FakePopen(code=None)
     _patch_popen(monkeypatch, child)
     marker = tmp_path / "clean-shutdown.marker"
@@ -284,7 +284,7 @@ def test_missing_heartbeat_restarts_hung_agent(monkeypatch, tmp_path):
 
 
 def test_spawn_failure_returns_nonzero(monkeypatch, tmp_path):
-    """A missing/unexecutable agent binary is reported to launchd."""
+    """A missing/unexecutable agent binary is reported to the service manager."""
 
     def broken_popen(*_args, **_kwargs):
         raise OSError("no such binary")

@@ -21,14 +21,14 @@ Agent core contracts live in `backend/src/homepot/agent/real_device_agent.py` an
 | Child heartbeat env | Spawn agent with `HOMEPOT_AGENT_HEARTBEAT=1` | Yes | Yes | Yes |
 | Heartbeat marker | Recognize `__HOMEPOT_AGENT_ALIVE__` on child stdout | Yes | Yes | Yes |
 | Hang timeout | Kill/terminate child after 60s without marker for the OS supervisor to restart it | 60s; restart via `os._exit(1)` and SCM failure actions | 60s; return 1 so launchd relaunches | 60s; return 1 so systemd restarts |
-| Hang grace | Avoid restarting older agents that never emit markers | Gated on `_heartbeat_seen`; `_HEARTBEAT_GRACE_S = 30` is defined but unused | Gated on first marker (`seen`) | Gated on first marker (`seen`) |
+| Hang gating | Avoid restarting older agents that never emit markers | Gated on first marker (`_heartbeat_seen`); no time-based grace timer | Gated on first marker (`seen`) | Gated on first marker (`seen`) |
 | Restart (`restart_agent`, exit 42) | Treat as non-clean exit so OS supervisor restarts | Non-zero exit (`os._exit(1)`) | Return 1 | Return 1 |
 | Clean exit (code 0) | Stop cleanly without restart | Service returns from run loop | Return 0 | Return 0 |
 | Remote unpair (code 43) | Clean up local identity/service artifacts and exit cleanly so no restart loop occurs | Clears known ProgramData identity files, deletes `HomepotAgent` registration, removes `agent-service.json`, exits cleanly | Clears known POSIX identity files, removes LaunchDaemon plist, returns 0 | Clears known POSIX identity files, removes systemd unit/symlink and `/usr/local/homepot/agent-bin`, attempts plist removal (no-op), returns 0 |
 | Clean-shutdown marker | Intentional stop writes `clean-shutdown.marker` before terminating child | Writes `%PROGRAMDATA%\Homepot\clean-shutdown.marker` on SCM stop/shutdown/preshutdown | Writes configured path or `Path.home()/Homepot/clean-shutdown.marker` | Same as macOS |
 | Stop handling | Stop child gracefully with 30s grace, then force kill | SCM stop/shutdown/preshutdown signals shutdown event, writes marker, terminates child (30s wait then kill) | SIGTERM/SIGINT sets stop event, writes marker, terminates child (30s wait then kill) | Same as macOS |
 | Missing config | Exit cleanly without spawning or crash-looping | Checks `HOMEPOT_AGENT_CONFIG` or `%PROGRAMDATA%\Homepot\agent\agent-config.json` | Returns 0 when resolved `HOMEPOT_AGENT_CONFIG`/argument path is missing | Same as macOS |
-| Wake forwarding | Forward wake signals to the running agent child | No supervisor wake-forward path; relies on polling/WNS | SIGUSR1 handled by supervisor and forwarded to child; app uses `homepot-ctl wake-agent-service` | Same as macOS |
+| Wake forwarding | Forward wake signals to the running agent child | Intentional: no SIGUSR1/wake-forward path; service-owned agent relies on polling loops and WNS push | SIGUSR1 handled by supervisor and forwarded to child; app uses `homepot-ctl wake-agent-service` | Same as macOS |
 | Log location | Root-owned service log | Windows Event Log (service wrapper/SYSTEM) | `/Library/Logs/Homepot/agent-service.log` | `/var/log/homepot/agent-service.log` |
 | Service stop before update | Stop without unregistering so service returns at next boot/app launch | `homepot-ctl.ps1` `stop-agent-service` | `homepot-ctl` `stop-agent-service` | `homepot-ctl` `stop-agent-service` (`systemctl stop`) |
 
@@ -50,7 +50,7 @@ Useful regression tests:
 - `backend/tests/test_agent_service_wrapper.py` — Windows wrapper contracts, including Manage revoke stop not treated as remote unpair.
 - `backend/tests/test_agent_elevation.py` — `sync_os_elevation` retention on revoke and explicit deprovision.
 - `backend/tests/test_service_supervisor.py` — POSIX supervisor 42/43, clean marker, config missing, hang, wake, Linux/macOS cleanup.
-- `backend/tests/test_agent_supervisor_contract.py` — Electron/Python marker and exit-code literals stay in sync.
+- `backend/tests/test_agent_supervisor_contract.py` — Electron/Python marker and exit-code literals plus POSIX/Windows supervisor constants stay in sync.
 
 ## Review checklist for supervisor or lifecycle changes
 
@@ -61,9 +61,9 @@ Useful regression tests:
 5. Does any cleanup path risk running on Manage revoke? It must only run on explicit teardown, unpair, or service update.
 6. Update the matrix in [Agent OS Alignment Review](agent-os-alignment-review.md) if a "must-match" behavior or an intentional OS mechanism changes.
 
-## Known drift items to clean up later
+## Resolved drift follow-ups
 
-- `backend/utils/homepot_agent_service_frozen.py` defines `_HEARTBEAT_GRACE_S = 30` and comments describe a grace period, but the code currently gates hang detection on `_heartbeat_seen` instead. Decide whether to implement a time-based grace period or remove the unused constant/comment.
-- `backend/src/homepot/agent/utils/service_supervisor.py` docstrings still describe a launchd/macOS job even though the implementation also handles Linux systemd cleanup; renaming/comments should make the dual-platform role explicit.
-- Windows service wrapper has no equivalent of POSIX SIGUSR1 wake forwarding; confirm that polling/WNS wake is the intended behavior and document it if so.
-- `test_agent_supervisor_contract.py` currently guards Electron/Python marker and exit-code literals; it does not directly guard the POSIX/Windows supervisor constants against drift.
+- Hang detection gating: both supervisors gate on the first `__HOMEPOT_AGENT_ALIVE__` marker, and the unused Windows `_HEARTBEAT_GRACE_S` constant/comments were removed.
+- POSIX supervisor docs: `service_supervisor.py` now explicitly covers its dual macOS LaunchDaemon and Linux systemd role.
+- Windows wake behavior: Windows has no POSIX `SIGUSR1`; the service-owned agent relies on polling loops and WNS push. Documented here and in [Windows Device Management](windows-device-management.md).
+- Contract tests: `test_agent_supervisor_contract.py` now guards the POSIX/Windows supervisor heartbeat, timeout, shutdown-grace, and unpair constants against drift.
