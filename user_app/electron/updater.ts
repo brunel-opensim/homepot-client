@@ -2,6 +2,7 @@ import { app, BrowserWindow, Notification, powerMonitor } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { recordAppEvent } from './appLog'
@@ -10,6 +11,19 @@ import { readCredentialsFile, resolveBackendUrl } from './credentials'
 import type { BuildMode, SourceUpdateInfo, UpdateState } from '../src/types/update'
 
 const execFileAsync = promisify(execFile)
+
+// On macOS, Gatekeeper sets the com.apple.quarantine extended attribute on
+// files downloaded via HTTP. Squirrel.Mac inherits this flag on the installed
+// app, which blocks launch without "Open Anyway". Remove it so auto-updates
+// work seamlessly, mirroring the silent NSIS install on Windows.
+async function removeMacQuarantine(filePath: string): Promise<void> {
+  if (process.platform !== 'darwin') return
+  try {
+    await execFileAsync('xattr', ['-dr', 'com.apple.quarantine', filePath])
+  } catch {
+    // xattr returns non-zero if the attribute is absent; that is fine.
+  }
+}
 
 interface UpdaterHooks {
   refreshUpdateIndicators: () => void
@@ -236,6 +250,12 @@ function handleUpdateNotAvailable(): void {
 
 function handleUpdateDownloaded(info: { version: string }): void {
   availableUpdateVersion = info.version
+  // Remove the quarantine flag from the cached update zip before Squirrel.Mac
+  // installs it, so Gatekeeper does not block the relaunch.
+  if (process.platform === 'darwin') {
+    const cacheDir = path.join(os.homedir(), 'Library', 'Caches', 'homepot-agent-updater')
+    void removeMacQuarantine(path.join(cacheDir, 'update.zip'))
+  }
   updateState = { kind: 'downloaded', version: info.version }
   sendUpdateStatus()
   recordAppEvent('info', 'updater', `Update downloaded v${info.version}`)

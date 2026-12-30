@@ -535,9 +535,28 @@ function hiddenLoginLaunchEnabled(): boolean {
   return false
 }
 
+
+// On macOS, remove the quarantine flag from the running app bundle so that
+// Gatekeeper does not block relaunch after an in-app update. This mirrors the
+// silent install experience on Windows.
+async function removeMacQuarantineOnStartup(): Promise<void> {
+  if (process.platform !== 'darwin' || !app.isPackaged) return
+  try {
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const execFileAsync = promisify(execFile)
+    // The app bundle is the parent of Contents/MacOS/<exe>
+    const appBundle = path.resolve(process.execPath, '..', '..', '..')
+    await execFileAsync('xattr', ['-dr', 'com.apple.quarantine', appBundle])
+  } catch {
+    // Attribute may be absent; ignore.
+  }
+}
+
 function onAppReady(): void {
   if (!hasSingleInstanceLock) return
   configurePlatformStartup()
+  void removeMacQuarantineOnStartup()
   ensureDefaultLaunchAtLogin()
   recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
   hiddenLoginLaunch = hiddenLoginLaunchEnabled()

@@ -332,6 +332,7 @@ Downloads page. This is the one-step-back path.
   `/downloads`. A draft is never mirrored, so it never reaches a device.
 - The agent binary inside the app is updated as part of the app update — no separate agent update needed.
 - On Windows, the NSIS installer runs silently and replaces the app in `%LOCALAPPDATA%\Programs\homepot-agent\`.
+- On macOS, the in-app updater removes the `com.apple.quarantine` extended attribute from the downloaded update before Squirrel.Mac installs it, so Gatekeeper does not require "Open Anyway" on every update. The running app bundle is also cleaned on startup. Developer ID signing and notarization (see [§11](#11-code-signing)) remain the permanent fix.
 - On Linux, AppImage updates replace the image in place via `$APPIMAGE` and need no admin prompt. `.deb`/`.rpm` updates call `dpkg`/`apt` or `dnf`/`zypper`/`rpm` through `pkexec`/`sudo`, so unattended `update_app` should be validated on the AppImage package.
 - Windows artifacts are **not code-signed**; macOS builds are ad-hoc signed unless Developer ID/notarization secrets are configured; see [§11](#11-code-signing).
 
