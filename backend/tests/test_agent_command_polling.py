@@ -391,6 +391,23 @@ def test_preview_command_uses_target_os_family_without_executing():
     """Pre-execution preview reuses the audit mapping for the device's OS."""
     from homepot.agent.utils.command_poller import preview_command
 
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="windows")
+        == "rundll32.exe user32.dll,LockWorkStation"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="macos")
+        == "pmset displaysleepnow"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="linux")
+        == "loginctl lock-session"
+    )
+    assert (
+        preview_command("lock_screen", {"data": {}}, os_family="android")
+        == "DevicePolicyManager.lockNow() (Android device admin)"
+    )
+
     with patch("homepot.agent.utils.command_poller.subprocess.run") as run:
         assert (
             preview_command("restart", {"data": {}}, os_family="windows")
@@ -1370,10 +1387,16 @@ class TestProcessCommand:
         assert result["result"]["results"]["theme"]["status"] == "unsupported"
         assert result["result"]["results"]["polling_rate"]["status"] == "unsupported"
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.shutil.which")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
-    def test_update_config_brightness_applies_os_action(self, run, which, system):
+    def test_update_config_brightness_applies_os_action(
+        self, run, which, system, _is_windows
+    ):
         """A known config key (brightness) runs the platform OS action."""
         system.return_value = "Darwin"
         which.return_value = "/usr/local/bin/brightness"
@@ -1392,11 +1415,15 @@ class TestProcessCommand:
         assert run.call_args.args[0] == ["/usr/local/bin/brightness", "0.75"]
         assert result["result"]["results"]["brightness"]["status"] == "applied"
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.shutil.which")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
     def test_update_config_brightness_missing_helper_reported_cleanly(
-        self, run, which, system
+        self, run, which, system, _is_windows
     ):
         """A missing OS helper yields a clean failure, not a raw OSError."""
         system.return_value = "Darwin"
@@ -1415,9 +1442,15 @@ class TestProcessCommand:
         assert brightness["status"] == "failed"
         assert "required OS helper is not installed" in brightness["message"]
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
-    def test_update_config_brightness_failure_is_reported(self, run, system):
+    def test_update_config_brightness_failure_is_reported(
+        self, run, system, _is_windows
+    ):
         """A failed OS action is reported as failed, not silently dropped."""
         system.return_value = "Linux"
         run.return_value.returncode = 1
@@ -2405,6 +2438,7 @@ class TestBootstrapWingetScript:
         """Download/install runs only when winget is absent, without an early exit."""
         elev.is_elevation_installed.return_value = True
         elev.is_provisioned.return_value = True
+        elev.is_windows_task_stale.return_value = False
         elev.run_elevated.return_value = {
             "ok": True,
             "exit_code": 0,

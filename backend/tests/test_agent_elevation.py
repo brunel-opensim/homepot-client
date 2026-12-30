@@ -54,7 +54,7 @@ def test_is_elevation_supported(monkeypatch, system, expected):
     """Elevation is supported on macOS/Linux/Windows but not FreeBSD."""
     _no_env(monkeypatch)
     _posix_env(monkeypatch)
-    with patch("homepot.agent.utils.elevation.platform.system", return_value=system):
+    with patch("homepot.agent.utils.os_identity.platform.system", return_value=system):
         assert elevation.is_elevation_supported() is expected
 
 
@@ -63,34 +63,39 @@ def test_is_elevation_supported_false_when_os_name_nt(monkeypatch):
     _no_env(monkeypatch)
     with patch("homepot.agent.utils.elevation.os.name", "nt"):
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Windows"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Windows"
         ):
             assert elevation.is_elevation_supported() is True
 
 
 def test_default_paths(monkeypatch):
     """Paths point at the standard host locations when not redirected."""
-    monkeypatch.setattr(os, "name", "posix")
-    assert elevation.ctl_path() == os.path.join("/usr/local/homepot", "homepot-ctl")
-    assert elevation.dropin_path() == "/etc/sudoers.d/homepot"
-    assert elevation.allowlist_path() == "/etc/homepot/allowlist.json"
+    _no_env(monkeypatch)
+    with patch("homepot.agent.utils.elevation.is_windows", return_value=False):
+        assert elevation.ctl_path() == os.path.join("/usr/local/homepot", "homepot-ctl")
+        assert elevation.dropin_path() == "/etc/sudoers.d/homepot"
+        assert elevation.allowlist_path() == "/etc/homepot/allowlist.json"
 
 
 def test_redirected_paths(monkeypatch, tmp_path):
     """Env overrides redirect all elevation paths (tests/staging/packaging)."""
-    monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setenv("HOMEPOT_ELEVATION_ROOT", str(tmp_path / "root"))
     monkeypatch.setenv("HOMEPOT_CTL_PATH", str(tmp_path / "ctl"))
-    assert elevation.ctl_path() == str(tmp_path / "ctl")
-    assert elevation.dropin_path() == str(tmp_path / "root" / "sudoers.d" / "homepot")
-    assert elevation.allowlist_path() == str(tmp_path / "root" / "allowlist.json")
+    with patch("homepot.agent.utils.elevation.is_windows", return_value=False):
+        assert elevation.ctl_path() == str(tmp_path / "ctl")
+        assert elevation.dropin_path() == str(
+            tmp_path / "root" / "sudoers.d" / "homepot"
+        )
+        assert elevation.allowlist_path() == str(tmp_path / "root" / "allowlist.json")
 
 
 def test_installed_and_provisioned_state(monkeypatch, tmp_path):
     """Installed/provisioned reflect the presence of the helper and drop-in."""
     _missing_env(monkeypatch, tmp_path)
     _posix_env(monkeypatch)
-    with patch("homepot.agent.utils.elevation.platform.system", return_value="Darwin"):
+    with patch(
+        "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
+    ):
         assert not elevation.is_elevation_installed()
         assert not elevation.is_provisioned()
 
@@ -109,7 +114,7 @@ class TestProvisionElevation:
         _no_env(monkeypatch)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="FreeBSD"
+            "homepot.agent.utils.os_identity.platform.system", return_value="FreeBSD"
         ):
             result = elevation.provision_elevation()
         assert result == {"provisioned": False, "reason": "os_unsupported"}
@@ -119,7 +124,7 @@ class TestProvisionElevation:
         _missing_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             result = elevation.provision_elevation()
         assert result["provisioned"] is False
@@ -131,7 +136,7 @@ class TestProvisionElevation:
         (env["root"] / "sudoers.d" / "homepot").unlink()
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             result = elevation.provision_elevation()
         assert result == {"provisioned": False, "reason": "reinstall_required"}
@@ -142,7 +147,7 @@ class TestProvisionElevation:
         _posix_env(monkeypatch)
         with (
             patch(
-                "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+                "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
             ),
             patch(
                 "homepot.agent.utils.elevation._run_ctl",
@@ -161,7 +166,7 @@ class TestDeprovisionElevation:
         """Unsupported platforms are treated as already torn down."""
         _no_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Windows"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Windows"
         ):
             assert elevation.deprovision_elevation() is True
 
@@ -170,7 +175,7 @@ class TestDeprovisionElevation:
         _no_env(monkeypatch)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.deprovision_elevation() is True
 
@@ -180,7 +185,7 @@ class TestDeprovisionElevation:
         _posix_env(monkeypatch)
         with (
             patch(
-                "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+                "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
             ),
             patch(
                 "homepot.agent.utils.elevation._run_ctl",
@@ -210,7 +215,7 @@ class TestDeprovisionElevation:
         with (
             patch("homepot.agent.utils.elevation.os.name", "nt"),
             patch(
-                "homepot.agent.utils.elevation.platform.system",
+                "homepot.agent.utils.os_identity.platform.system",
                 return_value="Windows",
             ),
             patch("homepot.agent.utils.elevation.subprocess.run", side_effect=fake_run),
@@ -231,7 +236,8 @@ class TestElevatedCommandArgv:
         _no_env(monkeypatch)
         with patch("homepot.agent.utils.elevation.os.name", "nt"):
             with patch(
-                "homepot.agent.utils.elevation.platform.system", return_value="Windows"
+                "homepot.agent.utils.os_identity.platform.system",
+                return_value="Windows",
             ):
                 assert elevation.elevated_command_argv("restart") is None
 
@@ -240,7 +246,7 @@ class TestElevatedCommandArgv:
         _missing_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.elevated_command_argv("restart") is None
 
@@ -249,7 +255,7 @@ class TestElevatedCommandArgv:
         env = _provisioned_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.elevated_command_argv("restart") == [
                 "sudo",
@@ -271,7 +277,7 @@ class TestElevatedCommandArgv:
         _provisioned_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.elevated_command_argv("update_config") is None
             assert elevation.elevated_command_argv("run_command") is None
@@ -285,7 +291,8 @@ class TestElevatedExecArgv:
         _no_env(monkeypatch)
         with patch("homepot.agent.utils.elevation.os.name", "nt"):
             with patch(
-                "homepot.agent.utils.elevation.platform.system", return_value="Windows"
+                "homepot.agent.utils.os_identity.platform.system",
+                return_value="Windows",
             ):
                 assert elevation.elevated_exec_argv() is None
 
@@ -294,7 +301,7 @@ class TestElevatedExecArgv:
         _missing_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.elevated_exec_argv() is None
 
@@ -303,7 +310,7 @@ class TestElevatedExecArgv:
         env = _provisioned_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             assert elevation.elevated_exec_argv() == [
                 "sudo",
@@ -326,7 +333,7 @@ class TestSyncOsElevation:
         _no_env(monkeypatch)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="FreeBSD"
+            "homepot.agent.utils.os_identity.platform.system", return_value="FreeBSD"
         ):
             with patch(
                 "homepot.agent.utils.elevation.deprovision_elevation"
@@ -339,7 +346,7 @@ class TestSyncOsElevation:
         _no_env(monkeypatch)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             with patch(
                 "homepot.agent.utils.elevation.deprovision_elevation"
@@ -347,26 +354,38 @@ class TestSyncOsElevation:
                 elevation.sync_os_elevation({"root_access": True})
             deprovision.assert_not_called()
 
-    def test_revoked_keeps_existing_elevation(self, monkeypatch, tmp_path):
-        """A revoke keeps the local elevation so the device stays connected."""
+    @pytest.mark.parametrize(
+        ("system", "os_name"),
+        [("Darwin", "posix"), ("Linux", "posix"), ("Windows", "nt")],
+    )
+    def test_revoked_keeps_existing_elevation(
+        self, monkeypatch, tmp_path, system, os_name
+    ):
+        """A revoke keeps elevation and the service on every desktop OS."""
         _provisioned_env(monkeypatch, tmp_path)
-        _posix_env(monkeypatch)
-        with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
-        ):
-            with patch(
+        with (
+            patch(
+                "homepot.agent.utils.os_identity.platform.system", return_value=system
+            ),
+            patch("homepot.agent.utils.elevation.os.name", os_name),
+            patch(
                 "homepot.agent.utils.elevation.deprovision_elevation",
                 return_value=True,
-            ) as deprovision:
-                elevation.sync_os_elevation({"root_access": False})
+            ) as deprovision,
+            patch("homepot.agent.utils.elevation.provision_elevation") as provision,
+            patch("homepot.agent.utils.elevation.subprocess.run") as run,
+        ):
+            elevation.sync_os_elevation({"root_access": False})
         deprovision.assert_not_called()
+        provision.assert_not_called()
+        run.assert_not_called()
 
     def test_granted_repairs_allowlist(self, monkeypatch, tmp_path):
         """A grant re-provisions to repair/stage the allowlist."""
         _provisioned_env(monkeypatch, tmp_path)
         _posix_env(monkeypatch)
         with patch(
-            "homepot.agent.utils.elevation.platform.system", return_value="Darwin"
+            "homepot.agent.utils.os_identity.platform.system", return_value="Darwin"
         ):
             with patch(
                 "homepot.agent.utils.elevation.provision_elevation"
@@ -552,7 +571,7 @@ class TestRunElevatedWindows:
         with (
             patch("homepot.agent.utils.elevation.os.name", "nt"),
             patch(
-                "homepot.agent.utils.elevation.platform.system",
+                "homepot.agent.utils.os_identity.platform.system",
                 return_value="Windows",
             ),
             patch("homepot.agent.utils.elevation.subprocess.run", side_effect=fake_run),
@@ -569,7 +588,7 @@ class TestRunElevatedWindows:
         with (
             patch("homepot.agent.utils.elevation.os.name", "nt"),
             patch(
-                "homepot.agent.utils.elevation.platform.system",
+                "homepot.agent.utils.os_identity.platform.system",
                 return_value="Windows",
             ),
             patch(
@@ -595,7 +614,7 @@ class TestRunElevatedWindows:
         with (
             patch("homepot.agent.utils.elevation.os.name", "nt"),
             patch(
-                "homepot.agent.utils.elevation.platform.system",
+                "homepot.agent.utils.os_identity.platform.system",
                 return_value="Windows",
             ),
             patch("homepot.agent.utils.elevation.subprocess.run", side_effect=fake_run),
@@ -626,7 +645,7 @@ class TestRunElevatedWindows:
         with (
             patch("homepot.agent.utils.elevation.os.name", "nt"),
             patch(
-                "homepot.agent.utils.elevation.platform.system",
+                "homepot.agent.utils.os_identity.platform.system",
                 return_value="Windows",
             ),
             patch("homepot.agent.utils.elevation.subprocess.run", side_effect=fake_run),

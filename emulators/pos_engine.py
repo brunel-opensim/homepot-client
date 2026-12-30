@@ -1841,11 +1841,11 @@ class POSEmulator:
         if command_type == "lock_screen":
             if android:
                 return "DevicePolicyManager.lockNow() (Android device admin)"
-            return (
-                "rundll32.exe user32.dll,LockWorkStation"
-                if windows
-                else "loginctl lock-session"
-            )
+            if windows:
+                return "rundll32.exe user32.dll,LockWorkStation"
+            if macos:
+                return "pmset displaysleepnow"
+            return "loginctl lock-session"
         if command_type == "notify_user":
             message = str(data.get("message", ""))
             return f"show notification '{message}'"
@@ -2597,9 +2597,9 @@ class POSEmulator:
             elif family == "android":
                 command_text = "DevicePolicyManager.lockNow() (Android device admin)"
                 result["method"] = "DevicePolicyManager.lockNow"
+            elif family == "macos":
+                command_text = "pmset displaysleepnow"
             else:
-                # Matches _describe_executed_command, which describes macOS
-                # lock_screen through the same loginctl audit string.
                 command_text = "loginctl lock-session"
             result["command_executed"] = command_text
             return {"status": "completed", "result": result}
@@ -3292,7 +3292,7 @@ class POSEmulator:
             if family not in ("windows", "android"):
                 return self._fail_result(
                     "Program listing failed",
-                    "program listing is only available on Windows",
+                    "program listing is only available on Windows and Android",
                 )
             programs = self._mock_installed_programs()
             result_programs: dict[str, object] = {
