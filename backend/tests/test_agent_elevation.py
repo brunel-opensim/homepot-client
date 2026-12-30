@@ -70,20 +70,23 @@ def test_is_elevation_supported_false_when_os_name_nt(monkeypatch):
 
 def test_default_paths(monkeypatch):
     """Paths point at the standard host locations when not redirected."""
-    monkeypatch.setattr(os, "name", "posix")
-    assert elevation.ctl_path() == os.path.join("/usr/local/homepot", "homepot-ctl")
-    assert elevation.dropin_path() == "/etc/sudoers.d/homepot"
-    assert elevation.allowlist_path() == "/etc/homepot/allowlist.json"
+    _no_env(monkeypatch)
+    with patch("homepot.agent.utils.elevation.is_windows", return_value=False):
+        assert elevation.ctl_path() == os.path.join("/usr/local/homepot", "homepot-ctl")
+        assert elevation.dropin_path() == "/etc/sudoers.d/homepot"
+        assert elevation.allowlist_path() == "/etc/homepot/allowlist.json"
 
 
 def test_redirected_paths(monkeypatch, tmp_path):
     """Env overrides redirect all elevation paths (tests/staging/packaging)."""
-    monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setenv("HOMEPOT_ELEVATION_ROOT", str(tmp_path / "root"))
     monkeypatch.setenv("HOMEPOT_CTL_PATH", str(tmp_path / "ctl"))
-    assert elevation.ctl_path() == str(tmp_path / "ctl")
-    assert elevation.dropin_path() == str(tmp_path / "root" / "sudoers.d" / "homepot")
-    assert elevation.allowlist_path() == str(tmp_path / "root" / "allowlist.json")
+    with patch("homepot.agent.utils.elevation.is_windows", return_value=False):
+        assert elevation.ctl_path() == str(tmp_path / "ctl")
+        assert elevation.dropin_path() == str(
+            tmp_path / "root" / "sudoers.d" / "homepot"
+        )
+        assert elevation.allowlist_path() == str(tmp_path / "root" / "allowlist.json")
 
 
 def test_installed_and_provisioned_state(monkeypatch, tmp_path):

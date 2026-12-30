@@ -38,7 +38,6 @@ from homepot.agent.utils.command_support import command_os_support_error
 from homepot.agent.utils.errors import classify_status
 from homepot.agent.utils.host_info import get_firmware_version
 from homepot.agent.utils.os_identity import (
-    host_os_family,
     is_android,
     is_linux,
     is_macos,
@@ -303,8 +302,17 @@ def _current_os_family() -> Optional[str]:
     if _is_linux_platform():
         return "linux"
     # Preserve a platform.system fallback when a test/override patches only
-    # one of the local helpers above.
-    return host_os_family()
+    # one of the local helpers above. Do not delegate to host_os_family():
+    # it checks os.name, which would treat an unknown platform as Windows on
+    # a real Windows host and stop the OS gate failing closed.
+    system = platform.system().strip().lower()
+    if system == "darwin":
+        return "macos"
+    if system == "linux":
+        return "linux"
+    if system in ("windows", "win32", "win64", "nt"):
+        return "windows"
+    return None
 
 
 def _check_permission(

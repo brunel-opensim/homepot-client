@@ -1387,10 +1387,16 @@ class TestProcessCommand:
         assert result["result"]["results"]["theme"]["status"] == "unsupported"
         assert result["result"]["results"]["polling_rate"]["status"] == "unsupported"
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.shutil.which")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
-    def test_update_config_brightness_applies_os_action(self, run, which, system):
+    def test_update_config_brightness_applies_os_action(
+        self, run, which, system, _is_windows
+    ):
         """A known config key (brightness) runs the platform OS action."""
         system.return_value = "Darwin"
         which.return_value = "/usr/local/bin/brightness"
@@ -1409,11 +1415,15 @@ class TestProcessCommand:
         assert run.call_args.args[0] == ["/usr/local/bin/brightness", "0.75"]
         assert result["result"]["results"]["brightness"]["status"] == "applied"
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.shutil.which")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
     def test_update_config_brightness_missing_helper_reported_cleanly(
-        self, run, which, system
+        self, run, which, system, _is_windows
     ):
         """A missing OS helper yields a clean failure, not a raw OSError."""
         system.return_value = "Darwin"
@@ -1432,9 +1442,15 @@ class TestProcessCommand:
         assert brightness["status"] == "failed"
         assert "required OS helper is not installed" in brightness["message"]
 
+    @patch(
+        "homepot.agent.utils.command_poller._is_windows_platform",
+        return_value=False,
+    )
     @patch("homepot.agent.utils.command_poller.platform.system")
     @patch("homepot.agent.utils.command_poller.subprocess.run")
-    def test_update_config_brightness_failure_is_reported(self, run, system):
+    def test_update_config_brightness_failure_is_reported(
+        self, run, system, _is_windows
+    ):
         """A failed OS action is reported as failed, not silently dropped."""
         system.return_value = "Linux"
         run.return_value.returncode = 1
