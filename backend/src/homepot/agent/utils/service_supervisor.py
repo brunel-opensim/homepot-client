@@ -1,25 +1,28 @@
-"""POSIX service supervisor for the frozen device agent (macOS LaunchDaemon).
+"""POSIX service supervisor for the frozen device agent (launchd + systemd).
 
-The launchd job runs the frozen ``homepot-agent`` binary with
-``--service-supervisor``. This process supervises the real agent child:
+The OS service manager (macOS LaunchDaemon or Linux systemd unit) runs the
+frozen ``homepot-agent`` binary with ``--service-supervisor``. This process
+supervises the real agent child:
 
 * starts the agent with the heartbeat marker enabled,
-* returns non-zero on crashes, ``restart_agent`` (42) and hangs so launchd
-  relaunches the job,
+* returns non-zero on crashes, ``restart_agent`` (42) and hangs so launchd or
+  systemd relaunches the job,
 * treats a clean exit (0) and remote unpair (43) as terminal so launchd's
-  ``KeepAlive``/``SuccessfulExit=false`` does not restart them,
-* clears the local identity files and removes the LaunchDaemon plist on remote
-  unpair so the device does not keep retrying revoked credentials before any
-  user logs in,
+  ``KeepAlive``/``SuccessfulExit=false`` and systemd's ``Restart=on-failure``
+  do not restart them,
+* clears the known POSIX identity files and removes the installed service
+  registration on remote unpair (the LaunchDaemon plist on macOS, the systemd
+  unit/symlink and copied agent directory on Linux) so the device does not keep
+  retrying revoked credentials before any user logs in,
 * waits without crash-looping if the agent config is missing/not readable yet
   (for example before the app regenerates it after login),
 * forwards wake signals (``SIGUSR1``) received by the supervisor to the agent
-  child so the app's LaunchDaemon wake path resets HTTP connections and wakes
+  child so the app's service wake path resets HTTP connections and wakes
   runtime loops immediately.
 
 The supervisor mirrors the Windows service wrapper
-(``backend/utils/homepot_agent_service_frozen.py``) for the macOS native
-LaunchDaemon runtime.
+(``backend/utils/homepot_agent_service_frozen.py``) for the POSIX
+service-managed runtimes.
 """
 
 import os
@@ -143,7 +146,7 @@ def _remove_linux_systemd_unit() -> None:
 
 
 def _clear_identity_files(config_path: Optional[Path]) -> None:
-    """Remove known identity files and service registration after unpair."""
+    """Remove known identity files and any Linux systemd unit after unpair."""
     for target in _identity_files_to_clear(config_path):
         try:
             target.unlink(missing_ok=True)
@@ -263,8 +266,8 @@ def _install_stop_handlers(
             previous.append((sig, signal.getsignal(sig)))
             signal.signal(sig, _handle_stop)
         except (ValueError, OSError):
-            # Not in the main thread or signal unsupported; launchd shutdown
-            # will still terminate the process.
+            # Not in the main thread or signal unsupported; the OS service
+            # manager shutdown will still terminate the process.
             pass
     sigusr1 = getattr(signal, "SIGUSR1", None)
     if sigusr1 is not None and wake_event is not None:
@@ -294,17 +297,17 @@ def run_service_supervisor(
     stop_event: Optional[threading.Event] = None,
     wake_event: Optional[threading.Event] = None,
 ) -> int:
-    """Supervise the agent child for a launchd job.
+    """Supervise the agent child for a launchd job or systemd unit.
 
-    Returns ``0`` for a clean stop or remote unpair and non-zero when launchd
-    should relaunch the job (crash, ``restart_agent`` or hang).
+    Returns ``0`` for a clean stop or remote unpair and non-zero when the OS
+    service manager should relaunch the job (crash, ``restart_agent`` or hang).
     """
     resolved_config = _resolve_config_path(config_path)
     if resolved_config is not None and not resolved_config.exists():
         # The app regenerates the config on login. Exit cleanly instead of
-        # launch-looping with a missing config (launchd KeepAlive only
-        # restarts non-zero exits); the next app launch re-installs and starts
-        # the job.
+        # launch-looping with a missing config (launchd KeepAlive and systemd
+        # Restart=on-failure only restart non-zero exits); the next app launch
+        # re-installs and starts the job.
         print(
             "homepot-agent-service: agent config missing; waiting for the app",
             flush=True,
@@ -371,7 +374,7 @@ def run_service_supervisor(
         _clear_identity_files(resolved_config)
         _remove_launch_daemon_plist()
         print(
-            "homepot-agent-service: agent unpaired; identity files and LaunchDaemon removed",
+            "homepot-agent-service: agent unpaired; identity files and service registration removed",
             flush=True,
         )
         return 0

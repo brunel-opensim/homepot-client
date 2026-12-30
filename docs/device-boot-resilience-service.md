@@ -122,7 +122,7 @@ Files: `backend/utils/homepot_agent_service_frozen.py` (service class),
 `packaging/agent-service.spec` (PyInstaller), and the
 `homepot-ctl.ps1` `install-agent-service` / `uninstall-agent-service` ops.
 
-Two details that the SCM start path depends on:
+Details that the SCM start path and runtime depend on:
 
 - **With no arguments the binary hosts the service.** `win32serviceutil`
   `HandleCommandLine` only prints usage when it receives no command, so the
@@ -134,6 +134,10 @@ Two details that the SCM start path depends on:
   `agent\agent-config.json` and `agent\ipc-token` under
   `%PROGRAMDATA%\Homepot` before exiting cleanly, so the next app launch starts
   unpaired. Only those known files are deleted, never a directory tree.
+- **Wake behavior:** Windows has no POSIX `SIGUSR1`; the wrapper has no
+  wake-forward path. The service-owned agent relies on its polling loops and the
+  WNS push channel for wake and recovery after resume or network changes. The
+  User App's `wakeAgent()` helper only forwards POSIX wake signals.
 
 The binary is built in CI on the Windows runner only
 (`.github/workflows/user-app-build.yml`) and shipped as

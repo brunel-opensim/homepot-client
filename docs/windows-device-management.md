@@ -202,6 +202,15 @@ Windows receives push notifications via WNS (`wns_windows.py:1-829`):
 - **Fallback:** Falls back to HTTP polling if WNS is unavailable
 - **Configuration:** Requires Azure `package_sid` and `secret_key` for WNS authentication
 
+### Service-Model Wake Behavior
+
+Windows has no POSIX `SIGUSR1` wake signal, so the `HomepotAgent` service wrapper
+intentionally has no supervisor wake-forward path. The service-owned agent
+relies on its normal polling loops (pending commands, heartbeat, retry flush)
+and the WNS push channel for wake and recovery after resume or network changes.
+The User App's `wakeAgent()` helper only forwards POSIX wake signals and returns
+false on Windows.
+
 ### Windows-Specific Command Appliers
 
 The command poller (`command_poller.py`) includes Windows-specific implementations:

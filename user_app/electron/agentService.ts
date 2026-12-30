@@ -870,9 +870,10 @@ async function handleServiceStopped(): Promise<void> {
 }
 
 /**
- * Wake a root LaunchDaemon-owned macOS agent after resume from sleep or a
- * network change. The app cannot signal the root process directly, so the
- * installed elevation helper resolves the launchd PID and sends SIGUSR1.
+ * Wake a POSIX service-owned agent (macOS LaunchDaemon or Linux systemd) after
+ * resume from sleep or a network change. The app cannot signal the root process
+ * directly, so the installed elevation helper resolves the service process and
+ * sends SIGUSR1. Windows has no SIGUSR1 and relies on polling/WNS.
  */
 export function wakeServiceAgent(): boolean {
   if (
