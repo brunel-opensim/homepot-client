@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.net.Uri;
 import android.util.Log;
 import androidx.core.content.ContextCompat;
 import java.util.ArrayList;
@@ -1098,9 +1099,29 @@ final class NativeActionExecutor {
         JSONObject payload
     ) throws JSONException {
         if (!context.getPackageManager().canRequestPackageInstalls()) {
+            // Auto-open the system settings so the user can grant the
+            // "Allow Install unknown apps" permission.
+            try {
+                Intent settingsIntent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+                    );
+                    settingsIntent.setData(
+                        Uri.parse("package:" + context.getPackageName())
+                    );
+                } else {
+                    settingsIntent = new Intent(Settings.ACTION_SECURITY_SETTINGS);
+                }
+                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(settingsIntent);
+            } catch (RuntimeException ignored) {
+                // Best-effort; fall through to the error message.
+            }
             return error(
                 "Allow Install unknown apps for HOMEPOT Agent before " +
-                (rollback ? "rollback" : "updating")
+                (rollback ? "rollback" : "updating") +
+                " (settings opened)"
             );
         }
         if (rollback) {
