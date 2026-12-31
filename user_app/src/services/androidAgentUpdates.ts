@@ -10,16 +10,6 @@ export async function checkAndroidAppUpdate(): Promise<AndroidAppUpdateCheck | n
   return HomepotAgent.checkAppUpdate()
 }
 
-export async function openUnknownAppsSettings(): Promise<boolean> {
-  if (!isAndroidNativeAgentAvailable()) return false
-  try {
-    const result = await HomepotAgent.openUnknownAppsSettings()
-    return Boolean(result?.opened)
-  } catch {
-    return false
-  }
-}
-
 export async function startAndroidAppUpdate(): Promise<boolean> {
   if (!isAndroidNativeAgentAvailable()) return false
   const result = await HomepotAgent.startAppUpdate()
