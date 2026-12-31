@@ -3,6 +3,7 @@ package com.homepot.agent;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -411,8 +412,16 @@ public class HomepotAgentPlugin extends Plugin {
             return;
         }
         if (!context.getPackageManager().canRequestPackageInstalls()) {
+            // Auto-open the system settings so the user can grant the
+            // "Allow Install unknown apps" permission.
+            try {
+                context.startActivity(unknownAppsSettingsIntent(context));
+            } catch (RuntimeException ignored) {
+                // Best-effort; fall through to the rejection.
+            }
             call.reject(
-                "Allow Install unknown apps for HOMEPOT Agent before updating"
+                "Allow Install unknown apps for HOMEPOT Agent before updating " +
+                "(settings opened)"
             );
             return;
         }
@@ -442,6 +451,36 @@ public class HomepotAgentPlugin extends Plugin {
         } catch (RuntimeException error) {
             call.reject("Unable to open battery optimization settings", error);
         }
+    }
+
+    /** Open the system "Allow Install unknown apps" settings for HOMEPOT Agent. */
+    @PluginMethod
+    public void openUnknownAppsSettings(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Capacitor context is not available");
+            return;
+        }
+        try {
+            context.startActivity(unknownAppsSettingsIntent(context));
+            JSObject result = new JSObject();
+            result.put("opened", true);
+            call.resolve(result);
+        } catch (RuntimeException error) {
+            call.reject("Unable to open unknown apps settings", error);
+        }
+    }
+
+    static Intent unknownAppsSettingsIntent(Context context) {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+            intent.setData(Uri.parse("package:" + context.getPackageName()));
+        } else {
+            intent = new Intent(Settings.ACTION_SECURITY_SETTINGS);
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return intent;
     }
 
     static Intent batteryOptimizationSettingsIntent() {

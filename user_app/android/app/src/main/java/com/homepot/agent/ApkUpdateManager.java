@@ -3,6 +3,8 @@ package com.homepot.agent;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.provider.Settings;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -248,8 +250,34 @@ final class ApkUpdateManager {
             downloadVerified(feed, downloaded);
             verifyArchive(downloaded, feed.version);
             if (!appContext.getPackageManager().canRequestPackageInstalls()) {
+                // Auto-open the system settings so the user can grant the
+                // "Allow Install unknown apps" permission, mirroring the
+                // "Open Anyway" flow on macOS.
+                try {
+                    Intent settingsIntent;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        settingsIntent = new Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+                        );
+                        settingsIntent.setData(
+                            android.net.Uri.parse(
+                                "package:" + appContext.getPackageName()
+                            )
+                        );
+                    } else {
+                        settingsIntent = new Intent(
+                            Settings.ACTION_SECURITY_SETTINGS
+                        );
+                    }
+                    settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    appContext.startActivity(settingsIntent);
+                } catch (RuntimeException ignored) {
+                    // Best-effort; fall through to the error message.
+                }
                 throw new IllegalStateException(
-                    "Allow Install unknown apps for HOMEPOT Agent before " + mode
+                    "Allow Install unknown apps for HOMEPOT Agent before " +
+                    mode +
+                    " (settings opened)"
                 );
             }
             notifyStatus(

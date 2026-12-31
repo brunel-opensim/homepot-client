@@ -60,6 +60,7 @@ interface AndroidAgentPlugin {
     message: string
   }): Promise<{ recorded: boolean }>
   openBatteryOptimizationSettings(): Promise<{ opened: boolean }>
+  openUnknownAppsSettings(): Promise<{ opened: boolean }>
   secureGet(options: { key: string }): Promise<{ value: string | null }>
   secureSetMany(options: { values: Record<string, string> }): Promise<void>
   secureRemove(options: { keys: string[] }): Promise<void>
