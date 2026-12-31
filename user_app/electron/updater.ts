@@ -197,6 +197,7 @@ function showUpdateNotification(title: string, body: string): void {
 
 function handleUpdateAvailable(info: { version: string }): void {
   availableUpdateVersion = info.version
+  recordAppEvent('info', 'updater', `Update available: version=${info.version} full=${JSON.stringify(info)}`)
   updateState = { kind: 'available', version: info.version, channel: 'packaged' }
   sendUpdateStatus()
   recordAppEvent(
@@ -220,6 +221,7 @@ function handleUpdateAvailable(info: { version: string }): void {
 }
 
 function handleUpdateNotAvailable(): void {
+  recordAppEvent('info', 'updater', 'Update not available (current version is up to date)')
   const wasRollingBack = rollingBack
   const cmdId = pendingUpdateCommandId
   installOnDownload = false
@@ -300,10 +302,13 @@ function handleUpdaterError(err: unknown): void {
   installOnDownload = false
   if (rollingBack) resetUpdaterChannel()
   const raw = String(err instanceof Error ? err.message : err)
+  const stack = err instanceof Error ? (err.stack ?? '') : ''
   const message = friendlyUpdateError(raw)
   updateState = recoverFromDownloadError(message)
   sendUpdateStatus()
   recordAppEvent('error', 'updater', `Update error: ${raw}`)
+  recordAppEvent('error', 'updater', `Update error stack: ${stack}`)
+  recordAppEvent('error', 'updater', `Update error state: kind=${updateState.kind} installAttemptFailed=${installAttemptFailed} cmdId=${cmdId ?? 'none'}`)
   if (installAttemptFailed) {
     void updaterHooks.resumeAfterFailedInstall()
   }
@@ -319,6 +324,14 @@ function setupAutoUpdater(): void {
   ;(autoUpdater as unknown as { __wired: boolean }).__wired = true
 
   autoUpdater.autoDownload = false
+
+  // Log the resolved feed configuration for debugging update failures.
+  try {
+    const feedUrl = (autoUpdater as unknown as { feedUrl?: string }).feedUrl
+    recordAppEvent('info', 'updater', `Auto-updater configured: feedUrl=${feedUrl ?? '<from app-update.yml>'} channel=${autoUpdater.channel ?? '<default>'} platform=${process.platform} version=${app.getVersion()}`)
+  } catch (e) {
+    recordAppEvent('warning', 'updater', `Could not log auto-updater config: ${String(e)}`)
+  }
 
   autoUpdater.on('checking-for-update', () => {
     updateState = { kind: 'checking', channel: 'packaged' }
@@ -426,13 +439,18 @@ async function performPackagedUpdateCheck(
   try {
     updateState = { kind: 'checking', channel: 'packaged' }
     sendUpdateStatus()
+    recordAppEvent('info', 'updater', `Starting packaged update check (version=${currentVersion}, mode=${mode})`)
     await autoUpdater.checkForUpdates()
     sendUpdateStatus()
+    recordAppEvent('info', 'updater', `Packaged update check completed (version=${currentVersion})`)
     return { mode, status: 'checking', currentVersion }
   } catch (err) {
     const raw = String(err instanceof Error ? err.message : err)
+    const stack = err instanceof Error ? (err.stack ?? '') : ''
     const message = friendlyUpdateError(raw)
     recordAppEvent('error', 'updater', `Update check failed: ${raw}`)
+    recordAppEvent('error', 'updater', `Update check error stack: ${stack}`)
+    recordAppEvent('error', 'updater', `Update check error detail: mode=${mode} version=${currentVersion} raw=${raw}`)
     updateState = { kind: 'error', message }
     sendUpdateStatus()
     return { mode, status: 'error', currentVersion, message }
