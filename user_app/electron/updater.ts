@@ -232,6 +232,18 @@ function showUpdateNotification(title: string, body: string): void {
 
 function handleUpdateAvailable(info: { version: string }): void {
   availableUpdateVersion = info.version
+  // While the native macOS updater is still staging the bundle, a repeated
+  // check must not reset the pending install or restart the download:
+  // electron-updater may return the still-active download promise without
+  // emitting another 'update-downloaded' event, stranding the one-shot update.
+  if (pendingMacInstall) {
+    recordAppEvent(
+      'info',
+      'updater',
+      `Ignoring repeated update-available v${info.version} while macOS updater stages the update`,
+    )
+    return
+  }
   recordAppEvent('info', 'updater', `Update available: version=${info.version} full=${JSON.stringify(info)}`)
   updateState = { kind: 'available', version: info.version, channel: 'packaged' }
   sendUpdateStatus()

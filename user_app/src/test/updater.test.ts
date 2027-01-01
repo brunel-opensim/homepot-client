@@ -640,6 +640,35 @@ describe('updater event handlers and one-shot flows', () => {
     )
   })
 
+  it('keeps a macOS install pending across a repeated update-available check', async () => {
+    mocks.app.isPackaged = true
+    setPlatform('darwin')
+    await updater.runOneShotUpdate()
+    const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
+    const emitNative = (event: string, ...args: unknown[]) =>
+      mocks.nativeHandlers[event]?.(...args)
+
+    emit('update-available', { version: '1.2.3' })
+    emit('update-downloaded', { version: '1.2.3' })
+    await flushPromises()
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1)
+
+    emit('update-available', { version: '1.2.3' })
+    await flushPromises()
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(updater.getUpdateSnapshot().state).toEqual({ kind: 'downloaded', version: '1.2.3' })
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'updater',
+      'Ignoring repeated update-available v1.2.3 while macOS updater stages the update',
+    )
+    expect(updateStateHooks.prepareAndQuitAndInstall).not.toHaveBeenCalled()
+
+    emitNative('update-downloaded')
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores stale native readiness for a new macOS download attempt', async () => {
     mocks.app.isPackaged = true
     setPlatform('darwin')
