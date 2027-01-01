@@ -15,6 +15,12 @@ summaries and findings in the committed test report. Completed resilience
 examples: `docs/test-results/android-brunel-2026-12-23.md` and
 `docs/test-results/android-brunel-2026-12-24.md` (with reproducible commands).
 
+When no physical device is available, the Android review guide's
+[in-app update rehearsal on an Android Virtual Device](android-review-guide.md#in-app-update-rehearsal-on-an-android-virtual-device)
+can pre-validate the native download, confirmation, package-replacement restart,
+and credential-persistence path. It does not replace the physical-device
+evidence required by this runbook.
+
 ## 1. What the collector does
 
 `tools/android-device-evidence.py` collects:
