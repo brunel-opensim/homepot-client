@@ -33,6 +33,7 @@ interface FakeTray {
 
 const mocks = vi.hoisted(() => {
   const appHandlers: Record<string, (...args: unknown[]) => void> = {}
+  const nativeUpdaterHandlers: Record<string, (...args: unknown[]) => void> = {}
   const powerHandlers: Record<string, () => void> = {}
   const powerMonitor = {
     on: vi.fn((event: string, handler: () => void) => {
@@ -64,8 +65,14 @@ const mocks = vi.hoisted(() => {
   }
   return {
     appHandlers,
+    nativeUpdaterHandlers,
     powerHandlers,
     powerMonitor,
+    nativeAutoUpdater: {
+      on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+        nativeUpdaterHandlers[event] = handler
+      }),
+    },
     readyCallback: undefined as (() => void) | undefined,
     app,
     fs: { existsSync: vi.fn() },
@@ -192,6 +199,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: mocks.app,
+  autoUpdater: mocks.nativeAutoUpdater,
   powerMonitor: mocks.powerMonitor,
   BrowserWindow: class {
     constructor(options: Record<string, unknown>) {
@@ -308,7 +316,9 @@ async function flushPromises(rounds = 20): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const key of Object.keys(mocks.appHandlers)) delete mocks.appHandlers[key]
+  for (const key of Object.keys(mocks.nativeUpdaterHandlers)) delete mocks.nativeUpdaterHandlers[key]
   for (const key of Object.keys(mocks.powerHandlers)) delete mocks.powerHandlers[key]
+  mocks.nativeAutoUpdater.on.mockClear()
   mocks.networkOnChange = null
   mocks.readyCallback = undefined
   mocks.windows = []
@@ -418,6 +428,14 @@ describe('electron main startup', () => {
     window.handlers.close!(closeEvent)
     expect(closeEvent.preventDefault).toHaveBeenCalled()
     expect(window.hide).toHaveBeenCalled()
+
+    // The native updater's quitAndInstall closes windows before before-quit;
+    // before-quit-for-update must let the close through so the install starts.
+    const updaterCloseEvent = { preventDefault: vi.fn() }
+    mocks.nativeUpdaterHandlers['before-quit-for-update']!()
+    window.handlers.close!(updaterCloseEvent)
+    expect(updaterCloseEvent.preventDefault).not.toHaveBeenCalled()
+
     window.handlers.focus!()
     expect(mocks.maybeRunAutoUpdateCheck).toHaveBeenCalledWith(120000)
 

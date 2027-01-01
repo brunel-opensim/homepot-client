@@ -3,7 +3,13 @@ import path from 'node:path'
 
 const mocks = vi.hoisted(() => {
   const handlers: Record<string, (...args: unknown[]) => unknown> = {}
+  const nativeHandlers: Record<string, (...args: unknown[]) => unknown> = {}
   const powerHandlers: Record<string, () => void> = {}
+  const nativeAutoUpdater = {
+    on: vi.fn((event: string, handler: (...args: unknown[]) => unknown) => {
+      nativeHandlers[event] = handler
+    }),
+  }
   const autoUpdater = {
     on: vi.fn((event: string, handler: (...args: unknown[]) => unknown) => {
       handlers[event] = handler
@@ -19,7 +25,9 @@ const mocks = vi.hoisted(() => {
   }
   return {
     handlers,
+    nativeHandlers,
     powerHandlers,
+    nativeAutoUpdater,
     autoUpdater,
     app: {
       isPackaged: true,
@@ -46,6 +54,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: mocks.app,
+  autoUpdater: mocks.nativeAutoUpdater,
   BrowserWindow: {
     getAllWindows: () => mocks.browserWindows,
   },
@@ -254,7 +263,9 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   for (const key of Object.keys(mocks.handlers)) delete mocks.handlers[key]
+  for (const key of Object.keys(mocks.nativeHandlers)) delete mocks.nativeHandlers[key]
   for (const key of Object.keys(mocks.powerHandlers)) delete mocks.powerHandlers[key]
+  mocks.nativeAutoUpdater.on.mockReset()
   mocks.autoUpdater.__wired = false
   mocks.autoUpdater.channel = 'latest'
   mocks.autoUpdater.allowDowngrade = false
@@ -497,6 +508,7 @@ describe('updater event handlers and one-shot flows', () => {
 
   it('runs a packaged one-shot update and reports result retries before restarting', async () => {
     mocks.app.isPackaged = true
+    setPlatform('linux')
     mocks.readCredentialsFile.mockReturnValue({ device_id: 'dev-1', api_key: 'key-1' })
     mocks.resolveBackendUrl.mockReturnValue('https://backend.example')
     mocks.fetch
@@ -555,6 +567,7 @@ describe('updater event handlers and one-shot flows', () => {
 
   it('handles one-shot updates without a command id plus not-available and error events', async () => {
     mocks.app.isPackaged = true
+    setPlatform('linux')
     await updater.runOneShotUpdate()
     const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
     emit('update-downloaded', { version: '1.2.0' })
@@ -591,6 +604,86 @@ describe('updater event handlers and one-shot flows', () => {
 
     emit('error', new Error('boom'))
     expect(updater.getUpdateSnapshot().state).toEqual({ kind: 'error', message: 'boom' })
+  })
+
+  it('waits for the native Squirrel update event before installing on macOS', async () => {
+    mocks.app.isPackaged = true
+    setPlatform('darwin')
+    await updater.runOneShotUpdate('cmd-mac')
+    const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
+    const emitNative = (event: string, ...args: unknown[]) =>
+      mocks.nativeHandlers[event]?.(...args)
+
+    emit('update-available', { version: '1.2.3' })
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledTimes(1)
+    emit('update-downloaded', { version: '1.2.3' })
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).not.toHaveBeenCalled()
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'updater',
+      'Waiting for macOS updater to stage the update bundle',
+    )
+
+    emitNative('update-downloaded')
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).toHaveBeenCalledTimes(1)
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'updater',
+      'Restarting to install the update',
+    )
+    expect(mocks.recordAppEvent).toHaveBeenCalledWith(
+      'info',
+      'updater',
+      'macOS updater staged the update bundle',
+    )
+  })
+
+  it('ignores stale native readiness for a new macOS download attempt', async () => {
+    mocks.app.isPackaged = true
+    setPlatform('darwin')
+    await updater.runOneShotUpdate()
+    const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
+    const emitNative = (event: string, ...args: unknown[]) =>
+      mocks.nativeHandlers[event]?.(...args)
+
+    emit('update-available', { version: '1.2.3' })
+    emit('update-downloaded', { version: '1.2.3' })
+    emitNative('update-downloaded')
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).toHaveBeenCalledTimes(1)
+    updateStateHooks.prepareAndQuitAndInstall.mockClear()
+
+    await updater.runOneShotUpdate()
+    emit('update-available', { version: '1.2.4' })
+    emit('update-downloaded', { version: '1.2.4' })
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).not.toHaveBeenCalled()
+
+    emitNative('update-downloaded')
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears a pending macOS install when the native updater errors', async () => {
+    mocks.app.isPackaged = true
+    setPlatform('darwin')
+    await updater.runOneShotUpdate('cmd-mac-error')
+    const emit = (event: string, ...args: unknown[]) => mocks.handlers[event]?.(...args)
+    emit('update-available', { version: '1.2.3' })
+    emit('update-downloaded', { version: '1.2.3' })
+    emit('error', new Error('Could not connect to the server.'))
+    await flushPromises()
+    expect(updater.getUpdateSnapshot().state).toEqual({
+      kind: 'error',
+      message: 'Could not connect to the server.',
+    })
+    expect(updateStateHooks.prepareAndQuitAndInstall).not.toHaveBeenCalled()
+
+    mocks.nativeHandlers['update-downloaded']?.()
+    await flushPromises()
+    expect(updateStateHooks.prepareAndQuitAndInstall).not.toHaveBeenCalled()
   })
 
   it('maps macOS signature validation failures to an actionable manual-update message', async () => {
@@ -638,6 +731,7 @@ describe('updater event handlers and one-shot flows', () => {
 
   it('handles rollback outcomes and optional restore-to-latest behavior', async () => {
     mocks.app.isPackaged = true
+    setPlatform('linux')
     await updater.runRollback()
     expect(mocks.autoUpdater.channel).toBe('previous')
     expect(mocks.autoUpdater.allowDowngrade).toBe(true)
