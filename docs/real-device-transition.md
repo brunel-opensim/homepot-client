@@ -120,7 +120,9 @@ Packaged desktop builds of the User App register an OS launch-at-login entry
     the filename. The `--hidden` flag keeps the window in the tray on login.
     If a desktop environment disables the entry (`Hidden=true` or
     `X-GNOME-Autostart-enabled=false`), the startup default leaves that
-    opt-out in place instead of overwriting it.
+    opt-out in place instead of overwriting it, while still refreshing the
+    `Exec` target so re-enabling it after an AppImage update uses the current
+    image path.
     When Manage is granted, packaged builds also install the root systemd unit
     `/etc/systemd/system/com.homepot.agent.service` via the elevation helper:
     it copies the frozen agent to `/usr/local/homepot/agent-bin` and runs it

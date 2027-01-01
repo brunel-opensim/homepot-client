@@ -219,7 +219,8 @@ desktop targets) with Linux-specific runtime behavior:
   operator explicitly turns off Start at login in Settings, or the desktop
   environment marks the entry disabled (`Hidden=true` or
   `X-GNOME-Autostart-enabled=false`); the startup default preserves that
-  desktop-level opt-out. Source/dev runs are exempt.
+  desktop-level opt-out while refreshing the `Exec` target after AppImage
+  updates. Source/dev runs are exempt.
 - **Manage elevation.** Granting Manage (`root_access`) grants the backend flag
   first, then runs the bundled `homepot-ctl-install.sh` through `pkexec` to
   install `/usr/local/homepot/homepot-ctl`, the scoped sudoers drop-in
