@@ -684,6 +684,11 @@ UI integration notes:
   Dashboard Device Details page, and battery optimization is managed from
   Android system settings.
 - DeviceInfo does not query or render native runtime state.
+- DeviceInfo does not render the desktop Launch Settings Start at login toggle
+  because Android has no Electron bridge. Boot start is automatic for a
+  provisioned agent while the stored enabled flag is true: SetupWizard starts
+  the agent after provisioning, `BootReceiver` handles `BOOT_COMPLETED` and
+  `MY_PACKAGE_REPLACED`, and stopping or unpairing clears the flag.
 - DeviceInfo checks the Android update feed on open and renders the same
   available/up-to-date/error status card as desktop; Check again rechecks
   without starting an install. Update app starts the native Android updater and

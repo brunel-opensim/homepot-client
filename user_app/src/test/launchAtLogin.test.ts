@@ -6,6 +6,7 @@ import {
   isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled,
   launchAtLoginPreferencePath,
+  linuxAutostartEntryExists,
   linuxAutostartExecutable,
   linuxAutostartPath,
   macLaunchAgentPath,
@@ -97,14 +98,18 @@ describe('Linux XDG autostart', () => {
     expect(entry).toContain('Exec="/tmp/a \\"quoted\\" \\$path" --hidden')
   })
 
-  it('treats Hidden=true or X-GNOME-Autostart-enabled=false as disabled', () => {
+  it('treats Hidden=true or X-GNOME-Autostart-enabled=false as disabled while keeping the entry present', () => {
     const file = linuxAutostartPath(env)
+    expect(linuxAutostartEntryExists(env)).toBe(false)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, renderLinuxAutostartEntry('/opt/homepot-agent'))
+    expect(linuxAutostartEntryExists(env)).toBe(true)
     expect(isLinuxAutostartEnabled(env)).toBe(true)
     fs.writeFileSync(file, renderLinuxAutostartEntry('/opt/homepot-agent') + 'Hidden=true\n')
+    expect(linuxAutostartEntryExists(env)).toBe(true)
     expect(isLinuxAutostartEnabled(env)).toBe(false)
     fs.writeFileSync(file, renderLinuxAutostartEntry('/opt/homepot-agent').replace('enabled=true', 'enabled=false'))
+    expect(linuxAutostartEntryExists(env)).toBe(true)
     expect(isLinuxAutostartEnabled(env)).toBe(false)
   })
 
@@ -122,6 +127,37 @@ describe('Linux XDG autostart', () => {
     expect(syncLinuxAutostartExecutable({ ...env, appImagePath: '/home/demo/Apps/homepot-agent-0.3.67-linux-x86_64.AppImage' })).toEqual({
       updated: false,
     })
+  })
+
+  it('refreshes disabled entries while preserving desktop opt-out flags', () => {
+    const file = linuxAutostartPath(env)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(
+      file,
+      renderLinuxAutostartEntry('/old/homepot-agent') + 'Hidden=true\n',
+    )
+
+    expect(syncLinuxAutostartExecutable(env)).toEqual({ updated: true })
+    let content = fs.readFileSync(file, 'utf8')
+    expect(content).toContain('Exec="/opt/HOMEPOT Agent/homepot-agent" --hidden')
+    expect(content).toContain('Hidden=true')
+    expect(content).not.toContain('X-GNOME-Autostart-enabled=false')
+    expect(isLinuxAutostartEnabled(env)).toBe(false)
+    expect(linuxAutostartEntryExists(env)).toBe(true)
+    expect(syncLinuxAutostartExecutable(env)).toEqual({ updated: false })
+
+    fs.writeFileSync(
+      file,
+      renderLinuxAutostartEntry('/old/homepot-agent').replace(
+        'X-GNOME-Autostart-enabled=true',
+        'X-GNOME-Autostart-enabled=false',
+      ),
+    )
+    expect(syncLinuxAutostartExecutable(env)).toEqual({ updated: true })
+    content = fs.readFileSync(file, 'utf8')
+    expect(content).toContain('Exec="/opt/HOMEPOT Agent/homepot-agent" --hidden')
+    expect(content).toContain('X-GNOME-Autostart-enabled=false')
+    expect(isLinuxAutostartEnabled(env)).toBe(false)
   })
 
   it('does not create an entry during executable sync when autostart is off', () => {

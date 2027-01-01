@@ -87,13 +87,13 @@ The device agent should run a loop (e.g., every 60 seconds):
 
 A disconnected device is only as reliable as its ability to come back. Whether a
 host is rebooted manually, loses power, or is restarted by a command issued from
-the Dashboard (e.g. `restart`), the machine will not re-register on its own at
-boot — the agent is launched and supervised by the HOMEPOT User App. If the app
-is not running, the device stays `OFFLINE` on the Dashboard until an operator
-opens it.
+the Dashboard (e.g. `restart`), the device should re-register without an operator
+opening the app. On desktop, packaged builds pair a boot-time agent service (when
+Manage is granted) with an OS launch-at-login entry for the tray UI. On Android,
+a provisioned and enabled agent starts from the boot receiver.
 
-To close that gap, packaged builds of the User App register an OS launch-at-login
-entry (`user_app/electron/main.ts`):
+Packaged desktop builds of the User App register an OS launch-at-login entry
+(`user_app/electron/main.ts`):
 
 *   **macOS LaunchAgent and LaunchDaemon.** Packaged macOS builds write a
     per-user LaunchAgent at `~/Library/LaunchAgents/com.homepot.agent.plist`
@@ -118,6 +118,11 @@ entry (`user_app/electron/main.ts`):
     use `process.env.APPIMAGE` so the entry points at the persistent image;
     the entry is refreshed on startup after an AppImage self-update changes
     the filename. The `--hidden` flag keeps the window in the tray on login.
+    If a desktop environment disables the entry (`Hidden=true` or
+    `X-GNOME-Autostart-enabled=false`), the startup default leaves that
+    opt-out in place instead of overwriting it, while still refreshing the
+    `Exec` target so re-enabling it after an AppImage update uses the current
+    image path.
     When Manage is granted, packaged builds also install the root systemd unit
     `/etc/systemd/system/com.homepot.agent.service` via the elevation helper:
     it copies the frozen agent to `/usr/local/homepot/agent-bin` and runs it
@@ -129,16 +134,29 @@ entry (`user_app/electron/main.ts`):
     `app.whenReady` when no explicit preference exists, so new installs and
     upgrades resume after every reboot without operator action. Toggling Start
     at login off in Settings persists an explicit opt-out; the startup default
-    then leaves it disabled.
+    then leaves it disabled. Windows startup entries pass `--hidden` so the app
+    starts in the tray like macOS and Linux.
+*   **Android boot start.** On Android, `BootReceiver` starts the foreground
+    `:agent` service on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` when the
+    device is provisioned and the stored agent-enabled flag is true.
+    SetupWizard sets that flag by starting the agent after provisioning;
+    stopping the agent or unpairing clears it. Android does not render the
+    desktop Launch Settings toggle because `window.electronAPI` is absent.
+    The receiver is not direct-boot aware (it runs after the first unlock), and
+    OEM battery restrictions can still block a background start; failures are
+    logged in the app event log.
 *   **Source/dev checkouts are exempt.** Launch-at-login is only registered
     when `app.isPackaged` is true, so a development run never binds the raw
     `electron` binary as a startup entry.
 *   **Operator control.** Device Info → **Launch Settings → Start at login**
-    shows a toggle backed by the real OS state (macOS LaunchAgent, Windows
-    login item, or the Linux autostart entry), not a locally cached flag.
-    Turning it off removes the entry and the device returns to requiring a
-    manual app launch after reboot. Disabling from a launchd-managed macOS
-    session removes the plist without booting out the currently running app.
+    (desktop only) shows a toggle backed by the real OS state (macOS
+    LaunchAgent, Windows login item, or the Linux autostart entry), not a
+    locally cached flag. The subtitle describes the app's sign-in launch
+    state; the boot-time agent service may still keep the device online after
+    a reboot when app launch is disabled. Turning the toggle off removes the
+    sign-in entry and returns the tray UI to manual launch after sign-in.
+    Disabling from a launchd-managed macOS session removes the plist without
+    booting out the currently running app.
 
 **Recovery sequence after a reboot:**
 

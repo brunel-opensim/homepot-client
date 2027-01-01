@@ -114,6 +114,7 @@ const mocks = vi.hoisted(() => {
     resumePersistedEmulator: vi.fn(),
     registerIpcHandlers: vi.fn(),
     isLinuxAutostartEnabled: vi.fn(() => true),
+    linuxAutostartEntryExists: vi.fn(() => false),
     setLinuxAutostart: vi.fn(),
     syncLinuxAutostartExecutable: vi.fn((): { updated?: boolean; error?: string } => ({
       updated: false,
@@ -276,6 +277,7 @@ vi.mock('../../electron/ipcHandlers', () => ({
 vi.mock('../../electron/launchAtLogin', () => ({
   isLinuxAutostartEnabled: mocks.isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled: mocks.isMacLaunchAgentEnabled,
+  linuxAutostartEntryExists: mocks.linuxAutostartEntryExists,
   readLaunchAtLoginPreference: mocks.readLaunchAtLoginPreference,
   setLinuxAutostart: mocks.setLinuxAutostart,
   setMacLaunchAgent: mocks.setMacLaunchAgent,
@@ -333,6 +335,8 @@ beforeEach(() => {
   mocks.fs.existsSync.mockReturnValue(true)
   mocks.getAvailableUpdateVersion.mockReturnValue(null)
   mocks.getSourceResourcePath.mockReturnValue('/source/resources/icon.png')
+  mocks.isLinuxAutostartEnabled.mockReturnValue(true)
+  mocks.linuxAutostartEntryExists.mockReturnValue(false)
   mocks.setLinuxAutostart.mockReturnValue({ ok: true })
   mocks.syncLinuxAutostartExecutable.mockReturnValue({ updated: false })
   mocks.setMacLaunchAgent.mockReturnValue({ ok: true, enabled: true, path: '/plist' })
@@ -648,6 +652,53 @@ describe('electron main startup', () => {
     mocks.readyCallback!()
 
     expect(mocks.setMacLaunchAgent).not.toHaveBeenCalled()
+    expect(mocks.recordAppEvent).not.toHaveBeenCalledWith(
+      'info',
+      'settings',
+      'Launch at login enabled automatically for the packaged install',
+    )
+  })
+
+  it('resolves Windows packaged login items hidden in the tray and reads matching options', async () => {
+    setPlatform('win32')
+    mocks.app.isPackaged = true
+    mocks.app.getLoginItemSettings.mockReturnValue({ openAtLogin: false })
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.app.getLoginItemSettings).toHaveBeenCalledWith({
+      path: process.execPath,
+      args: ['--hidden'],
+    })
+    expect(mocks.app.setLoginItemSettings).toHaveBeenCalledWith({
+      openAtLogin: true,
+      args: ['--hidden'],
+    })
+
+    const deps = mocks.registerIpcHandlers.mock.calls[0][0] as {
+      desktopLoginItemOptions?: () => unknown
+      setLaunchAtLogin: (openAtLogin: boolean) => boolean
+    }
+    expect(deps.desktopLoginItemOptions?.()).toEqual({
+      path: process.execPath,
+      args: ['--hidden'],
+    })
+    expect(deps.setLaunchAtLogin(false)).toBe(true)
+    expect(mocks.app.setLoginItemSettings).toHaveBeenLastCalledWith({
+      openAtLogin: false,
+      args: ['--hidden'],
+    })
+  })
+
+  it('does not overwrite a Linux autostart entry disabled by the desktop environment', async () => {
+    setPlatform('linux')
+    mocks.app.isPackaged = true
+    mocks.linuxAutostartEntryExists.mockReturnValue(true)
+    mocks.isLinuxAutostartEnabled.mockReturnValue(false)
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.setLinuxAutostart).not.toHaveBeenCalled()
     expect(mocks.recordAppEvent).not.toHaveBeenCalledWith(
       'info',
       'settings',

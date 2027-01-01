@@ -40,6 +40,7 @@ import { registerIpcHandlers } from './ipcHandlers'
 import {
   isLinuxAutostartEnabled,
   isMacLaunchAgentEnabled,
+  linuxAutostartEntryExists,
   readLaunchAtLoginPreference,
   setLinuxAutostart,
   setMacLaunchAgent,
@@ -171,10 +172,27 @@ function setMacLaunchAtLogin(openAtLogin: boolean): boolean {
   return true
 }
 
+const WINDOWS_HIDDEN_LOGIN_ARGS = ['--hidden']
+
+function desktopLoginItemOptions(): Electron.LoginItemSettingsOptions | undefined {
+  if (process.platform !== 'win32') return undefined
+  if (app.isPackaged) {
+    return { path: process.execPath, args: [...WINDOWS_HIDDEN_LOGIN_ARGS] }
+  }
+  return { path: process.execPath, args: [app.getAppPath()] }
+}
+
 function setDesktopLaunchAtLogin(openAtLogin: boolean): boolean {
   try {
     const settings: Electron.Settings = { openAtLogin: Boolean(openAtLogin) }
-    if (!app.isPackaged) {
+    if (process.platform === 'win32') {
+      if (app.isPackaged) {
+        settings.args = [...WINDOWS_HIDDEN_LOGIN_ARGS]
+      } else {
+        settings.path = process.execPath
+        settings.args = [app.getAppPath()]
+      }
+    } else if (!app.isPackaged) {
       settings.path = process.execPath
       settings.args = [app.getAppPath()]
     }
@@ -204,7 +222,7 @@ function isLaunchAtLoginEnabled(): boolean {
     return isMacLaunchAgentEnabled(macLaunchAgentEnv())
   }
   try {
-    return Boolean(app.getLoginItemSettings().openAtLogin)
+    return Boolean(app.getLoginItemSettings(desktopLoginItemOptions()).openAtLogin)
   } catch (error) {
     recordAppEvent('warning', 'settings', `Failed to read launch-at-login setting: ${String(error)}`)
     return false
@@ -535,6 +553,10 @@ function ensureDefaultLaunchAtLogin(): void {
   // never registered as a login item.
   if (!app.isPackaged) return
   if (readLaunchAtLoginPreference() === false) return
+  // A desktop environment can disable the XDG autostart entry without deleting
+  // it (Hidden=true or X-GNOME-Autostart-enabled=false). That is the user's
+  // opt-out, so do not overwrite it by auto-enabling again on every launch.
+  if (process.platform === 'linux' && linuxAutostartEntryExists(linuxAutostartEnv())) return
   if (isLaunchAtLoginEnabled()) return
   if (setLaunchAtLogin(true)) {
     recordAppEvent('info', 'settings', 'Launch at login enabled automatically for the packaged install')
@@ -585,6 +607,7 @@ function onAppReady(): void {
     macLaunchAgentEnv,
     macLaunchAgentSupported,
     isMacLaunchAgentEnabled,
+    desktopLoginItemOptions,
     setLaunchAtLogin,
     recordLaunchAtLoginPreference: persistLaunchAtLoginPreference,
   })

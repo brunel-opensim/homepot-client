@@ -120,14 +120,29 @@ export function renderLinuxAutostartEntry(executable: string): string {
   ].join('\n')
 }
 
+/** Whether the Linux autostart desktop entry exists, enabled or disabled. */
+export function linuxAutostartEntryExists(env: LinuxAutostartEnvironment = {}): boolean {
+  try {
+    return fs.existsSync(linuxAutostartPath(env))
+  } catch {
+    return false
+  }
+}
+
+function isLinuxAutostartTextDisabled(text: string): boolean {
+  return (
+    /^\s*Hidden\s*=\s*true\s*$/mi.test(text) ||
+    /^\s*X-GNOME-Autostart-enabled\s*=\s*false\s*$/mi.test(text)
+  )
+}
+
 /** Whether the Linux autostart entry is present and enabled. */
 export function isLinuxAutostartEnabled(env: LinuxAutostartEnvironment = {}): boolean {
   const file = linuxAutostartPath(env)
   try {
     if (!fs.existsSync(file)) return false
     const text = fs.readFileSync(file, 'utf8')
-    if (/^\s*Hidden\s*=\s*true\s*$/mi.test(text)) return false
-    if (/^\s*X-GNOME-Autostart-enabled\s*=\s*false\s*$/mi.test(text)) return false
+    if (isLinuxAutostartTextDisabled(text)) return false
     return /^\s*Exec\s*=\s*\S/mi.test(text)
   } catch {
     return false
@@ -159,12 +174,6 @@ export function setLinuxAutostart(
   }
 }
 
-/**
- * Keep an existing Linux autostart entry pointing at the current executable.
- *
- * AppImage self-updates can replace the versioned AppImage path, so the login
- * entry is refreshed on startup while the owner still has it enabled.
- */
 function syncEntryFile(
   file: string,
   rendered: string,
@@ -179,12 +188,35 @@ function syncEntryFile(
   }
 }
 
+function refreshLinuxAutostartEntryText(text: string, executable: string): string | null {
+  if (!/^\s*Exec\s*=\s*\S/mi.test(text)) return null
+  if (!isLinuxAutostartTextDisabled(text)) return renderLinuxAutostartEntry(executable)
+  return text.replace(
+    /^\s*Exec\s*=.*$/mi,
+    `Exec=${quoteDesktopExecArg(executable)} --hidden`,
+  )
+}
+
+/**
+ * Keep an existing Linux autostart entry pointing at the current executable.
+ *
+ * AppImage self-updates can replace the versioned AppImage path, so the login
+ * entry is refreshed on startup. Desktop-disabled entries are refreshed too,
+ * while preserving their `Hidden` / `X-GNOME-Autostart-enabled` opt-out flags
+ * so re-enabling them from the desktop launches the current executable.
+ */
 export function syncLinuxAutostartExecutable(
   env: LinuxAutostartEnvironment = {},
 ): { updated: boolean; error?: string } {
-  if (!isLinuxAutostartEnabled(env)) return { updated: false }
   const file = linuxAutostartPath(env)
-  const rendered = renderLinuxAutostartEntry(linuxAutostartExecutable(env))
+  let existing: string
+  try {
+    existing = fs.readFileSync(file, 'utf8')
+  } catch {
+    return { updated: false }
+  }
+  const rendered = refreshLinuxAutostartEntryText(existing, linuxAutostartExecutable(env))
+  if (rendered === null) return { updated: false }
   return syncEntryFile(file, rendered)
 }
 
