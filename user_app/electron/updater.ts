@@ -1,4 +1,10 @@
-import { app, BrowserWindow, Notification, powerMonitor } from 'electron'
+import {
+  app,
+  autoUpdater as nativeAutoUpdater,
+  BrowserWindow,
+  Notification,
+  powerMonitor,
+} from 'electron'
 import { autoUpdater } from 'electron-updater'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -80,6 +86,35 @@ let pendingUpdateCommandId: string | undefined
 // Set right before calling quitAndInstall() so an error emitted by Squirrel
 // can restore the agent service the caller stopped to prepare the install.
 let installStarted = false
+
+// macOS Squirrel.Mac emits its own native 'update-downloaded' event only after
+// it has fetched and staged the update bundle and is ready to install. The
+// electron-updater 'update-downloaded' event fires earlier, when the JS
+// download lands in the updater cache. Installing on that early event races a
+// still-running Squirrel fetch (or reuses a stale squirrelDownloadedUpdate flag
+// inside MacUpdater and closes the proxy server before Squirrel reads it), so
+// on macOS wait for the native event before stopping services and quitting.
+let nativeMacUpdateReady = false
+let pendingMacInstall = false
+
+function clearPendingMacInstall(): void {
+  pendingMacInstall = false
+}
+
+function wireNativeMacUpdater(): void {
+  if (process.platform !== 'darwin') return
+  const native = nativeAutoUpdater as unknown as {
+    on?: (event: string, handler: () => void) => void
+  }
+  if (!native || typeof native.on !== 'function') return
+  native.on('update-downloaded', () => {
+    nativeMacUpdateReady = true
+    if (!pendingMacInstall) return
+    pendingMacInstall = false
+    recordAppEvent('info', 'updater', 'macOS updater staged the update bundle')
+    if (installOnDownload) beginInstallAfterDownloaded()
+  })
+}
 
 export function getAvailableUpdateVersion(): string | null {
   return availableUpdateVersion
@@ -197,6 +232,18 @@ function showUpdateNotification(title: string, body: string): void {
 
 function handleUpdateAvailable(info: { version: string }): void {
   availableUpdateVersion = info.version
+  // While the native macOS updater is still staging the bundle, a repeated
+  // check must not reset the pending install or restart the download:
+  // electron-updater may return the still-active download promise without
+  // emitting another 'update-downloaded' event, stranding the one-shot update.
+  if (pendingMacInstall) {
+    recordAppEvent(
+      'info',
+      'updater',
+      `Ignoring repeated update-available v${info.version} while macOS updater stages the update`,
+    )
+    return
+  }
   recordAppEvent('info', 'updater', `Update available: version=${info.version} full=${JSON.stringify(info)}`)
   updateState = { kind: 'available', version: info.version, channel: 'packaged' }
   sendUpdateStatus()
@@ -209,6 +256,12 @@ function handleUpdateAvailable(info: { version: string }): void {
   )
   if (installOnDownload) {
     // One-shot: proceed straight to download; the downloader then auto-installs.
+    // A new download must wait for a fresh native Squirrel event on macOS
+    // instead of reusing readiness left over from an earlier download.
+    if (process.platform === 'darwin') {
+      nativeMacUpdateReady = false
+      clearPendingMacInstall()
+    }
     updateState = { kind: 'downloading', percent: 0 }
     sendUpdateStatus()
     autoUpdater.downloadUpdate()
@@ -225,6 +278,7 @@ function handleUpdateNotAvailable(): void {
   const wasRollingBack = rollingBack
   const cmdId = pendingUpdateCommandId
   installOnDownload = false
+  clearPendingMacInstall()
   if (rollingBack) resetUpdaterChannel()
   pendingUpdateCommandId = undefined
   availableUpdateVersion = null
@@ -250,24 +304,10 @@ function handleUpdateNotAvailable(): void {
   }
 }
 
-function handleUpdateDownloaded(info: { version: string }): void {
-  availableUpdateVersion = info.version
-  // Remove the quarantine flag from the cached update zip before Squirrel.Mac
-  // installs it, so Gatekeeper does not block the relaunch.
-  if (process.platform === 'darwin') {
-    const cacheDir = path.join(os.homedir(), 'Library', 'Caches', 'homepot-agent-updater')
-    void removeMacQuarantine(path.join(cacheDir, 'update.zip'))
-  }
-  updateState = { kind: 'downloaded', version: info.version }
-  sendUpdateStatus()
-  recordAppEvent('info', 'updater', `Update downloaded v${info.version}`)
-  if (!installOnDownload) {
-    showUpdateNotification(
-      'HOMEPOT Agent update ready',
-      `Version ${info.version} has been downloaded. Restart to finish installing.`,
-    )
-    return
-  }
+function beginInstallAfterDownloaded(): void {
+  // Installation is taking over; do not let a later background check start
+  // another automatic download while the quit is still in flight.
+  installOnDownload = false
   const cmdId = takePendingUpdateCommand()
   recordAppEvent(
     'info',
@@ -295,11 +335,38 @@ function handleUpdateDownloaded(info: { version: string }): void {
   })
 }
 
+function handleUpdateDownloaded(info: { version: string }): void {
+  availableUpdateVersion = info.version
+  // Remove the quarantine flag from the cached update zip before Squirrel.Mac
+  // installs it, so Gatekeeper does not block the relaunch.
+  if (process.platform === 'darwin') {
+    const cacheDir = path.join(os.homedir(), 'Library', 'Caches', 'homepot-agent-updater')
+    void removeMacQuarantine(path.join(cacheDir, 'update.zip'))
+  }
+  updateState = { kind: 'downloaded', version: info.version }
+  sendUpdateStatus()
+  recordAppEvent('info', 'updater', `Update downloaded v${info.version}`)
+  if (!installOnDownload) {
+    showUpdateNotification(
+      'HOMEPOT Agent update ready',
+      `Version ${info.version} has been downloaded. Restart to finish installing.`,
+    )
+    return
+  }
+  if (process.platform === 'darwin' && !nativeMacUpdateReady) {
+    pendingMacInstall = true
+    recordAppEvent('info', 'updater', 'Waiting for macOS updater to stage the update bundle')
+    return
+  }
+  beginInstallAfterDownloaded()
+}
+
 function handleUpdaterError(err: unknown): void {
   const installAttemptFailed = installStarted
   installStarted = false
   const cmdId = takePendingUpdateCommand()
   installOnDownload = false
+  clearPendingMacInstall()
   if (rollingBack) resetUpdaterChannel()
   const raw = String(err instanceof Error ? err.message : err)
   const stack = err instanceof Error ? (err.stack ?? '') : ''
@@ -324,6 +391,7 @@ function setupAutoUpdater(): void {
   ;(autoUpdater as unknown as { __wired: boolean }).__wired = true
 
   autoUpdater.autoDownload = false
+  wireNativeMacUpdater()
 
   // Log the resolved feed configuration for debugging update failures.
   try {

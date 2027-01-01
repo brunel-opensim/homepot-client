@@ -1,4 +1,12 @@
-import { app, BrowserWindow, Tray, Menu, nativeImage, powerMonitor } from 'electron'
+import {
+  app,
+  autoUpdater as nativeAutoUpdater,
+  BrowserWindow,
+  Tray,
+  Menu,
+  nativeImage,
+  powerMonitor,
+} from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -60,6 +68,16 @@ let tray: Tray | null = null
 // Set once a genuine quit (Cmd+Q / app.quit) is in progress so the window
 // close-to-tray handler below does not swallow it.
 let isQuitting = false
+
+// Electron's native autoUpdater.quitAndInstall() closes every window before it
+// emits the app's 'before-quit' event, and signals the update-driven quit with
+// this updater event instead. Treat it as a genuine quit or the close-to-tray
+// handler blocks the window close and the update installation never starts.
+if (typeof nativeAutoUpdater?.on === 'function') {
+  nativeAutoUpdater.on('before-quit-for-update', () => {
+    isQuitting = true
+  })
+}
 
 // Last tray/badge representation applied, so download-progress events do not
 // rebuild the tray menu on every percentage point.
