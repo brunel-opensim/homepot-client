@@ -23,7 +23,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Permission gating (including `root_access` being unsupported) | Yes (emulator and unit tests) | Yes |
 | User App SetupWizard Android detection and onboarding | Yes (Vitest and mobile browser UA) | Yes |
 | Android native OS actions (volume, brightness, lock, battery, APK update/rollback) | Yes (native action bridge, battery, feed parsing, same-origin redirect, Base64 checksum, and durable outbox logic tests; install confirmation notification covered by manifest/instrumented checks where permission allows) | Yes |
-| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, outbox persistence, and signed release-variant instrumentation tested; real-device signed update requires production signing activation) | Yes |
+| Android APK self-update/rollback | Partial (feed/checksum/version/redirect validation, command routing, UI Update/Roll back actions, outbox persistence, signed release-variant instrumentation, and an API 37 AVD rehearsal of a production-signed update; real-device signed update still required) | Yes |
 | Separate `:agent` process and IPC | Yes (manifest/provider process assertions, instrumented lifecycle/status/cleanup and Python probes over ContentProvider IPC) | Yes, verify process isolation and boot-start behavior on OEM firmware |
 | arm64-v8a build/runtime | Yes (arm64-only Gradle override + API 35 emulator ARM translation instrumented tests) | Yes, verify native arm64 performance and Python runtime on a physical arm64 device |
 | Push delivery over FCM | No (simulated pending-queue wake-up; Firebase/Play probe tested) | Yes |
@@ -31,7 +31,7 @@ real device using `docs/test-results/android-device-template.md`.
 | Credential storage (Keystore-backed native store) | Yes (storage and encryption instrumented tests) | Yes, verify persistence across app restart |
 | Android Keystore encryption | Yes (AES-GCM key in Android Keystore; legacy migration tested) | Yes, verify app-upgrade migration on a real device |
 | APK build | Yes (CI runs lint, unit tests, metadata/signature checks, and builds a debug-signed APK) | Yes |
-| APK install, update, and packaging on device | No | Yes |
+| APK install, update, and packaging on device | Partial (API 37 AVD rehearsal passed for production-signed update and package-replacement restart; Play Protect, OEM, and real-device behavior unverified) | Yes |
 
 ## 2. Current Android path in the repository
 
@@ -377,6 +377,71 @@ browser device toolbar with an Android user agent to confirm the SetupWizard
 detects Android and offers the Android Device Role list (POS Terminal, Tablet,
 Phone). This checks the same renderer that the Capacitor APK loads, but not the
 native WebView or Android OS APIs.
+
+### In-app update rehearsal on an Android Virtual Device
+
+An Android Virtual Device (AVD) can exercise the real Capacitor APK, native
+`ApkUpdateManager` download and verification, `PackageInstaller` session,
+confirmation intent, `MY_PACKAGE_REPLACED` service restart, and credential
+persistence without physical hardware. Treat it as a rehearsal, not a replacement
+for the real-device evidence required by `docs/android-device-validation.md`.
+
+Validated procedure (API 37 Android 17 `sdk_gphone64_arm64` AVD, consecutive
+production-signed releases `0.3.71` to `0.3.77`):
+
+1. Start the AVD and confirm `adb devices` lists it (for example
+   `emulator-5554`). Install the older production-signed APK, enroll the device,
+   and confirm it shows online.
+2. Confirm the installed and candidate APKs share a signing certificate:
+   ```bash
+   adb shell pm path com.homepot.agent
+   adb pull <path-from-previous-command> installed-base.apk
+   apksigner verify --print-certs installed-base.apk
+   apksigner verify --print-certs homepot-agent-<new>-android.apk
+   ```
+   A certificate mismatch makes Android reject the update; uninstall and
+   reinstall the previous release-signed build instead.
+3. Grant the per-app install permission on the emulator, either through the app's
+   **Install unknown apps -> HOMEPOT Agent** settings screen or with adb:
+   ```bash
+   adb shell appops set com.homepot.agent REQUEST_INSTALL_PACKAGES allow
+   adb shell cmd appops get com.homepot.agent REQUEST_INSTALL_PACKAGES
+   ```
+   The app cannot grant this itself; Android requires the device owner to enable
+   it. The adb command shortens the rehearsal but skips the settings-toggle UX.
+4. Open Device Info and tap **Update app** (or queue `update_app` from the
+   Dashboard). The app checks `latest-android.yml`, downloads and verifies the
+   APK, and opens the system installer confirmation.
+5. Approve **Update this app?**. On AVDs with Google Play Store, Android 17 may
+   then show Google Play Protect **App scan recommended**; choose **Install
+   without scanning** to continue. Do not install the candidate with
+   `adb install`; that bypasses the in-app download and confirmation flow.
+6. Verify the replacement and recovery:
+   ```bash
+   adb shell dumpsys package com.homepot.agent | grep -E "versionName|versionCode|firstInstallTime|lastUpdateTime"
+   adb shell dumpsys activity services com.homepot.agent | grep -E "HomepotAgentService|isForeground"
+   adb shell pidof com.homepot.agent:agent
+   ```
+   Confirm `versionName`, `versionCode`, and `lastUpdateTime` changed,
+   `firstInstallTime` stayed the same, the foreground service and `:agent`
+   process are running, and Device Info shows the new version and **Up to date**.
+   Application Events should record `Update started`, `Install confirmation
+   requested`, `Package replacement start requested agent service`, `Update
+   installed <version>`, and `Agent service started`.
+
+Approach review:
+
+| Approach | Pros | Cons |
+|---|---|---|
+| AVD + manual **Install unknown apps** toggle + installer confirmation | Closest to the user flow and exercises the real native installer path | Slow and UI coordinates vary across Android versions |
+| AVD + `adb shell appops set ... REQUEST_INSTALL_PACKAGES allow` + installer confirmation | Repeatable, reversible, no app-code bypass, and exercises download, verification, `PackageInstaller`, and package replacement | Skips the settings-toggle UX and needs an adb connection |
+| `adb install -r` | Fast baseline setup or recovery | Bypasses the in-app updater, feed checksum and version checks, and confirmation intent; not valid update validation |
+
+No alternate FileProvider or installer-intent path is needed: `PackageInstaller`
+already works on the AVD. The emulator still cannot verify OEM background-start
+policies, Play Protect behavior on certified hardware, or production-device
+signing distribution, so complete `docs/android-device-validation.md` on a real
+device when hardware is available.
 
 ## 5. Device-side checks to record tomorrow
 
