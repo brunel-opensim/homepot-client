@@ -243,8 +243,8 @@ def _auth_headers() -> dict:
 
 
 def _export(client: TestClient, **params) -> dict:
-    params.setdefault("start", "2026-01-01T00:00:00Z")
-    params.setdefault("end", "2026-12-31T23:59:59Z")
+    params.setdefault("start", "2027-01-01T00:00:00Z")
+    params.setdefault("end", "2027-12-31T23:59:59Z")
     resp = client.get(EXPORT_URL, params=params, headers=_auth_headers())
     assert resp.status_code == 200, resp.text
     return resp.json()
@@ -266,7 +266,7 @@ def test_export_requires_auth(client: TestClient) -> None:
     """KPI export requires a logged-in user."""
     resp = client.get(
         EXPORT_URL,
-        params={"start": "2026-01-01T00:00:00Z", "end": "2026-12-31T23:59:59Z"},
+        params={"start": "2027-01-01T00:00:00Z", "end": "2027-12-31T23:59:59Z"},
     )
     assert resp.status_code == 401
 
@@ -274,7 +274,7 @@ def test_export_requires_auth(client: TestClient) -> None:
 def test_export_validation_errors(client: TestClient) -> None:
     """Invalid provenance, format, and window are rejected."""
     headers = _auth_headers()
-    base = {"start": "2026-01-01T00:00:00Z", "end": "2026-12-31T23:59:59Z"}
+    base = {"start": "2027-01-01T00:00:00Z", "end": "2027-12-31T23:59:59Z"}
 
     resp = client.get(
         EXPORT_URL, params={**base, "provenance": "nonsense"}, headers=headers
@@ -286,7 +286,7 @@ def test_export_validation_errors(client: TestClient) -> None:
 
     resp = client.get(
         EXPORT_URL,
-        params={"start": "2026-12-31T00:00:00Z", "end": "2026-01-01T00:00:00Z"},
+        params={"start": "2027-12-31T00:00:00Z", "end": "2027-01-01T00:00:00Z"},
         headers=headers,
     )
     assert resp.status_code == 400
@@ -321,14 +321,14 @@ def test_manifest_metadata(client: TestClient) -> None:
     assert manifest["calculation_version"]
     assert manifest["generated_at"]
     assert manifest["git_commit"]
-    assert manifest["filters"]["start"] == "2026-01-01T00:00:00+00:00"
+    assert manifest["filters"]["start"] == "2027-01-01T00:00:00+00:00"
     assert set(manifest["units"].keys()) >= {"MW-01", "MW-02", "EQ-01", "PF-LAT"}
 
 
 def test_command_kpis_arithmetic(client: TestClient) -> None:
     """MW-01 and MW-02 compute from terminal commands with known timestamps."""
     _seed_device("kpi-cmd-dev", "site-a", config={"device_source": "physical"})
-    t0 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
+    t0 = datetime(2027, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
     # completed at +100s and +200s
     _seed_command(
         "kpi-cmd-dev", "ping", CommandStatus.COMPLETED, t0, t0 + timedelta(seconds=100)
@@ -517,18 +517,18 @@ def test_archived_site_devices_excluded_from_kpis(client: TestClient) -> None:
 def test_boundary_timestamps(client: TestClient) -> None:
     """Rows exactly at start/end are included; outside the window are not."""
     _seed_device("kpi-boundary", "site-a", config={"device_source": "physical"})
-    start = datetime(2026, 6, 1, 0, 0, 0, tzinfo=timezone.utc)
-    end = datetime(2026, 6, 2, 0, 0, 0, tzinfo=timezone.utc)
+    start = datetime(2027, 6, 1, 0, 0, 0, tzinfo=timezone.utc)
+    end = datetime(2027, 6, 2, 0, 0, 0, tzinfo=timezone.utc)
     _seed_command("kpi-boundary", "ping", CommandStatus.COMPLETED, start, start)
     _seed_command("kpi-boundary", "ping", CommandStatus.COMPLETED, end, end)
     _seed_command(
         "kpi-boundary",
         "ping",
         CommandStatus.FAILED,
-        datetime(2026, 5, 31, 23, 59, 59, tzinfo=timezone.utc),
+        datetime(2027, 5, 31, 23, 59, 59, tzinfo=timezone.utc),
     )
 
-    bundle = _export(client, start="2026-06-01T00:00:00Z", end="2026-06-02T00:00:00Z")
+    bundle = _export(client, start="2027-06-01T00:00:00Z", end="2027-06-02T00:00:00Z")
     assert _result(bundle, "MW-01", "real")["denominator"] == 2
 
 
@@ -578,8 +578,8 @@ def test_csv_summary(client: TestClient) -> None:
     resp = client.get(
         EXPORT_URL,
         params={
-            "start": "2026-01-01T00:00:00Z",
-            "end": "2026-12-31T23:59:59Z",
+            "start": "2027-01-01T00:00:00Z",
+            "end": "2027-12-31T23:59:59Z",
             "format": "csv",
         },
         headers=_auth_headers(),

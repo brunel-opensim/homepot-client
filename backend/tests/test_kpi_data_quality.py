@@ -243,8 +243,8 @@ def _auth_headers() -> dict:
 
 
 def _export(client: TestClient, **params) -> dict:
-    params.setdefault("start", "2026-01-01T00:00:00Z")
-    params.setdefault("end", "2026-12-31T23:59:59Z")
+    params.setdefault("start", "2027-01-01T00:00:00Z")
+    params.setdefault("end", "2027-12-31T23:59:59Z")
     resp = client.get(EXPORT_URL, params=params, headers=_auth_headers())
     assert resp.status_code == 200, resp.text
     return resp.json()
