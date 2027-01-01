@@ -123,6 +123,7 @@ interface AutoStartDeps {
   macLaunchAgentEnv: ReturnType<typeof vi.fn>
   macLaunchAgentSupported: ReturnType<typeof vi.fn>
   isMacLaunchAgentEnabled: ReturnType<typeof vi.fn>
+  desktopLoginItemOptions: ReturnType<typeof vi.fn>
   setLaunchAtLogin: ReturnType<typeof vi.fn>
   recordLaunchAtLoginPreference: ReturnType<typeof vi.fn>
 }
@@ -172,6 +173,7 @@ function createAutoStartDeps(): AutoStartDeps {
     macLaunchAgentEnv: vi.fn(() => ({ home: '/Users/test' })),
     macLaunchAgentSupported: vi.fn(() => false),
     isMacLaunchAgentEnabled: vi.fn(() => true),
+    desktopLoginItemOptions: vi.fn(() => undefined),
     setLaunchAtLogin: vi.fn(() => true),
     recordLaunchAtLoginPreference: vi.fn(),
   }
@@ -299,6 +301,19 @@ describe('launch-at-login IPC handlers', () => {
     deps.setLaunchAtLogin.mockReturnValueOnce(false)
     await invoke('app:setLoginItemSettings', false)
     expect(deps.recordLaunchAtLoginPreference).toHaveBeenCalledTimes(2)
+  })
+
+  it('passes Windows packaged login item options through when reading state', async () => {
+    setPlatform('win32')
+    const options = { path: 'C:\\Program Files\\HOMEPOT Agent\\HOMEPOT Agent.exe', args: ['--hidden'] }
+    deps.desktopLoginItemOptions.mockReturnValue(options)
+    mocks.app.getLoginItemSettings.mockReturnValue({ openAtLogin: true })
+
+    expect(await invoke('app:getLoginItemSettings')).toEqual({
+      enabled: true,
+      supported: true,
+    })
+    expect(mocks.app.getLoginItemSettings).toHaveBeenCalledWith(options)
   })
 
   it('uses the macOS LaunchAgent dependency on macOS', async () => {

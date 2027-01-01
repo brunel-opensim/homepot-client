@@ -216,8 +216,10 @@ desktop targets) with Linux-specific runtime behavior:
   the installed executable otherwise, with `--hidden` so the window starts in
   the tray. The entry is refreshed on startup after an AppImage self-update
   changes the filename. Packaged installs enable it by default unless the
-  operator explicitly turns off Start at login in Settings. Source/dev runs are
-  exempt.
+  operator explicitly turns off Start at login in Settings, or the desktop
+  environment marks the entry disabled (`Hidden=true` or
+  `X-GNOME-Autostart-enabled=false`); the startup default preserves that
+  desktop-level opt-out. Source/dev runs are exempt.
 - **Manage elevation.** Granting Manage (`root_access`) grants the backend flag
   first, then runs the bundled `homepot-ctl-install.sh` through `pkexec` to
   install `/usr/local/homepot/homepot-ctl`, the scoped sudoers drop-in

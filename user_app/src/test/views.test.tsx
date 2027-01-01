@@ -1052,10 +1052,14 @@ describe('DeviceInfo', () => {
     renderWithProviders(<DeviceInfo />)
     const toggle = await screen.findByRole('switch', { name: /Start at login/ })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Starts hidden in the tray when you sign in')).toBeInTheDocument()
     expect(getLoginItemSettings).toHaveBeenCalled()
     fireEvent.click(toggle)
     await waitFor(() => expect(setLoginItemSettings).toHaveBeenCalledWith(false))
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+    expect(
+      screen.getByText('Opens manually — the app will not start when you sign in'),
+    ).toBeInTheDocument()
   })
 
   it('shows a disabled reason and offers a Retry', async () => {

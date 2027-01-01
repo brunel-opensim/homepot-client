@@ -251,8 +251,8 @@ function LaunchSettingsSection({
           <p className="text-slate-200 text-xs font-medium">Start at login</p>
           <p className="text-slate-400 text-xs mt-0.5">
             {enabled
-              ? 'The agent resumes automatically after this device restarts'
-              : 'Opened manually — a reboot leaves the device offline until launched'}
+              ? 'Starts hidden in the tray when you sign in'
+              : 'Opens manually — the app will not start when you sign in'}
           </p>
         </div>
         <button
@@ -681,8 +681,8 @@ export default function DeviceInfo() {
   const [loginItemEnabled, setLoginItemEnabled] = useState(false)
   const [loginItemSupported, setLoginItemSupported] = useState(false)
 
-  // Best-effort read of the macOS login item so the Launch Settings toggle
-  // reflects the OS state (source of truth) rather than a local copy.
+  // Best-effort read of the OS launch-at-login state so the Launch Settings
+  // toggle reflects the OS state (source of truth) rather than a local copy.
   useEffect(() => {
     let cancelled = false
     ;(async () => {

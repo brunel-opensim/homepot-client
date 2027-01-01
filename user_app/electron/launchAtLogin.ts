@@ -120,6 +120,15 @@ export function renderLinuxAutostartEntry(executable: string): string {
   ].join('\n')
 }
 
+/** Whether the Linux autostart desktop entry exists, enabled or disabled. */
+export function linuxAutostartEntryExists(env: LinuxAutostartEnvironment = {}): boolean {
+  try {
+    return fs.existsSync(linuxAutostartPath(env))
+  } catch {
+    return false
+  }
+}
+
 /** Whether the Linux autostart entry is present and enabled. */
 export function isLinuxAutostartEnabled(env: LinuxAutostartEnvironment = {}): boolean {
   const file = linuxAutostartPath(env)

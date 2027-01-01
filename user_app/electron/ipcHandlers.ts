@@ -51,6 +51,7 @@ interface IpcHandlerDeps {
   macLaunchAgentEnv: () => MacLaunchAgentEnvironment
   macLaunchAgentSupported: () => boolean
   isMacLaunchAgentEnabled: (env: MacLaunchAgentEnvironment) => boolean
+  desktopLoginItemOptions?: () => Electron.LoginItemSettingsOptions | undefined
   setLaunchAtLogin: (openAtLogin: boolean) => boolean
   recordLaunchAtLoginPreference?: (enabled: boolean) => void
 }
@@ -165,7 +166,7 @@ export function registerIpcHandlers(deps: IpcHandlerDeps): void {
       }
     }
     try {
-      const settings = app.getLoginItemSettings()
+      const settings = app.getLoginItemSettings(deps.desktopLoginItemOptions?.())
       return { enabled: Boolean(settings.openAtLogin), supported: app.isPackaged }
     } catch (error) {
       recordAppEvent('error', 'settings', `Failed to read launch-at-login setting: ${String(error)}`)
