@@ -408,7 +408,11 @@ production-signed releases `0.3.71` to `0.3.77`):
    adb shell cmd appops get com.homepot.agent REQUEST_INSTALL_PACKAGES
    ```
    The app cannot grant this itself; Android requires the device owner to enable
-   it. The adb command shortens the rehearsal but skips the settings-toggle UX.
+   it. Grant it once per installation: Android preserves the permission across
+   in-app updates (confirmed after the `0.3.71` to `0.3.77` AVD update), but it
+   must be granted again after an uninstall/reinstall, cleared app data, factory
+   reset, or policy revocation. The adb command is an emulator/developer shortcut
+   that shortens the rehearsal but skips the settings-toggle UX.
 4. Open Device Info and tap **Update app** (or queue `update_app` from the
    Dashboard). The app checks `latest-android.yml`, downloads and verifies the
    APK, and opens the system installer confirmation.
