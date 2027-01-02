@@ -13,7 +13,7 @@ export default function TabBar() {
   const navigate = useNavigate()
 
   return (
-    <div className="flex border-t border-slate-700 mt-auto">
+    <div className="flex w-full shrink-0 border-t border-slate-700 mt-auto">
       {TABS.map(tab => (
         <button
           key={tab.id}

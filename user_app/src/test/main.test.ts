@@ -3,6 +3,7 @@ import path from 'node:path'
 
 interface FakeWindow {
   options: Record<string, unknown>
+  bounds: { x: number; y: number; width: number; height: number }
   once: ReturnType<typeof vi.fn>
   on: ReturnType<typeof vi.fn>
   show: ReturnType<typeof vi.fn>
@@ -11,10 +12,14 @@ interface FakeWindow {
   loadURL: ReturnType<typeof vi.fn>
   loadFile: ReturnType<typeof vi.fn>
   setOverlayIcon: ReturnType<typeof vi.fn>
+  getBounds: ReturnType<typeof vi.fn>
+  setBounds: ReturnType<typeof vi.fn>
   webContents: {
     openDevTools: ReturnType<typeof vi.fn>
     send: ReturnType<typeof vi.fn>
     on: ReturnType<typeof vi.fn>
+    setVisualZoomLevelLimits: ReturnType<typeof vi.fn>
+    setZoomFactor: ReturnType<typeof vi.fn>
   }
   handlers: Record<string, (...args: unknown[]) => void>
   onceHandlers: Record<string, () => void>
@@ -35,6 +40,7 @@ const mocks = vi.hoisted(() => {
   const appHandlers: Record<string, (...args: unknown[]) => void> = {}
   const nativeUpdaterHandlers: Record<string, (...args: unknown[]) => void> = {}
   const powerHandlers: Record<string, () => void> = {}
+  const screenHandlers: Record<string, (...args: unknown[]) => void> = {}
   const powerMonitor = {
     on: vi.fn((event: string, handler: () => void) => {
       powerHandlers[event] = handler
@@ -67,7 +73,19 @@ const mocks = vi.hoisted(() => {
     appHandlers,
     nativeUpdaterHandlers,
     powerHandlers,
+    screenHandlers,
     powerMonitor,
+    screen: {
+      getPrimaryDisplay: vi.fn(() => ({
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      })),
+      getDisplayMatching: vi.fn(() => ({
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      })),
+      on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
+        screenHandlers[event] = handler
+      }),
+    },
     nativeAutoUpdater: {
       on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
         nativeUpdaterHandlers[event] = handler
@@ -151,6 +169,12 @@ const mocks = vi.hoisted(() => {
       const webHandlers: Record<string, (...args: unknown[]) => void> = {}
       const win: FakeWindow = {
         options,
+        bounds: {
+          x: typeof options.x === 'number' ? options.x : 0,
+          y: typeof options.y === 'number' ? options.y : 0,
+          width: typeof options.width === 'number' ? options.width : 0,
+          height: typeof options.height === 'number' ? options.height : 0,
+        },
         once: vi.fn((event: string, callback: () => void) => {
           onceHandlers[event] = callback
         }),
@@ -163,12 +187,18 @@ const mocks = vi.hoisted(() => {
         loadURL: vi.fn(),
         loadFile: vi.fn(),
         setOverlayIcon: vi.fn(),
+        getBounds: vi.fn(() => win.bounds),
+        setBounds: vi.fn((next: Partial<FakeWindow['bounds']>) => {
+          win.bounds = { ...win.bounds, ...next }
+        }),
         webContents: {
           openDevTools: vi.fn(),
           send: vi.fn(),
           on: vi.fn((event: string, callback: (...args: unknown[]) => void) => {
             webHandlers[event] = callback
           }),
+          setVisualZoomLevelLimits: vi.fn(() => Promise.resolve()),
+          setZoomFactor: vi.fn(),
         },
         handlers,
         onceHandlers,
@@ -202,6 +232,7 @@ vi.mock('electron', () => ({
   app: mocks.app,
   autoUpdater: mocks.nativeAutoUpdater,
   powerMonitor: mocks.powerMonitor,
+  screen: mocks.screen,
   BrowserWindow: class {
     constructor(options: Record<string, unknown>) {
       return mocks.createWindowObject(options)
@@ -218,8 +249,9 @@ vi.mock('electron', () => ({
   Menu: {
     buildFromTemplate: vi.fn((template: unknown[]) => {
       mocks.menuTemplates.push(template)
-      return { template }
+      return { template: template }
     }),
+    setApplicationMenu: vi.fn(),
   },
   nativeImage: mocks.nativeImage,
 }))
@@ -320,6 +352,13 @@ beforeEach(() => {
   for (const key of Object.keys(mocks.appHandlers)) delete mocks.appHandlers[key]
   for (const key of Object.keys(mocks.nativeUpdaterHandlers)) delete mocks.nativeUpdaterHandlers[key]
   for (const key of Object.keys(mocks.powerHandlers)) delete mocks.powerHandlers[key]
+  for (const key of Object.keys(mocks.screenHandlers)) delete mocks.screenHandlers[key]
+  mocks.screen.getPrimaryDisplay.mockReturnValue({
+    workArea: { x: 0, y: 0, width: 1440, height: 900 },
+  })
+  mocks.screen.getDisplayMatching.mockReturnValue({
+    workArea: { x: 0, y: 0, width: 1440, height: 900 },
+  })
   mocks.nativeAutoUpdater.on.mockClear()
   mocks.networkOnChange = null
   mocks.readyCallback = undefined
@@ -481,6 +520,152 @@ describe('electron main startup', () => {
     setPlatform('win32')
     mocks.appHandlers['window-all-closed']!()
     expect(mocks.app.quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('centres the preferred window frame inside the primary display work area', async () => {
+    setPlatform('darwin')
+    await importMain()
+    mocks.readyCallback!()
+
+    const window = mocks.windows[0]
+    expect(window.options).toMatchObject({
+      width: 420,
+      height: 740,
+      x: 510,
+      y: 80,
+      minWidth: 320,
+      minHeight: 480,
+      maxWidth: 420,
+      maxHeight: 740,
+      resizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      autoHideMenuBar: true,
+      webPreferences: expect.objectContaining({ zoomFactor: 1 }),
+    })
+  })
+
+  it('removes default zoom and fullscreen menu roles while keeping standard macOS menus', async () => {
+    setPlatform('darwin')
+    await importMain()
+    mocks.readyCallback!()
+    const appMenu = mocks.menuTemplates[0] as Array<Record<string, unknown>>
+    expect(appMenu.map((item) => item.role ?? item.label)).toEqual([
+      'appMenu',
+      'editMenu',
+      'Window',
+    ])
+    expect(JSON.stringify(appMenu)).not.toContain('zoom')
+    expect(JSON.stringify(appMenu)).not.toContain('togglefullscreen')
+
+    vi.clearAllMocks()
+    setPlatform('win32')
+    await importMain()
+    mocks.readyCallback!()
+    expect((await import('electron')).Menu.setApplicationMenu).toHaveBeenCalledWith(null)
+  })
+
+  it('clamps the window to a smaller or scaled display work area', async () => {
+    setPlatform('win32')
+    mocks.screen.getPrimaryDisplay.mockReturnValue({
+      workArea: { x: 100, y: 50, width: 800, height: 560 },
+    })
+    await importMain()
+    mocks.readyCallback!()
+
+    expect(mocks.windows[0].options).toMatchObject({
+      width: 420,
+      height: 528,
+      x: 290,
+      y: 66,
+      minWidth: 320,
+      minHeight: 480,
+      maxWidth: 420,
+      maxHeight: 740,
+    })
+
+    mocks.windows.length = 0
+    mocks.screen.getPrimaryDisplay.mockReturnValue({
+      workArea: { x: 0, y: 0, width: 300, height: 400 },
+    })
+    await importMain()
+    mocks.readyCallback!()
+    expect(mocks.windows[0].options).toMatchObject({
+      width: 268,
+      height: 368,
+      x: 16,
+      y: 16,
+      minWidth: 268,
+      minHeight: 368,
+    })
+  })
+
+  it('locks renderer zoom and blocks zoom keyboard shortcuts', async () => {
+    setPlatform('win32')
+    await importMain()
+    mocks.readyCallback!()
+
+    const window = mocks.windows[0]
+    expect(window.webContents.setVisualZoomLevelLimits).toHaveBeenCalledWith(1, 1)
+    expect(window.webContents.setZoomFactor).toHaveBeenCalledWith(1)
+
+    window.webContents.setZoomFactor.mockClear()
+    window.webHandlers['zoom-changed']!()
+    expect(window.webContents.setZoomFactor).toHaveBeenCalledWith(1)
+
+    const zoomEvent = { preventDefault: vi.fn() }
+    window.webHandlers['before-input-event']!(zoomEvent, {
+      type: 'keyDown',
+      key: '=',
+      control: true,
+      meta: false,
+    })
+    expect(zoomEvent.preventDefault).toHaveBeenCalled()
+
+    const copyEvent = { preventDefault: vi.fn() }
+    window.webHandlers['before-input-event']!(copyEvent, {
+      type: 'keyDown',
+      key: 'c',
+      control: true,
+      meta: false,
+    })
+    expect(copyEvent.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('refits the window when display metrics change or it moves off its display', async () => {
+    setPlatform('win32')
+    await importMain()
+    mocks.readyCallback!()
+
+    const window = mocks.windows[0]
+    expect(window.handlers.move).toBeTypeOf('function')
+    expect(mocks.screenHandlers['display-metrics-changed']).toBeTypeOf('function')
+    expect(mocks.screenHandlers['display-removed']).toBeTypeOf('function')
+
+    mocks.screen.getDisplayMatching.mockReturnValue({
+      workArea: { x: 0, y: 0, width: 800, height: 600 },
+    })
+    window.bounds = { x: 1000, y: 300, width: 420, height: 740 }
+    mocks.screenHandlers['display-metrics-changed']!()
+    expect(window.setBounds).toHaveBeenCalledWith({
+      x: 380,
+      y: 32,
+      width: 420,
+      height: 568,
+    })
+
+    window.setBounds.mockClear()
+    window.handlers.move!()
+    expect(window.setBounds).not.toHaveBeenCalled()
+
+    window.bounds = { x: 900, y: 400, width: 420, height: 568 }
+    window.handlers.move!()
+    expect(window.setBounds).toHaveBeenCalledWith({
+      x: 380,
+      y: 32,
+      width: 420,
+      height: 568,
+    })
   })
 
   it('migrates a legacy macOS login item to the LaunchAgent and clears the old item', async () => {

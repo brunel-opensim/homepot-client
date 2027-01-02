@@ -123,8 +123,8 @@ export default function ClaimDevice() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-white flex flex-col">
-      <div className="flex-1 p-6 flex flex-col justify-center max-w-md mx-auto w-full">
+    <div className="app-scroll-viewport bg-gradient-to-br from-gray-900 to-gray-800 text-white flex flex-col">
+      <div className="flex-1 p-2 flex flex-col justify-center max-w-sm mx-auto w-full">
         <div className="text-center mb-8">
           <h1 className="text-2xl font-bold">Claim Device</h1>
           <p className="text-gray-400 mt-2">
