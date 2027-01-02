@@ -1,5 +1,5 @@
 /** Rectangle in Electron display coordinates (device-independent pixels). */
-export interface WindowRectangle {
+interface WindowRectangle {
   x: number
   y: number
   width: number
@@ -10,7 +10,7 @@ export const PREFERRED_WINDOW_WIDTH = 420
 export const PREFERRED_WINDOW_HEIGHT = 740
 export const MIN_WINDOW_WIDTH = 320
 export const MIN_WINDOW_HEIGHT = 480
-export const WINDOW_DISPLAY_MARGIN = 16
+const WINDOW_DISPLAY_MARGIN = 16
 
 function boundedWidth(
   workArea: WindowRectangle,

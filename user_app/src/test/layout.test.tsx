@@ -23,10 +23,7 @@ describe('bounded app layout', () => {
     )
 
     expect(container.querySelector('.app-viewport')).toBeInTheDocument()
-    expect(container.querySelector('.max-w-sm')).toHaveClass(
-      'h-full',
-      'max-h-[var(--app-frame-max-height)]',
-    )
+    expect(container.querySelector('.max-w-sm')).toHaveClass('app-frame', 'h-full')
     expect(container.firstElementChild?.firstElementChild).toHaveClass('max-w-sm')
   })
 

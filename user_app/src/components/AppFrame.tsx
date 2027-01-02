@@ -38,7 +38,7 @@ export default function AppFrame({
 }) {
   return (
     <div className="app-viewport bg-slate-900 flex items-center justify-center font-sans">
-      <div className="w-full max-w-sm h-full max-h-[var(--app-frame-max-height)] bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
+      <div className="app-frame w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
           <div>
             <h1 className="text-slate-100 font-bold text-base tracking-wide">HOMEPOT Agent</h1>
