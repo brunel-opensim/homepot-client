@@ -32,7 +32,7 @@ export default class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback
       return (
-        <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
+        <div className="app-scroll-viewport bg-slate-900 flex items-center justify-center font-sans">
           <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-8 text-center">
             <div className="w-12 h-12 rounded-full bg-red-900 border-2 border-red-500 flex items-center justify-center mx-auto mb-4">
               <span className="text-red-400 text-xl font-bold">!</span>

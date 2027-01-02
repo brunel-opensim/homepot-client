@@ -6,6 +6,7 @@ import {
   Menu,
   nativeImage,
   powerMonitor,
+  screen,
 } from 'electron'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -59,6 +60,15 @@ import {
   scheduleAutoUpdateChecks,
   UPDATE_FOCUS_MIN_GAP_MS,
 } from './updater'
+import {
+  boundsFitWorkArea,
+  centeredWindowBounds,
+  clampWindowBounds,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+  PREFERRED_WINDOW_HEIGHT,
+  PREFERRED_WINDOW_WIDTH,
+} from './windowBounds'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -275,13 +285,65 @@ function sourceWindowIcon(): string | null {
   return getSourceResourcePath('resources', ...iconParts)
 }
 
+/**
+ * Install a menu without the default View zoom/reload/fullscreen roles so the
+ * renderer cannot be stretched or exit its bounded frame from the menu bar.
+ */
+function configureApplicationMenu(): void {
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        { role: 'appMenu' },
+        { role: 'editMenu' },
+        {
+          label: 'Window',
+          submenu: [{ role: 'minimize' }, { role: 'close' }],
+        },
+      ]),
+    )
+    return
+  }
+  Menu.setApplicationMenu(null)
+}
+
+const ZOOM_SHORTCUT_KEYS = new Set(['+', '=', '-', '_', '0'])
+
+/** Keep the renderer at 100% so display or keyboard zoom cannot stretch the UI. */
+function lockWindowZoom(window: BrowserWindow): void {
+  const contents = window.webContents
+  void Promise.resolve(contents.setVisualZoomLevelLimits(1, 1)).catch(() => {})
+  contents.setZoomFactor(1)
+  contents.on('zoom-changed', () => {
+    contents.setZoomFactor(1)
+  })
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return
+    if (ZOOM_SHORTCUT_KEYS.has(input.key)) event.preventDefault()
+  })
+}
+
+/** Keep an existing window inside the work area after display changes or a move. */
+function refitMainWindowToDisplay(): void {
+  if (!mainWindow) return
+  const bounds = mainWindow.getBounds()
+  const display = screen.getDisplayMatching(bounds)
+  if (boundsFitWorkArea(bounds, display.workArea)) return
+  mainWindow.setBounds(clampWindowBounds(bounds, display.workArea))
+}
+
 function createWindow() {
   const sourceIcon = sourceWindowIcon()
+  const bounds = centeredWindowBounds(screen.getPrimaryDisplay().workArea)
   mainWindow = new BrowserWindow({
-    width: 420,
-    height: 740,
+    ...bounds,
+    minWidth: Math.min(MIN_WINDOW_WIDTH, bounds.width),
+    minHeight: Math.min(MIN_WINDOW_HEIGHT, bounds.height),
+    maxWidth: PREFERRED_WINDOW_WIDTH,
+    maxHeight: PREFERRED_WINDOW_HEIGHT,
     resizable: false,
+    maximizable: false,
     fullscreenable: false,
+    autoHideMenuBar: true,
     title: 'HOMEPOT Agent',
     ...(sourceIcon ? { icon: sourceIcon } : {}),
     // The window is created hidden and revealed in ready-to-show. When the app
@@ -294,8 +356,10 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      zoomFactor: 1,
     },
   })
+  lockWindowZoom(mainWindow)
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
@@ -311,6 +375,7 @@ function createWindow() {
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
+    mainWindow?.webContents.setZoomFactor(1)
     recordAppEvent('info', 'application', 'User interface ready')
   })
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -329,6 +394,7 @@ function createWindow() {
   mainWindow.on('focus', () => {
     maybeRunAutoUpdateCheck(UPDATE_FOCUS_MIN_GAP_MS)
   })
+  mainWindow.on('move', refitMainWindowToDisplay)
 }
 
 function showMainWindow(): void {
@@ -597,6 +663,7 @@ function onAppReady(): void {
   if (!hasSingleInstanceLock) return
   configurePlatformStartup()
   void removeMacQuarantineOnStartup()
+  configureApplicationMenu()
   ensureDefaultLaunchAtLogin()
   recordAppEvent('info', 'application', `HOMEPOT Agent ${app.getVersion()} started`)
   hiddenLoginLaunch = hiddenLoginLaunchEnabled()
@@ -620,6 +687,8 @@ function onAppReady(): void {
   startAgentHangWatcher()
   startResilienceWatchers()
   createWindow()
+  screen.on('display-metrics-changed', refitMainWindowToDisplay)
+  screen.on('display-removed', refitMainWindowToDisplay)
   createTray()
   // Repair a stale elevation task in the background so a UAC prompt never
   // blocks the window from appearing.

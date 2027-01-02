@@ -64,7 +64,7 @@ Detection order: `window.electronAPI` → Capacitor native Android →
 
 | Feature | Implementation |
 |---|---|
-| Window | 420×740, non-resizable, centred |
+| Window | Preferred 420×740, clamped to display work area, non-resizable, centred |
 | System tray | Emerald icon, context menu (Show / Update available / Quit) |
 | Hide on close | Minimises to tray instead of quitting |
 | Credential storage | IPC to main process, filesystem-backed |
@@ -167,6 +167,10 @@ named `homepot-agent-<version>-android.apk` (v0.3.58 retains the legacy
 ephemeral, so uninstall `com.homepot.agent` before reinstalling if the signing
 key changed. The backend CORS allowlist must include `https://localhost`, the
 origin Capacitor serves the bundled web app from on Android.
+
+The Android WebView uses the same bounded renderer shell: the card stays at a
+maximum phone-like width and height on tablets and in landscape, and the
+viewport respects system-bar safe areas with `viewport-fit=cover`.
 
 Android tests:
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 
@@ -14,27 +14,27 @@ export default function SignIn() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
+    <div className="app-scroll-viewport bg-slate-900 flex items-center justify-center font-sans">
       <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-6 flex flex-col gap-6">
         <div className="flex flex-col items-center gap-1">
           <h1 className="text-slate-200 font-bold text-lg tracking-wide">HOMEPOT Agent</h1>
           <p className="text-slate-500 text-xs">Bootstrap Key</p>
         </div>
-        <div className="flex items-center justify-center gap-2 w-full">
+        <div className="flex items-start justify-center gap-1 w-full min-w-0">
           {['Device Setup', 'Method', 'Bootstrap Key', 'Complete'].map((label, i) => (
-            <div key={label} className="flex items-center gap-2">
-              <div className="flex flex-col items-center gap-1">
-                <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
+            <Fragment key={label}>
+              <div className="flex flex-1 min-w-0 flex-col items-center gap-1">
+                <div className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
                   i < 2 ? 'bg-emerald-500 border-emerald-500 text-white'
                   : i === 2 ? 'border-emerald-500 text-emerald-400 bg-slate-900'
                   : 'border-slate-600 text-slate-500 bg-slate-900'
                 }`}>
                   {i + 1}
                 </div>
-                <span className={`text-xs ${i === 2 ? 'text-emerald-400' : 'text-slate-500'}`}>{label}</span>
+                <span className={`max-w-full text-center text-xs leading-tight break-words ${i === 2 ? 'text-emerald-400' : 'text-slate-500'}`}>{label}</span>
               </div>
-              {i < 3 && <div className={`w-10 h-0.5 mb-4 ${i < 2 ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
-            </div>
+              {i < 3 && <div className={`w-4 shrink-0 h-0.5 mt-3.5 ${i < 2 ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
+            </Fragment>
           ))}
         </div>
         <div className="border-t border-slate-700 pt-4">

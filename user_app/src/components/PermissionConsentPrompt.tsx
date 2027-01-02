@@ -232,60 +232,62 @@ export default function PermissionConsentPrompt() {
   const acceptLabel = isRevoke ? 'Approve revocation' : 'Allow'
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 font-sans">
-      <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-600 p-6">
-        <div className="flex items-center gap-2 mb-3">
-          <h2 className="text-slate-100 font-bold text-base">{title}</h2>
-        </div>
-        <p className="text-slate-300 text-sm leading-relaxed">{body}</p>
-        <p className="text-slate-500 text-xs mt-2">
-          You can review and adjust permissions any time under Permissions.
-        </p>
-
-        {error && (
-          <div className="mt-3 bg-red-950 border border-red-800 rounded-lg px-3 py-2">
-            <p className="text-xs text-red-300">{error}</p>
+    <div className="fixed inset-0 z-50 bg-black/60 overflow-y-auto font-sans">
+      <div className="app-safe-padding min-h-full flex items-center justify-center">
+        <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-600 p-6">
+          <div className="flex items-center gap-2 mb-3">
+            <h2 className="text-slate-100 font-bold text-base">{title}</h2>
           </div>
-        )}
+          <p className="text-slate-300 text-sm leading-relaxed">{body}</p>
+          <p className="text-slate-500 text-xs mt-2">
+            You can review and adjust permissions any time under Permissions.
+          </p>
 
-        {unsupported ? (
-          <>
-            <div className="mt-3 bg-amber-950 border border-amber-800 rounded-lg px-3 py-2">
-              <p className="text-xs text-amber-300">
-                This permission is not supported on this device&apos;s OS, so it cannot be
-                granted.
-              </p>
+          {error && (
+            <div className="mt-3 bg-red-950 border border-red-800 rounded-lg px-3 py-2">
+              <p className="text-xs text-red-300">{error}</p>
             </div>
-            <div className="flex justify-end mt-5">
+          )}
+
+          {unsupported ? (
+            <>
+              <div className="mt-3 bg-amber-950 border border-amber-800 rounded-lg px-3 py-2">
+                <p className="text-xs text-amber-300">
+                  This permission is not supported on this device&apos;s OS, so it cannot be
+                  granted.
+                </p>
+              </div>
+              <div className="flex justify-end mt-5">
+                <button
+                  onClick={dismissUnsupported}
+                  disabled={busy}
+                  className="px-5 py-2.5 rounded-lg border border-slate-600 text-slate-300 text-sm font-medium disabled:opacity-50"
+                >
+                  Close
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex gap-3 mt-5">
               <button
-                onClick={dismissUnsupported}
+                onClick={() => respond('deny')}
                 disabled={busy}
-                className="px-5 py-2.5 rounded-lg border border-slate-600 text-slate-300 text-sm font-medium disabled:opacity-50"
+                className="flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-300 text-sm font-medium disabled:opacity-50"
               >
-                Close
+                Deny
+              </button>
+              <button
+                onClick={() => respond('accept')}
+                disabled={busy}
+                className={`flex-1 py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 ${
+                  isRevoke ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-white'
+                }`}
+              >
+                {busy ? '…' : acceptLabel}
               </button>
             </div>
-          </>
-        ) : (
-          <div className="flex gap-3 mt-5">
-            <button
-              onClick={() => respond('deny')}
-              disabled={busy}
-              className="flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-300 text-sm font-medium disabled:opacity-50"
-            >
-              Deny
-            </button>
-            <button
-              onClick={() => respond('accept')}
-              disabled={busy}
-              className={`flex-1 py-2.5 rounded-lg text-sm font-medium disabled:opacity-50 ${
-                isRevoke ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-white'
-              }`}
-            >
-              {busy ? '…' : acceptLabel}
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   )

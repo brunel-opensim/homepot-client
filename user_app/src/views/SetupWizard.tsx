@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useApp, type SetupState } from '../context/AppContext'
 import { backendBaseUrl } from '../config/api'
@@ -161,11 +161,11 @@ type SetupStep = { label: string; path?: string }
 
 function StepIndicator({ current, steps }: { current: number; steps: SetupStep[] }) {
   return (
-    <nav aria-label="Setup progress" className="flex items-center justify-center gap-2 w-full">
+    <nav aria-label="Setup progress" className="flex items-start justify-center gap-1 w-full min-w-0">
       {steps.map((step, i) => {
         const content = (
           <>
-            <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
+            <div className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
               i < current
                 ? 'bg-emerald-500 border-emerald-500 text-white'
                 : i === current
@@ -180,31 +180,31 @@ function StepIndicator({ current, steps }: { current: number; steps: SetupStep[]
                 i + 1
               )}
             </div>
-            <span className={`text-xs ${i === current ? 'text-emerald-400' : 'text-slate-500'}`}>
+            <span className={`max-w-full text-center text-xs leading-tight break-words ${i === current ? 'text-emerald-400' : 'text-slate-500'}`}>
               {step.label}
             </span>
           </>
         )
         const reached = i <= current
         return (
-          <div key={step.label} className="flex items-center gap-2">
+          <Fragment key={step.label}>
             {reached && step.path ? (
               <Link
                 to={step.path}
                 aria-current={i === current ? 'step' : undefined}
-                className="flex flex-col items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="flex flex-1 min-w-0 flex-col items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
                 {content}
               </Link>
             ) : (
-              <div className="flex flex-col items-center gap-1" aria-disabled="true">
+              <div className="flex flex-1 min-w-0 flex-col items-center gap-1" aria-disabled="true">
                 {content}
               </div>
             )}
             {i < steps.length - 1 && (
-              <div className={`w-10 h-0.5 mb-4 ${i < current ? 'bg-emerald-500' : 'bg-slate-700'}`} />
+              <div className={`w-4 shrink-0 h-0.5 mt-3.5 ${i < current ? 'bg-emerald-500' : 'bg-slate-700'}`} />
             )}
-          </div>
+          </Fragment>
         )
       })}
     </nav>
@@ -999,7 +999,7 @@ export default function SetupWizard() {
   if (route.redirectToSetup || route.redirectToMethod) return null
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
+    <div className="app-scroll-viewport bg-slate-900 flex items-center justify-center font-sans">
       <div className="w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-6 flex flex-col gap-6">
 
         <div className="flex flex-col items-center gap-1">

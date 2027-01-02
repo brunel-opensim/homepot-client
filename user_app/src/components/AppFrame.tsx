@@ -11,7 +11,7 @@ export function CenterScreen({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4 font-sans">
+    <div className="app-scroll-viewport bg-slate-900 flex items-center justify-center font-sans">
       <div
         className={`w-full max-w-sm bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 p-8 ${cardClassName}`}
       >
@@ -37,8 +37,8 @@ export default function AppFrame({
   children: ReactNode
 }) {
   return (
-    <div className="h-screen bg-slate-900 flex items-center justify-center p-4 font-sans overflow-hidden">
-      <div className="w-full max-w-sm h-full bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
+    <div className="app-viewport bg-slate-900 flex items-center justify-center font-sans">
+      <div className="w-full max-w-sm h-full max-h-[var(--app-frame-max-height)] bg-slate-800 rounded-2xl shadow-2xl border border-slate-700 flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-slate-700 shrink-0">
           <div>
             <h1 className="text-slate-100 font-bold text-base tracking-wide">HOMEPOT Agent</h1>
